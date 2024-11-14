@@ -84,12 +84,12 @@ func TestMemorySource_GetFirstLineFrom(t *testing.T) {
 
 func TestMemorySource_GetAllLines(t *testing.T) {
 	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
-	allLines := ss.GetAllLines()
-
 	expectedLines := []*diagnostic.Line{
 		{Line: 1, Offset: 0, LeadingSpaceCount: 0, Text: "line 1", UnicodeLength: 7, LineStatus: diagnostic.LineStatusNormal},
 		{Line: 2, Offset: 7, LeadingSpaceCount: 0, Text: "line 2", UnicodeLength: 7, LineStatus: diagnostic.LineStatusNormal},
 	}
 
-	assert.Equal(t, expectedLines, allLines)
+	for idx, line := range ss.GetAllLines() {
+		assert.Equal(t, expectedLines[idx], line)
+	}
 }

@@ -32,7 +32,7 @@ type Source interface {
 	GetLocation(line int, column int, length int) *Location
 	GetLine(line int) *Line
 	GetFirstLineFrom(loc *Location) *Line
-	GetAllLines() []*Line
+	GetAllLines() func(yield func(index int, line *Line) bool)
 }
 
 var _ Source = (*MemorySource)(nil)
@@ -110,6 +110,12 @@ func (ss *MemorySource) GetFirstLineFrom(loc *Location) *Line {
 	return nil
 }
 
-func (ss *MemorySource) GetAllLines() []*Line {
-	return ss.lines
+func (ss *MemorySource) GetAllLines() func(yield func(index int, line *Line) bool) {
+	return func(yield func(index int, line *Line) bool) {
+		for idx, dl := range ss.lines {
+			if !yield(idx, dl) {
+				return
+			}
+		}
+	}
 }
