@@ -1,13 +1,13 @@
 package tokenizer
 
 import (
+	"lin/lib/compiler/token"
 	"math/bits"
-	"xlang/lib/compiler/token"
 )
 
-func (ss *Tokenizer) getPosByPred(pred func(rune) bool) *token.Position {
+func (ss *Tokenizer) getPosByPred(pred func(rune) bool) *token.Location {
 	offset := ss.offset
-	pos := &token.Position{
+	pos := &token.Location{
 		Offset: offset,
 		Length: 0,
 		Line:   ss.line,

@@ -65,77 +65,77 @@ const (
 	SignTypeRightBrace
 )
 
-func NewComment(pos *Position, multiline, document bool, start int) *Token {
+func NewComment(loc *Location, multiline, document bool, start int) *Token {
 	return &Token{
 		ty:               TypeComment,
-		pos:              pos,
+		loc:              loc,
 		multilineComment: multiline,
 		documentComment:  document,
 		start:            start,
 	}
 }
 
-func NewIdentifier(pos *Position, raw, keyword bool) *Token {
+func NewIdentifier(loc *Location, raw, keyword bool) *Token {
 	return &Token{
 		ty:                TypeIdentifier,
-		pos:               pos,
+		loc:               loc,
 		rawIdentifier:     raw,
 		keywordIdentifier: keyword,
 	}
 }
 
-func NewOperator(pos *Position) *Token {
+func NewOperator(loc *Location) *Token {
 	return &Token{
 		ty:  TypeOperator,
-		pos: pos,
+		loc: loc,
 	}
 }
 
-func NewSign(pos *Position, signType SignType) *Token {
+func NewSign(loc *Location, signType SignType) *Token {
 	return &Token{
 		ty:       TypeSign,
-		pos:      pos,
+		loc:      loc,
 		signType: signType,
 	}
 }
 
-func NewChar(pos *Position, char rune) *Token {
+func NewChar(loc *Location, char rune) *Token {
 	return &Token{
 		ty:   TypeChar,
-		pos:  pos,
+		loc:  loc,
 		char: char,
 	}
 }
 
-func NewString(pos *Position, multiline, indent bool, escapes []*Escape) *Token {
+func NewString(loc *Location, multiline, indent bool, escapes []*Escape) *Token {
 	return &Token{
 		ty:              TypeString,
-		pos:             pos,
+		loc:             loc,
 		indentString:    indent,
 		multilineString: multiline,
 		escapes:         escapes,
 	}
 }
 
-func NewInteger(pos *Position, bits int) *Token {
+func NewInteger(loc *Location, bits int) *Token {
 	return &Token{
 		ty:   TypeInteger,
-		pos:  pos,
+		loc:  loc,
 		bits: bits,
 	}
 }
 
-func NewFloat(pos *Position, bits int) *Token {
+func NewFloat(loc *Location, bits int) *Token {
 	return &Token{
 		ty:   TypeFloat,
-		pos:  pos,
+		loc:  loc,
 		bits: bits,
 	}
 }
 
 type Token struct {
 	ty  Type
-	pos *Position
+	loc *Location
 
 	// char
 	char rune
@@ -165,8 +165,8 @@ func (ss *Token) TokenType() Type {
 	return ss.ty
 }
 
-func (ss *Token) Pos() *Position {
-	return ss.pos
+func (ss *Token) Pos() *Location {
+	return ss.loc
 }
 
 func (ss *Token) Character() rune {

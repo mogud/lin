@@ -3,9 +3,9 @@ package tokenizer_test
 import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"lin/lib/compiler/token"
+	"lin/lib/compiler/tokenizer"
 	"testing"
-	"xlang/lib/compiler/token"
-	"xlang/lib/compiler/tokenizer"
 )
 
 func TestTokenizerSlice(t *testing.T) {

@@ -1,6 +1,6 @@
 package token
 
-func NewEscape(pos *Position, char rune) *Escape {
+func NewEscape(pos *Location, char rune) *Escape {
 	return &Escape{
 		pos:  pos,
 		char: char,
@@ -8,11 +8,11 @@ func NewEscape(pos *Position, char rune) *Escape {
 }
 
 type Escape struct {
-	pos  *Position
+	pos  *Location
 	char rune
 }
 
-func (ss *Escape) Pos() *Position {
+func (ss *Escape) Pos() *Location {
 	return ss.pos
 }
 

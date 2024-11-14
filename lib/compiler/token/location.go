@@ -1,6 +1,6 @@
 package token
 
-type Position struct {
+type Location struct {
 	Offset int
 	Length int
 	Line   int

@@ -1,4 +1,4 @@
-module xlang/lib
+module lin/lib
 
 go 1.22.1
 
