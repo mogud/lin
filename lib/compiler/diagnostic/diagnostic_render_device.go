@@ -148,8 +148,13 @@ func (ss *DefaultRenderDevice) WriteLine() {
 	ss.WriteText("\n")
 }
 
+// WriteTextWithColor 方法用于在设备上以指定颜色输出文本。
+// 该方法接受两个参数：text（要输出的文本）和color（文本的颜色）。
+// 通过使用ANSI转义码来实现文本颜色的更改。
 func (ss *DefaultRenderDevice) WriteTextWithColor(text string, color RenderColor) {
+	// 写入ANSI转义码的起始部分，用于后续指定颜色。
 	ss.WriteText("\x1b[")
+	// 根据提供的颜色参数，选择相应的ANSI转义码进行颜色设置。
 	switch color {
 	case RenderColorBlack:
 		ss.WriteText("30m")
@@ -184,7 +189,9 @@ func (ss *DefaultRenderDevice) WriteTextWithColor(text string, color RenderColor
 	case RenderColorBrightWhite:
 		ss.WriteText("97m")
 	}
+	// 输出实际的文本内容。
 	ss.WriteText(text)
+	// 写入ANSI转义码以重置文本颜色。
 	ss.WriteText("\x1b[0m")
 }
 
