@@ -31,13 +31,6 @@ type LevelMessage struct {
 	Texts []string
 }
 
-type Hint struct {
-	Level    Level
-	Start    *Location
-	End      *Location
-	Messages []*LevelMessage
-}
-
 type Block struct {
 	Source  Source
 	Message *LevelMessage
