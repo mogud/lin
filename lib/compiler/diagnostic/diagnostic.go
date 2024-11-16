@@ -1,5 +1,10 @@
 package diagnostic
 
+import (
+	"fmt"
+	"strings"
+)
+
 type Diagnostic struct {
 	Source    Source
 	CodeIndex int
@@ -19,7 +24,7 @@ func (ss *Diagnostic) GetLine() int {
 		return -1
 	}
 	// 返回第一个提示信息的起始行号
-	return ss.Hints[0].Start.Line
+	return ss.Hints[0].Location.Line
 }
 
 // GetColumn 返回第一个诊断提示的起始列号。
@@ -32,7 +37,7 @@ func (ss *Diagnostic) GetColumn() int {
 		return -1
 	}
 	// 返回第一个诊断提示的起始列号
-	return ss.Hints[0].Start.Column
+	return ss.Hints[0].Location.Column
 }
 
 // GetLevel 返回诊断的级别。
@@ -112,22 +117,18 @@ func (ss *Diagnostic) calculateLineNumberWidthOfCodeBlock(source Source, hints [
 	// 遍历所有提示，以找到所需的最大行号宽度。
 	for _, hint := range hints {
 		// 计算提示的起始和结束偏移量。
-		startOffset := hint.Start.Offset
-		endOffset := hint.Start.Offset + hint.Start.Length
-		// 如果提示有结束位置，更新结束偏移量。
-		if hint.End != nil {
-			endOffset = hint.End.Offset + 1
-		}
+		startOffset := hint.Location.Offset
+		endOffset := hint.Location.Offset + hint.Location.Length
 
 		// 获取与起始和结束偏移量对应的位置信息。
-		startLoc := source.GetLocationByOffset(startOffset)
-		endLoc := source.GetLocationByOffset(endOffset)
+		startLine := source.GetLocationByOffset(startOffset, 1).Line
+		endLine := source.GetLocationByOffset(endOffset-1, 1).Line
 
 		// 更新行号宽度，确保它可以容纳当前提示的行号。
 		lineNumberWidth = max(
 			lineNumberWidth,
-			ss.calculateLineNumberPrintWidth(startLoc.Line),
-			ss.calculateLineNumberPrintWidth(endLoc.Line),
+			ss.calculateLineNumberPrintWidth(startLine),
+			ss.calculateLineNumberPrintWidth(endLine),
 		)
 	}
 
@@ -166,4 +167,87 @@ func (ss *Diagnostic) calculateLineNumberPrintWidth(n int) int {
 	}
 	// 如果行号超过10亿，返回10作为打印宽度。
 	return 10
+}
+
+func (ss *Diagnostic) Report(device RenderDevice) {
+	// 同 diagnostic 公用的行号宽度，根据每行行号的长度动态确定，不包含两边的空格
+	commonLineNumberWidth := ss.CalculateLineNumberWidth()
+	ss.reportCurrent(device, commonLineNumberWidth)
+
+	for next := ss.Next; next != nil; next = next.Next {
+		next.reportCurrent(device, commonLineNumberWidth)
+	}
+}
+
+func (ss *Diagnostic) reportCurrent(device RenderDevice, lineNumberWidth int) {
+	// 首行
+	var firstLineHead string
+	if ss.CodeIndex != 0 {
+		firstLineHead = fmt.Sprintf("%s[%d]", ss.GetLevel(), ss.CodeIndex)
+	} else {
+		firstLineHead = ss.GetLevel().String()
+	}
+	device.WriteTextByLevel(firstLineHead, ss.GetLevel())
+	device.WriteText(fmt.Sprintf(": %v\n", ss.Text))
+
+	// 源码位置行
+	device.WriteText(strings.Repeat(" ", lineNumberWidth+1))
+	device.WriteSymbol(HintSymbolTypePath)
+	sourcePath := ss.Source.GetPath()
+	if len(sourcePath) == 0 {
+		sourcePath = "[Memory]"
+	}
+	device.WriteText(fmt.Sprintf(" %s:%d:%d\n", sourcePath, ss.GetLine(), ss.GetColumn()))
+
+	previousBlockHasCode := ss.reportBlockBody(device, ss.Hints, ss.Source, lineNumberWidth, false)
+	for _, block := range ss.Blocks {
+		// 若前面的诊断块有代码，则添加空行
+		if previousBlockHasCode {
+			device.WriteText(strings.Repeat(" ", lineNumberWidth+2))
+			device.WriteSymbol(HintSymbolTypeVertical)
+			device.WriteLine()
+		}
+
+		blockLevel := block.Message.Level
+		blockLevelText := blockLevel.String()
+		for idx, text := range block.Message.Texts {
+			device.WriteText(strings.Repeat(" ", lineNumberWidth+2))
+			if idx == 0 {
+				device.WriteSymbol(HintSymbolTypeBlock)
+				device.WriteText(" ")
+				device.WriteTextByLevel(blockLevelText, blockLevel)
+				device.WriteText(": ")
+			} else {
+				device.WriteSymbol(HintSymbolTypeVertical)
+				device.WriteText(strings.Repeat(" ", len(blockLevelText)+3))
+			}
+
+			device.WriteText(text)
+			device.WriteLine()
+		}
+
+		blockSource := block.Source
+		if blockSource == nil {
+			blockSource = ss.Source
+		}
+		previousBlockHasCode = ss.reportBlockBody(device, block.Hints, blockSource, lineNumberWidth, block.Source != nil)
+	}
+}
+
+func (ss *Diagnostic) reportBlockBody(device RenderDevice, hints []*Hint, source Source, lineNumberWidth int, fullSource bool) bool {
+	rlInfo := newReportLinesInfo(hints, source, fullSource)
+
+	// 0. 写入代码块前面的空行
+	if len(rlInfo.keyLines) > 0 {
+		device.WriteText(strings.Repeat(" ", lineNumberWidth+2))
+		device.WriteSymbol(HintSymbolTypeVertical)
+		device.WriteLine()
+	}
+
+	//rangeHintHeadColumnWidth := 0
+
+	_ = rlInfo
+
+	// TODO
+	return true
 }

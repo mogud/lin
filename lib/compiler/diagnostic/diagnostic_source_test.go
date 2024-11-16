@@ -17,18 +17,18 @@ func TestMemorySource_GetLocationByOffset(t *testing.T) {
 	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
 
 	// Test a valid offset
-	loc := ss.GetLocationByOffset(6)
+	loc := ss.GetLocationByOffset(6, 1)
 	require.NotNil(t, loc)
 	assert.Equal(t, 1, loc.Line)
 	assert.Equal(t, 7, loc.Column)
 
-	loc = ss.GetLocationByOffset(7)
+	loc = ss.GetLocationByOffset(7, 1)
 	require.NotNil(t, loc)
 	assert.Equal(t, 2, loc.Line)
 	assert.Equal(t, 1, loc.Column)
 
 	// Test an invalid offset
-	loc = ss.GetLocationByOffset(99)
+	loc = ss.GetLocationByOffset(99, 1)
 	assert.Nil(t, loc)
 }
 

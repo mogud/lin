@@ -117,10 +117,10 @@ func TestHintInfo_getResolveLineOffset(t *testing.T) {
 		{
 			name: "Not a resolve line",
 			hintInfo: hintInfo{
-				startLine:             1,
-				startLineColumnOffset: 0,
-				endLine:               3,
-				endLineColumnOffset:   4,
+				startLine:   1,
+				startOffset: 0,
+				endLine:     3,
+				endOffset:   4,
 			},
 			line:           2,
 			expectedOffset: -1,
@@ -128,10 +128,10 @@ func TestHintInfo_getResolveLineOffset(t *testing.T) {
 		{
 			name: "Resolve line, single line",
 			hintInfo: hintInfo{
-				startLine:             1,
-				startLineColumnOffset: 0,
-				endLine:               1,
-				endLineColumnOffset:   4,
+				startLine:   1,
+				startOffset: 0,
+				endLine:     1,
+				endOffset:   4,
 			},
 			line:           1,
 			expectedOffset: 0,
@@ -139,10 +139,10 @@ func TestHintInfo_getResolveLineOffset(t *testing.T) {
 		{
 			name: "Resolve line, start line",
 			hintInfo: hintInfo{
-				startLine:             1,
-				startLineColumnOffset: 0,
-				endLine:               3,
-				endLineColumnOffset:   4,
+				startLine:   1,
+				startOffset: 0,
+				endLine:     3,
+				endOffset:   4,
 			},
 			line:           1,
 			expectedOffset: 0,
@@ -150,23 +150,23 @@ func TestHintInfo_getResolveLineOffset(t *testing.T) {
 		{
 			name: "Resolve line, end line",
 			hintInfo: hintInfo{
-				startLine:             1,
-				startLineColumnOffset: 0,
-				endLine:               3,
-				endLineColumnOffset:   4,
+				startLine:   1,
+				startOffset: 0,
+				endLine:     3,
+				endOffset:   4,
 			},
 			line:           3,
-			expectedOffset: 3,
+			expectedOffset: 4,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ss := &hintInfo{
-				startLine:             tt.hintInfo.startLine,
-				startLineColumnOffset: tt.hintInfo.startLineColumnOffset,
-				endLine:               tt.hintInfo.endLine,
-				endLineColumnOffset:   tt.hintInfo.endLineColumnOffset,
+				startLine:   tt.hintInfo.startLine,
+				startOffset: tt.hintInfo.startOffset,
+				endLine:     tt.hintInfo.endLine,
+				endOffset:   tt.hintInfo.endOffset,
 			}
 			offset := ss.getResolveLineOffset(tt.line)
 			assert.Equal(t, tt.expectedOffset, offset)

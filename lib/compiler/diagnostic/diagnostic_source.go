@@ -28,11 +28,11 @@ type Line struct {
 
 type Source interface {
 	GetPath() string
-	GetLocationByOffset(offset int) *Location
+	GetLocationByOffset(offset int, length int) *Location
 	GetLocation(line int, column int, length int) *Location
 	GetLine(line int) *Line
 	GetFirstLineFrom(loc *Location) *Line
-	GetAllLines() func(yield func(index int, line *Line) bool)
+	GetAllLines() []*Line
 }
 
 var _ Source = (*MemorySource)(nil)
@@ -79,11 +79,12 @@ func (ss *MemorySource) GetPath() string {
 // 参数:
 //
 //	offset - 文本中字符的索引位置。
+//	length - 待查找文本的长度。
 //
 // 返回值:
 //
 //	*Location - 如果找到对应偏移量的位置信息，则返回位置信息的指针；否则返回nil。
-func (ss *MemorySource) GetLocationByOffset(offset int) *Location {
+func (ss *MemorySource) GetLocationByOffset(offset int, length int) *Location {
 	// 遍历每行代码，寻找包含给定偏移量的行。
 	for _, dl := range ss.lines {
 		// 检查当前行是否包含给定的偏移量。
@@ -91,7 +92,7 @@ func (ss *MemorySource) GetLocationByOffset(offset int) *Location {
 			// 计算并返回位置信息。
 			return &Location{
 				Offset: offset,
-				Length: 1,
+				Length: length,
 				Line:   dl.Line,
 				Column: offset - dl.Offset + 1,
 			}
@@ -167,13 +168,6 @@ func (ss *MemorySource) GetFirstLineFrom(loc *Location) *Line {
 	return nil
 }
 
-// GetAllLines 返回获取所有行的迭代器。
-func (ss *MemorySource) GetAllLines() func(yield func(index int, line *Line) bool) {
-	return func(yield func(index int, line *Line) bool) {
-		for idx, dl := range ss.lines {
-			if !yield(idx, dl) {
-				return
-			}
-		}
-	}
+func (ss *MemorySource) GetAllLines() []*Line {
+	return ss.lines
 }

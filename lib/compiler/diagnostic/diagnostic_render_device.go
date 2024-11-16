@@ -123,35 +123,89 @@ func (ss HintSymbolType) String() string {
 	panic("unreachable")
 }
 
+type RenderOption interface {
+	GetLevelColor(level Level) RenderColor
+	GetSymbolText(symbol HintSymbolType) string
+}
+
+var DefaultRenderOption = &defaultRenderOption{}
+
+var _ RenderOption = (*defaultRenderOption)(nil)
+
+type defaultRenderOption struct {
+}
+
+func (ss defaultRenderOption) GetLevelColor(level Level) RenderColor {
+	switch level {
+	case LevelNone:
+		return RenderColorWhite
+	case LevelError:
+		return RenderColorRed
+	case LevelWarning:
+		return RenderColorYellow
+	case LevelNote:
+		return RenderColorCyan
+	case LevelHelp:
+		return RenderColorGreen
+	}
+	panic("unreachable")
+}
+
+func (ss defaultRenderOption) GetSymbolText(symbol HintSymbolType) string {
+	switch symbol {
+	case HintSymbolTypePrimary:
+		return "^"
+	case HintSymbolTypeSecondary:
+		return "~"
+	case HintSymbolTypeCodeModify:
+		return "*"
+	case HintSymbolTypeCodeAdd:
+		return "+"
+	case HintSymbolTypePath:
+		return "==>"
+	case HintSymbolTypeSpace:
+		return " "
+	case HintSymbolTypeIgnore:
+		return "."
+	case HintSymbolTypeBlock:
+		return "="
+	case HintSymbolTypeCross:
+		return "+"
+	case HintSymbolTypeHorizontal:
+		return "-"
+	case HintSymbolTypeVertical:
+		return "|"
+	case HintSymbolTypeUpLeft:
+		return "|"
+	case HintSymbolTypeUpRight:
+		return "|"
+	case HintSymbolTypeUpDownRight:
+		return "|"
+	case HintSymbolTypeUpLeftRight:
+		return "|"
+	case HintSymbolTypeDownRight:
+		return "|"
+	}
+	panic("unreachable")
+}
+
 type RenderDevice interface {
-	WriteLine()
-	WriteTextWithColor(text string, color RenderColor)
+	WriteTextByLevel(text string, level Level)
 	WriteText(text string)
+	WriteSymbolByLevel(symbol HintSymbolType, level Level)
 	WriteSymbol(symbol HintSymbolType)
+	WriteLine()
 }
 
 var _ RenderDevice = (*DefaultRenderDevice)(nil)
 
 type DefaultRenderDevice struct {
-	w io.StringWriter
+	w   io.StringWriter
+	opt RenderOption
 }
 
-func NewRenderDevice() *DefaultRenderDevice {
-	return NewDefaultRenderDevice(os.Stdout)
-}
-
-func NewDefaultRenderDevice(w io.StringWriter) *DefaultRenderDevice {
-	return &DefaultRenderDevice{w: w}
-}
-
-func (ss *DefaultRenderDevice) WriteLine() {
-	ss.WriteText("\n")
-}
-
-// WriteTextWithColor 方法用于在设备上以指定颜色输出文本。
-// 该方法接受两个参数：text（要输出的文本）和color（文本的颜色）。
-// 通过使用ANSI转义码来实现文本颜色的更改。
-func (ss *DefaultRenderDevice) WriteTextWithColor(text string, color RenderColor) {
+func (ss *DefaultRenderDevice) WriteTextByLevel(text string, level Level) {
+	color := ss.opt.GetLevelColor(level)
 	// 写入ANSI转义码的起始部分，用于后续指定颜色。
 	ss.WriteText("\x1b[")
 	// 根据提供的颜色参数，选择相应的ANSI转义码进行颜色设置。
@@ -199,39 +253,22 @@ func (ss *DefaultRenderDevice) WriteText(text string) {
 	_, _ = ss.w.WriteString(text)
 }
 
+func (ss *DefaultRenderDevice) WriteSymbolByLevel(symbol HintSymbolType, level Level) {
+	ss.WriteTextByLevel(ss.opt.GetSymbolText(symbol), level)
+}
+
 func (ss *DefaultRenderDevice) WriteSymbol(symbol HintSymbolType) {
-	switch symbol {
-	case HintSymbolTypePrimary:
-		ss.WriteText("^")
-	case HintSymbolTypeSecondary:
-		ss.WriteText("~")
-	case HintSymbolTypeCodeModify:
-		ss.WriteText("*")
-	case HintSymbolTypeCodeAdd:
-		ss.WriteText("+")
-	case HintSymbolTypePath:
-		ss.WriteText("==>")
-	case HintSymbolTypeSpace:
-		ss.WriteText(" ")
-	case HintSymbolTypeIgnore:
-		ss.WriteText(".")
-	case HintSymbolTypeBlock:
-		ss.WriteText("=")
-	case HintSymbolTypeCross:
-		ss.WriteText("+")
-	case HintSymbolTypeHorizontal:
-		ss.WriteText("-")
-	case HintSymbolTypeVertical:
-		ss.WriteText("|")
-	case HintSymbolTypeUpLeft:
-		ss.WriteText("|")
-	case HintSymbolTypeUpRight:
-		ss.WriteText("|")
-	case HintSymbolTypeUpDownRight:
-		ss.WriteText("|")
-	case HintSymbolTypeUpLeftRight:
-		ss.WriteText("|")
-	case HintSymbolTypeDownRight:
-		ss.WriteText("|")
-	}
+	ss.WriteText(ss.opt.GetSymbolText(symbol))
+}
+
+func (ss *DefaultRenderDevice) WriteLine() {
+	ss.WriteText("\n")
+}
+
+func NewRenderDevice() *DefaultRenderDevice {
+	return NewDefaultRenderDevice(os.Stdout, DefaultRenderOption)
+}
+
+func NewDefaultRenderDevice(w io.StringWriter, opt RenderOption) *DefaultRenderDevice {
+	return &DefaultRenderDevice{w: w, opt: opt}
 }

@@ -2,21 +2,20 @@ package diagnostic
 
 type Hint struct {
 	Level    Level
-	Start    *Location
-	End      *Location
+	Location *Location
 	Messages []*LevelMessage
 }
 
 type hintInfo struct {
-	startLine             int   // 开始行号
-	startLineColumnOffset int   // 开始点的列偏移
-	endLine               int   // 结束行号，为有效值前进一位
-	endLineColumnOffset   int   // 结束点的列偏移，为有效值前进一位
-	drawColumnOffset      int   // 范围 Hint 头部竖线的列偏移，默认为 -1
-	startDrawLineOffset   int   // 范围 Hint 起始横线的行偏移，默认为 -1
-	textDrawLineOffset    int   // 提示文本的行偏移或范围 Hint 结束横线的行偏移，-1 代表未计算
-	textLineCount         int   // 提示文本的行数
-	hint                  *Hint // 提示对象
+	startLine           int   // 开始行号
+	startOffset         int   // 开始点偏移
+	endLine             int   // 结束行号，为有效值前进一位
+	endOffset           int   // 结束点偏移，为有效值前进一位
+	drawColumnOffset    int   // 范围 Hint 头部竖线的列偏移，默认为 -1
+	startDrawLineOffset int   // 范围 Hint 起始横线的行偏移，默认为 -1
+	textDrawLineOffset  int   // 提示文本的行偏移或范围 Hint 结束横线的行偏移，-1 代表未计算
+	textLineCount       int   // 提示文本的行数
+	hint                *Hint // 提示对象
 }
 
 func (ss *hintInfo) isRangeHint() bool {
@@ -35,23 +34,23 @@ func (ss *hintInfo) isRangeEndLine(line int) bool {
 	return ss.isRangeHint() && ss.endLine == line
 }
 
-// getResolveLineOffset 根据给定的行号获取解析线的列偏移量。
+// getResolveLineOffset 根据给定的行号获取解析线的偏移量。
 // 如果给定的行号不是解析线，则返回-1。
-// 如果解析线只有一行或当前行是解析线的起始行，则返回起始行的列偏移量。
-// 否则，返回结束行的列偏移量减一，以表示解析线的结束位置。
+// 如果解析线只有一行或当前行是解析线的起始行，则返回起始点偏移量。
+// 否则，返回结束点偏移量减一，以表示解析线的结束位置。
 func (ss *hintInfo) getResolveLineOffset(line int) int {
 	// 检查当前行是否为解析线，如果不是，则返回-1。
 	if !ss.isResolveLine(line) {
 		return -1
 	}
 
-	// 如果解析线只有一行或当前行是解析线的起始行，返回起始行的列偏移量。
+	// 如果解析线只有一行或当前行是解析线的起始行，返回起始点偏移量。
 	if ss.startLine == ss.endLine || ss.startLine == line {
-		return ss.startLineColumnOffset
+		return ss.startOffset
 	}
 
-	// 返回结束行的列偏移量减一，以表示解析线的结束位置。
-	return ss.endLineColumnOffset - 1
+	// 返回结束点偏移量减一，以表示解析线的结束位置。
+	return ss.endOffset
 }
 
 // getLineCrossPosition 计算两个 hintInfo 实例在指定行的交点位置。
