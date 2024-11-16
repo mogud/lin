@@ -11,7 +11,7 @@ type hintInfo struct {
 	startOffset         int   // 开始点偏移
 	endLine             int   // 结束行号，为有效值前进一位
 	endOffset           int   // 结束点偏移，为有效值前进一位
-	drawColumnOffset    int   // 范围 Hint 头部竖线的列偏移，默认为 -1
+	drawColumnOffset    int   // 范围 Hint 中间竖线的列偏移，默认为 -1
 	startDrawLineOffset int   // 范围 Hint 起始横线的行偏移，默认为 -1
 	textDrawLineOffset  int   // 提示文本的行偏移或范围 Hint 结束横线的行偏移，-1 代表未计算
 	textLineCount       int   // 提示文本的行数

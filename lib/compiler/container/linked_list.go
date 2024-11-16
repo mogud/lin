@@ -92,6 +92,28 @@ func (ss *LinkedList[T]) AddAfter(node *LinkedListNode[T], value T) *LinkedListN
 	return newNode
 }
 
+func (ss *LinkedList[T]) Remove(node *LinkedListNode[T]) {
+	if node.prev != nil {
+		node.prev.next = node.next
+	} else {
+		ss.head = node.next
+	}
+
+	if node.next != nil {
+		node.next.prev = node.prev
+	} else {
+		ss.tail = node.prev
+	}
+
+	ss.length--
+}
+
+func (ss *LinkedList[T]) Clear() {
+	ss.head = nil
+	ss.tail = nil
+	ss.length = 0
+}
+
 type LinkedListNode[T any] struct {
 	data T
 	prev *LinkedListNode[T]

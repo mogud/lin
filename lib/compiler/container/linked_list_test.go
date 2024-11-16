@@ -80,3 +80,28 @@ func TestAddAfter(t *testing.T) {
 	assert.Equal(t, 3, list.GetLength(), "AddAfter should increase the length by 1")
 	assert.Equal(t, 3, list.GetFirst().GetNext().Get(), "AddAfter should insert the node after the specified node")
 }
+
+func TestRemove(t *testing.T) {
+	list := container.NewLinkedList[int]()
+	list.AddLast(1)
+	list.AddLast(2)
+	list.AddLast(3)
+	list.AddLast(4)
+
+	list.Remove(list.GetFirst())
+	assert.Equal(t, 2, list.GetFirst().Get())
+	assert.Equal(t, 3, list.GetFirst().GetNext().Get())
+	assert.Equal(t, 4, list.GetLast().Get())
+	assert.Equal(t, 3, list.GetLength())
+
+	list.Remove(list.GetFirst().GetNext())
+	assert.Equal(t, 2, list.GetFirst().Get())
+	assert.Equal(t, 4, list.GetFirst().GetNext().Get())
+	assert.Equal(t, 4, list.GetLast().Get())
+	assert.Equal(t, 2, list.GetLength())
+
+	list.Remove(list.GetLast())
+	assert.Equal(t, 2, list.GetFirst().Get())
+	assert.Equal(t, 2, list.GetLast().Get())
+	assert.Equal(t, 1, list.GetLength())
+}

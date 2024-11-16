@@ -1,6 +1,7 @@
 package diagnostic
 
 import (
+	"lin/lib/compiler/container"
 	"math"
 	"sort"
 )
@@ -210,4 +211,47 @@ func (ss *reportLinesInfo) initDrawInfo() {
 	ss.drawHintInfos = drawHintInfos
 	ss.drawLineCount = drawLineCount
 	ss.commonLeadingSpaceCount = commonLeadingSpaceCount
+}
+
+func (ss *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hintInfo], line int) int {
+	middleColumnsWidth := 0
+	for _, hInfo := range ss.lineHintInfos[line] {
+		if !hInfo.isRangeStartLine(line) {
+			continue
+		}
+
+		if target.GetLength() == 0 {
+			hInfo.drawColumnOffset = 0
+		} else {
+			availOffset := 0
+			for node := target.GetFirst(); node != nil; node = node.GetNext() {
+				if node.Get().drawColumnOffset != availOffset {
+					hInfo.drawColumnOffset = availOffset
+					target.AddBefore(node, hInfo)
+					availOffset = -1
+					break
+				}
+
+				availOffset++
+			}
+
+			// 找到了空位就复用
+			if availOffset == -1 {
+				continue
+			}
+
+			hInfo.drawColumnOffset = target.GetLast().Get().drawColumnOffset + 1
+		}
+		target.AddLast(hInfo)
+		middleColumnsWidth = max(middleColumnsWidth, hInfo.drawColumnOffset)
+	}
+	return middleColumnsWidth
+}
+
+func (ss *reportLinesInfo) removeRangeEndHintInfo(target *container.LinkedList[*hintInfo], line int) {
+	for node := target.GetFirst(); node != nil; node = node.GetNext() {
+		if node.Get().isRangeEndLine(line) {
+			target.Remove(node)
+		}
+	}
 }

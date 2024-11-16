@@ -8,7 +8,8 @@ import (
 type RenderColor uint8
 
 const (
-	RenderColorBlack RenderColor = iota
+	RenderColorNone RenderColor = iota
+	RenderColorBlack
 	RenderColorRed
 	RenderColorGreen
 	RenderColorYellow
@@ -28,6 +29,8 @@ const (
 
 func (ss RenderColor) String() string {
 	switch ss {
+	case RenderColorNone:
+		return "None"
 	case RenderColorBlack:
 		return "Black"
 	case RenderColorRed:
@@ -125,6 +128,7 @@ func (ss HintSymbolType) String() string {
 
 type RenderOption interface {
 	GetLevelColor(level Level) RenderColor
+	GetLineStatusColor(lineStatus LineStatus) RenderColor
 	GetSymbolText(symbol HintSymbolType) string
 }
 
@@ -137,18 +141,28 @@ type defaultRenderOption struct {
 
 func (ss defaultRenderOption) GetLevelColor(level Level) RenderColor {
 	switch level {
-	case LevelNone:
-		return RenderColorWhite
 	case LevelError:
-		return RenderColorRed
+		return RenderColorBrightRed
 	case LevelWarning:
-		return RenderColorYellow
+		return RenderColorBrightYellow
 	case LevelNote:
-		return RenderColorCyan
+		return RenderColorBrightCyan
 	case LevelHelp:
-		return RenderColorGreen
+		return RenderColorBrightGreen
+	default:
+		return RenderColorNone
 	}
-	panic("unreachable")
+}
+
+func (ss defaultRenderOption) GetLineStatusColor(lineStatus LineStatus) RenderColor {
+	switch lineStatus {
+	case LineStatusCodeModify:
+		return RenderColorYellow
+	case LineStatusCodeAdd:
+		return RenderColorGreen
+	default:
+		return RenderColorNone
+	}
 }
 
 func (ss defaultRenderOption) GetSymbolText(symbol HintSymbolType) string {
@@ -191,8 +205,10 @@ func (ss defaultRenderOption) GetSymbolText(symbol HintSymbolType) string {
 
 type RenderDevice interface {
 	WriteTextByLevel(text string, level Level)
+	WriteTextByLineStatus(text string, status LineStatus)
 	WriteText(text string)
 	WriteSymbolByLevel(symbol HintSymbolType, level Level)
+	WriteSymbolByLineStatus(symbol HintSymbolType, status LineStatus)
 	WriteSymbol(symbol HintSymbolType)
 	WriteLine()
 }
@@ -206,6 +222,40 @@ type DefaultRenderDevice struct {
 
 func (ss *DefaultRenderDevice) WriteTextByLevel(text string, level Level) {
 	color := ss.opt.GetLevelColor(level)
+	ss.writeColorText(text, color)
+}
+
+func (ss *DefaultRenderDevice) WriteTextByLineStatus(text string, status LineStatus) {
+	color := ss.opt.GetLineStatusColor(status)
+	ss.writeColorText(text, color)
+}
+
+func (ss *DefaultRenderDevice) WriteText(text string) {
+	_, _ = ss.w.WriteString(text)
+}
+
+func (ss *DefaultRenderDevice) WriteSymbolByLevel(symbol HintSymbolType, level Level) {
+	ss.WriteTextByLevel(ss.opt.GetSymbolText(symbol), level)
+}
+
+func (ss *DefaultRenderDevice) WriteSymbolByLineStatus(symbol HintSymbolType, status LineStatus) {
+	ss.WriteTextByLineStatus(ss.opt.GetSymbolText(symbol), status)
+}
+
+func (ss *DefaultRenderDevice) WriteSymbol(symbol HintSymbolType) {
+	ss.WriteText(ss.opt.GetSymbolText(symbol))
+}
+
+func (ss *DefaultRenderDevice) WriteLine() {
+	ss.WriteText("\n")
+}
+
+func (ss *DefaultRenderDevice) writeColorText(text string, color RenderColor) {
+	if color == RenderColorNone {
+		ss.WriteText(text)
+		return
+	}
+
 	// 写入ANSI转义码的起始部分，用于后续指定颜色。
 	ss.WriteText("\x1b[")
 	// 根据提供的颜色参数，选择相应的ANSI转义码进行颜色设置。
@@ -242,27 +292,13 @@ func (ss *DefaultRenderDevice) WriteTextByLevel(text string, level Level) {
 		ss.WriteText("96m")
 	case RenderColorBrightWhite:
 		ss.WriteText("97m")
+	default:
+		panic("unreachable")
 	}
 	// 输出实际的文本内容。
 	ss.WriteText(text)
 	// 写入ANSI转义码以重置文本颜色。
 	ss.WriteText("\x1b[0m")
-}
-
-func (ss *DefaultRenderDevice) WriteText(text string) {
-	_, _ = ss.w.WriteString(text)
-}
-
-func (ss *DefaultRenderDevice) WriteSymbolByLevel(symbol HintSymbolType, level Level) {
-	ss.WriteTextByLevel(ss.opt.GetSymbolText(symbol), level)
-}
-
-func (ss *DefaultRenderDevice) WriteSymbol(symbol HintSymbolType) {
-	ss.WriteText(ss.opt.GetSymbolText(symbol))
-}
-
-func (ss *DefaultRenderDevice) WriteLine() {
-	ss.WriteText("\n")
 }
 
 func NewRenderDevice() *DefaultRenderDevice {
