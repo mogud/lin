@@ -12,7 +12,10 @@ type Location struct {
 type LineStatus uint8
 
 const (
-	LineStatusNormal LineStatus = iota
+	LineStatusGraph LineStatus = iota
+	LineStatusBlockHead
+	LineStatusFold
+	LineStatusCode
 	LineStatusCodeModify
 	LineStatusCodeAdd
 )
@@ -60,7 +63,7 @@ func NewMemorySource(lines []string) *MemorySource {
 			LeadingSpaceCount: len(l) - len(strings.TrimLeft(l, " ")), // 行首空格数量。
 			Text:              l,                                      // 原始文本内容。
 			UnicodeLength:     len([]rune(l)) + 1,                     // Unicode字符长度，包括行尾符。
-			LineStatus:        LineStatusNormal,                       // 行状态初始化为正常。
+			LineStatus:        LineStatusCode,                         // 行状态初始化为正常。
 		})
 		// 更新下一行的偏移量，每行文本之后偏移量增加文本长度加1（假设每行末尾有换行符）。
 		offset += len(l) + 1

@@ -1,9 +1,7 @@
 package diagnostic
 
 import (
-	"fmt"
 	"lin/lib/compiler/container"
-	"strings"
 )
 
 type Diagnostic struct {
@@ -172,80 +170,63 @@ func (ss *Diagnostic) calculateLineNumberPrintWidth(n int) int {
 
 func (ss *Diagnostic) Report(device RenderDevice) {
 	// 同 diagnostic 共同的行号宽度，根据每行行号的长度动态确定，不包含两边的空格
-	leftColumnsWidth := ss.CalculateLineNumberWidth()
-	ss.reportCurrent(device, leftColumnsWidth)
+	lineNumberWidth := ss.CalculateLineNumberWidth()
+	renderTarget := NewRenderDiagnosticGroup(lineNumberWidth)
+
+	ss.visitDiagnostic(renderTarget, lineNumberWidth)
 
 	for next := ss.Next; next != nil; next = next.Next {
-		next.reportCurrent(device, leftColumnsWidth)
+		next.visitDiagnostic(renderTarget, lineNumberWidth)
 	}
+
+	device.WriteDiagnosticGroup(renderTarget)
 }
 
-func (ss *Diagnostic) reportCurrent(device RenderDevice, leftColumnsWidth int) {
-	// 首行
-	var firstLineHead string
-	if ss.CodeIndex != 0 {
-		firstLineHead = fmt.Sprintf("%s[%d]", ss.GetLevel(), ss.CodeIndex)
-	} else {
-		firstLineHead = ss.GetLevel().String()
-	}
-	device.WriteTextByLevel(firstLineHead, ss.GetLevel())
-	device.WriteText(fmt.Sprintf(": %v\n", ss.Text))
+func (ss *Diagnostic) visitDiagnostic(renderTarget *RenderDiagnosticGroup, lineNumberWidth int) {
+	renderDiag := renderTarget.AddRenderDiagnostic(
+		ss.GetLevel(),
+		ss.CodeIndex,
+		ss.Source.GetPath(),
+		ss.GetLine(),
+		ss.GetColumn(),
+		ss.Text,
+	)
 
-	// 源码位置行
-	device.WriteText(strings.Repeat(" ", leftColumnsWidth+1))
-	device.WriteSymbol(HintSymbolTypePath)
-	sourcePath := ss.Source.GetPath()
-	if len(sourcePath) == 0 {
-		sourcePath = "[Memory]"
-	}
-	device.WriteText(fmt.Sprintf(" %s:%d:%d\n", sourcePath, ss.GetLine(), ss.GetColumn()))
-
-	previousBlockHasCode := ss.reportBlockBody(device, ss.Hints, ss.Source, leftColumnsWidth, false)
+	previousBlockHasCode := ss.visitBlockBody(renderDiag, ss.Hints, ss.Source, lineNumberWidth, false)
 	for _, block := range ss.Blocks {
 		// 若前面的诊断块有代码，则添加空行
 		if previousBlockHasCode {
-			device.WriteText(strings.Repeat(" ", leftColumnsWidth+2))
-			device.WriteSymbol(HintSymbolTypeVertical)
-			device.WriteLine()
+			renderDiag.AddEmptyLine()
 		}
 
 		blockLevel := block.Message.Level
-		blockLevelText := blockLevel.String()
 		for idx, text := range block.Message.Texts {
-			device.WriteText(strings.Repeat(" ", leftColumnsWidth+2))
 			if idx == 0 {
-				device.WriteSymbol(HintSymbolTypeBlock)
-				device.WriteText(" ")
-				device.WriteTextByLevel(blockLevelText, blockLevel)
-				device.WriteText(": ")
+				renderDiag.AddBlockHead(true, blockLevel, text)
 			} else {
-				device.WriteSymbol(HintSymbolTypeVertical)
-				device.WriteText(strings.Repeat(" ", len(blockLevelText)+3))
+				renderDiag.AddBlockHead(false, blockLevel, text)
 			}
-
-			device.WriteText(text)
-			device.WriteLine()
 		}
 
 		blockSource := block.Source
 		if blockSource == nil {
 			blockSource = ss.Source
 		}
-		previousBlockHasCode = ss.reportBlockBody(device, block.Hints, blockSource, leftColumnsWidth, block.Source != nil)
+		previousBlockHasCode = ss.visitBlockBody(renderDiag, block.Hints, blockSource, lineNumberWidth, block.Source != nil)
 	}
+
+	renderTarget.diagnostics = append(renderTarget.diagnostics, renderDiag)
 }
 
-func (ss *Diagnostic) reportBlockBody(device RenderDevice, hints []*Hint, source Source, leftColumnsWidth int, fullSource bool) bool {
+func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint, source Source, lineNumberWidth int, fullSource bool) bool {
 	rlInfo := newReportLinesInfo(hints, source, fullSource)
 
 	// 0. 写入代码块前面的空行
 	if len(rlInfo.keyLines) > 0 {
-		device.WriteText(strings.Repeat(" ", leftColumnsWidth+2))
-		device.WriteSymbol(HintSymbolTypeVertical)
-		device.WriteLine()
+		renderDiag.AddEmptyLine()
 	}
 
-	// 整个代码块需要的中间列宽度
+	// 整个代码块需要的连线列宽度
 	middleColumnsWidth := 0
 	// 记录当前还未解决的 Hint，也即未到结束行时的 Hint
 	unresolvedHintInfos := container.NewLinkedList[*hintInfo]()
@@ -257,27 +238,21 @@ func (ss *Diagnostic) reportBlockBody(device RenderDevice, hints []*Hint, source
 
 	unresolvedHintInfos.Clear()
 	for _, dl := range rlInfo.keyLines {
-		// 若当前行前有忽略行，则打印忽略行
+		// 当前行前有折叠行
 		if rlInfo.hasFoldLinesAbove[dl.Line] {
-			ss.writeLeftColumns(device, nil, leftColumnsWidth, true)
+			renderFoldLine := renderDiag.AddFoldLine()
 
-			ss.writeMiddleColumns(device, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
-
-			device.WriteLine()
+			ss.visitWireColumns(renderFoldLine, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
 		}
 
 		// 1. 写入代码行
-
-		// 左边的行号列
-		ss.writeLeftColumns(device, dl, leftColumnsWidth, false)
+		renderCodeLine := renderDiag.AddCodeLine(dl.Line, dl.LineStatus)
 
 		// 中间的连线列
-		ss.writeMiddleColumns(device, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
+		ss.visitWireColumns(renderCodeLine, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
 
-		// 右边的代码列，这里注意还有一个代码与连线列的间隔空白字符
-		device.WriteText(strings.Repeat(" ", dl.LeadingSpaceCount-rlInfo.commonLeadingSpaceCount+1))
-		device.WriteTextByLineStatus(dl.Text[rlInfo.commonLeadingSpaceCount:], dl.LineStatus)
-		device.WriteLine()
+		// 右边的代码列
+		renderCodeLine.AddCode(dl.Text[rlInfo.commonLeadingSpaceCount:])
 
 		// 判断是否是纯代码行，即没有 Hint 的行
 		if len(rlInfo.lineHintInfos[dl.Line]) == 0 {
@@ -285,17 +260,17 @@ func (ss *Diagnostic) reportBlockBody(device RenderDevice, hints []*Hint, source
 		}
 
 		// 2. 写入 Hint 的位置标注行
-		ss.writeLeftColumns(device, nil, leftColumnsWidth, false)
-		ss.writeMiddleColumns(device, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
-		device.WriteText(" ")
-		ss.writeRightColumns(device, dl, rlInfo)
-		device.WriteLine()
+		renderMarkLine := renderDiag.AddMarkLine()
+
+		ss.visitWireColumns(renderMarkLine, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
+
+		ss.visitCodeColumnsOfMarkLine(renderMarkLine, dl, rlInfo)
 
 		// 将范围列加入待解决的链表中
 		rlInfo.addRangeStartHintInfo(unresolvedHintInfos, dl.Line)
 
 		// 3. 写入剩余的行
-		ss.writeDrawLines(device, dl, rlInfo, unresolvedHintInfos, middleColumnsWidth)
+		ss.visitDrawLines(renderDiag, dl, rlInfo, unresolvedHintInfos, middleColumnsWidth)
 
 		// 移除在此行解决的 Hint
 		rlInfo.removeRangeEndHintInfo(unresolvedHintInfos, dl.Line)
@@ -303,20 +278,16 @@ func (ss *Diagnostic) reportBlockBody(device RenderDevice, hints []*Hint, source
 	return true
 }
 
-func (ss *Diagnostic) writeLeftColumns(device RenderDevice, dl *Line, width int, isFoldLine bool) {
-	// TODO
-}
-
-func (ss *Diagnostic) writeMiddleColumns(device RenderDevice, dl *Line, rlInfo *reportLinesInfo,
+func (ss *Diagnostic) visitWireColumns(renderFoldLine *RenderDiagnosticLine, dl *Line, rlInfo *reportLinesInfo,
 	unresolvedHintInfos *container.LinkedList[*hintInfo], curDrawLineOffset int, columnsWidth int) {
 	// TODO
 }
 
-func (ss *Diagnostic) writeRightColumns(device RenderDevice, dl *Line, info *reportLinesInfo) {
+func (ss *Diagnostic) visitCodeColumnsOfMarkLine(renderFoldLine *RenderDiagnosticLine, dl *Line, info *reportLinesInfo) {
 	// TODO
 }
 
-func (ss *Diagnostic) writeDrawLines(device RenderDevice, dl *Line, rlInfo *reportLinesInfo,
+func (ss *Diagnostic) visitDrawLines(renderDiag *RenderDiagnostic, dl *Line, rlInfo *reportLinesInfo,
 	unresolvedHintInfos *container.LinkedList[*hintInfo], width int) {
 	// TODO
 }

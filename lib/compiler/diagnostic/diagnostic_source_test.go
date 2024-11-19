@@ -51,7 +51,7 @@ func TestMemorySource_GetLine(t *testing.T) {
 	// Test a valid line
 	line := ss.GetLine(2)
 	require.NotNil(t, line)
-	assert.Equal(t, &diagnostic.Line{Line: 2, Offset: 7, UnicodeLength: 7, Text: "line 2"}, line)
+	assert.Equal(t, &diagnostic.Line{Line: 2, Offset: 7, UnicodeLength: 7, Text: "line 2", LineStatus: diagnostic.LineStatusCode}, line)
 
 	// Test an invalid line
 	line = ss.GetLine(99)
@@ -85,8 +85,8 @@ func TestMemorySource_GetFirstLineFrom(t *testing.T) {
 func TestMemorySource_GetAllLines(t *testing.T) {
 	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
 	expectedLines := []*diagnostic.Line{
-		{Line: 1, Offset: 0, LeadingSpaceCount: 0, Text: "line 1", UnicodeLength: 7, LineStatus: diagnostic.LineStatusNormal},
-		{Line: 2, Offset: 7, LeadingSpaceCount: 0, Text: "line 2", UnicodeLength: 7, LineStatus: diagnostic.LineStatusNormal},
+		{Line: 1, Offset: 0, LeadingSpaceCount: 0, Text: "line 1", UnicodeLength: 7, LineStatus: diagnostic.LineStatusCode},
+		{Line: 2, Offset: 7, LeadingSpaceCount: 0, Text: "line 2", UnicodeLength: 7, LineStatus: diagnostic.LineStatusCode},
 	}
 
 	for idx, line := range ss.GetAllLines() {
