@@ -29,37 +29,37 @@ const (
 	RenderColorBrightWhite
 )
 
-type HintRuneMarkType uint8
+type HintRuneMark uint8
 
 const (
-	HintRuneMarkTypePrimary HintRuneMarkType = iota
-	HintRuneMarkTypeSecondary
-	HintRuneMarkTypeCodeModify
-	HintRuneMarkTypeCodeAdd
-	HintRuneMarkTypeSpace
-	HintRuneMarkTypeBlock
-	HintRuneMarkTypeCross
-	HintRuneMarkTypeHorizontal
-	HintRuneMarkTypeVertical
-	HintRuneMarkTypeUpLeft
-	HintRuneMarkTypeUpRight
-	HintRuneMarkTypeUpDownRight
-	HintRuneMarkTypeUpLeftRight
-	HintRuneMarkTypeDownRight
+	HintRuneMarkPrimary HintRuneMark = iota
+	HintRuneMarkSecondary
+	HintRuneMarkCodeModify
+	HintRuneMarkCodeAdd
+	HintRuneMarkSpace
+	HintRuneMarkBlock
+	HintRuneMarkCross
+	HintRuneMarkHorizontal
+	HintRuneMarkVertical
+	HintRuneMarkUpLeft
+	HintRuneMarkUpRight
+	HintRuneMarkUpDownRight
+	HintRuneMarkUpLeftRight
+	HintRuneMarkDownRight
 )
 
-type HintTextMarkType uint8
+type HintTextMark uint8
 
 const (
-	HintTextMarkTypePath HintTextMarkType = iota
-	HintTextMarkTypeFold
+	HintTextMarkPath HintTextMark = iota
+	HintTextMarkFold
 )
 
 type RenderOption interface {
 	GetLevelColor(level Level) RenderColor
 	GetLineStatusColor(lineStatus LineStatus) RenderColor
-	GetMarkRune(mark HintRuneMarkType) rune
-	GetMarkText(mark HintTextMarkType) string
+	GetMarkRune(mark HintRuneMark) rune
+	GetMarkText(mark HintTextMark) string
 }
 
 var DefaultRenderOption = &defaultRenderOption{}
@@ -95,45 +95,45 @@ func (ss defaultRenderOption) GetLineStatusColor(status LineStatus) RenderColor 
 	}
 }
 
-func (ss defaultRenderOption) GetMarkRune(mark HintRuneMarkType) rune {
+func (ss defaultRenderOption) GetMarkRune(mark HintRuneMark) rune {
 	switch mark {
-	case HintRuneMarkTypePrimary:
+	case HintRuneMarkPrimary:
 		return '^'
-	case HintRuneMarkTypeSecondary:
+	case HintRuneMarkSecondary:
 		return '~'
-	case HintRuneMarkTypeCodeModify:
+	case HintRuneMarkCodeModify:
 		return '*'
-	case HintRuneMarkTypeCodeAdd:
+	case HintRuneMarkCodeAdd:
 		return '+'
-	case HintRuneMarkTypeSpace:
+	case HintRuneMarkSpace:
 		return ' '
-	case HintRuneMarkTypeBlock:
+	case HintRuneMarkBlock:
 		return '='
-	case HintRuneMarkTypeCross:
+	case HintRuneMarkCross:
 		return '+'
-	case HintRuneMarkTypeHorizontal:
+	case HintRuneMarkHorizontal:
 		return '-'
-	case HintRuneMarkTypeVertical:
+	case HintRuneMarkVertical:
 		return '|'
-	case HintRuneMarkTypeUpLeft:
+	case HintRuneMarkUpLeft:
 		return '|'
-	case HintRuneMarkTypeUpRight:
+	case HintRuneMarkUpRight:
 		return '|'
-	case HintRuneMarkTypeUpDownRight:
+	case HintRuneMarkUpDownRight:
 		return '|'
-	case HintRuneMarkTypeUpLeftRight:
+	case HintRuneMarkUpLeftRight:
 		return '|'
-	case HintRuneMarkTypeDownRight:
+	case HintRuneMarkDownRight:
 		return '|'
 	}
 	panic("unreachable")
 }
 
-func (ss defaultRenderOption) GetMarkText(mark HintTextMarkType) string {
+func (ss defaultRenderOption) GetMarkText(mark HintTextMark) string {
 	switch mark {
-	case HintTextMarkTypePath:
+	case HintTextMarkPath:
 		return "==>"
-	case HintTextMarkTypeFold:
+	case HintTextMarkFold:
 		return "..."
 	}
 	panic("unreachable")
@@ -205,7 +205,7 @@ func (ss *RenderDiagnostic) AddCodeLine(line int, status LineStatus) *RenderDiag
 	return dl
 }
 
-func (ss *RenderDiagnostic) AddMarkLine() *RenderDiagnosticLine {
+func (ss *RenderDiagnostic) AddGraphLine() *RenderDiagnosticLine {
 	dl := &RenderDiagnosticLine{
 		status: LineStatusGraph,
 	}
@@ -216,17 +216,42 @@ func (ss *RenderDiagnostic) AddMarkLine() *RenderDiagnosticLine {
 type RenderDiagnosticLine struct {
 	line                 int
 	status               LineStatus
-	hasHorizontalLine    bool
-	wireColumnMarks      []HintRuneMarkType
-	codeColumnMarks      []HintRuneMarkType
+	wireColumnMarks      []HintRuneMark
+	codeColumnMarks      []HintRuneMark
 	codeColumnMarkLevels []Level
-	codeOrText           string
+	isHorizontalLine     bool
 	isFirstLine          bool
 	textLevel            Level
+	codeOrText           string
 }
 
-func (ss *RenderDiagnosticLine) AddCode(code string) {
+func (ss *RenderDiagnosticLine) SetIsHorizontalLine(isHorizontalLine bool) {
+	ss.isHorizontalLine = isHorizontalLine
+}
+
+func (ss *RenderDiagnosticLine) SetIsFirstLine(isFirstLine bool) {
+	ss.isFirstLine = isFirstLine
+}
+
+func (ss *RenderDiagnosticLine) SetTextLevel(level Level) {
+	ss.textLevel = level
+}
+
+func (ss *RenderDiagnosticLine) SetCodeOrText(code string) {
 	ss.codeOrText = code
+}
+
+func (ss *RenderDiagnosticLine) AddWireMark(mark HintRuneMark, n int) {
+	for i := 0; i < n; i++ {
+		ss.wireColumnMarks = append(ss.wireColumnMarks, mark)
+	}
+}
+
+func (ss *RenderDiagnosticLine) AddCodeMark(mark HintRuneMark, level Level, n int) {
+	for i := 0; i < n; i++ {
+		ss.codeColumnMarks = append(ss.codeColumnMarks, mark)
+		ss.codeColumnMarkLevels = append(ss.codeColumnMarkLevels, level)
+	}
 }
 
 type RenderDevice interface {
@@ -266,7 +291,7 @@ func (ss *DefaultRenderDevice) writeDiagnostic(lineNumberWidth int, diag *Render
 
 	// 源码位置行
 	ss.writeText(strings.Repeat(" ", lineNumberWidth+1))
-	ss.writeText(ss.opt.GetMarkText(HintTextMarkTypePath))
+	ss.writeText(ss.opt.GetMarkText(HintTextMarkPath))
 	sourcePath := diag.path
 	if len(sourcePath) == 0 {
 		sourcePath = "[Memory]"
@@ -284,37 +309,37 @@ func (ss *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *Re
 	switch line.status {
 	case LineStatusGraph:
 		ss.writeText(strings.Repeat(" ", lineNumberWidth+2))
-		ss.writeRuneMark(HintRuneMarkTypeVertical)
+		ss.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusBlockHead:
 		ss.writeText(strings.Repeat(" ", lineNumberWidth+2))
 		if line.isFirstLine {
-			ss.writeRuneMark(HintRuneMarkTypeBlock)
+			ss.writeRuneMark(HintRuneMarkBlock)
 			ss.writeText(" ")
 			ss.writeTextByLevel(line.textLevel.String(), line.textLevel)
 			ss.writeText(fmt.Sprintf(": %s\n", line.codeOrText))
 		} else {
-			ss.writeRuneMark(HintRuneMarkTypeVertical)
+			ss.writeRuneMark(HintRuneMarkVertical)
 			ss.writeText(strings.Repeat(" ", len(line.textLevel.String())+3))
 			ss.writeText(line.codeOrText)
 			ss.writeText("\n")
 		}
 		return
 	case LineStatusFold:
-		foldMarkText := ss.opt.GetMarkText(HintTextMarkTypeFold)
+		foldMarkText := ss.opt.GetMarkText(HintTextMarkFold)
 		if len(foldMarkText) > lineNumberWidth {
 			foldMarkText = foldMarkText[:lineNumberWidth]
 		}
 		ss.writeText(fmt.Sprintf(" %-*s ", lineNumberWidth, foldMarkText))
-		ss.writeRuneMark(HintRuneMarkTypeVertical)
+		ss.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusCode:
 		ss.writeText(fmt.Sprintf(" %-*d ", lineNumberWidth, line.line))
-		ss.writeRuneMark(HintRuneMarkTypeVertical)
+		ss.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusCodeModify:
 		ss.writeTextByLineStatus(fmt.Sprintf(" %-*d ", lineNumberWidth, line.line), LineStatusCodeModify)
-		ss.writeRuneMarkByLineStatus(HintRuneMarkTypeCodeModify, LineStatusCodeModify)
+		ss.writeRuneMarkByLineStatus(HintRuneMarkCodeModify, LineStatusCodeModify)
 	case LineStatusCodeAdd:
 		ss.writeTextByLineStatus(fmt.Sprintf(" %-*d ", lineNumberWidth, line.line), LineStatusCodeAdd)
-		ss.writeRuneMarkByLineStatus(HintRuneMarkTypeCodeAdd, LineStatusCodeAdd)
+		ss.writeRuneMarkByLineStatus(HintRuneMarkCodeAdd, LineStatusCodeAdd)
 	}
 
 	// 连线列
@@ -323,10 +348,10 @@ func (ss *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *Re
 	}
 
 	// 分割列
-	if line.hasHorizontalLine {
-		ss.writeRuneMark(HintRuneMarkTypeHorizontal)
+	if line.isHorizontalLine {
+		ss.writeRuneMark(HintRuneMarkHorizontal)
 	} else {
-		ss.writeRuneMark(HintRuneMarkTypeSpace)
+		ss.writeRuneMark(HintRuneMarkSpace)
 	}
 
 	// 代码列
@@ -366,15 +391,15 @@ func (ss *DefaultRenderDevice) writeTextByLineStatus(text string, status LineSta
 	ss.writeColorText(text, color)
 }
 
-func (ss *DefaultRenderDevice) writeRuneMarkByLevel(mark HintRuneMarkType, level Level) {
+func (ss *DefaultRenderDevice) writeRuneMarkByLevel(mark HintRuneMark, level Level) {
 	ss.writeTextByLevel(string(ss.opt.GetMarkRune(mark)), level)
 }
 
-func (ss *DefaultRenderDevice) writeRuneMarkByLineStatus(mark HintRuneMarkType, status LineStatus) {
+func (ss *DefaultRenderDevice) writeRuneMarkByLineStatus(mark HintRuneMark, status LineStatus) {
 	ss.writeTextByLineStatus(string(ss.opt.GetMarkRune(mark)), status)
 }
 
-func (ss *DefaultRenderDevice) writeRuneMark(mark HintRuneMarkType) {
+func (ss *DefaultRenderDevice) writeRuneMark(mark HintRuneMark) {
 	ss.writeText(string(ss.opt.GetMarkRune(mark)))
 }
 

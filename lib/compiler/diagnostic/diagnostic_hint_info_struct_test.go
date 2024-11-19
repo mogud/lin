@@ -17,8 +17,8 @@ func TestHintInfo_isRangeHint(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := tc.hint.isRangeHint()
-			assert.Equal(t, tc.expected, result, "isRangeHint should return the correct value")
+			result := tc.hint.isWireHint()
+			assert.Equal(t, tc.expected, result, "isWireHint should return the correct value")
 		})
 	}
 }
@@ -38,8 +38,8 @@ func TestHintInfo_isResolveLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := tt.hint.isResolveLine(tt.line)
-			assert.Equal(t, tt.expected, result, "isResolveLine(%d) should be %v", tt.line, tt.expected)
+			result := tt.hint.canResolve(tt.line)
+			assert.Equal(t, tt.expected, result, "canResolve(%d) should be %v", tt.line, tt.expected)
 		})
 	}
 }
@@ -80,8 +80,8 @@ func TestHintInfo_isRangeStartLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := tt.hintInfo.isRangeStartLine(tt.line)
-			assert.Equal(t, tt.expected, result, "isRangeStartLine(%d) should be %v", tt.line, tt.expected)
+			result := tt.hintInfo.isWireStart(tt.line)
+			assert.Equal(t, tt.expected, result, "isWireStart(%d) should be %v", tt.line, tt.expected)
 		})
 	}
 }
@@ -101,8 +101,8 @@ func TestHintInfo_isRangeEndLine(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := tc.hint.isRangeEndLine(tc.line)
-			assert.Equal(t, tc.expected, result, "Expected isRangeEndLine(%d) to be %v", tc.line, tc.expected)
+			result := tc.hint.isWireEnd(tc.line)
+			assert.Equal(t, tc.expected, result, "Expected isWireEnd(%d) to be %v", tc.line, tc.expected)
 		})
 	}
 }
@@ -189,366 +189,366 @@ func TestHintInfo_getLineCrossPosition(t *testing.T) {
 			hintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 1,
-				textDrawLineOffset:  1,
+				endDrawLineOffset:   1,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           2,
 				endLine:             5,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 1,
-				textDrawLineOffset:  1,
+				endDrawLineOffset:   1,
 			},
 			line:                   3,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
-		// else if !ss.isResolveLine(line) && other.isResolveLine(line)
+		// else if !ss.canResolve(line) && other.canResolve(line)
 		{
-			name: "Self not a resolve line; Other resolve line; Self.drawColumnOffset < Other.drawColumnOffset",
+			name: "Self not a resolve line; Other resolve line; Self.wireColumnOffset < Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 1,
-				textDrawLineOffset:  1,
+				endDrawLineOffset:   1,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           3,
 				endLine:             5,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 1,
-				textDrawLineOffset:  1,
+				endDrawLineOffset:   1,
 			},
 			line:                   3,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
 		{
-			name: "Self not a resolve line; Other resolve line, start line; Self.drawColumnOffset > Other.drawColumnOffset",
+			name: "Self not a resolve line; Other resolve line, start line; Self.wireColumnOffset > Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           2,
 				endLine:             5,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 7,
 		},
 		{
-			name: "Self not a resolve line; Other resolve line, not start line; Self.drawColumnOffset > Other.drawColumnOffset",
+			name: "Self not a resolve line; Other resolve line, not start line; Self.wireColumnOffset > Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           2,
 				endLine:             3,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   3,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 8,
 		},
-		// else if ss.isResolveLine(line) && !other.isResolveLine(line)
+		// else if ss.canResolve(line) && !other.canResolve(line)
 		{
-			name: "Self resolve line; Other not a resolve line; Self.drawColumnOffset > Other.drawColumnOffset",
+			name: "Self resolve line; Other not a resolve line; Self.wireColumnOffset > Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 1,
-				textDrawLineOffset:  1,
+				endDrawLineOffset:   1,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             5,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 1,
-				textDrawLineOffset:  1,
+				endDrawLineOffset:   1,
 			},
 			line:                   3,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
 		{
-			name: "Self resolve line, start line; Other not a resolve line; Self.drawColumnOffset < Other.drawColumnOffset",
+			name: "Self resolve line, start line; Other not a resolve line; Self.wireColumnOffset < Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             5,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 5,
 		},
 		{
-			name: "Self resolve line, not start line; Other not a resolve line; Self.drawColumnOffset < Other.drawColumnOffset",
+			name: "Self resolve line, not start line; Other not a resolve line; Self.wireColumnOffset < Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             5,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   4,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 6,
 		},
-		// if ss.isResolveLine(line) && other.isResolveLine(line)
+		// if ss.canResolve(line) && other.canResolve(line)
 		//     else
 		{
 			name: "Self resolve line, start line; Other resolve line, start line",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           2,
 				endLine:             5,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
-		// if ss.isResolveLine(line) && other.isResolveLine(line)
-		// 	   if ss.isRangeEndLine(line) && other.isRangeEndLine(line)
+		// if ss.canResolve(line) && other.canResolve(line)
+		// 	   if ss.isWireEnd(line) && other.isWireEnd(line)
 		{
-			name: "Self resolve line, end line; Other resolve line, end line; Self.drawColumnOffset < Other.drawColumnOffset && Self.textDrawLineOffset < Other.textDrawLineOffset",
+			name: "Self resolve line, end line; Other resolve line, end line; Self.wireColumnOffset < Other.wireColumnOffset && Self.endDrawLineOffset < Other.endDrawLineOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   4,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 6,
 		},
 		{
-			name: "Self resolve line, end line; Other resolve line, end line; Self.drawColumnOffset > Other.drawColumnOffset && Self.textDrawLineOffset > Other.textDrawLineOffset",
+			name: "Self resolve line, end line; Other resolve line, end line; Self.wireColumnOffset > Other.wireColumnOffset && Self.endDrawLineOffset > Other.endDrawLineOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			line:                   4,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 6,
 		},
 		{
-			name: "Self resolve line, end line; Other resolve line, end line; Self.drawColumnOffset < Other.drawColumnOffset && Self.textDrawLineOffset > Other.textDrawLineOffset",
+			name: "Self resolve line, end line; Other resolve line, end line; Self.wireColumnOffset < Other.wireColumnOffset && Self.endDrawLineOffset > Other.endDrawLineOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			line:                   4,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
 		{
-			name: "Self resolve line, end line; Other resolve line, end line; Self.drawColumnOffset > Other.drawColumnOffset && Self.textDrawLineOffset < Other.textDrawLineOffset",
+			name: "Self resolve line, end line; Other resolve line, end line; Self.wireColumnOffset > Other.wireColumnOffset && Self.endDrawLineOffset < Other.endDrawLineOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   4,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
-		// if ss.isResolveLine(line) && other.isResolveLine(line)
-		//     else if ss.isRangeStartLine(line) && other.isRangeEndLine(line)
+		// if ss.canResolve(line) && other.canResolve(line)
+		//     else if ss.isWireStart(line) && other.isWireEnd(line)
 		{
-			name: "Self resolve line, start line; Other resolve line, end line; Self.startDrawLineOffset > Other.textDrawLineOffset",
+			name: "Self resolve line, start line; Other resolve line, end line; Self.startDrawLineOffset > Other.endDrawLineOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 8,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             2,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  5,
+				endDrawLineOffset:   5,
 			},
 			line:                   2,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
 		{
-			name: "Self resolve line, start line; Other resolve line, end line; Self.startDrawLineOffset < Other.textDrawLineOffset && Self.drawColumnOffset > Other.drawColumnOffset",
+			name: "Self resolve line, start line; Other resolve line, end line; Self.startDrawLineOffset < Other.endDrawLineOffset && Self.wireColumnOffset > Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             2,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 8,
 		},
 		{
-			name: "Self resolve line, start line; Other resolve line, end line; Self.startDrawLineOffset < Other.textDrawLineOffset && Self.drawColumnOffset < Other.drawColumnOffset",
+			name: "Self resolve line, start line; Other resolve line, end line; Self.startDrawLineOffset < Other.endDrawLineOffset && Self.wireColumnOffset < Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           1,
 				endLine:             2,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 5,
 		},
-		// if ss.isResolveLine(line) && other.isResolveLine(line)
-		//     else if ss.isRangeEndLine(line) && other.isRangeStartLine(line)
+		// if ss.canResolve(line) && other.canResolve(line)
+		//     else if ss.isWireEnd(line) && other.isWireStart(line)
 		{
-			name: "Self resolve line, end line; Other resolve line, start line; Self.textDrawLineOffset < Other.startDrawLineOffset",
+			name: "Self resolve line, end line; Other resolve line, start line; Self.endDrawLineOffset < Other.startDrawLineOffset",
 			hintInfo: hintInfo{
 				startLine:           1,
 				endLine:             2,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  6,
+				endDrawLineOffset:   6,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 7,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   -1,
 			expectedDrawLineOffset: -1,
 		},
 		{
-			name: "Self resolve line, end line; Other resolve line, start line; Self.textDrawLineOffset > Other.startDrawLineOffset && Self.drawColumnOffset > Other.drawColumnOffset",
+			name: "Self resolve line, end line; Other resolve line, start line; Self.endDrawLineOffset > Other.startDrawLineOffset && Self.wireColumnOffset > Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           1,
 				endLine:             2,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  7,
+				endDrawLineOffset:   7,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 6,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   2,
 			expectedDrawLineOffset: 6,
 		},
 		{
-			name: "Self resolve line, end line; Other resolve line, start line; Self.textDrawLineOffset > Other.startDrawLineOffset && Self.drawColumnOffset < Other.drawColumnOffset",
+			name: "Self resolve line, end line; Other resolve line, start line; Self.endDrawLineOffset > Other.startDrawLineOffset && Self.wireColumnOffset < Other.wireColumnOffset",
 			hintInfo: hintInfo{
 				startLine:           1,
 				endLine:             2,
-				drawColumnOffset:    1,
+				wireColumnOffset:    1,
 				startDrawLineOffset: 5,
-				textDrawLineOffset:  7,
+				endDrawLineOffset:   7,
 			},
 			otherHintInfo: hintInfo{
 				startLine:           2,
 				endLine:             4,
-				drawColumnOffset:    2,
+				wireColumnOffset:    2,
 				startDrawLineOffset: 6,
-				textDrawLineOffset:  8,
+				endDrawLineOffset:   8,
 			},
 			line:                   2,
 			expectedColumnOffset:   2,

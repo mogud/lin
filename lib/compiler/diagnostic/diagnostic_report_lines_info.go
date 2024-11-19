@@ -33,19 +33,20 @@ func (ss *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSourc
 	keyLinesRecord := map[int]*Line{}
 	hasFoldLines := map[int]bool{}
 	lineHintInfos := map[int][]*hintInfo{}
-	for _, hint := range hints {
+	for idx, hint := range hints {
 		startOffset := hint.Location.Offset
 		endOffset := hint.Location.Offset + hint.Location.Length
 		startLine := source.GetLocationByOffset(startOffset, 1).Line
 		endLine := source.GetLocationByOffset(endOffset-1, 1).Line
 		hInfo := &hintInfo{
+			primary:             idx == 0,
 			startLine:           startLine,
 			startOffset:         startOffset,
 			endLine:             endLine,
 			endOffset:           endOffset,
-			drawColumnOffset:    -1,
+			wireColumnOffset:    -1,
 			startDrawLineOffset: -1,
-			textDrawLineOffset:  -1,
+			endDrawLineOffset:   -1,
 			textLineCount:       -1,
 			hint:                hint,
 		}
@@ -149,25 +150,25 @@ func (ss *reportLinesInfo) initDrawInfo() {
 		// 顺序遍历，先计算范围 Hint 结束且没有文本的绘制行偏移
 		for _, hInfo := range hintInfos {
 			// 后面的代码在计算 Hint 开始时会计算文本行数，后续的行在此遍历到相同的 Hint 时就会有文本行数
-			if hInfo.textLineCount != 0 || !hInfo.isRangeEndLine(line) {
+			if hInfo.textLineCount != 0 || !hInfo.isWireEnd(line) {
 				continue
 			}
 
 			drawLineHintInfos[fixedDrawLineCount] = hInfo
-			hInfo.textDrawLineOffset = fixedDrawLineCount
+			hInfo.endDrawLineOffset = fixedDrawLineCount
 			fixedDrawLineCount++
 		}
 
 		// 顺序遍历，计算范围 Hint 开始的绘制行偏移；同时计算所有 Hint 的文本行数量
 		for _, hInfo := range hintInfos {
-			if hInfo.isRangeStartLine(line) {
+			if hInfo.isWireStart(line) {
 				drawLineHintInfos[fixedDrawLineCount] = hInfo
 				hInfo.startDrawLineOffset = fixedDrawLineCount
 				fixedDrawLineCount++
 			}
 
 			// Hint 开始时文本已经计算过了，所以 Hint 结束不再计算
-			if hInfo.isRangeEndLine(line) {
+			if hInfo.isWireEnd(line) {
 				continue
 			}
 
@@ -185,23 +186,23 @@ func (ss *reportLinesInfo) initDrawInfo() {
 			// 1. 若为范围 Hint 结束，必定需要占据行，所以一定在固定横线的下方
 			// 2. 若为其他类型 Hint，后续其他 Hint 的文本也需要在固定横线的下方
 			// 3. 遍历没有遇到范围 Hint 时，文本可以占据固定横线所在的行，遇到了则从固定横线的下方开始计数
-			if hInfo.isRangeHint() {
+			if hInfo.isWireHint() {
 				if rightOccupiedLineCount < fixedDrawLineCount {
 					rightOccupiedLineCount = fixedDrawLineCount
 				}
 			}
 
 			// 没有文本的无需计算起始行，范围 Hint 开始行是固定行也不用算
-			if hInfo.isRangeStartLine(line) || hInfo.textLineCount == 0 {
+			if hInfo.isWireStart(line) || hInfo.textLineCount == 0 {
 				continue
 			}
 
-			hInfo.textDrawLineOffset = rightOccupiedLineCount
+			hInfo.endDrawLineOffset = rightOccupiedLineCount
 			rightOccupiedLineCount += hInfo.textLineCount
 
 			// 这里只剩下有文本的范围 Hint 结束了
-			if hInfo.isRangeHint() {
-				drawLineHintInfos[hInfo.textDrawLineOffset] = hInfo
+			if hInfo.isWireHint() {
+				drawLineHintInfos[hInfo.endDrawLineOffset] = hInfo
 			}
 		}
 		drawLineCount[line] = rightOccupiedLineCount
@@ -216,17 +217,17 @@ func (ss *reportLinesInfo) initDrawInfo() {
 func (ss *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hintInfo], line int) int {
 	middleColumnsWidth := 0
 	for _, hInfo := range ss.lineHintInfos[line] {
-		if !hInfo.isRangeStartLine(line) {
+		if !hInfo.isWireStart(line) {
 			continue
 		}
 
 		if target.GetLength() == 0 {
-			hInfo.drawColumnOffset = 0
+			hInfo.wireColumnOffset = 0
 		} else {
 			availOffset := 0
 			for node := target.GetFirst(); node != nil; node = node.GetNext() {
-				if node.Get().drawColumnOffset != availOffset {
-					hInfo.drawColumnOffset = availOffset
+				if node.Get().wireColumnOffset != availOffset {
+					hInfo.wireColumnOffset = availOffset
 					target.AddBefore(node, hInfo)
 					availOffset = -1
 					break
@@ -240,17 +241,17 @@ func (ss *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*h
 				continue
 			}
 
-			hInfo.drawColumnOffset = target.GetLast().Get().drawColumnOffset + 1
+			hInfo.wireColumnOffset = target.GetLast().Get().wireColumnOffset + 1
 		}
 		target.AddLast(hInfo)
-		middleColumnsWidth = max(middleColumnsWidth, hInfo.drawColumnOffset)
+		middleColumnsWidth = max(middleColumnsWidth, hInfo.wireColumnOffset)
 	}
 	return middleColumnsWidth
 }
 
 func (ss *reportLinesInfo) removeRangeEndHintInfo(target *container.LinkedList[*hintInfo], line int) {
 	for node := target.GetFirst(); node != nil; node = node.GetNext() {
-		if node.Get().isRangeEndLine(line) {
+		if node.Get().isWireEnd(line) {
 			target.Remove(node)
 		}
 	}

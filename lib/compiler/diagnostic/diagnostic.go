@@ -226,13 +226,13 @@ func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint
 		renderDiag.AddEmptyLine()
 	}
 
-	// 整个代码块需要的连线列宽度
-	middleColumnsWidth := 0
+	// 整0个代码块需要的连线列宽度
+	wireColumnsWidth := 0
 	// 记录当前还未解决的 Hint，也即未到结束行时的 Hint
 	unresolvedHintInfos := container.NewLinkedList[*hintInfo]()
-	// 计算整个代码块需要的中间列宽度，不含分割空格
+	// 计算整个代码块需要的连线列宽度，不含分割空格
 	for _, dl := range rlInfo.keyLines {
-		middleColumnsWidth = max(middleColumnsWidth, rlInfo.addRangeStartHintInfo(unresolvedHintInfos, dl.Line))
+		wireColumnsWidth = max(wireColumnsWidth, rlInfo.addRangeStartHintInfo(unresolvedHintInfos, dl.Line))
 		rlInfo.removeRangeEndHintInfo(unresolvedHintInfos, dl.Line)
 	}
 
@@ -242,17 +242,17 @@ func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint
 		if rlInfo.hasFoldLinesAbove[dl.Line] {
 			renderFoldLine := renderDiag.AddFoldLine()
 
-			ss.visitWireColumns(renderFoldLine, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
+			ss.visitWireColumns(renderFoldLine, dl, rlInfo, unresolvedHintInfos, -1, wireColumnsWidth)
 		}
 
 		// 1. 写入代码行
 		renderCodeLine := renderDiag.AddCodeLine(dl.Line, dl.LineStatus)
 
 		// 中间的连线列
-		ss.visitWireColumns(renderCodeLine, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
+		ss.visitWireColumns(renderCodeLine, dl, rlInfo, unresolvedHintInfos, -1, wireColumnsWidth)
 
 		// 右边的代码列
-		renderCodeLine.AddCode(dl.Text[rlInfo.commonLeadingSpaceCount:])
+		renderCodeLine.SetCodeOrText(dl.Text[rlInfo.commonLeadingSpaceCount:])
 
 		// 判断是否是纯代码行，即没有 Hint 的行
 		if len(rlInfo.lineHintInfos[dl.Line]) == 0 {
@@ -260,9 +260,9 @@ func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint
 		}
 
 		// 2. 写入 Hint 的位置标注行
-		renderMarkLine := renderDiag.AddMarkLine()
+		renderMarkLine := renderDiag.AddGraphLine()
 
-		ss.visitWireColumns(renderMarkLine, dl, rlInfo, unresolvedHintInfos, -1, middleColumnsWidth)
+		ss.visitWireColumns(renderMarkLine, dl, rlInfo, unresolvedHintInfos, -1, wireColumnsWidth)
 
 		ss.visitCodeColumnsOfMarkLine(renderMarkLine, dl, rlInfo)
 
@@ -270,7 +270,7 @@ func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint
 		rlInfo.addRangeStartHintInfo(unresolvedHintInfos, dl.Line)
 
 		// 3. 写入剩余的行
-		ss.visitDrawLines(renderDiag, dl, rlInfo, unresolvedHintInfos, middleColumnsWidth)
+		ss.visitDrawLines(renderDiag, dl, rlInfo, unresolvedHintInfos, wireColumnsWidth)
 
 		// 移除在此行解决的 Hint
 		rlInfo.removeRangeEndHintInfo(unresolvedHintInfos, dl.Line)
@@ -278,16 +278,293 @@ func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint
 	return true
 }
 
-func (ss *Diagnostic) visitWireColumns(renderFoldLine *RenderDiagnosticLine, dl *Line, rlInfo *reportLinesInfo,
-	unresolvedHintInfos *container.LinkedList[*hintInfo], curDrawLineOffset int, columnsWidth int) {
-	// TODO
+func (ss *Diagnostic) visitDrawLines(
+	renderDiag *RenderDiagnostic,
+	dl *Line,
+	rlInfo *reportLinesInfo,
+	unresolvedHintInfos *container.LinkedList[*hintInfo],
+	wireColumnsWidth int) {
+
+	curDrawLineOffset := 0
+	drawLineCount := rlInfo.drawLineCount[dl.Line]
+	for i := 0; i < drawLineCount; i++ {
+		renderGraphLine := renderDiag.AddGraphLine()
+
+		ss.visitWireColumns(renderGraphLine, dl, rlInfo, unresolvedHintInfos, curDrawLineOffset, wireColumnsWidth)
+
+		ss.visitCodeColumnsOfGraphLine(renderGraphLine, dl, rlInfo, unresolvedHintInfos, curDrawLineOffset)
+
+		curDrawLineOffset += 1
+	}
 }
 
-func (ss *Diagnostic) visitCodeColumnsOfMarkLine(renderFoldLine *RenderDiagnosticLine, dl *Line, info *reportLinesInfo) {
-	// TODO
+func (ss *Diagnostic) visitWireColumns(
+	renderLine *RenderDiagnosticLine,
+	dl *Line,
+	rlInfo *reportLinesInfo,
+	unresolvedHintInfos *container.LinkedList[*hintInfo],
+	curDrawLineOffset int,
+	wireColumnsWidth int,
+) {
+	if wireColumnsWidth == 0 {
+		return
+	}
+
+	wireColumnIndexer := 0
+	// 当前绘制行的连线指示器列，若存在，则代表当前行一定有横线
+	curDrawLineHintInfo := rlInfo.drawHintInfos[dl.Line][curDrawLineOffset]
+	renderLine.SetIsHorizontalLine(curDrawLineHintInfo != nil)
+	for node := unresolvedHintInfos.GetFirst(); node != nil; node = node.GetNext() {
+		tarHintInfo := node.Get()
+		var mark HintRuneMark
+		// 目标列在右边，将 indexer 移动到目标列
+		if tarHintInfo.wireColumnOffset > wireColumnIndexer {
+			mark = HintRuneMarkSpace
+			if curDrawLineHintInfo != nil && tarHintInfo.wireColumnOffset > curDrawLineHintInfo.wireColumnOffset {
+				mark = HintRuneMarkHorizontal
+			}
+			renderLine.AddWireMark(mark, tarHintInfo.wireColumnOffset-wireColumnIndexer)
+			wireColumnIndexer = tarHintInfo.wireColumnOffset
+		}
+
+		if curDrawLineHintInfo != nil {
+			mark = HintRuneMarkVertical
+			if tarHintInfo.wireColumnOffset == curDrawLineHintInfo.wireColumnOffset {
+				// 是当前 Hint
+				if tarHintInfo.isWireStart(dl.Line) {
+					mark = HintRuneMarkDownRight
+				} else {
+					mark = HintRuneMarkUpRight
+				}
+			} else {
+				crossColumnOffset, crossLineOffset := curDrawLineHintInfo.getLineCrossPosition(tarHintInfo, dl.Line)
+				if crossColumnOffset >= 0 {
+					// 在当前代码行存在交叉
+					if wireColumnIndexer == crossColumnOffset {
+						mark = HintRuneMarkCross
+					} else if curDrawLineHintInfo.isWireEnd(dl.Line) && curDrawLineOffset > crossLineOffset {
+						// 当前绘制行所在的 Hint 是结束 Hint，当前绘制行又大于交叉行，也即交叉点一定在当前绘制点的右上方
+						// |   |
+						// |---+----
+						// *   |----   当前绘制行
+						// 当前绘制点
+						mark = HintRuneMarkSpace
+					}
+				} else if tarHintInfo.wireColumnOffset > curDrawLineHintInfo.wireColumnOffset {
+					// 在当前代码行没有交叉，且目标列（当前绘制点的列）大于当前绘制行的 Hint 的所在列
+					mark = HintRuneMarkHorizontal
+				}
+			}
+		} else {
+			mark = HintRuneMarkSpace
+			if curDrawLineOffset < 0 ||
+				!tarHintInfo.canResolve(dl.Line) ||
+				(tarHintInfo.isWireEnd(dl.Line) && tarHintInfo.endDrawLineOffset > curDrawLineOffset) ||
+				tarHintInfo.isWireStart(dl.Line) {
+
+				mark = HintRuneMarkVertical
+			}
+		}
+		renderLine.AddWireMark(mark, 1)
+		wireColumnIndexer = tarHintInfo.wireColumnOffset + 1
+	}
 }
 
-func (ss *Diagnostic) visitDrawLines(renderDiag *RenderDiagnostic, dl *Line, rlInfo *reportLinesInfo,
-	unresolvedHintInfos *container.LinkedList[*hintInfo], width int) {
-	// TODO
+func (ss *Diagnostic) visitCodeColumnsOfMarkLine(renderLine *RenderDiagnosticLine, dl *Line, rlInfo *reportLinesInfo) {
+	hintSourceOffset := dl.Offset + rlInfo.commonLeadingSpaceCount
+	for _, hInfo := range rlInfo.lineHintInfos[dl.Line] {
+		var mark HintRuneMark
+		if hInfo.primary {
+			mark = HintRuneMarkPrimary
+		} else {
+			mark = HintRuneMarkSecondary
+		}
+
+		if hInfo.isWireStart(dl.Line) {
+			renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, hInfo.startOffset-hintSourceOffset)
+			renderLine.AddCodeMark(mark, hInfo.hint.Level, 1)
+			hintSourceOffset = hInfo.startOffset + 1
+		} else if hInfo.isWireEnd(dl.Line) {
+			renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, hInfo.endOffset-1-hintSourceOffset)
+			renderLine.AddCodeMark(mark, hInfo.hint.Level, 1)
+			hintSourceOffset = hInfo.endOffset
+		} else {
+			renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, hInfo.startOffset-hintSourceOffset)
+			renderLine.AddCodeMark(mark, hInfo.hint.Level, hInfo.endOffset-hInfo.startOffset)
+			hintSourceOffset = hInfo.endOffset
+		}
+	}
+}
+
+func (ss *Diagnostic) visitCodeColumnsOfGraphLine(
+	renderLine *RenderDiagnosticLine,
+	dl *Line,
+	rlInfo *reportLinesInfo,
+	unresolvedHintInfos *container.LinkedList[*hintInfo],
+	curDrawLineOffset int) {
+
+	// 当前绘制行的连线 Hint 列，若存在，则代表当前行一定有横线
+	curDrawLineHintInfo := rlInfo.drawHintInfos[dl.Line][curDrawLineOffset]
+	// 是否已经遍历到当前绘制行所在列
+	isPassCurDrawLineHint := false
+	// 代码列的写入索引
+	codeColumnIndexer := 0
+	for node := unresolvedHintInfos.GetFirst(); node != nil; node = node.GetNext() {
+		tarHintInfo := node.Get()
+		drawLineOffset := tarHintInfo.getResolveLineOffset(dl.Line) - dl.Offset - rlInfo.commonLeadingSpaceCount
+		// 目标列在右边，将 indexer 移动到目标列
+		if drawLineOffset-codeColumnIndexer > 0 {
+			var mark HintRuneMark
+			if curDrawLineHintInfo != nil {
+				mark = HintRuneMarkHorizontal
+			} else {
+				mark = HintRuneMarkSpace
+			}
+
+			renderLine.AddCodeMark(mark, LevelNone, drawLineOffset-codeColumnIndexer)
+			codeColumnIndexer = drawLineOffset
+		}
+
+		if tarHintInfo == curDrawLineHintInfo {
+			isPassCurDrawLineHint = true
+		}
+
+		if curDrawLineHintInfo == nil {
+			if tarHintInfo.textLineCount == 0 || tarHintInfo.isWireStart(dl.Line) {
+				// 当前是空行，因为空行一定在开始占据的行或无文本的结束占据的行下面，所以一定为空
+				renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, 1)
+			} else {
+				if curDrawLineOffset < tarHintInfo.endDrawLineOffset {
+					renderLine.AddCodeMark(HintRuneMarkVertical, LevelNone, 1)
+				} else {
+					// 注意，空行一定会撞到文本所在列，且右边的文本所在列的行偏移始终小于左边，一定不存在当前为空行且偏移超过文本列的情况
+					// 且必定 curDrawLineOffset < tarHintInfo.endDrawLineOffset + tarHintInfo.textLineCount
+					ss.visitWireColumnsText(renderLine, curDrawLineOffset, tarHintInfo)
+					break
+				}
+			}
+		} else {
+			if curDrawLineHintInfo == tarHintInfo {
+				// 列存在连线，因此一定不为单行列
+				if tarHintInfo.isWireEnd(dl.Line) && tarHintInfo.textLineCount > 0 {
+					ss.visitWireColumnsText(renderLine, curDrawLineOffset, tarHintInfo)
+					break
+				}
+
+				renderLine.AddCodeMark(HintRuneMarkUpLeft, LevelNone, 1)
+			} else if isPassCurDrawLineHint {
+				// 当前列在连线列右边
+				// 注意，有文本的连线结束右边不会有可打印列，因此不会运行到这里来
+
+				if tarHintInfo.isWireEnd(dl.Line) {
+					if curDrawLineHintInfo.isWireStart(dl.Line) || curDrawLineOffset < tarHintInfo.endDrawLineOffset {
+						renderLine.AddCodeMark(HintRuneMarkVertical, LevelNone, 1)
+					} else {
+						renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, 1)
+					}
+				} else if tarHintInfo.isWireStart(dl.Line) {
+					renderLine.AddCodeMark(HintRuneMarkVertical, LevelNone, 1)
+				} else if tarHintInfo.textLineCount == 0 {
+					renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, 1)
+				} else if tarHintInfo.endDrawLineOffset+tarHintInfo.textLineCount <= curDrawLineOffset {
+					break
+				} else if tarHintInfo.endDrawLineOffset > curDrawLineOffset {
+					renderLine.AddCodeMark(HintRuneMarkVertical, LevelNone, 1)
+				} else {
+					ss.visitWireColumnsText(renderLine, curDrawLineOffset, tarHintInfo)
+					break
+				}
+			} else {
+				// 当前列在连线列左边
+
+				if curDrawLineHintInfo.isWireEnd(dl.Line) {
+					if (tarHintInfo.isWireStart(dl.Line) && tarHintInfo.startDrawLineOffset > curDrawLineHintInfo.endDrawLineOffset) ||
+						(!tarHintInfo.isWireStart(dl.Line) && tarHintInfo.endDrawLineOffset > curDrawLineHintInfo.endDrawLineOffset) {
+
+						renderLine.AddCodeMark(HintRuneMarkCross, LevelNone, 1)
+					} else {
+						renderLine.AddCodeMark(HintRuneMarkHorizontal, LevelNone, 1)
+					}
+				} else {
+					if tarHintInfo.textLineCount > 0 && !tarHintInfo.isWireStart(dl.Line) &&
+						tarHintInfo.endDrawLineOffset > curDrawLineHintInfo.startDrawLineOffset {
+
+						renderLine.AddCodeMark(HintRuneMarkCross, LevelNone, 1)
+					} else {
+						renderLine.AddCodeMark(HintRuneMarkHorizontal, LevelNone, 1)
+					}
+				}
+			}
+		}
+
+		codeColumnIndexer += 1
+	}
+}
+
+func (ss *Diagnostic) visitWireColumnsText(renderLine *RenderDiagnosticLine, curDrawLineOffset int, hInfo *hintInfo) {
+	// 所有消息的第一行
+	isFirstLineOfAllMessages := false
+	// 最后一条消息的第一行
+	isStartLineOfLastMessage := false
+	// 最后一条消息的非首行
+	isAfterStartLineOfLastMessage := false
+	// 中间消息的第一行
+	isIntermediateStartLineOfMessage := false
+
+	lineDelta := curDrawLineOffset - hInfo.endDrawLineOffset
+	hintMessageCount := len(hInfo.hint.Messages)
+	for i := 0; i < hintMessageCount; i++ {
+		message := hInfo.hint.Messages[i]
+		for j := 0; j < len(message.Texts); j++ {
+			if lineDelta == 0 {
+				isFirstLineOfAllMessages = j == 0 && i == 0
+				isStartLineOfLastMessage = j == 0 && i == hintMessageCount-1
+				isAfterStartLineOfLastMessage = j > 0 && i == hintMessageCount
+				isIntermediateStartLineOfMessage = j == 0 && i > 0 && i < hintMessageCount
+
+				renderLine.SetIsFirstLine(j == 0)
+				renderLine.SetCodeOrText(message.Texts[j])
+				if message.Level != LevelNone {
+					renderLine.SetTextLevel(message.Level)
+				} else {
+					renderLine.SetTextLevel(hInfo.hint.Level)
+				}
+
+				goto outer
+			}
+
+			lineDelta--
+		}
+	}
+
+outer:
+	if isFirstLineOfAllMessages {
+		var mark HintRuneMark
+		if isStartLineOfLastMessage {
+			if hInfo.isWireHint() {
+				mark = HintRuneMarkUpLeftRight
+			} else {
+				mark = HintRuneMarkUpRight
+			}
+		} else {
+			if hInfo.isWireHint() {
+				mark = HintRuneMarkCross
+			} else {
+				mark = HintRuneMarkUpDownRight
+			}
+		}
+		renderLine.AddCodeMark(mark, LevelNone, 1)
+		renderLine.AddCodeMark(HintRuneMarkHorizontal, LevelNone, 1)
+	} else if isIntermediateStartLineOfMessage {
+		renderLine.AddCodeMark(HintRuneMarkUpDownRight, LevelNone, 1)
+		renderLine.AddCodeMark(HintRuneMarkHorizontal, LevelNone, 1)
+	} else if isStartLineOfLastMessage {
+		renderLine.AddCodeMark(HintRuneMarkUpRight, LevelNone, 1)
+		renderLine.AddCodeMark(HintRuneMarkHorizontal, LevelNone, 1)
+	} else if isAfterStartLineOfLastMessage {
+		renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, 2)
+	} else {
+		renderLine.AddCodeMark(HintRuneMarkVertical, LevelNone, 1)
+		renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, 1)
+	}
 }
