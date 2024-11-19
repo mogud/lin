@@ -138,10 +138,10 @@ func (ss *reportLinesInfo) initDrawInfo() {
 	for _, dl := range ss.keyLines {
 		commonLeadingSpaceCount = min(commonLeadingSpaceCount, dl.LeadingSpaceCount)
 
-		line := dl.Line
-		hintInfos := ss.lineHintInfos[line]
+		curLine := dl.Line
+		hintInfos := ss.lineHintInfos[curLine]
 
-		// 固定绘制行的最大数量，即包含无文本的范围 Hint 结束和范围 Hint 开始
+		// 固定绘制行数量，即包含无文本的范围 Hint 结束和范围 Hint 开始
 		fixedDrawLineCount := 0
 
 		// 记录当前代码行的范围 Hint 的横线行，key：横线所在行偏移 value: 横线所属 hintInfo
@@ -150,7 +150,7 @@ func (ss *reportLinesInfo) initDrawInfo() {
 		// 顺序遍历，先计算范围 Hint 结束且没有文本的绘制行偏移
 		for _, hInfo := range hintInfos {
 			// 后面的代码在计算 Hint 开始时会计算文本行数，后续的行在此遍历到相同的 Hint 时就会有文本行数
-			if hInfo.textLineCount != 0 || !hInfo.isWireEnd(line) {
+			if hInfo.textLineCount != 0 || !hInfo.isWireEnd(curLine) {
 				continue
 			}
 
@@ -161,17 +161,18 @@ func (ss *reportLinesInfo) initDrawInfo() {
 
 		// 顺序遍历，计算范围 Hint 开始的绘制行偏移；同时计算所有 Hint 的文本行数量
 		for _, hInfo := range hintInfos {
-			if hInfo.isWireStart(line) {
+			if hInfo.isWireStart(curLine) {
 				drawLineHintInfos[fixedDrawLineCount] = hInfo
 				hInfo.startDrawLineOffset = fixedDrawLineCount
 				fixedDrawLineCount++
 			}
 
 			// Hint 开始时文本已经计算过了，所以 Hint 结束不再计算
-			if hInfo.isWireEnd(line) {
+			if hInfo.isWireEnd(curLine) {
 				continue
 			}
 
+			hInfo.textLineCount = 0
 			for _, message := range hInfo.hint.Messages {
 				hInfo.textLineCount += len(message.Texts)
 			}
@@ -193,7 +194,7 @@ func (ss *reportLinesInfo) initDrawInfo() {
 			}
 
 			// 没有文本的无需计算起始行，范围 Hint 开始行是固定行也不用算
-			if hInfo.isWireStart(line) || hInfo.textLineCount == 0 {
+			if hInfo.isWireStart(curLine) || hInfo.textLineCount == 0 {
 				continue
 			}
 
@@ -205,8 +206,8 @@ func (ss *reportLinesInfo) initDrawInfo() {
 				drawLineHintInfos[hInfo.endDrawLineOffset] = hInfo
 			}
 		}
-		drawLineCount[line] = rightOccupiedLineCount
-		drawHintInfos[line] = drawLineHintInfos
+		drawLineCount[curLine] = max(rightOccupiedLineCount, fixedDrawLineCount)
+		drawHintInfos[curLine] = drawLineHintInfos
 	}
 
 	ss.drawHintInfos = drawHintInfos
@@ -215,7 +216,7 @@ func (ss *reportLinesInfo) initDrawInfo() {
 }
 
 func (ss *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hintInfo], line int) int {
-	middleColumnsWidth := 0
+	wireColumnsWidth := 0
 	for _, hInfo := range ss.lineHintInfos[line] {
 		if !hInfo.isWireStart(line) {
 			continue
@@ -244,9 +245,9 @@ func (ss *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*h
 			hInfo.wireColumnOffset = target.GetLast().Get().wireColumnOffset + 1
 		}
 		target.AddLast(hInfo)
-		middleColumnsWidth = max(middleColumnsWidth, hInfo.wireColumnOffset)
+		wireColumnsWidth = max(wireColumnsWidth, hInfo.wireColumnOffset+1)
 	}
-	return middleColumnsWidth
+	return wireColumnsWidth
 }
 
 func (ss *reportLinesInfo) removeRangeEndHintInfo(target *container.LinkedList[*hintInfo], line int) {

@@ -287,7 +287,9 @@ func (ss *DefaultRenderDevice) writeDiagnostic(lineNumberWidth int, diag *Render
 		firstLineHead = diag.level.String()
 	}
 	ss.writeTextByLevel(firstLineHead, diag.level)
+	ss.writeText(": ")
 	ss.writeText(diag.text)
+	ss.writeText("\n")
 
 	// 源码位置行
 	ss.writeText(strings.Repeat(" ", lineNumberWidth+1))

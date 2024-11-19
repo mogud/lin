@@ -47,30 +47,33 @@ type MemorySource struct {
 // NewMemorySource 创建一个新的 MemorySource 实例，用于处理给定的字符串切片。
 // 这个函数接收一个字符串切片 lines 作为参数，每个字符串代表一行文本。
 // 返回值是一个指向 MemorySource 的指针，它包含了处理后的文本行信息。
-func NewMemorySource(lines []string) *MemorySource {
-	// 初始化一个Line指针切片dl，用于存储处理后的文本行信息。
-	dl := make([]*Line, 0, len(lines))
-	// 初始化offset变量，用于跟踪当前文本行的偏移量。
-	offset := 0
-
-	// 遍历输入的文本行切片，对每一行文本进行处理。
-	for idx, l := range lines {
-		// 计算每一行文本的行首空格数量、文本内容、Unicode字符长度等信息，
-		// 并将这些信息封装成一个Line对象，然后将其添加到dl切片中。
-		dl = append(dl, &Line{
-			Line:              idx + 1,                                // 行号，从1开始计数。
-			Offset:            offset,                                 // 当前行的文件偏移量。
-			LeadingSpaceCount: len(l) - len(strings.TrimLeft(l, " ")), // 行首空格数量。
-			Text:              l,                                      // 原始文本内容。
-			UnicodeLength:     len([]rune(l)) + 1,                     // Unicode字符长度，包括行尾符。
-			LineStatus:        LineStatusCode,                         // 行状态初始化为正常。
-		})
-		// 更新下一行的偏移量，每行文本之后偏移量增加文本长度加1（假设每行末尾有换行符）。
-		offset += len(l) + 1
+func NewMemorySource(capacity int) *MemorySource {
+	if capacity <= 0 {
+		return &MemorySource{}
 	}
 
-	// 返回一个新的MemorySource实例，它包含了处理后的文本行信息。
-	return &MemorySource{lines: dl}
+	return &MemorySource{lines: make([]*Line, 0, capacity)}
+}
+
+func (ss *MemorySource) AddLine(lineStatus LineStatus, stringLine string) {
+	var line int
+	var offset int
+	if len(ss.lines) == 0 {
+		line = 1
+		offset = 0
+	} else {
+		line = ss.lines[len(ss.lines)-1].Line + 1
+		offset = ss.lines[len(ss.lines)-1].Offset + ss.lines[len(ss.lines)-1].UnicodeLength
+	}
+
+	ss.lines = append(ss.lines, &Line{
+		Line:              line,                                                     // 行号，从1开始计数。
+		Offset:            offset,                                                   // 当前行的文件偏移量。
+		LeadingSpaceCount: len(stringLine) - len(strings.TrimLeft(stringLine, " ")), // 行首空格数量。
+		Text:              stringLine,                                               // 原始文本内容。
+		UnicodeLength:     len([]rune(stringLine)) + 1,                              // Unicode字符长度，包括行尾符。
+		LineStatus:        lineStatus,                                               // 行状态初始化为正常。
+	})
 }
 
 func (ss *MemorySource) GetPath() string {

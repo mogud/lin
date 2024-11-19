@@ -51,7 +51,7 @@ func (ss *hintInfo) getResolveLineOffset(line int) int {
 	}
 
 	// 返回结束点偏移量减一，以表示解析线的结束位置。
-	return ss.endOffset
+	return ss.endOffset - 1
 }
 
 // getLineCrossPosition 计算两个 hintInfo 实例在指定行的交点位置。

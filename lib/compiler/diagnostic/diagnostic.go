@@ -111,7 +111,7 @@ func (ss *Diagnostic) calculateLineNumberWidthOfSingleDiagnostic() int {
 //	计算出的行号宽度。
 func (ss *Diagnostic) calculateLineNumberWidthOfCodeBlock(source Source, hints []*Hint) int {
 	// 初始化行号宽度为2，这是适用于大多数情况的启发式值。
-	lineNumberWidth := 2
+	lineNumberWidth := 0
 
 	// 遍历所有提示，以找到所需的最大行号宽度。
 	for _, hint := range hints {
@@ -147,6 +147,8 @@ func (ss *Diagnostic) calculateLineNumberWidthOfCodeBlock(source Source, hints [
 func (ss *Diagnostic) calculateLineNumberPrintWidth(n int) int {
 	// 根据行号的范围确定打印宽度。
 	switch {
+	case n < 10:
+		return 1
 	case n < 100:
 		return 2
 	case n < 1000:
@@ -214,8 +216,6 @@ func (ss *Diagnostic) visitDiagnostic(renderTarget *RenderDiagnosticGroup, lineN
 		}
 		previousBlockHasCode = ss.visitBlockBody(renderDiag, block.Hints, blockSource, lineNumberWidth, block.Source != nil)
 	}
-
-	renderTarget.diagnostics = append(renderTarget.diagnostics, renderDiag)
 }
 
 func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint, source Source, lineNumberWidth int, fullSource bool) bool {
@@ -285,16 +285,13 @@ func (ss *Diagnostic) visitDrawLines(
 	unresolvedHintInfos *container.LinkedList[*hintInfo],
 	wireColumnsWidth int) {
 
-	curDrawLineOffset := 0
 	drawLineCount := rlInfo.drawLineCount[dl.Line]
-	for i := 0; i < drawLineCount; i++ {
+	for curDrawLineOffset := 0; curDrawLineOffset < drawLineCount; curDrawLineOffset++ {
 		renderGraphLine := renderDiag.AddGraphLine()
 
 		ss.visitWireColumns(renderGraphLine, dl, rlInfo, unresolvedHintInfos, curDrawLineOffset, wireColumnsWidth)
 
 		ss.visitCodeColumnsOfGraphLine(renderGraphLine, dl, rlInfo, unresolvedHintInfos, curDrawLineOffset)
-
-		curDrawLineOffset += 1
 	}
 }
 
@@ -368,6 +365,12 @@ func (ss *Diagnostic) visitWireColumns(
 		renderLine.AddWireMark(mark, 1)
 		wireColumnIndexer = tarHintInfo.wireColumnOffset + 1
 	}
+
+	if curDrawLineHintInfo == nil {
+		renderLine.AddWireMark(HintRuneMarkSpace, wireColumnsWidth-wireColumnIndexer)
+	} else {
+		renderLine.AddWireMark(HintRuneMarkHorizontal, wireColumnsWidth-wireColumnIndexer)
+	}
 }
 
 func (ss *Diagnostic) visitCodeColumnsOfMarkLine(renderLine *RenderDiagnosticLine, dl *Line, rlInfo *reportLinesInfo) {
@@ -409,8 +412,7 @@ func (ss *Diagnostic) visitCodeColumnsOfGraphLine(
 	isPassCurDrawLineHint := false
 	// 代码列的写入索引
 	codeColumnIndexer := 0
-	for node := unresolvedHintInfos.GetFirst(); node != nil; node = node.GetNext() {
-		tarHintInfo := node.Get()
+	for _, tarHintInfo := range rlInfo.lineHintInfos[dl.Line] {
 		drawLineOffset := tarHintInfo.getResolveLineOffset(dl.Line) - dl.Offset - rlInfo.commonLeadingSpaceCount
 		// 目标列在右边，将 indexer 移动到目标列
 		if drawLineOffset-codeColumnIndexer > 0 {
