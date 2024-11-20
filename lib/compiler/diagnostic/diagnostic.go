@@ -246,13 +246,10 @@ func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint
 		}
 
 		// 1. 写入代码行
-		renderCodeLine := renderDiag.AddCodeLine(dl.Line, dl.LineStatus)
+		renderCodeLine := renderDiag.AddCodeLine(dl.Line, dl.LineStatus, dl.Text[rlInfo.commonLeadingSpaceCount:])
 
 		// 中间的连线列
 		ss.visitWireColumns(renderCodeLine, dl, rlInfo, unresolvedHintInfos, -1, wireColumnsWidth)
-
-		// 右边的代码列
-		renderCodeLine.SetCodeOrText(dl.Text[rlInfo.commonLeadingSpaceCount:])
 
 		// 判断是否是纯代码行，即没有 Hint 的行
 		if len(rlInfo.lineHintInfos[dl.Line]) == 0 {
@@ -275,7 +272,7 @@ func (ss *Diagnostic) visitBlockBody(renderDiag *RenderDiagnostic, hints []*Hint
 		// 移除在此行解决的 Hint
 		rlInfo.removeRangeEndHintInfo(unresolvedHintInfos, dl.Line)
 	}
-	return true
+	return len(rlInfo.keyLines) > 0
 }
 
 func (ss *Diagnostic) visitDrawLines(
@@ -334,15 +331,18 @@ func (ss *Diagnostic) visitWireColumns(
 					mark = HintRuneMarkUpRight
 				}
 			} else {
+				// 不是当前 Hint，因此目标列在左边
+
 				crossColumnOffset, crossLineOffset := curDrawLineHintInfo.getLineCrossPosition(tarHintInfo, dl.Line)
 				if crossColumnOffset >= 0 {
 					// 在当前代码行存在交叉
+
 					if wireColumnIndexer == crossColumnOffset {
 						mark = HintRuneMarkCross
-					} else if curDrawLineHintInfo.isWireEnd(dl.Line) && curDrawLineOffset > crossLineOffset {
-						// 当前绘制行所在的 Hint 是结束 Hint，当前绘制行又大于交叉行，也即交叉点一定在当前绘制点的右上方
+					} else if tarHintInfo.isWireEnd(dl.Line) && curDrawLineOffset > crossLineOffset {
+						// 目标 Hint 是结束，当前绘制行又大于交叉行，也即交叉点一定在当前绘制点的右上方
 						// |   |
-						// |---+----
+						// |---+----   目标
 						// *   |----   当前绘制行
 						// 当前绘制点
 						mark = HintRuneMarkSpace
@@ -417,7 +417,7 @@ func (ss *Diagnostic) visitCodeColumnsOfGraphLine(
 		// 目标列在右边，将 indexer 移动到目标列
 		if drawLineOffset-codeColumnIndexer > 0 {
 			var mark HintRuneMark
-			if curDrawLineHintInfo != nil {
+			if curDrawLineHintInfo != nil && !isPassCurDrawLineHint {
 				mark = HintRuneMarkHorizontal
 			} else {
 				mark = HintRuneMarkSpace
@@ -521,11 +521,11 @@ func (ss *Diagnostic) visitWireColumnsText(renderLine *RenderDiagnosticLine, cur
 			if lineDelta == 0 {
 				isFirstLineOfAllMessages = j == 0 && i == 0
 				isStartLineOfLastMessage = j == 0 && i == hintMessageCount-1
-				isAfterStartLineOfLastMessage = j > 0 && i == hintMessageCount
-				isIntermediateStartLineOfMessage = j == 0 && i > 0 && i < hintMessageCount
+				isAfterStartLineOfLastMessage = j > 0 && i == hintMessageCount-1
+				isIntermediateStartLineOfMessage = j == 0 && i > 0 && i < hintMessageCount-1
 
 				renderLine.SetIsFirstLine(j == 0)
-				renderLine.SetCodeOrText(message.Texts[j])
+				renderLine.SetText(message.Texts[j])
 				if message.Level != LevelNone {
 					renderLine.SetTextLevel(message.Level)
 				} else {

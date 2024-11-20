@@ -1,6 +1,7 @@
 package diagnostic
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -32,27 +33,27 @@ const (
 type HintRuneMark uint8
 
 const (
-	HintRuneMarkPrimary HintRuneMark = iota
-	HintRuneMarkSecondary
-	HintRuneMarkCodeModify
-	HintRuneMarkCodeAdd
-	HintRuneMarkSpace
-	HintRuneMarkBlock
-	HintRuneMarkCross
-	HintRuneMarkHorizontal
-	HintRuneMarkVertical
-	HintRuneMarkUpLeft
-	HintRuneMarkUpRight
-	HintRuneMarkUpDownRight
-	HintRuneMarkUpLeftRight
-	HintRuneMarkDownRight
+	HintRuneMarkPrimary     HintRuneMark = iota // ^
+	HintRuneMarkSecondary                       // ~
+	HintRuneMarkCodeModify                      // *
+	HintRuneMarkCodeAdd                         // +
+	HintRuneMarkSpace                           // ' '
+	HintRuneMarkBlock                           // =
+	HintRuneMarkCross                           // ┼
+	HintRuneMarkHorizontal                      // ─
+	HintRuneMarkVertical                        // │
+	HintRuneMarkUpLeft                          // ┘
+	HintRuneMarkUpRight                         // └
+	HintRuneMarkUpDownRight                     // ├
+	HintRuneMarkUpLeftRight                     // ┴
+	HintRuneMarkDownRight                       // ┌
 )
 
 type HintTextMark uint8
 
 const (
-	HintTextMarkPath HintTextMark = iota
-	HintTextMarkFold
+	HintTextMarkPath HintTextMark = iota // ==>
+	HintTextMarkFold                     // ...
 )
 
 type RenderOption interface {
@@ -109,22 +110,39 @@ func (ss defaultRenderOption) GetMarkRune(mark HintRuneMark) rune {
 		return ' '
 	case HintRuneMarkBlock:
 		return '='
+	//case HintRuneMarkCross:
+	//	return '+'
+	//case HintRuneMarkHorizontal:
+	//	return '-'
+	//case HintRuneMarkVertical:
+	//	return '|'
+	//case HintRuneMarkUpLeft:
+	//	return '|'
+	//case HintRuneMarkUpRight:
+	//	return '|'
+	//case HintRuneMarkUpDownRight:
+	//	return '|'
+	//case HintRuneMarkUpLeftRight:
+	//	return '|'
+	//case HintRuneMarkDownRight:
+	//	return '|'
+
 	case HintRuneMarkCross:
-		return '+'
+		return '┼'
 	case HintRuneMarkHorizontal:
-		return '-'
+		return '─'
 	case HintRuneMarkVertical:
-		return '|'
+		return '│'
 	case HintRuneMarkUpLeft:
-		return '|'
+		return '┘'
 	case HintRuneMarkUpRight:
-		return '|'
+		return '└'
 	case HintRuneMarkUpDownRight:
-		return '|'
+		return '├'
 	case HintRuneMarkUpLeftRight:
-		return '|'
+		return '┴'
 	case HintRuneMarkDownRight:
-		return '|'
+		return '┌'
 	}
 	panic("unreachable")
 }
@@ -196,10 +214,11 @@ func (ss *RenderDiagnostic) AddFoldLine() *RenderDiagnosticLine {
 	return dl
 }
 
-func (ss *RenderDiagnostic) AddCodeLine(line int, status LineStatus) *RenderDiagnosticLine {
+func (ss *RenderDiagnostic) AddCodeLine(line int, status LineStatus, code string) *RenderDiagnosticLine {
 	dl := &RenderDiagnosticLine{
-		line:   line,
-		status: status,
+		line:       line,
+		status:     status,
+		codeOrText: code,
 	}
 	ss.lines = append(ss.lines, dl)
 	return dl
@@ -237,8 +256,8 @@ func (ss *RenderDiagnosticLine) SetTextLevel(level Level) {
 	ss.textLevel = level
 }
 
-func (ss *RenderDiagnosticLine) SetCodeOrText(code string) {
-	ss.codeOrText = code
+func (ss *RenderDiagnosticLine) SetText(text string) {
+	ss.codeOrText = text
 }
 
 func (ss *RenderDiagnosticLine) AddWireMark(mark HintRuneMark, n int) {
@@ -275,6 +294,7 @@ func (ss *DefaultRenderDevice) WriteDiagnosticGroup(group *RenderDiagnosticGroup
 	for _, diagnostic := range group.diagnostics {
 		ss.writeDiagnostic(lineNumberWidth, diagnostic)
 	}
+	ss.writeText("\n")
 	ss.flush()
 }
 
@@ -331,18 +351,25 @@ func (ss *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *Re
 		if len(foldMarkText) > lineNumberWidth {
 			foldMarkText = foldMarkText[:lineNumberWidth]
 		}
-		ss.writeText(fmt.Sprintf(" %-*s ", lineNumberWidth, foldMarkText))
+		ss.writeText(fmt.Sprintf(" %*s ", lineNumberWidth, foldMarkText))
 		ss.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusCode:
-		ss.writeText(fmt.Sprintf(" %-*d ", lineNumberWidth, line.line))
+		ss.writeText(fmt.Sprintf(" %*d ", lineNumberWidth, line.line))
 		ss.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusCodeModify:
-		ss.writeTextByLineStatus(fmt.Sprintf(" %-*d ", lineNumberWidth, line.line), LineStatusCodeModify)
+		ss.writeTextByLineStatus(fmt.Sprintf(" %*d ", lineNumberWidth, line.line), LineStatusCodeModify)
 		ss.writeRuneMarkByLineStatus(HintRuneMarkCodeModify, LineStatusCodeModify)
 	case LineStatusCodeAdd:
-		ss.writeTextByLineStatus(fmt.Sprintf(" %-*d ", lineNumberWidth, line.line), LineStatusCodeAdd)
+		ss.writeTextByLineStatus(fmt.Sprintf(" %*d ", lineNumberWidth, line.line), LineStatusCodeAdd)
 		ss.writeRuneMarkByLineStatus(HintRuneMarkCodeAdd, LineStatusCodeAdd)
 	}
+
+	if len(line.wireColumnMarks) == 0 && len(line.codeColumnMarks) == 0 && len(line.codeOrText) == 0 {
+		ss.writeText("\n")
+		return
+	}
+
+	ss.writeRuneMark(HintRuneMarkSpace)
 
 	// 连线列
 	for _, mark := range line.wireColumnMarks {
@@ -366,21 +393,25 @@ func (ss *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *Re
 		if line.isFirstLine {
 			// 一定是带文本的行，且是第一行
 			ss.writeText(" ")
-			ss.writeTextByLevel(line.textLevel.String(), line.textLevel)
-			ss.writeText(fmt.Sprintf(": %s\n", line.codeOrText))
+			if line.textLevel == LevelNone {
+				ss.writeText(line.codeOrText)
+			} else {
+				ss.writeTextByLevel(line.textLevel.String(), line.textLevel)
+				ss.writeText(fmt.Sprintf(": %s", line.codeOrText))
+			}
 		} else if line.status == LineStatusGraph {
 			// 一定是带文本的行，且不是第一行
-			ss.writeText(strings.Repeat(" ", len(line.textLevel.String())+3))
+			if line.textLevel != LevelNone {
+				ss.writeText("  ")
+			}
+			ss.writeText(strings.Repeat(" ", len(line.textLevel.String())+1))
 			ss.writeText(line.codeOrText)
-			ss.writeText("\n")
 		} else {
 			// 一定是代码行
 			ss.writeTextByLineStatus(line.codeOrText, line.status)
-			ss.writeText("\n")
 		}
-	} else {
-		ss.writeText("\n")
 	}
+	ss.writeText("\n")
 }
 
 func (ss *DefaultRenderDevice) writeTextByLevel(text string, level Level) {
@@ -461,7 +492,13 @@ func (ss *DefaultRenderDevice) writeText(text string) {
 }
 
 func (ss *DefaultRenderDevice) flush() {
-	_, _ = ss.w.WriteString(ss.buffer.String())
+	scanner := bufio.NewScanner(strings.NewReader(ss.buffer.String()))
+
+	for scanner.Scan() {
+		_, _ = ss.w.WriteString(strings.TrimRight(scanner.Text(), " \t\v\f\r\n"))
+		_, _ = ss.w.WriteString("\n")
+	}
+
 	ss.buffer.Reset()
 }
 

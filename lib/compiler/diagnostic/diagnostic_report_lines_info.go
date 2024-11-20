@@ -70,9 +70,9 @@ func (ss *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSourc
 		lineHintInfos[endLine] = append(lineHintInfos[endLine], hInfo)
 	}
 
-	for _, infos := range lineHintInfos {
+	for line, infos := range lineHintInfos {
 		sort.Slice(infos, func(i, j int) bool {
-			return infos[i].startOffset < infos[j].startOffset
+			return infos[i].getResolveLineOffset(line) < infos[j].getResolveLineOffset(line)
 		})
 	}
 
@@ -114,7 +114,7 @@ func (ss *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSourc
 			keyLines = append(keyLines, dlAfterFold)
 			lineHintInfos[lineAfterFold] = []*hintInfo{}
 
-			hasFoldLines[lineBeforeFold] = true
+			hasFoldLines[lineAfterFold] = true
 		}
 	}
 
