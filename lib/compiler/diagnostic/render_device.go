@@ -76,7 +76,7 @@ var _ RenderOption = (*defaultRenderOption)(nil)
 type defaultRenderOption struct {
 }
 
-func (ss defaultRenderOption) GetLevelColor(level Level) RenderColor {
+func (d defaultRenderOption) GetLevelColor(level Level) RenderColor {
 	switch level {
 	case LevelError:
 		return RenderColorBrightRed
@@ -91,7 +91,7 @@ func (ss defaultRenderOption) GetLevelColor(level Level) RenderColor {
 	}
 }
 
-func (ss defaultRenderOption) GetLineStatusColor(status LineStatus) RenderColor {
+func (d defaultRenderOption) GetLineStatusColor(status LineStatus) RenderColor {
 	switch status {
 	case LineStatusCodeModify:
 		return RenderColorYellow
@@ -102,7 +102,7 @@ func (ss defaultRenderOption) GetLineStatusColor(status LineStatus) RenderColor 
 	}
 }
 
-func (ss defaultRenderOption) GetMarkRune(mark HintRuneMark) rune {
+func (d defaultRenderOption) GetMarkRune(mark HintRuneMark) rune {
 	switch mark {
 	case HintRuneMarkPrimary:
 		return '^'
@@ -138,7 +138,7 @@ func (ss defaultRenderOption) GetMarkRune(mark HintRuneMark) rune {
 	}
 }
 
-func (ss defaultRenderOption) GetMarkText(mark HintTextMark) string {
+func (d defaultRenderOption) GetMarkText(mark HintTextMark) string {
 	switch mark {
 	case HintTextMarkPath:
 		return "==>"
@@ -164,7 +164,7 @@ func NewRenderDiagnosticGroup(lineNumberWidth int) *RenderDiagnosticGroup {
 }
 
 // AddRenderDiagnostic adds a new diagnostic to the group and returns it.
-func (ss *RenderDiagnosticGroup) AddRenderDiagnostic(level Level, codeIndex int, path string, line int, column int, text string) *RenderDiagnostic {
+func (g *RenderDiagnosticGroup) AddRenderDiagnostic(level Level, codeIndex int, path string, line int, column int, text string) *RenderDiagnostic {
 	renderDiag := &RenderDiagnostic{
 		level:     level,
 		codeIndex: codeIndex,
@@ -173,7 +173,7 @@ func (ss *RenderDiagnosticGroup) AddRenderDiagnostic(level Level, codeIndex int,
 		column:    column,
 		text:      text,
 	}
-	ss.diagnostics = append(ss.diagnostics, renderDiag)
+	g.diagnostics = append(g.diagnostics, renderDiag)
 	return renderDiag
 }
 
@@ -188,14 +188,14 @@ type RenderDiagnostic struct {
 	lines     []*RenderDiagnosticLine
 }
 
-func (ss *RenderDiagnostic) AddEmptyLine() {
-	ss.lines = append(ss.lines, &RenderDiagnosticLine{
+func (r *RenderDiagnostic) AddEmptyLine() {
+	r.lines = append(r.lines, &RenderDiagnosticLine{
 		status: LineStatusGraph,
 	})
 }
 
-func (ss *RenderDiagnostic) AddBlockHead(firstLine bool, textLevel Level, text string) {
-	ss.lines = append(ss.lines, &RenderDiagnosticLine{
+func (r *RenderDiagnostic) AddBlockHead(firstLine bool, textLevel Level, text string) {
+	r.lines = append(r.lines, &RenderDiagnosticLine{
 		status:      LineStatusBlockHead,
 		isFirstLine: firstLine,
 		textLevel:   textLevel,
@@ -203,29 +203,29 @@ func (ss *RenderDiagnostic) AddBlockHead(firstLine bool, textLevel Level, text s
 	})
 }
 
-func (ss *RenderDiagnostic) AddFoldLine() *RenderDiagnosticLine {
+func (r *RenderDiagnostic) AddFoldLine() *RenderDiagnosticLine {
 	dl := &RenderDiagnosticLine{
 		status: LineStatusFold,
 	}
-	ss.lines = append(ss.lines, dl)
+	r.lines = append(r.lines, dl)
 	return dl
 }
 
-func (ss *RenderDiagnostic) AddCodeLine(line int, status LineStatus, code string) *RenderDiagnosticLine {
+func (r *RenderDiagnostic) AddCodeLine(line int, status LineStatus, code string) *RenderDiagnosticLine {
 	dl := &RenderDiagnosticLine{
 		line:       line,
 		status:     status,
 		codeOrText: code,
 	}
-	ss.lines = append(ss.lines, dl)
+	r.lines = append(r.lines, dl)
 	return dl
 }
 
-func (ss *RenderDiagnostic) AddGraphLine() *RenderDiagnosticLine {
+func (r *RenderDiagnostic) AddGraphLine() *RenderDiagnosticLine {
 	dl := &RenderDiagnosticLine{
 		status: LineStatusGraph,
 	}
-	ss.lines = append(ss.lines, dl)
+	r.lines = append(r.lines, dl)
 	return dl
 }
 
@@ -242,58 +242,58 @@ type RenderDiagnosticLine struct {
 	codeOrText           string
 }
 
-func (ss *RenderDiagnosticLine) SetIsHorizontalLine(isHorizontalLine bool) {
-	ss.isHorizontalLine = isHorizontalLine
+func (l *RenderDiagnosticLine) SetIsHorizontalLine(isHorizontalLine bool) {
+	l.isHorizontalLine = isHorizontalLine
 }
 
-func (ss *RenderDiagnosticLine) SetIsFirstLine(isFirstLine bool) {
-	ss.isFirstLine = isFirstLine
+func (l *RenderDiagnosticLine) SetIsFirstLine(isFirstLine bool) {
+	l.isFirstLine = isFirstLine
 }
 
-func (ss *RenderDiagnosticLine) SetTextLevel(level Level) {
-	ss.textLevel = level
+func (l *RenderDiagnosticLine) SetTextLevel(level Level) {
+	l.textLevel = level
 }
 
-func (ss *RenderDiagnosticLine) SetText(text string) {
-	ss.codeOrText = text
+func (l *RenderDiagnosticLine) SetText(text string) {
+	l.codeOrText = text
 }
 
-func (ss *RenderDiagnosticLine) AddWireMark(mark HintRuneMark, n int) {
+func (l *RenderDiagnosticLine) AddWireMark(mark HintRuneMark, n int) {
 	if n <= 0 {
 		return
 	}
-	// 预分配容量以减少内存重新分配
-	if cap(ss.wireColumnMarks)-len(ss.wireColumnMarks) < n {
-		newCap := len(ss.wireColumnMarks) + n
-		newMarks := make([]HintRuneMark, len(ss.wireColumnMarks), newCap)
-		copy(newMarks, ss.wireColumnMarks)
-		ss.wireColumnMarks = newMarks
+	// Pre-allocate capacity to reduce memory reallocation
+	if cap(l.wireColumnMarks)-len(l.wireColumnMarks) < n {
+		newCap := len(l.wireColumnMarks) + n
+		newMarks := make([]HintRuneMark, len(l.wireColumnMarks), newCap)
+		copy(newMarks, l.wireColumnMarks)
+		l.wireColumnMarks = newMarks
 	}
-	// 批量添加
+	// Batch add
 	for i := 0; i < n; i++ {
-		ss.wireColumnMarks = append(ss.wireColumnMarks, mark)
+		l.wireColumnMarks = append(l.wireColumnMarks, mark)
 	}
 }
 
-func (ss *RenderDiagnosticLine) AddCodeMark(mark HintRuneMark, level Level, n int) {
+func (l *RenderDiagnosticLine) AddCodeMark(mark HintRuneMark, level Level, n int) {
 	if n <= 0 {
 		return
 	}
-	// 预分配容量以减少内存重新分配
-	if cap(ss.codeColumnMarks)-len(ss.codeColumnMarks) < n {
-		newCap := len(ss.codeColumnMarks) + n
-		newMarks := make([]HintRuneMark, len(ss.codeColumnMarks), newCap)
-		copy(newMarks, ss.codeColumnMarks)
-		ss.codeColumnMarks = newMarks
-		
-		newLevels := make([]Level, len(ss.codeColumnMarkLevels), newCap)
-		copy(newLevels, ss.codeColumnMarkLevels)
-		ss.codeColumnMarkLevels = newLevels
+	// Pre-allocate capacity to reduce memory reallocation
+	if cap(l.codeColumnMarks)-len(l.codeColumnMarks) < n {
+		newCap := len(l.codeColumnMarks) + n
+		newMarks := make([]HintRuneMark, len(l.codeColumnMarks), newCap)
+		copy(newMarks, l.codeColumnMarks)
+		l.codeColumnMarks = newMarks
+
+		newLevels := make([]Level, len(l.codeColumnMarkLevels), newCap)
+		copy(newLevels, l.codeColumnMarkLevels)
+		l.codeColumnMarkLevels = newLevels
 	}
-	// 批量添加
+	// Batch add
 	for i := 0; i < n; i++ {
-		ss.codeColumnMarks = append(ss.codeColumnMarks, mark)
-		ss.codeColumnMarkLevels = append(ss.codeColumnMarkLevels, level)
+		l.codeColumnMarks = append(l.codeColumnMarks, mark)
+		l.codeColumnMarkLevels = append(l.codeColumnMarkLevels, level)
 	}
 }
 
@@ -311,20 +311,20 @@ type DefaultRenderDevice struct {
 	buffer *strings.Builder
 }
 
-func (ss *DefaultRenderDevice) WriteDiagnosticGroup(group *RenderDiagnosticGroup) {
+func (d *DefaultRenderDevice) WriteDiagnosticGroup(group *RenderDiagnosticGroup) {
 	lineNumberWidth := group.lineNumberWidth
 	if lineNumberWidth < 3 {
 		lineNumberWidth = 3
 	}
 
 	for _, diagnostic := range group.diagnostics {
-		ss.writeDiagnostic(lineNumberWidth, diagnostic)
+		d.writeDiagnostic(lineNumberWidth, diagnostic)
 	}
-	ss.writeText("\n")
-	ss.flush()
+	d.writeText("\n")
+	d.flush()
 }
 
-func (ss *DefaultRenderDevice) writeDiagnostic(lineNumberWidth int, diag *RenderDiagnostic) {
+func (d *DefaultRenderDevice) writeDiagnostic(lineNumberWidth int, diag *RenderDiagnostic) {
 	// 首行
 	var firstLineHead string
 	if diag.codeIndex != 0 {
@@ -332,204 +332,204 @@ func (ss *DefaultRenderDevice) writeDiagnostic(lineNumberWidth int, diag *Render
 	} else {
 		firstLineHead = diag.level.String()
 	}
-	ss.writeTextByLevel(firstLineHead, diag.level)
-	ss.writeText(": ")
-	ss.writeText(diag.text)
-	ss.writeText("\n")
+	d.writeTextByLevel(firstLineHead, diag.level)
+	d.writeText(": ")
+	d.writeText(diag.text)
+	d.writeText("\n")
 
-	// 源码位置行
-	ss.writeText(strings.Repeat(" ", lineNumberWidth+1))
-	ss.writeText(ss.opt.GetMarkText(HintTextMarkPath))
+	// Source location line
+	d.writeText(strings.Repeat(" ", lineNumberWidth+1))
+	d.writeText(d.opt.GetMarkText(HintTextMarkPath))
 	sourcePath := diag.path
 	if len(sourcePath) == 0 {
 		sourcePath = "[Memory]"
 	}
-	ss.writeText(fmt.Sprintf(" %s:%d:%d\n", sourcePath, diag.line, diag.column))
+	d.writeText(fmt.Sprintf(" %s:%d:%d\n", sourcePath, diag.line, diag.column))
 
 	// 其他行
 	for _, line := range diag.lines {
-		ss.writeDiagnosticLine(lineNumberWidth, line)
+		d.writeDiagnosticLine(lineNumberWidth, line)
 	}
 }
 
-func (ss *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *RenderDiagnosticLine) {
+func (d *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *RenderDiagnosticLine) {
 	// 行号及状态列
 	switch line.status {
 	case LineStatusGraph:
-		ss.writeText(strings.Repeat(" ", lineNumberWidth+2))
-		ss.writeRuneMark(HintRuneMarkVertical)
+		d.writeText(strings.Repeat(" ", lineNumberWidth+2))
+		d.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusBlockHead:
-		ss.writeText(strings.Repeat(" ", lineNumberWidth+2))
+		d.writeText(strings.Repeat(" ", lineNumberWidth+2))
 		if line.isFirstLine {
-			ss.writeRuneMark(HintRuneMarkBlock)
-			ss.writeText(" ")
-			ss.writeTextByLevel(line.textLevel.String(), line.textLevel)
-			ss.writeText(fmt.Sprintf(": %s\n", line.codeOrText))
+			d.writeRuneMark(HintRuneMarkBlock)
+			d.writeText(" ")
+			d.writeTextByLevel(line.textLevel.String(), line.textLevel)
+			d.writeText(fmt.Sprintf(": %s\n", line.codeOrText))
 		} else {
-			ss.writeRuneMark(HintRuneMarkVertical)
-			ss.writeText(strings.Repeat(" ", len(line.textLevel.String())+3))
-			ss.writeText(line.codeOrText)
-			ss.writeText("\n")
+			d.writeRuneMark(HintRuneMarkVertical)
+			d.writeText(strings.Repeat(" ", len(line.textLevel.String())+3))
+			d.writeText(line.codeOrText)
+			d.writeText("\n")
 		}
 		return
 	case LineStatusFold:
-		foldMarkText := ss.opt.GetMarkText(HintTextMarkFold)
+		foldMarkText := d.opt.GetMarkText(HintTextMarkFold)
 		if len(foldMarkText) > lineNumberWidth {
 			foldMarkText = foldMarkText[:lineNumberWidth]
 		}
-		ss.writeText(fmt.Sprintf(" %*s ", lineNumberWidth, foldMarkText))
-		ss.writeRuneMark(HintRuneMarkVertical)
+		d.writeText(fmt.Sprintf(" %*s ", lineNumberWidth, foldMarkText))
+		d.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusCode:
-		ss.writeText(fmt.Sprintf(" %*d ", lineNumberWidth, line.line))
-		ss.writeRuneMark(HintRuneMarkVertical)
+		d.writeText(fmt.Sprintf(" %*d ", lineNumberWidth, line.line))
+		d.writeRuneMark(HintRuneMarkVertical)
 	case LineStatusCodeModify:
-		ss.writeTextByLineStatus(fmt.Sprintf(" %*d ", lineNumberWidth, line.line), LineStatusCodeModify)
-		ss.writeRuneMarkByLineStatus(HintRuneMarkCodeModify, LineStatusCodeModify)
+		d.writeTextByLineStatus(fmt.Sprintf(" %*d ", lineNumberWidth, line.line), LineStatusCodeModify)
+		d.writeRuneMarkByLineStatus(HintRuneMarkCodeModify, LineStatusCodeModify)
 	case LineStatusCodeAdd:
-		ss.writeTextByLineStatus(fmt.Sprintf(" %*d ", lineNumberWidth, line.line), LineStatusCodeAdd)
-		ss.writeRuneMarkByLineStatus(HintRuneMarkCodeAdd, LineStatusCodeAdd)
+		d.writeTextByLineStatus(fmt.Sprintf(" %*d ", lineNumberWidth, line.line), LineStatusCodeAdd)
+		d.writeRuneMarkByLineStatus(HintRuneMarkCodeAdd, LineStatusCodeAdd)
 	}
 
 	if len(line.wireColumnMarks) == 0 && len(line.codeColumnMarks) == 0 && len(line.codeOrText) == 0 {
-		ss.writeText("\n")
+		d.writeText("\n")
 		return
 	}
 
-	ss.writeRuneMark(HintRuneMarkSpace)
+	d.writeRuneMark(HintRuneMarkSpace)
 
 	// 连线列
 	for _, mark := range line.wireColumnMarks {
-		ss.writeRuneMark(mark)
+		d.writeRuneMark(mark)
 	}
 
 	// 分割列
 	if line.isHorizontalLine {
-		ss.writeRuneMark(HintRuneMarkHorizontal)
+		d.writeRuneMark(HintRuneMarkHorizontal)
 	} else {
-		ss.writeRuneMark(HintRuneMarkSpace)
+		d.writeRuneMark(HintRuneMarkSpace)
 	}
 
 	// 代码列
 	for idx, mark := range line.codeColumnMarks {
-		ss.writeRuneMarkByLevel(mark, line.codeColumnMarkLevels[idx])
+		d.writeRuneMarkByLevel(mark, line.codeColumnMarkLevels[idx])
 	}
 
 	// 有代码或文本的行
 	if len(line.codeOrText) > 0 {
 		if line.isFirstLine {
 			// 一定是带文本的行，且是第一行
-			ss.writeText(" ")
+			d.writeText(" ")
 			if line.textLevel == LevelNone {
-				ss.writeText(line.codeOrText)
+				d.writeText(line.codeOrText)
 			} else {
-				ss.writeTextByLevel(line.textLevel.String(), line.textLevel)
-				ss.writeText(fmt.Sprintf(": %s", line.codeOrText))
+				d.writeTextByLevel(line.textLevel.String(), line.textLevel)
+				d.writeText(fmt.Sprintf(": %s", line.codeOrText))
 			}
 		} else if line.status == LineStatusGraph {
 			// 一定是带文本的行，且不是第一行
 			if line.textLevel != LevelNone {
-				ss.writeText("  ")
+				d.writeText("  ")
 			}
-			ss.writeText(strings.Repeat(" ", len(line.textLevel.String())+1))
-			ss.writeText(line.codeOrText)
+			d.writeText(strings.Repeat(" ", len(line.textLevel.String())+1))
+			d.writeText(line.codeOrText)
 		} else {
 			// 一定是代码行
-			ss.writeTextByLineStatus(line.codeOrText, line.status)
+			d.writeTextByLineStatus(line.codeOrText, line.status)
 		}
 	}
-	ss.writeText("\n")
+	d.writeText("\n")
 }
 
-func (ss *DefaultRenderDevice) writeTextByLevel(text string, level Level) {
-	color := ss.opt.GetLevelColor(level)
-	ss.writeColorText(text, color)
+func (d *DefaultRenderDevice) writeTextByLevel(text string, level Level) {
+	color := d.opt.GetLevelColor(level)
+	d.writeColorText(text, color)
 }
 
-func (ss *DefaultRenderDevice) writeTextByLineStatus(text string, status LineStatus) {
-	color := ss.opt.GetLineStatusColor(status)
-	ss.writeColorText(text, color)
+func (d *DefaultRenderDevice) writeTextByLineStatus(text string, status LineStatus) {
+	color := d.opt.GetLineStatusColor(status)
+	d.writeColorText(text, color)
 }
 
-func (ss *DefaultRenderDevice) writeRuneMarkByLevel(mark HintRuneMark, level Level) {
-	ss.writeTextByLevel(string(ss.opt.GetMarkRune(mark)), level)
+func (d *DefaultRenderDevice) writeRuneMarkByLevel(mark HintRuneMark, level Level) {
+	d.writeTextByLevel(string(d.opt.GetMarkRune(mark)), level)
 }
 
-func (ss *DefaultRenderDevice) writeRuneMarkByLineStatus(mark HintRuneMark, status LineStatus) {
-	ss.writeTextByLineStatus(string(ss.opt.GetMarkRune(mark)), status)
+func (d *DefaultRenderDevice) writeRuneMarkByLineStatus(mark HintRuneMark, status LineStatus) {
+	d.writeTextByLineStatus(string(d.opt.GetMarkRune(mark)), status)
 }
 
-func (ss *DefaultRenderDevice) writeRuneMark(mark HintRuneMark) {
-	ss.writeText(string(ss.opt.GetMarkRune(mark)))
+func (d *DefaultRenderDevice) writeRuneMark(mark HintRuneMark) {
+	d.writeText(string(d.opt.GetMarkRune(mark)))
 }
 
-func (ss *DefaultRenderDevice) writeColorText(text string, color RenderColor) {
+func (d *DefaultRenderDevice) writeColorText(text string, color RenderColor) {
 	if color == RenderColorNone {
-		ss.writeText(text)
+		d.writeText(text)
 		return
 	}
 
 	// 写入ANSI转义码的起始部分，用于后续指定颜色。
-	ss.writeText("\x1b[")
+	d.writeText("\x1b[")
 	// 根据提供的颜色参数，选择相应的ANSI转义码进行颜色设置。
 	switch color {
 	case RenderColorBlack:
-		ss.writeText("30m")
+		d.writeText("30m")
 	case RenderColorRed:
-		ss.writeText("31m")
+		d.writeText("31m")
 	case RenderColorGreen:
-		ss.writeText("32m")
+		d.writeText("32m")
 	case RenderColorYellow:
-		ss.writeText("33m")
+		d.writeText("33m")
 	case RenderColorBlue:
-		ss.writeText("34m")
+		d.writeText("34m")
 	case RenderColorMagenta:
-		ss.writeText("35m")
+		d.writeText("35m")
 	case RenderColorCyan:
-		ss.writeText("36m")
+		d.writeText("36m")
 	case RenderColorWhite:
-		ss.writeText("37m")
+		d.writeText("37m")
 	case RenderColorBrightBlack:
-		ss.writeText("90m")
+		d.writeText("90m")
 	case RenderColorBrightRed:
-		ss.writeText("91m")
+		d.writeText("91m")
 	case RenderColorBrightGreen:
-		ss.writeText("92m")
+		d.writeText("92m")
 	case RenderColorBrightYellow:
-		ss.writeText("93m")
+		d.writeText("93m")
 	case RenderColorBrightBlue:
-		ss.writeText("94m")
+		d.writeText("94m")
 	case RenderColorBrightMagenta:
-		ss.writeText("95m")
+		d.writeText("95m")
 	case RenderColorBrightCyan:
-		ss.writeText("96m")
+		d.writeText("96m")
 	case RenderColorBrightWhite:
-		ss.writeText("97m")
+		d.writeText("97m")
 	case RenderColorNone:
 		// RenderColorNone is handled before the switch, so this should not happen
-		ss.writeText("0m")
+		d.writeText("0m")
 	default:
 		// Fallback to reset color for unknown color values
-		ss.writeText("0m")
+		d.writeText("0m")
 	}
 	// 输出实际的文本内容。
-	ss.writeText(text)
+	d.writeText(text)
 	// 写入ANSI转义码以重置文本颜色。
-	ss.writeText("\x1b[0m")
+	d.writeText("\x1b[0m")
 }
 
-func (ss *DefaultRenderDevice) writeText(text string) {
-	ss.buffer.WriteString(text)
+func (d *DefaultRenderDevice) writeText(text string) {
+	d.buffer.WriteString(text)
 }
 
-func (ss *DefaultRenderDevice) flush() {
-	scanner := bufio.NewScanner(strings.NewReader(ss.buffer.String()))
+func (d *DefaultRenderDevice) flush() {
+	scanner := bufio.NewScanner(strings.NewReader(d.buffer.String()))
 
 	for scanner.Scan() {
-		_, _ = ss.w.WriteString(strings.TrimRight(scanner.Text(), " \t\v\f\r\n"))
-		_, _ = ss.w.WriteString("\n")
+		_, _ = d.w.WriteString(strings.TrimRight(scanner.Text(), " \t\v\f\r\n"))
+		_, _ = d.w.WriteString("\n")
 	}
 
-	ss.buffer.Reset()
+	d.buffer.Reset()
 }
 
 // NewRenderDevice creates a new DefaultRenderDevice that writes to os.Stdout.

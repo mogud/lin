@@ -1,9 +1,10 @@
 package diagnostic
 
 import (
-	"github.com/mogud/lin/lib/container"
 	"math"
 	"sort"
+
+	"github.com/mogud/lin/lib/container"
 )
 
 type reportLinesInfo struct {
@@ -29,7 +30,7 @@ func newReportLinesInfo(hints []*Hint, source Source, fullSource bool) *reportLi
 	return rlInfo
 }
 
-func (ss *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSource bool) {
+func (r *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSource bool) {
 	keyLinesRecord := map[int]*Line{}
 	hasFoldLines := map[int]bool{}
 	lineHintInfos := map[int][]*hintInfo{}
@@ -128,12 +129,12 @@ func (ss *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSourc
 		return keyLines[i].Line < keyLines[j].Line
 	})
 
-	ss.keyLines = keyLines
-	ss.hasFoldLinesAbove = hasFoldLines
-	ss.lineHintInfos = lineHintInfos
+	r.keyLines = keyLines
+	r.hasFoldLinesAbove = hasFoldLines
+	r.lineHintInfos = lineHintInfos
 }
 
-func (ss *reportLinesInfo) initDrawInfo() {
+func (r *reportLinesInfo) initDrawInfo() {
 	// 记录所有 Hint 在所有代码行及绘制行的位置
 	drawHintInfos := map[int]map[int]*hintInfo{}
 	// 记录所有代码行对应的绘制行行数
@@ -141,11 +142,11 @@ func (ss *reportLinesInfo) initDrawInfo() {
 	// 当前代码展示区域共同的代码前置空格数，用以消除多余的缩进空白字符
 	commonLeadingSpaceCount := math.MaxInt
 
-	for _, dl := range ss.keyLines {
+	for _, dl := range r.keyLines {
 		commonLeadingSpaceCount = min(commonLeadingSpaceCount, dl.LeadingSpaceCount)
 
 		curLine := dl.Line
-		hintInfos := ss.lineHintInfos[curLine]
+		hintInfos := r.lineHintInfos[curLine]
 
 		// 固定绘制行数量，即包含无文本的范围 Hint 结束和范围 Hint 开始
 		fixedDrawLineCount := 0
@@ -216,14 +217,14 @@ func (ss *reportLinesInfo) initDrawInfo() {
 		drawHintInfos[curLine] = drawLineHintInfos
 	}
 
-	ss.drawHintInfos = drawHintInfos
-	ss.drawLineCount = drawLineCount
-	ss.commonLeadingSpaceCount = commonLeadingSpaceCount
+	r.drawHintInfos = drawHintInfos
+	r.drawLineCount = drawLineCount
+	r.commonLeadingSpaceCount = commonLeadingSpaceCount
 }
 
-func (ss *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hintInfo], line int) int {
+func (r *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hintInfo], line int) int {
 	wireColumnsWidth := 0
-	for _, hInfo := range ss.lineHintInfos[line] {
+	for _, hInfo := range r.lineHintInfos[line] {
 		if !hInfo.isWireStart(line) {
 			continue
 		}
@@ -256,11 +257,10 @@ func (ss *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*h
 	return wireColumnsWidth
 }
 
-func (ss *reportLinesInfo) removeRangeEndHintInfo(target *container.LinkedList[*hintInfo], line int) {
+func (r *reportLinesInfo) removeRangeEndHintInfo(target *container.LinkedList[*hintInfo], line int) {
 	for node := target.GetFirst(); node != nil; node = node.GetNext() {
 		if node.Get().isWireEnd(line) {
 			target.Remove(node)
 		}
 	}
 }
-

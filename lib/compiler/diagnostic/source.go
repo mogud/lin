@@ -55,18 +55,18 @@ func NewMemorySource(capacity int) *MemorySource {
 	return &MemorySource{lines: make([]*Line, 0, capacity)}
 }
 
-func (ss *MemorySource) AddLine(lineStatus LineStatus, stringLine string) {
+func (m *MemorySource) AddLine(lineStatus LineStatus, stringLine string) {
 	var line int
 	var offset int
-	if len(ss.lines) == 0 {
+	if len(m.lines) == 0 {
 		line = 1
 		offset = 0
 	} else {
-		line = ss.lines[len(ss.lines)-1].Line + 1
-		offset = ss.lines[len(ss.lines)-1].Offset + ss.lines[len(ss.lines)-1].UnicodeLength
+		line = m.lines[len(m.lines)-1].Line + 1
+		offset = m.lines[len(m.lines)-1].Offset + m.lines[len(m.lines)-1].UnicodeLength
 	}
 
-	ss.lines = append(ss.lines, &Line{
+	m.lines = append(m.lines, &Line{
 		Line:              line,                                                     // 行号，从1开始计数。
 		Offset:            offset,                                                   // 当前行的文件偏移量。
 		LeadingSpaceCount: len(stringLine) - len(strings.TrimLeft(stringLine, " ")), // 行首空格数量。
@@ -76,7 +76,7 @@ func (ss *MemorySource) AddLine(lineStatus LineStatus, stringLine string) {
 	})
 }
 
-func (ss *MemorySource) GetPath() string {
+func (m *MemorySource) GetPath() string {
 	return ""
 }
 
@@ -90,12 +90,12 @@ func (ss *MemorySource) GetPath() string {
 // 返回值:
 //
 //	*Location - 如果找到对应偏移量的位置信息，则返回位置信息的指针；否则返回nil。
-func (ss *MemorySource) GetLocationByOffset(offset int, length int) *Location {
-	// 使用二分查找优化性能
-	left, right := 0, len(ss.lines)-1
+func (m *MemorySource) GetLocationByOffset(offset int, length int) *Location {
+	// Use binary search to optimize performance
+	left, right := 0, len(m.lines)-1
 	for left <= right {
 		mid := (left + right) / 2
-		dl := ss.lines[mid]
+		dl := m.lines[mid]
 		
 		if offset < dl.Offset {
 			right = mid - 1
@@ -130,9 +130,9 @@ func (ss *MemorySource) GetLocationByOffset(offset int, length int) *Location {
 // 返回值:
 //
 //	*Location - 指向Location结构体的指针，包含详细的代码位置信息。
-func (ss *MemorySource) GetLocation(line int, column int, length int) *Location {
+func (m *MemorySource) GetLocation(line int, column int, length int) *Location {
 	// 通过GetLine方法获取指定行号的行数据。
-	dl := ss.GetLine(line)
+	dl := m.GetLine(line)
 	// 检查获取的行数据是否为空。
 	if dl != nil {
 		// 如果行数据不为空，则根据行数据和列号计算偏移量，并创建Location结构体。
@@ -149,12 +149,12 @@ func (ss *MemorySource) GetLocation(line int, column int, length int) *Location 
 	return nil
 }
 
-func (ss *MemorySource) GetLine(line int) *Line {
-	if line < 1 || line > len(ss.lines) {
+func (m *MemorySource) GetLine(line int) *Line {
+	if line < 1 || line > len(m.lines) {
 		return nil
 	}
 
-	return ss.lines[line-1]
+	return m.lines[line-1]
 }
 
 // GetFirstLineFrom 根据给定的位置信息查找并返回包含该位置的第一行。
@@ -167,16 +167,16 @@ func (ss *MemorySource) GetLine(line int) *Line {
 // 返回值:
 //
 //	*Line: 包含给定位置的第一行的指针，如果没有找到则返回 nil。
-func (ss *MemorySource) GetFirstLineFrom(loc *Location) *Line {
+func (m *MemorySource) GetFirstLineFrom(loc *Location) *Line {
 	if loc == nil {
 		return nil
 	}
 	
-	// 使用二分查找优化性能
-	left, right := 0, len(ss.lines)-1
+	// Use binary search to optimize performance
+	left, right := 0, len(m.lines)-1
 	for left <= right {
 		mid := (left + right) / 2
-		dl := ss.lines[mid]
+		dl := m.lines[mid]
 		
 		if loc.Offset < dl.Offset {
 			right = mid - 1
@@ -192,6 +192,6 @@ func (ss *MemorySource) GetFirstLineFrom(loc *Location) *Line {
 	return nil
 }
 
-func (ss *MemorySource) GetAllLines() []*Line {
-	return ss.lines
+func (m *MemorySource) GetAllLines() []*Line {
+	return m.lines
 }
