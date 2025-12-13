@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/mogud/lin/lib/compiler/interpreter"
 	"github.com/mogud/lin/lib/compiler/parser"
 	"github.com/mogud/lin/lib/compiler/token"
 	"github.com/mogud/lin/lib/compiler/tokenizer"
@@ -59,13 +60,19 @@ func (c *Compiler) Compile() error {
 		return fmt.Errorf("parsing error: %w", err)
 	}
 
-	// Step 3: Code generation (currently just outputs "hello world")
-	return c.generateCode(ast)
+	// Step 3: Interpretation - execute the AST
+	return c.interpret(ast)
 }
 
-// generateCode generates output from the AST.
-// Currently, it just outputs "hello world" as a placeholder.
-func (c *Compiler) generateCode(ast *parser.AST) error {
-	fmt.Println("hello world")
+// interpret interprets and executes the AST.
+func (c *Compiler) interpret(ast *parser.AST) error {
+	interp := interpreter.NewInterpreter()
+	result, err := interp.Interpret(ast)
+	if err != nil {
+		return fmt.Errorf("interpretation error: %w", err)
+	}
+
+	// Print the result
+	fmt.Println(result)
 	return nil
 }
