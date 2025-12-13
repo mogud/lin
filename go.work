@@ -5,3 +5,5 @@ use (
 	./examples
 	./lib
 )
+
+replace github.com/mogud/lin/lib => ./lib
