@@ -37,6 +37,24 @@ func NewCompiler(filePath string) (*Compiler, error) {
 // 3. AST to MIR - converts AST to Medium-level Intermediate Representation
 // 4. MIR to Bytecode - generates bytecode from MIR
 func (c *Compiler) Compile() ([]*bytecode.Instruction, error) {
+	mirRep, err := c.CompileToMIR()
+	if err != nil {
+		return nil, err
+	}
+
+	// MIR to Bytecode
+	mirToBytecode := mir.NewMIRToBytecode()
+	instructions, err := mirToBytecode.Convert(mirRep)
+	if err != nil {
+		return nil, fmt.Errorf("MIR to bytecode conversion error: %w", err)
+	}
+
+	return instructions, nil
+}
+
+// CompileToMIR compiles the source to MIR representation.
+// This is useful when you need MIR for other code generation targets.
+func (c *Compiler) CompileToMIR() (*mir.MIR, error) {
 	// Step 1: Tokenization
 	tkn := tokenizer.NewTokenizer(c.filePath, c.source)
 
@@ -72,12 +90,5 @@ func (c *Compiler) Compile() ([]*bytecode.Instruction, error) {
 		return nil, fmt.Errorf("AST to MIR conversion error: %w", err)
 	}
 
-	// Step 4: MIR to Bytecode
-	mirToBytecode := mir.NewMIRToBytecode()
-	instructions, err := mirToBytecode.Convert(mirRep)
-	if err != nil {
-		return nil, fmt.Errorf("MIR to bytecode conversion error: %w", err)
-	}
-
-	return instructions, nil
+	return mirRep, nil
 }
