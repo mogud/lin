@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/mogud/lin/lib/compiler"
+	"github.com/mogud/lin/lib/compiler/core"
 )
 
 func main() {
@@ -16,7 +16,7 @@ func main() {
 	filePath := os.Args[1]
 
 	// Create compiler instance
-	c, err := compiler.NewCompiler(filePath)
+	c, err := core.NewCompiler(filePath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
