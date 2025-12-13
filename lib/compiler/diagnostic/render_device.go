@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// RenderColor represents a color used for rendering diagnostic output.
 type RenderColor uint8
 
 const (
@@ -30,6 +31,7 @@ const (
 	RenderColorBrightWhite
 )
 
+// HintRuneMark represents a rune mark used for rendering hints in diagnostics.
 type HintRuneMark uint8
 
 const (
@@ -49,6 +51,7 @@ const (
 	HintRuneMarkDownRight                       // ┌
 )
 
+// HintTextMark represents a text mark used for rendering hints in diagnostics.
 type HintTextMark uint8
 
 const (
@@ -56,6 +59,7 @@ const (
 	HintTextMarkFold                     // ...
 )
 
+// RenderOption defines the interface for customizing diagnostic rendering options.
 type RenderOption interface {
 	GetLevelColor(level Level) RenderColor
 	GetLineStatusColor(lineStatus LineStatus) RenderColor
@@ -63,10 +67,12 @@ type RenderOption interface {
 	GetMarkText(mark HintTextMark) string
 }
 
+// DefaultRenderOption is the default rendering option used by DefaultRenderDevice.
 var DefaultRenderOption = &defaultRenderOption{}
 
 var _ RenderOption = (*defaultRenderOption)(nil)
 
+// defaultRenderOption provides the default implementation of RenderOption.
 type defaultRenderOption struct {
 }
 
@@ -126,8 +132,10 @@ func (ss defaultRenderOption) GetMarkRune(mark HintRuneMark) rune {
 		return '┴'
 	case HintRuneMarkDownRight:
 		return '┌'
+	default:
+		// This should never happen with valid HintRuneMark values
+		return '?'
 	}
-	panic("unreachable")
 }
 
 func (ss defaultRenderOption) GetMarkText(mark HintTextMark) string {
@@ -136,21 +144,26 @@ func (ss defaultRenderOption) GetMarkText(mark HintTextMark) string {
 		return "==>"
 	case HintTextMarkFold:
 		return "..."
+	default:
+		// This should never happen with valid HintTextMark values
+		return ""
 	}
-	panic("unreachable")
 }
 
+// RenderDiagnosticGroup groups multiple diagnostics for rendering.
 type RenderDiagnosticGroup struct {
 	lineNumberWidth int
 	diagnostics     []*RenderDiagnostic
 }
 
+// NewRenderDiagnosticGroup creates a new RenderDiagnosticGroup with the specified line number width.
 func NewRenderDiagnosticGroup(lineNumberWidth int) *RenderDiagnosticGroup {
 	return &RenderDiagnosticGroup{
 		lineNumberWidth: lineNumberWidth,
 	}
 }
 
+// AddRenderDiagnostic adds a new diagnostic to the group and returns it.
 func (ss *RenderDiagnosticGroup) AddRenderDiagnostic(level Level, codeIndex int, path string, line int, column int, text string) *RenderDiagnostic {
 	renderDiag := &RenderDiagnostic{
 		level:     level,
@@ -164,6 +177,7 @@ func (ss *RenderDiagnosticGroup) AddRenderDiagnostic(level Level, codeIndex int,
 	return renderDiag
 }
 
+// RenderDiagnostic represents a single diagnostic message with its rendering information.
 type RenderDiagnostic struct {
 	level     Level
 	codeIndex int
@@ -215,6 +229,7 @@ func (ss *RenderDiagnostic) AddGraphLine() *RenderDiagnosticLine {
 	return dl
 }
 
+// RenderDiagnosticLine represents a single line in the rendered diagnostic output.
 type RenderDiagnosticLine struct {
 	line                 int
 	status               LineStatus
@@ -256,12 +271,14 @@ func (ss *RenderDiagnosticLine) AddCodeMark(mark HintRuneMark, level Level, n in
 	}
 }
 
+// RenderDevice defines the interface for rendering diagnostic groups.
 type RenderDevice interface {
 	WriteDiagnosticGroup(group *RenderDiagnosticGroup)
 }
 
 var _ RenderDevice = (*DefaultRenderDevice)(nil)
 
+// DefaultRenderDevice provides the default implementation of RenderDevice.
 type DefaultRenderDevice struct {
 	w      io.StringWriter
 	opt    RenderOption
@@ -461,8 +478,12 @@ func (ss *DefaultRenderDevice) writeColorText(text string, color RenderColor) {
 		ss.writeText("96m")
 	case RenderColorBrightWhite:
 		ss.writeText("97m")
+	case RenderColorNone:
+		// RenderColorNone is handled before the switch, so this should not happen
+		ss.writeText("0m")
 	default:
-		panic("unreachable")
+		// Fallback to reset color for unknown color values
+		ss.writeText("0m")
 	}
 	// 输出实际的文本内容。
 	ss.writeText(text)
@@ -485,11 +506,12 @@ func (ss *DefaultRenderDevice) flush() {
 	ss.buffer.Reset()
 }
 
+// NewRenderDevice creates a new DefaultRenderDevice that writes to os.Stdout.
 func NewRenderDevice() *DefaultRenderDevice {
 	return NewDefaultRenderDevice(os.Stdout, DefaultRenderOption)
 }
 
+// NewDefaultRenderDevice creates a new DefaultRenderDevice with the specified writer and options.
 func NewDefaultRenderDevice(w io.StringWriter, opt RenderOption) *DefaultRenderDevice {
 	return &DefaultRenderDevice{w: w, opt: opt, buffer: &strings.Builder{}}
 }
-

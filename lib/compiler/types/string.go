@@ -1,17 +1,21 @@
 package types
 
-func NewXString(payload []byte) *XString {
-	return &XString{payload: payload}
+// NewString creates a new compiler string type from a byte slice.
+func NewString(payload []byte) *String {
+	return &String{payload: payload}
 }
 
-type XString struct {
+// String represents a string type used in the compiler.
+type String struct {
 	payload []byte
 }
 
-func (ss *XString) Length() *XUSize {
-	return &XUSize{payload: int64(len(ss.payload))}
+// Length returns the length of the string as a USize.
+func (ss *String) Length() *USize {
+	return &USize{payload: int64(len(ss.payload))}
 }
 
-func (ss *XString) LengthGo() int {
+// LengthGo returns the length of the string as a Go int.
+func (ss *String) LengthGo() int {
 	return len(ss.payload)
 }
