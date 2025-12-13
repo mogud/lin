@@ -51,10 +51,13 @@ func (d *Diagnostic) GetMinLine() int {
 	if len(d.Hints) == 0 {
 		return -1
 	}
-	minLine := d.Hints[0].Location.Line
-	for _, hint := range d.Hints[1:] {
-		if hint != nil && hint.Location != nil && hint.Location.Line < minLine {
-			minLine = hint.Location.Line
+	// Find first valid hint to initialize minLine
+	var minLine int = -1
+	for _, hint := range d.Hints {
+		if hint != nil && hint.Location != nil {
+			if minLine == -1 || hint.Location.Line < minLine {
+				minLine = hint.Location.Line
+			}
 		}
 	}
 	return minLine
@@ -66,8 +69,9 @@ func (d *Diagnostic) GetMaxLine() int {
 	if len(d.Hints) == 0 {
 		return -1
 	}
-	maxLine := d.Hints[0].Location.Line
-	for _, hint := range d.Hints[1:] {
+	// Find first valid hint to initialize maxLine
+	var maxLine int = -1
+	for _, hint := range d.Hints {
 		if hint != nil && hint.Location != nil {
 			endLine := hint.Location.Line
 			if hint.Location.Length > 0 && d.Source != nil {
@@ -76,7 +80,7 @@ func (d *Diagnostic) GetMaxLine() int {
 					endLine = loc.Line
 				}
 			}
-			if endLine > maxLine {
+			if maxLine == -1 || endLine > maxLine {
 				maxLine = endLine
 			}
 		}
@@ -90,10 +94,13 @@ func (d *Diagnostic) GetMinColumn() int {
 	if len(d.Hints) == 0 {
 		return -1
 	}
-	minCol := d.Hints[0].Location.Column
-	for _, hint := range d.Hints[1:] {
-		if hint != nil && hint.Location != nil && hint.Location.Column < minCol {
-			minCol = hint.Location.Column
+	// Find first valid hint to initialize minCol
+	var minCol int = -1
+	for _, hint := range d.Hints {
+		if hint != nil && hint.Location != nil {
+			if minCol == -1 || hint.Location.Column < minCol {
+				minCol = hint.Location.Column
+			}
 		}
 	}
 	return minCol
