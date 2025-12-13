@@ -1,7 +1,7 @@
 package diagnostic
 
 import (
-	"lin/lib/compiler/container"
+	"lin/lib/container"
 )
 
 type Diagnostic struct {
