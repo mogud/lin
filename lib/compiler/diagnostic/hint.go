@@ -23,16 +23,16 @@ func (h *hintInfo) canResolve(line int) bool {
 	return h.startLine == line || h.endLine == line
 }
 
-func (h *hintInfo) isWireHint() bool {
+func (h *hintInfo) isRangeHint() bool {
 	return h.startLine != h.endLine
 }
 
-func (h *hintInfo) isWireStart(line int) bool {
-	return h.isWireHint() && h.startLine == line
+func (h *hintInfo) isRangeStart(line int) bool {
+	return h.isRangeHint() && h.startLine == line
 }
 
-func (h *hintInfo) isWireEnd(line int) bool {
-	return h.isWireHint() && h.endLine == line
+func (h *hintInfo) isRangeEnd(line int) bool {
+	return h.isRangeHint() && h.endLine == line
 }
 
 // getResolveLineOffset gets the offset of the resolve line based on the given line number.
@@ -91,17 +91,17 @@ func (h *hintInfo) getLineCrossPosition(other *hintInfo, line int) (crossColumnO
 // crossPositionBothResolvable handles the case where both hintInfo instances are resolvable lines
 func (h *hintInfo) crossPositionBothResolvable(other *hintInfo, line int) (int, int) {
 	// Both are ending lines
-	if h.isWireEnd(line) && other.isWireEnd(line) {
+	if h.isRangeEnd(line) && other.isRangeEnd(line) {
 		return h.crossPositionBothEnd(other)
 	}
 
 	// Current is starting line, other is ending line
-	if h.isWireStart(line) && other.isWireEnd(line) {
+	if h.isRangeStart(line) && other.isRangeEnd(line) {
 		return h.crossPositionStartEnd(other)
 	}
 
 	// Current is ending line, other is starting line
-	if h.isWireEnd(line) && other.isWireStart(line) {
+	if h.isRangeEnd(line) && other.isRangeStart(line) {
 		return h.crossPositionEndStart(other)
 	}
 
@@ -165,7 +165,7 @@ func (h *hintInfo) crossPositionSelfResolvable(other *hintInfo, line int) (int, 
 	}
 
 	// Return the corresponding line offset based on whether current is starting or ending line
-	if h.isWireStart(line) {
+	if h.isRangeStart(line) {
 		return other.wireColumnOffset, h.startDrawLineOffset
 	}
 	return other.wireColumnOffset, h.endDrawLineOffset
@@ -179,7 +179,7 @@ func (h *hintInfo) crossPositionOtherResolvable(other *hintInfo, line int) (int,
 	}
 
 	// Return the corresponding line offset based on whether the other is starting or ending line
-	if other.isWireStart(line) {
+	if other.isRangeStart(line) {
 		return h.wireColumnOffset, other.startDrawLineOffset
 	}
 	return h.wireColumnOffset, other.endDrawLineOffset

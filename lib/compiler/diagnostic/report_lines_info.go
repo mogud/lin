@@ -154,10 +154,10 @@ func (r *reportLinesInfo) initDrawInfo() {
 		// 记录当前代码行的范围 Hint 的横线行，key：横线所在行偏移 value: 横线所属 hintInfo
 		drawLineHintInfos := map[int]*hintInfo{}
 
-		// 顺序遍历，先计算范围 Hint 结束且没有文本的绘制行偏移
+		// Iterate in order, first calculate the draw line offset for range hints that end without text
 		for _, hInfo := range hintInfos {
-			// 后面的代码在计算 Hint 开始时会计算文本行数，后续的行在此遍历到相同的 Hint 时就会有文本行数
-			if hInfo.textLineCount != 0 || !hInfo.isWireEnd(curLine) {
+			// The text line count will be calculated when processing hint start, so when we encounter the same hint in subsequent lines, it will have a text line count
+			if hInfo.textLineCount != 0 || !hInfo.isRangeEnd(curLine) {
 				continue
 			}
 
@@ -166,16 +166,16 @@ func (r *reportLinesInfo) initDrawInfo() {
 			fixedDrawLineCount++
 		}
 
-		// 顺序遍历，计算范围 Hint 开始的绘制行偏移；同时计算所有 Hint 的文本行数量
+		// Iterate in order, calculate the draw line offset for range hint starts; also calculate text line count for all hints
 		for _, hInfo := range hintInfos {
-			if hInfo.isWireStart(curLine) {
+			if hInfo.isRangeStart(curLine) {
 				drawLineHintInfos[fixedDrawLineCount] = hInfo
 				hInfo.startDrawLineOffset = fixedDrawLineCount
 				fixedDrawLineCount++
 			}
 
-			// Hint 开始时文本已经计算过了，所以 Hint 结束不再计算
-			if hInfo.isWireEnd(curLine) {
+			// Text has already been calculated when hint starts, so don't calculate again when hint ends
+			if hInfo.isRangeEnd(curLine) {
 				continue
 			}
 
@@ -191,25 +191,25 @@ func (r *reportLinesInfo) initDrawInfo() {
 		for i := len(hintInfos) - 1; i >= 0; i-- {
 			hInfo := hintInfos[i]
 
-			// 1. 若为范围 Hint 结束，必定需要占据行，所以一定在固定横线的下方
-			// 2. 若为其他类型 Hint，后续其他 Hint 的文本也需要在固定横线的下方
-			// 3. 遍历没有遇到范围 Hint 时，文本可以占据固定横线所在的行，遇到了则从固定横线的下方开始计数
-			if hInfo.isWireHint() {
+			// 1. If it's a range hint end, it must occupy lines, so it must be below the fixed horizontal line
+			// 2. If it's another type of hint, subsequent hints' text also needs to be below the fixed horizontal line
+			// 3. When iterating without encountering a range hint, text can occupy the line where the fixed horizontal line is; once encountered, start counting from below the fixed horizontal line
+			if hInfo.isRangeHint() {
 				if rightOccupiedLineCount < fixedDrawLineCount {
 					rightOccupiedLineCount = fixedDrawLineCount
 				}
 			}
 
-			// 没有文本的无需计算起始行，范围 Hint 开始行是固定行也不用算
-			if hInfo.isWireStart(curLine) || hInfo.textLineCount == 0 {
+			// No need to calculate start line for hints without text; range hint start lines are fixed lines and don't need calculation
+			if hInfo.isRangeStart(curLine) || hInfo.textLineCount == 0 {
 				continue
 			}
 
 			hInfo.endDrawLineOffset = rightOccupiedLineCount
 			rightOccupiedLineCount += hInfo.textLineCount
 
-			// 这里只剩下有文本的范围 Hint 结束了
-			if hInfo.isWireHint() {
+			// Here we only have range hint ends with text
+			if hInfo.isRangeHint() {
 				drawLineHintInfos[hInfo.endDrawLineOffset] = hInfo
 			}
 		}
@@ -225,7 +225,7 @@ func (r *reportLinesInfo) initDrawInfo() {
 func (r *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hintInfo], line int) int {
 	wireColumnsWidth := 0
 	for _, hInfo := range r.lineHintInfos[line] {
-		if !hInfo.isWireStart(line) {
+		if !hInfo.isRangeStart(line) {
 			continue
 		}
 
@@ -259,7 +259,7 @@ func (r *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hi
 
 func (r *reportLinesInfo) removeRangeEndHintInfo(target *container.LinkedList[*hintInfo], line int) {
 	for node := target.GetFirst(); node != nil; node = node.GetNext() {
-		if node.Get().isWireEnd(line) {
+		if node.Get().isRangeEnd(line) {
 			target.Remove(node)
 		}
 	}

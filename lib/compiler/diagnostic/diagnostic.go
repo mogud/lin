@@ -362,7 +362,7 @@ func (d *Diagnostic) determineWireMarkWithCurrentHint(
 ) HintRuneMark {
 	// It's the current hint
 	if targetHintInfo.wireColumnOffset == currentDrawLineHintInfo.wireColumnOffset {
-		if targetHintInfo.isWireStart(line.Line) {
+		if targetHintInfo.isRangeStart(line.Line) {
 			return HintRuneMarkDownRight
 		}
 		return HintRuneMarkUpRight
@@ -376,7 +376,7 @@ func (d *Diagnostic) determineWireMarkWithCurrentHint(
 			return HintRuneMarkCross
 		}
 		// Target hint is ending, and current draw line is greater than cross line
-		if targetHintInfo.isWireEnd(line.Line) && currentDrawLineOffset > crossLineOffset {
+		if targetHintInfo.isRangeEnd(line.Line) && currentDrawLineOffset > crossLineOffset {
 			return HintRuneMarkSpace
 		}
 		return HintRuneMarkVertical
@@ -399,8 +399,8 @@ func (d *Diagnostic) determineWireMarkWithoutCurrentHint(
 	// Cases that need to draw vertical lines
 	if currentDrawLineOffset < 0 ||
 		!targetHintInfo.canResolve(line.Line) ||
-		(targetHintInfo.isWireEnd(line.Line) && targetHintInfo.endDrawLineOffset > currentDrawLineOffset) ||
-		targetHintInfo.isWireStart(line.Line) {
+		(targetHintInfo.isRangeEnd(line.Line) && targetHintInfo.endDrawLineOffset > currentDrawLineOffset) ||
+		targetHintInfo.isRangeStart(line.Line) {
 		return HintRuneMarkVertical
 	}
 	return HintRuneMarkSpace
@@ -449,13 +449,13 @@ func (d *Diagnostic) addCodeMarkForHint(
 	mark HintRuneMark,
 	hintSourceOffset int,
 ) int {
-	if hintInfo.isWireStart(line.Line) {
+	if hintInfo.isRangeStart(line.Line) {
 		renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, hintInfo.startOffset-hintSourceOffset)
 		renderLine.AddCodeMark(mark, hintInfo.hint.Level, 1)
 		return hintInfo.startOffset + 1
 	}
 
-	if hintInfo.isWireEnd(line.Line) {
+	if hintInfo.isRangeEnd(line.Line) {
 		renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, hintInfo.endOffset-1-hintSourceOffset)
 		renderLine.AddCodeMark(mark, hintInfo.hint.Level, 1)
 		return hintInfo.endOffset
@@ -561,7 +561,7 @@ func (d *Diagnostic) processCodeColumnWithoutCurrentHint(
 	line *Line,
 	currentDrawLineOffset int,
 ) bool {
-	if targetHintInfo.textLineCount == 0 || targetHintInfo.isWireStart(line.Line) {
+	if targetHintInfo.textLineCount == 0 || targetHintInfo.isRangeStart(line.Line) {
 		renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, 1)
 		return false
 	}
@@ -584,7 +584,7 @@ func (d *Diagnostic) processCodeColumnCurrentHint(
 	currentDrawLineOffset int,
 ) bool {
 	// The column has a wire connection, so it must not be a single-line column
-	if targetHintInfo.isWireEnd(line.Line) && targetHintInfo.textLineCount > 0 {
+	if targetHintInfo.isRangeEnd(line.Line) && targetHintInfo.textLineCount > 0 {
 		d.visitWireColumnsText(renderLine, currentDrawLineOffset, targetHintInfo)
 		return true
 	}
@@ -601,8 +601,8 @@ func (d *Diagnostic) processCodeColumnRightOfCurrentHint(
 	line *Line,
 	currentDrawLineOffset int,
 ) bool {
-	if targetHintInfo.isWireEnd(line.Line) {
-		if currentDrawLineHintInfo.isWireStart(line.Line) || currentDrawLineOffset < targetHintInfo.endDrawLineOffset {
+	if targetHintInfo.isRangeEnd(line.Line) {
+		if currentDrawLineHintInfo.isRangeStart(line.Line) || currentDrawLineOffset < targetHintInfo.endDrawLineOffset {
 			renderLine.AddCodeMark(HintRuneMarkVertical, LevelNone, 1)
 		} else {
 			renderLine.AddCodeMark(HintRuneMarkSpace, LevelNone, 1)
@@ -610,7 +610,7 @@ func (d *Diagnostic) processCodeColumnRightOfCurrentHint(
 		return false
 	}
 
-	if targetHintInfo.isWireStart(line.Line) {
+	if targetHintInfo.isRangeStart(line.Line) {
 		renderLine.AddCodeMark(HintRuneMarkVertical, LevelNone, 1)
 		return false
 	}
@@ -640,9 +640,9 @@ func (d *Diagnostic) processCodeColumnLeftOfCurrentHint(
 	currentDrawLineHintInfo *hintInfo,
 	line *Line,
 ) {
-	if currentDrawLineHintInfo.isWireEnd(line.Line) {
-		shouldCross := (targetHintInfo.isWireStart(line.Line) && targetHintInfo.startDrawLineOffset > currentDrawLineHintInfo.endDrawLineOffset) ||
-			(!targetHintInfo.isWireStart(line.Line) && targetHintInfo.endDrawLineOffset > currentDrawLineHintInfo.endDrawLineOffset)
+	if currentDrawLineHintInfo.isRangeEnd(line.Line) {
+		shouldCross := (targetHintInfo.isRangeStart(line.Line) && targetHintInfo.startDrawLineOffset > currentDrawLineHintInfo.endDrawLineOffset) ||
+			(!targetHintInfo.isRangeStart(line.Line) && targetHintInfo.endDrawLineOffset > currentDrawLineHintInfo.endDrawLineOffset)
 
 		if shouldCross {
 			renderLine.AddCodeMark(HintRuneMarkCross, LevelNone, 1)
@@ -651,7 +651,7 @@ func (d *Diagnostic) processCodeColumnLeftOfCurrentHint(
 		}
 	} else {
 		shouldCross := targetHintInfo.textLineCount > 0 &&
-			!targetHintInfo.isWireStart(line.Line) &&
+			!targetHintInfo.isRangeStart(line.Line) &&
 			targetHintInfo.endDrawLineOffset > currentDrawLineHintInfo.startDrawLineOffset
 
 		if shouldCross {
@@ -733,13 +733,13 @@ func (d *Diagnostic) renderTextLineMarks(renderLine *RenderDiagnosticLine, hintI
 func (d *Diagnostic) renderFirstLineOfAllMessages(renderLine *RenderDiagnosticLine, hintInfo *hintInfo, isLastMessage bool) {
 	var mark HintRuneMark
 	if isLastMessage {
-		if hintInfo.isWireHint() {
+		if hintInfo.isRangeHint() {
 			mark = HintRuneMarkUpLeftRight
 		} else {
 			mark = HintRuneMarkUpRight
 		}
 	} else {
-		if hintInfo.isWireHint() {
+		if hintInfo.isRangeHint() {
 			mark = HintRuneMarkCross
 		} else {
 			mark = HintRuneMarkUpDownRight

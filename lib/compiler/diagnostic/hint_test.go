@@ -21,8 +21,8 @@ func TestHintInfo_isRangeHint(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := tc.hint.isWireHint()
-			assert.Equal(t, tc.expected, result, "isWireHint should return the correct value")
+			result := tc.hint.isRangeHint()
+			assert.Equal(t, tc.expected, result, "isRangeHint should return the correct value")
 		})
 	}
 }
@@ -84,8 +84,8 @@ func TestHintInfo_isRangeStartLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := tt.hintInfo.isWireStart(tt.line)
-			assert.Equal(t, tt.expected, result, "isWireStart(%d) should be %v", tt.line, tt.expected)
+			result := tt.hintInfo.isRangeStart(tt.line)
+			assert.Equal(t, tt.expected, result, "isRangeStart(%d) should be %v", tt.line, tt.expected)
 		})
 	}
 }
@@ -105,8 +105,8 @@ func TestHintInfo_isRangeEndLine(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result := tc.hint.isWireEnd(tc.line)
-			assert.Equal(t, tc.expected, result, "Expected isWireEnd(%d) to be %v", tc.line, tc.expected)
+			result := tc.hint.isRangeEnd(tc.line)
+			assert.Equal(t, tc.expected, result, "Expected isRangeEnd(%d) to be %v", tc.line, tc.expected)
 		})
 	}
 }
