@@ -1,8 +1,12 @@
+// Package diagnostic is used here instead of diagnostic_test because we need to test
+// unexported types (hintInfo) and their methods. This is a common pattern in Go
+// when testing internal implementation details.
 package diagnostic
 
 import (
-	"github.com/stretchr/testify/assert"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestHintInfo_isRangeHint(t *testing.T) {
@@ -564,4 +568,3 @@ func TestHintInfo_getLineCrossPosition(t *testing.T) {
 		})
 	}
 }
-
