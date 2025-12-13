@@ -66,56 +66,121 @@ func (ss *hintInfo) getResolveLineOffset(line int) int {
 //	wireColumnOffset int: 交点的列偏移量。
 //	drawLineOffset int: 交点的行偏移量。
 func (ss *hintInfo) getLineCrossPosition(other *hintInfo, line int) (crossColumnOffset int, crossLineOffset int) {
-	// 当两个 hintInfo 实例都是可解析行且都是它们各自范围的结束行时
-	if ss.canResolve(line) && other.canResolve(line) {
-		if ss.isWireEnd(line) && other.isWireEnd(line) {
-			// 如果当前实例的列偏移量小于另一个实例且文本行偏移量也小于另一个实例，返回另一个实例的列偏移量和当前实例的文本行偏移量
-			if ss.wireColumnOffset < other.wireColumnOffset && ss.endDrawLineOffset < other.endDrawLineOffset {
-				return other.wireColumnOffset, ss.endDrawLineOffset
-			}
+	ssCanResolve := ss.canResolve(line)
+	otherCanResolve := other.canResolve(line)
 
-			// 如果当前实例的列偏移量大于另一个实例且文本行偏移量也大于另一个实例，返回当前实例的列偏移量和另一个实例的文本行偏移量
-			if ss.wireColumnOffset > other.wireColumnOffset && ss.endDrawLineOffset > other.endDrawLineOffset {
-				return ss.wireColumnOffset, other.endDrawLineOffset
-			}
-		} else if ss.isWireStart(line) && other.isWireEnd(line) {
-			// 如果当前实例是起始行而另一个实例是结束行，并且当前实例的水平行偏移量小于另一个实例的文本行偏移量
-			if ss.startDrawLineOffset < other.endDrawLineOffset {
-				// 如果当前实例的列偏移量大于另一个实例，返回当前实例的列偏移量和另一个实例的文本行偏移量
-				if ss.wireColumnOffset > other.wireColumnOffset {
-					return ss.wireColumnOffset, other.endDrawLineOffset
-				}
-				return other.wireColumnOffset, ss.startDrawLineOffset
-			}
-		} else if ss.isWireEnd(line) && other.isWireStart(line) {
-			// 如果当前实例是结束行而另一个实例是起始行，并且当前实例的文本行偏移量大于另一个实例的水平行偏移量
-			if ss.endDrawLineOffset > other.startDrawLineOffset {
-				// 如果当前实例的列偏移量大于另一个实例，返回当前实例的列偏移量和另一个实例的水平行偏移量
-				if ss.wireColumnOffset > other.wireColumnOffset {
-					return ss.wireColumnOffset, other.startDrawLineOffset
-				}
-				return other.wireColumnOffset, ss.endDrawLineOffset
-			}
-		}
-	} else if ss.canResolve(line) && !other.canResolve(line) {
-		// 如果当前实例是可解析行但另一个实例不是，并且当前实例的列偏移量小于另一个实例
-		if ss.wireColumnOffset < other.wireColumnOffset {
-			// 如果当前实例是起始行，返回另一个实例的列偏移量和当前实例的水平行偏移量
-			if ss.isWireStart(line) {
-				return other.wireColumnOffset, ss.startDrawLineOffset
-			}
-			return other.wireColumnOffset, ss.endDrawLineOffset
-		}
-	} else if !ss.canResolve(line) && other.canResolve(line) {
-		// 如果当前实例不是可解析行但另一个实例是，并且当前实例的列偏移量大于另一个实例
-		if ss.wireColumnOffset > other.wireColumnOffset {
-			// 如果另一个实例是起始行，返回当前实例的列偏移量和另一个实例的水平行偏移量
-			if other.isWireStart(line) {
-				return ss.wireColumnOffset, other.startDrawLineOffset
-			}
-			return ss.wireColumnOffset, other.endDrawLineOffset
-		}
+	// 情况1: 两个都是可解析行
+	if ssCanResolve && otherCanResolve {
+		return ss.crossPositionBothResolvable(other, line)
 	}
-	// 如果以上条件都不满足，返回 -1 表示没有找到有效的交点位置
+
+	// 情况2: 只有当前是可解析行
+	if ssCanResolve && !otherCanResolve {
+		return ss.crossPositionSelfResolvable(other, line)
+	}
+
+	// 情况3: 只有另一个是可解析行
+	if !ssCanResolve && otherCanResolve {
+		return ss.crossPositionOtherResolvable(other, line)
+	}
+
+	// 情况4: 两个都不是可解析行，没有交点
 	return -1, -1
+}
+
+// crossPositionBothResolvable 处理两个 hintInfo 都是可解析行的情况
+func (ss *hintInfo) crossPositionBothResolvable(other *hintInfo, line int) (int, int) {
+	// 两个都是结束行
+	if ss.isWireEnd(line) && other.isWireEnd(line) {
+		return ss.crossPositionBothEnd(other)
+	}
+
+	// 当前是起始行，另一个是结束行
+	if ss.isWireStart(line) && other.isWireEnd(line) {
+		return ss.crossPositionStartEnd(other)
+	}
+
+	// 当前是结束行，另一个是起始行
+	if ss.isWireEnd(line) && other.isWireStart(line) {
+		return ss.crossPositionEndStart(other)
+	}
+
+	// 其他情况（如两个都是起始行）没有交点
+	return -1, -1
+}
+
+// crossPositionBothEnd 处理两个 hintInfo 都是结束行的情况
+func (ss *hintInfo) crossPositionBothEnd(other *hintInfo) (int, int) {
+	// 当前列偏移量小于另一个，且文本行偏移量也小于另一个
+	if ss.wireColumnOffset < other.wireColumnOffset && ss.endDrawLineOffset < other.endDrawLineOffset {
+		return other.wireColumnOffset, ss.endDrawLineOffset
+	}
+
+	// 当前列偏移量大于另一个，且文本行偏移量也大于另一个
+	if ss.wireColumnOffset > other.wireColumnOffset && ss.endDrawLineOffset > other.endDrawLineOffset {
+		return ss.wireColumnOffset, other.endDrawLineOffset
+	}
+
+	// 其他情况没有交点
+	return -1, -1
+}
+
+// crossPositionStartEnd 处理当前是起始行，另一个是结束行的情况
+func (ss *hintInfo) crossPositionStartEnd(other *hintInfo) (int, int) {
+	// 当前的水平行偏移量必须小于另一个的文本行偏移量
+	if ss.startDrawLineOffset >= other.endDrawLineOffset {
+		return -1, -1
+	}
+
+	// 当前列偏移量大于另一个
+	if ss.wireColumnOffset > other.wireColumnOffset {
+		return ss.wireColumnOffset, other.endDrawLineOffset
+	}
+
+	// 当前列偏移量小于或等于另一个
+	return other.wireColumnOffset, ss.startDrawLineOffset
+}
+
+// crossPositionEndStart 处理当前是结束行，另一个是起始行的情况
+func (ss *hintInfo) crossPositionEndStart(other *hintInfo) (int, int) {
+	// 当前的文本行偏移量必须大于另一个的水平行偏移量
+	if ss.endDrawLineOffset <= other.startDrawLineOffset {
+		return -1, -1
+	}
+
+	// 当前列偏移量大于另一个
+	if ss.wireColumnOffset > other.wireColumnOffset {
+		return ss.wireColumnOffset, other.startDrawLineOffset
+	}
+
+	// 当前列偏移量小于或等于另一个
+	return other.wireColumnOffset, ss.endDrawLineOffset
+}
+
+// crossPositionSelfResolvable 处理只有当前是可解析行的情况
+func (ss *hintInfo) crossPositionSelfResolvable(other *hintInfo, line int) (int, int) {
+	// 当前列偏移量必须小于另一个
+	if ss.wireColumnOffset >= other.wireColumnOffset {
+		return -1, -1
+	}
+
+	// 根据当前是起始行还是结束行返回相应的行偏移量
+	if ss.isWireStart(line) {
+		return other.wireColumnOffset, ss.startDrawLineOffset
+	}
+	return other.wireColumnOffset, ss.endDrawLineOffset
+}
+
+// crossPositionOtherResolvable 处理只有另一个是可解析行的情况
+func (ss *hintInfo) crossPositionOtherResolvable(other *hintInfo, line int) (int, int) {
+	// 当前列偏移量必须大于另一个
+	if ss.wireColumnOffset <= other.wireColumnOffset {
+		return -1, -1
+	}
+
+	// 根据另一个是起始行还是结束行返回相应的行偏移量
+	if other.isWireStart(line) {
+		return ss.wireColumnOffset, other.startDrawLineOffset
+	}
+	return ss.wireColumnOffset, other.endDrawLineOffset
 }

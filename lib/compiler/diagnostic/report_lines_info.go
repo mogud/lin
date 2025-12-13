@@ -36,8 +36,14 @@ func (ss *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSourc
 	for idx, hint := range hints {
 		startOffset := hint.Location.Offset
 		endOffset := hint.Location.Offset + hint.Location.Length
-		startLine := source.GetLocationByOffset(startOffset, 1).Line
-		endLine := source.GetLocationByOffset(endOffset-1, 1).Line
+		startLoc := source.GetLocationByOffset(startOffset, 1)
+		endLoc := source.GetLocationByOffset(endOffset-1, 1)
+		if startLoc == nil || endLoc == nil {
+			// 跳过无效的位置信息
+			continue
+		}
+		startLine := startLoc.Line
+		endLine := endLoc.Line
 		hInfo := &hintInfo{
 			primary:             idx == 0,
 			startLine:           startLine,

@@ -259,12 +259,38 @@ func (ss *RenderDiagnosticLine) SetText(text string) {
 }
 
 func (ss *RenderDiagnosticLine) AddWireMark(mark HintRuneMark, n int) {
+	if n <= 0 {
+		return
+	}
+	// 预分配容量以减少内存重新分配
+	if cap(ss.wireColumnMarks)-len(ss.wireColumnMarks) < n {
+		newCap := len(ss.wireColumnMarks) + n
+		newMarks := make([]HintRuneMark, len(ss.wireColumnMarks), newCap)
+		copy(newMarks, ss.wireColumnMarks)
+		ss.wireColumnMarks = newMarks
+	}
+	// 批量添加
 	for i := 0; i < n; i++ {
 		ss.wireColumnMarks = append(ss.wireColumnMarks, mark)
 	}
 }
 
 func (ss *RenderDiagnosticLine) AddCodeMark(mark HintRuneMark, level Level, n int) {
+	if n <= 0 {
+		return
+	}
+	// 预分配容量以减少内存重新分配
+	if cap(ss.codeColumnMarks)-len(ss.codeColumnMarks) < n {
+		newCap := len(ss.codeColumnMarks) + n
+		newMarks := make([]HintRuneMark, len(ss.codeColumnMarks), newCap)
+		copy(newMarks, ss.codeColumnMarks)
+		ss.codeColumnMarks = newMarks
+		
+		newLevels := make([]Level, len(ss.codeColumnMarkLevels), newCap)
+		copy(newLevels, ss.codeColumnMarkLevels)
+		ss.codeColumnMarkLevels = newLevels
+	}
+	// 批量添加
 	for i := 0; i < n; i++ {
 		ss.codeColumnMarks = append(ss.codeColumnMarks, mark)
 		ss.codeColumnMarkLevels = append(ss.codeColumnMarkLevels, level)

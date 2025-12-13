@@ -81,7 +81,7 @@ func (ss *MemorySource) GetPath() string {
 }
 
 // GetLocationByOffset 根据给定的偏移量返回位置信息。
-// 此方法通过遍历 MemorySource 中的所有行，找到包含给定偏移量的行，并计算出具体的位置信息。
+// 此方法通过二分查找 MemorySource 中的所有行，找到包含给定偏移量的行，并计算出具体的位置信息。
 // 参数:
 //
 //	offset - 文本中字符的索引位置。
@@ -91,11 +91,18 @@ func (ss *MemorySource) GetPath() string {
 //
 //	*Location - 如果找到对应偏移量的位置信息，则返回位置信息的指针；否则返回nil。
 func (ss *MemorySource) GetLocationByOffset(offset int, length int) *Location {
-	// 遍历每行代码，寻找包含给定偏移量的行。
-	for _, dl := range ss.lines {
-		// 检查当前行是否包含给定的偏移量。
-		if offset >= dl.Offset && offset < dl.Offset+dl.UnicodeLength {
-			// 计算并返回位置信息。
+	// 使用二分查找优化性能
+	left, right := 0, len(ss.lines)-1
+	for left <= right {
+		mid := (left + right) / 2
+		dl := ss.lines[mid]
+		
+		if offset < dl.Offset {
+			right = mid - 1
+		} else if offset >= dl.Offset+dl.UnicodeLength {
+			left = mid + 1
+		} else {
+			// 找到包含给定偏移量的行
 			return &Location{
 				Offset: offset,
 				Length: length,
@@ -151,7 +158,7 @@ func (ss *MemorySource) GetLine(line int) *Line {
 }
 
 // GetFirstLineFrom 根据给定的位置信息查找并返回包含该位置的第一行。
-// 此函数通过遍历内存中的所有行，比较给定位置的偏移量与每行的偏移量及长度，
+// 此函数通过二分查找内存中的所有行，比较给定位置的偏移量与每行的偏移量及长度，
 // 来确定哪一行包含该位置。如果找到这样的行，则返回该行；否则返回nil。
 // 参数:
 //
@@ -161,11 +168,22 @@ func (ss *MemorySource) GetLine(line int) *Line {
 //
 //	*Line: 包含给定位置的第一行的指针，如果没有找到则返回 nil。
 func (ss *MemorySource) GetFirstLineFrom(loc *Location) *Line {
-	// 遍历内存中的所有行。
-	for _, dl := range ss.lines {
-		// 检查当前行是否包含给定位置的偏移量。
-		if loc.Offset >= dl.Offset && loc.Offset < dl.Offset+dl.UnicodeLength {
-			// 如果是，返回当前行。
+	if loc == nil {
+		return nil
+	}
+	
+	// 使用二分查找优化性能
+	left, right := 0, len(ss.lines)-1
+	for left <= right {
+		mid := (left + right) / 2
+		dl := ss.lines[mid]
+		
+		if loc.Offset < dl.Offset {
+			right = mid - 1
+		} else if loc.Offset >= dl.Offset+dl.UnicodeLength {
+			left = mid + 1
+		} else {
+			// 找到包含给定位置的行
 			return dl
 		}
 	}
