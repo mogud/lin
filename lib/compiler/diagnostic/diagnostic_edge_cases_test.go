@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mogud/lin/lib/compiler/common"
 	"github.com/mogud/lin/lib/compiler/diagnostic"
 	"github.com/stretchr/testify/assert"
 )
@@ -36,7 +37,7 @@ func TestDiagnostic_GetMaxLine_WithNilSource(t *testing.T) {
 		Source: nil,
 		Hints: []*diagnostic.Hint{
 			{
-				Location: &diagnostic.Location{
+				Location: &common.Location{
 					Line:   5,
 					Column: 1,
 					Offset: 0,
@@ -335,7 +336,7 @@ func TestDiagnostic_GetMaxLine_EdgeCases(t *testing.T) {
 			Source: source,
 			Hints: []*diagnostic.Hint{
 				{
-					Location: &diagnostic.Location{
+					Location: &common.Location{
 						Line:   2,
 						Column: 1,
 						Offset: 0,
@@ -353,7 +354,7 @@ func TestDiagnostic_GetMaxLine_EdgeCases(t *testing.T) {
 			Source: nil,
 			Hints: []*diagnostic.Hint{
 				{
-					Location: &diagnostic.Location{
+					Location: &common.Location{
 						Line:   5,
 						Column: 1,
 						Offset: 0,

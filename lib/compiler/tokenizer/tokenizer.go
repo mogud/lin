@@ -1,6 +1,7 @@
 package tokenizer
 
 import (
+	"github.com/mogud/lin/lib/compiler/common"
 	"github.com/mogud/lin/lib/compiler/token"
 	"strings"
 )
@@ -65,7 +66,7 @@ func (ss *Tokenizer) Consume(n int) IError {
 	return nil
 }
 
-func (ss *Tokenizer) SliceByPos(pos *token.Location) []byte {
+func (ss *Tokenizer) SliceByPos(pos *common.Location) []byte {
 	return ss.payload[pos.Offset : pos.Offset+pos.Length]
 }
 
@@ -233,7 +234,7 @@ func (ss *Tokenizer) compileTimeChar() {
 
 	ss.offset++
 	ss.column++
-	pos := &token.Location{
+	pos := &common.Location{
 		Offset: offset,
 		Length: ss.offset - offset,
 		Line:   line,
@@ -261,7 +262,7 @@ func (ss *Tokenizer) singleLineString() {
 	ss.column++
 
 	if ss.eof() {
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -277,7 +278,7 @@ func (ss *Tokenizer) singleLineString() {
 	var escapes []*token.Escape
 	for {
 		if ss.eof() {
-			pos := &token.Location{
+			pos := &common.Location{
 				Offset: offset,
 				Length: ss.offset - offset,
 				Line:   line,
@@ -291,7 +292,7 @@ func (ss *Tokenizer) singleLineString() {
 		cur = ss.payload[ss.offset]
 		switch cur {
 		case '\r', '\n':
-			pos := &token.Location{
+			pos := &common.Location{
 				Offset: offset,
 				Length: ss.offset - offset,
 				Line:   line,
@@ -360,7 +361,7 @@ func (ss *Tokenizer) multipleLineString() {
 			ss.column++
 
 			if begN == 0 {
-				pos := &token.Location{
+				pos := &common.Location{
 					Offset: offset,
 					Length: ss.offset - offset,
 					Line:   line,
@@ -392,7 +393,7 @@ func (ss *Tokenizer) multipleLineString() {
 					ss.offset++
 					ss.column++
 
-					pos := &token.Location{
+					pos := &common.Location{
 						Offset: offset,
 						Length: ss.offset - offset,
 						Line:   line,
@@ -580,7 +581,7 @@ func (ss *Tokenizer) maybeFloatWithExponent(offset, line, column int) {
 		}
 	}
 
-	pos := &token.Location{
+	pos := &common.Location{
 		Offset: offset,
 		Length: ss.offset - offset,
 		Line:   line,
@@ -596,7 +597,7 @@ func (ss *Tokenizer) maybeFloat(advanceFunc func() bool, offset, line, column in
 	}
 
 	if ss.eof() {
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -628,7 +629,7 @@ func (ss *Tokenizer) maybeFloat(advanceFunc func() bool, offset, line, column in
 		}
 		fallthrough
 	default:
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -646,7 +647,7 @@ func (ss *Tokenizer) maybeInteger(advanceFunc func() bool, offset, line, column 
 	}
 
 	if ss.eof() {
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -693,7 +694,7 @@ func (ss *Tokenizer) maybeInteger(advanceFunc func() bool, offset, line, column 
 		}
 		fallthrough
 	default:
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -711,7 +712,7 @@ func (ss *Tokenizer) numberWithoutSign(hasSign bool, offset, line, column int) {
 		ss.offset++
 		ss.column++
 		if ss.eof() {
-			pos := &token.Location{
+			pos := &common.Location{
 				Offset: offset,
 				Length: 1,
 				Line:   line,
@@ -795,7 +796,7 @@ func (ss *Tokenizer) maybeComment() {
 }
 
 func (ss *Tokenizer) singleLineComment() {
-	pos := &token.Location{
+	pos := &common.Location{
 		Offset: ss.offset - 2,
 		Length: 2,
 		Line:   ss.line,
@@ -861,7 +862,7 @@ func (ss *Tokenizer) multipleLineComment() {
 		}
 	}
 
-	pos := &token.Location{
+	pos := &common.Location{
 		Offset: offset,
 		Length: ss.offset - offset,
 		Line:   line,
@@ -872,7 +873,7 @@ func (ss *Tokenizer) multipleLineComment() {
 }
 
 func (ss *Tokenizer) sign(ty token.SignType) {
-	pos := &token.Location{
+	pos := &common.Location{
 		Offset: ss.offset,
 		Length: 1,
 		Line:   ss.line,
@@ -896,7 +897,7 @@ func (ss *Tokenizer) rawIdentifier() {
 		return
 	}
 
-	pos := &token.Location{
+	pos := &common.Location{
 		Offset: offset,
 		Length: ss.offset - offset,
 		Line:   line,
@@ -975,7 +976,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 	case '\'':
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -989,7 +990,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1003,7 +1004,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1017,7 +1018,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1031,7 +1032,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1041,7 +1042,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 	case '\\':
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1051,7 +1052,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 	case '0':
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1061,7 +1062,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 	case 'r':
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1071,7 +1072,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 	case 'n':
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1081,7 +1082,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 	case 't':
 		ss.offset++
 		ss.column++
-		pos := &token.Location{
+		pos := &common.Location{
 			Offset: offset,
 			Length: ss.offset - offset,
 			Line:   line,
@@ -1127,7 +1128,7 @@ func (ss *Tokenizer) escape(n int, inDoubleQuote bool) (*token.Escape, IError) {
 
 				ss.offset++
 				ss.column++
-				pos := &token.Location{
+				pos := &common.Location{
 					Offset: offset,
 					Length: ss.offset - offset,
 					Line:   line,

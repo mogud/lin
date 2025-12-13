@@ -1,13 +1,14 @@
 package tokenizer
 
 import (
-	"github.com/mogud/lin/lib/compiler/token"
 	"math/bits"
+
+	"github.com/mogud/lin/lib/compiler/common"
 )
 
-func (ss *Tokenizer) getPosByPred(pred func(rune) bool) *token.Location {
+func (ss *Tokenizer) getPosByPred(pred func(rune) bool) *common.Location {
 	offset := ss.offset
-	pos := &token.Location{
+	pos := &common.Location{
 		Offset: offset,
 		Length: 0,
 		Line:   ss.line,
@@ -73,8 +74,20 @@ func (ss *Tokenizer) advanceUntil(b byte, consumeNewLine bool) bool {
 					return false
 				}
 			} else {
-				ss.offset++
-				ss.column++
+				// Handle Unicode characters correctly
+				if cur < 0x80 {
+					// Single-byte ASCII character
+					ss.offset++
+					ss.column++
+				} else {
+					// Multi-byte UTF-8 character
+					_, n := ss.peekCharacter()
+					if n == 0 {
+						return false // Invalid character, stop
+					}
+					ss.offset += n
+					ss.column++ // Column is character-based, so increment by 1
+				}
 			}
 		}
 	}
@@ -107,8 +120,20 @@ func (ss *Tokenizer) advanceUntilRepeat(b byte, times int, greedy bool, consumeN
 					return n
 				}
 			} else {
-				ss.offset++
-				ss.column++
+				// Handle Unicode characters correctly
+				if cur < 0x80 {
+					// Single-byte ASCII character
+					ss.offset++
+					ss.column++
+				} else {
+					// Multi-byte UTF-8 character
+					_, charBytes := ss.peekCharacter()
+					if charBytes == 0 {
+						return n // Invalid character, stop
+					}
+					ss.offset += charBytes
+					ss.column++ // Column is character-based, so increment by 1
+				}
 			}
 
 			n = 0
@@ -180,12 +205,25 @@ func (ss *Tokenizer) advanceUntilNewLine() {
 			return
 		}
 
-		if c := ss.payload[ss.offset]; c == '\r' || c == '\n' {
+		cur := ss.payload[ss.offset]
+		if cur == '\r' || cur == '\n' {
 			return
 		}
 
-		ss.offset++
-		ss.column++
+		// Handle Unicode characters correctly
+		if cur < 0x80 {
+			// Single-byte ASCII character
+			ss.offset++
+			ss.column++
+		} else {
+			// Multi-byte UTF-8 character
+			_, n := ss.peekCharacter()
+			if n == 0 {
+				return // Invalid character, stop
+			}
+			ss.offset += n
+			ss.column++ // Column is character-based, so increment by 1
+		}
 	}
 }
 

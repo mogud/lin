@@ -1,8 +1,10 @@
 package diagnostic
 
+import "github.com/mogud/lin/lib/compiler/common"
+
 type Hint struct {
 	Level    Level
-	Location *Location
+	Location *common.Location
 	Messages []*LevelMessage
 }
 

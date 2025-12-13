@@ -1,5 +1,7 @@
 package token
 
+import "github.com/mogud/lin/lib/compiler/common"
+
 // !	逻辑非
 // "	字符串-!非运算符!
 // #	字符串转义、内插字符数量控制，作为定界符的一部分-!非运算符!
@@ -65,7 +67,7 @@ const (
 	SignTypeRightBrace
 )
 
-func NewComment(loc *Location, multiline, document bool, start int) *Token {
+func NewComment(loc *common.Location, multiline, document bool, start int) *Token {
 	return &Token{
 		ty:               TypeComment,
 		loc:              loc,
@@ -75,7 +77,7 @@ func NewComment(loc *Location, multiline, document bool, start int) *Token {
 	}
 }
 
-func NewIdentifier(loc *Location, raw, keyword bool) *Token {
+func NewIdentifier(loc *common.Location, raw, keyword bool) *Token {
 	return &Token{
 		ty:                TypeIdentifier,
 		loc:               loc,
@@ -84,14 +86,14 @@ func NewIdentifier(loc *Location, raw, keyword bool) *Token {
 	}
 }
 
-func NewOperator(loc *Location) *Token {
+func NewOperator(loc *common.Location) *Token {
 	return &Token{
 		ty:  TypeOperator,
 		loc: loc,
 	}
 }
 
-func NewSign(loc *Location, signType SignType) *Token {
+func NewSign(loc *common.Location, signType SignType) *Token {
 	return &Token{
 		ty:       TypeSign,
 		loc:      loc,
@@ -99,7 +101,7 @@ func NewSign(loc *Location, signType SignType) *Token {
 	}
 }
 
-func NewChar(loc *Location, char rune) *Token {
+func NewChar(loc *common.Location, char rune) *Token {
 	return &Token{
 		ty:   TypeChar,
 		loc:  loc,
@@ -107,7 +109,7 @@ func NewChar(loc *Location, char rune) *Token {
 	}
 }
 
-func NewString(loc *Location, multiline, indent bool, escapes []*Escape) *Token {
+func NewString(loc *common.Location, multiline, indent bool, escapes []*Escape) *Token {
 	return &Token{
 		ty:              TypeString,
 		loc:             loc,
@@ -117,7 +119,7 @@ func NewString(loc *Location, multiline, indent bool, escapes []*Escape) *Token 
 	}
 }
 
-func NewInteger(loc *Location, bits int) *Token {
+func NewInteger(loc *common.Location, bits int) *Token {
 	return &Token{
 		ty:   TypeInteger,
 		loc:  loc,
@@ -125,7 +127,7 @@ func NewInteger(loc *Location, bits int) *Token {
 	}
 }
 
-func NewFloat(loc *Location, bits int) *Token {
+func NewFloat(loc *common.Location, bits int) *Token {
 	return &Token{
 		ty:   TypeFloat,
 		loc:  loc,
@@ -135,7 +137,7 @@ func NewFloat(loc *Location, bits int) *Token {
 
 type Token struct {
 	ty  Type
-	loc *Location
+	loc *common.Location
 
 	// char
 	char rune
@@ -161,50 +163,50 @@ type Token struct {
 	escapes         []*Escape
 }
 
-func (ss *Token) TokenType() Type {
-	return ss.ty
+func (t *Token) TokenType() Type {
+	return t.ty
 }
 
-func (ss *Token) Pos() *Location {
-	return ss.loc
+func (t *Token) Pos() *common.Location {
+	return t.loc
 }
 
-func (ss *Token) Character() rune {
-	return ss.char
+func (t *Token) Character() rune {
+	return t.char
 }
 
-func (ss *Token) IsMultilineComment() bool {
-	return ss.multilineComment
+func (t *Token) IsMultilineComment() bool {
+	return t.multilineComment
 }
 
-func (ss *Token) IsDocumentComment() bool {
-	return ss.documentComment
+func (t *Token) IsDocumentComment() bool {
+	return t.documentComment
 }
 
-func (ss *Token) StartOffset() int {
-	return ss.start
+func (t *Token) StartOffset() int {
+	return t.start
 }
 
-func (ss *Token) IsRawIdentifier() bool {
-	return ss.rawIdentifier
+func (t *Token) IsRawIdentifier() bool {
+	return t.rawIdentifier
 }
 
-func (ss *Token) IsKeywordIdentifier() bool {
-	return ss.keywordIdentifier
+func (t *Token) IsKeywordIdentifier() bool {
+	return t.keywordIdentifier
 }
 
-func (ss *Token) SignType() SignType {
-	return ss.signType
+func (t *Token) SignType() SignType {
+	return t.signType
 }
 
-func (ss *Token) Indent() bool {
-	return ss.indentString
+func (t *Token) Indent() bool {
+	return t.indentString
 }
 
-func (ss *Token) IsMultiline() bool {
-	return ss.multilineString
+func (t *Token) IsMultiline() bool {
+	return t.multilineString
 }
 
-func (ss *Token) Escapes() []*Escape {
-	return ss.escapes
+func (t *Token) Escapes() []*Escape {
+	return t.escapes
 }

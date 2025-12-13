@@ -1,6 +1,7 @@
 package diagnostic_test
 
 import (
+	"github.com/mogud/lin/lib/compiler/common"
 	"github.com/mogud/lin/lib/compiler/diagnostic"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestMemorySource_GetLocation(t *testing.T) {
 	// Test a valid line and column
 	loc := ss.GetLocation(2, 1, 5)
 	require.NotNil(t, loc)
-	assert.Equal(t, &diagnostic.Location{Offset: 7, Length: 5, Line: 2, Column: 1}, loc)
+	assert.Equal(t, &common.Location{Offset: 7, Length: 5, Line: 2, Column: 1}, loc)
 
 	// Test an invalid line
 	loc = ss.GetLocation(99, 1, 5)
@@ -72,14 +73,14 @@ func TestMemorySource_GetFirstLineFrom(t *testing.T) {
 	ss.AddLine(diagnostic.LineStatusCode, "line 2")
 
 	// Test a valid location
-	loc := &diagnostic.Location{Offset: 6, Length: 1}
+	loc := &common.Location{Offset: 6, Length: 1}
 	firstLine := ss.GetFirstLineFrom(loc)
 	require.NotNil(t, firstLine)
 	assert.Equal(t, 1, firstLine.Line)
 	assert.Equal(t, 0, firstLine.Offset)
 	assert.Equal(t, "line 1", firstLine.Text)
 
-	loc = &diagnostic.Location{Offset: 7, Length: 1}
+	loc = &common.Location{Offset: 7, Length: 1}
 	firstLine = ss.GetFirstLineFrom(loc)
 	require.NotNil(t, firstLine)
 	assert.Equal(t, 2, firstLine.Line)
@@ -87,7 +88,7 @@ func TestMemorySource_GetFirstLineFrom(t *testing.T) {
 	assert.Equal(t, "line 2", firstLine.Text)
 
 	// Test an invalid location
-	loc = &diagnostic.Location{Offset: 99, Length: 1}
+	loc = &common.Location{Offset: 99, Length: 1}
 	firstLine = ss.GetFirstLineFrom(loc)
 	assert.Nil(t, firstLine)
 }

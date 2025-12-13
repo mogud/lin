@@ -1,6 +1,8 @@
 package token
 
-func NewEscape(pos *Location, char rune) *Escape {
+import "github.com/mogud/lin/lib/compiler/common"
+
+func NewEscape(pos *common.Location, char rune) *Escape {
 	return &Escape{
 		pos:  pos,
 		char: char,
@@ -8,14 +10,14 @@ func NewEscape(pos *Location, char rune) *Escape {
 }
 
 type Escape struct {
-	pos  *Location
+	pos  *common.Location
 	char rune
 }
 
-func (ss *Escape) Pos() *Location {
-	return ss.pos
+func (e *Escape) Pos() *common.Location {
+	return e.pos
 }
 
-func (ss *Escape) Char() rune {
-	return ss.char
+func (e *Escape) Char() rune {
+	return e.char
 }

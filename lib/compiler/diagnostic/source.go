@@ -1,13 +1,14 @@
 package diagnostic
 
-import "strings"
+import (
+	"strings"
 
-type Location struct {
-	Offset int
-	Length int
-	Line   int
-	Column int
-}
+	"github.com/mogud/lin/lib/compiler/common"
+)
+
+// Location is an alias for common.Location to maintain backward compatibility.
+// Deprecated: Use common.Location directly.
+type Location = common.Location
 
 type LineStatus uint8
 
@@ -31,10 +32,10 @@ type Line struct {
 
 type Source interface {
 	GetPath() string
-	GetLocationByOffset(offset int, length int) *Location
-	GetLocation(line int, column int, length int) *Location
+	GetLocationByOffset(offset int, length int) *common.Location
+	GetLocation(line int, column int, length int) *common.Location
 	GetLine(line int) *Line
-	GetFirstLineFrom(loc *Location) *Line
+	GetFirstLineFrom(loc *common.Location) *Line
 	GetAllLines() []*Line
 }
 
@@ -90,7 +91,7 @@ func (m *MemorySource) GetPath() string {
 // 返回值:
 //
 //	*Location - 如果找到对应偏移量的位置信息，则返回位置信息的指针；否则返回nil。
-func (m *MemorySource) GetLocationByOffset(offset int, length int) *Location {
+func (m *MemorySource) GetLocationByOffset(offset int, length int) *common.Location {
 	// Use binary search to optimize performance
 	left, right := 0, len(m.lines)-1
 	for left <= right {
@@ -102,8 +103,8 @@ func (m *MemorySource) GetLocationByOffset(offset int, length int) *Location {
 		} else if offset >= dl.Offset+dl.UnicodeLength {
 			left = mid + 1
 		} else {
-			// 找到包含给定偏移量的行
-			return &Location{
+			// Found the line containing the given offset
+			return &common.Location{
 				Offset: offset,
 				Length: length,
 				Line:   dl.Line,
@@ -112,7 +113,7 @@ func (m *MemorySource) GetLocationByOffset(offset int, length int) *Location {
 		}
 	}
 
-	// 如果没有找到包含给定偏移量的行，返回nil。
+	// If no line contains the given offset, return nil.
 	return nil
 }
 
@@ -130,14 +131,14 @@ func (m *MemorySource) GetLocationByOffset(offset int, length int) *Location {
 // 返回值:
 //
 //	*Location - 指向Location结构体的指针，包含详细的代码位置信息。
-func (m *MemorySource) GetLocation(line int, column int, length int) *Location {
-	// 通过GetLine方法获取指定行号的行数据。
+func (m *MemorySource) GetLocation(line int, column int, length int) *common.Location {
+	// Get the line data for the specified line number.
 	dl := m.GetLine(line)
-	// 检查获取的行数据是否为空。
+	// Check if the line data is not nil.
 	if dl != nil {
-		// 如果行数据不为空，则根据行数据和列号计算偏移量，并创建Location结构体。
-		// 偏移量计算方法是行数据的偏移量加上列号减一。
-		return &Location{
+		// If the line data is not nil, calculate the offset based on the line data and column number, and create a Location struct.
+		// The offset calculation is: line data offset + column number - 1.
+		return &common.Location{
 			Offset: dl.Offset + column - 1,
 			Length: length,
 			Line:   dl.Line,
@@ -145,7 +146,7 @@ func (m *MemorySource) GetLocation(line int, column int, length int) *Location {
 		}
 	}
 
-	// 如果指定行不存在，返回nil。
+	// If the specified line does not exist, return nil.
 	return nil
 }
 
@@ -167,7 +168,7 @@ func (m *MemorySource) GetLine(line int) *Line {
 // 返回值:
 //
 //	*Line: 包含给定位置的第一行的指针，如果没有找到则返回 nil。
-func (m *MemorySource) GetFirstLineFrom(loc *Location) *Line {
+func (m *MemorySource) GetFirstLineFrom(loc *common.Location) *Line {
 	if loc == nil {
 		return nil
 	}
