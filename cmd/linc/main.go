@@ -14,7 +14,7 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, "Usage: %s <file> [output]\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "  <file>   - Source file to compile\n")
-		fmt.Fprintf(os.Stderr, "  [output] - Optional output file for bytecode (default: <file>.bc)\n")
+		fmt.Fprintf(os.Stderr, "  [output] - Optional output file for bytecode (default: <file>.lbc)\n")
 		os.Exit(1)
 	}
 
@@ -39,9 +39,9 @@ func main() {
 	if len(os.Args) >= 3 {
 		outputFile = os.Args[2]
 	} else {
-		// Default: replace extension with .bc
+		// Default: replace extension with .lbc
 		ext := filepath.Ext(filePath)
-		outputFile = strings.TrimSuffix(filePath, ext) + ".bc"
+		outputFile = strings.TrimSuffix(filePath, ext) + ".lbc"
 	}
 
 	// Save bytecode to file
