@@ -1,7 +1,7 @@
 package main
 
 import (
-	"lin/lib/compiler/diagnostic"
+	"github.com/mogud/lin/lib/compiler/diagnostic"
 )
 
 func main() {

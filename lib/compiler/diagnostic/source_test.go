@@ -1,7 +1,7 @@
 package diagnostic_test
 
 import (
-	"lin/lib/compiler/diagnostic"
+	"github.com/mogud/lin/lib/compiler/diagnostic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"

@@ -3,8 +3,8 @@ package tokenizer_test
 import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"lin/lib/compiler/token"
-	"lin/lib/compiler/tokenizer"
+	"github.com/mogud/lin/lib/compiler/token"
+	"github.com/mogud/lin/lib/compiler/tokenizer"
 	"testing"
 )
 

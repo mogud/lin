@@ -1,4 +1,4 @@
-module lin/lib
+module github.com/mogud/lin/lib
 
 go 1.25.1
 

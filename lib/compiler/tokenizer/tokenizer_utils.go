@@ -1,7 +1,7 @@
 package tokenizer
 
 import (
-	"lin/lib/compiler/token"
+	"github.com/mogud/lin/lib/compiler/token"
 	"math/bits"
 )
 

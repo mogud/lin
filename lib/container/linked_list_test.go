@@ -1,7 +1,7 @@
 package container_test
 
 import (
-	"lin/lib/container"
+	"github.com/mogud/lin/lib/container"
 	"testing"
 
 	"github.com/stretchr/testify/assert"

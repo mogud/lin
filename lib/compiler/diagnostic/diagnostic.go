@@ -1,7 +1,7 @@
 package diagnostic
 
 import (
-	"lin/lib/container"
+	"github.com/mogud/lin/lib/container"
 )
 
 type Diagnostic struct {

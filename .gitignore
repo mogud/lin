@@ -15,8 +15,9 @@
 vendor/
 
 # Go workspace file
-go.work
-go.work.sum
+# Note: go.work and go.work.sum should be committed for team collaboration
+# go.work
+# go.work.sum
 
 # IDE
 .idea
