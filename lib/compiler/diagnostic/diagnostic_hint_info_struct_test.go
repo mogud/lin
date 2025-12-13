@@ -156,7 +156,7 @@ func TestHintInfo_getResolveLineOffset(t *testing.T) {
 				endOffset:   4,
 			},
 			line:           3,
-			expectedOffset: 4,
+			expectedOffset: 3, // endOffset - 1 = 4 - 1 = 3
 		},
 	}
 

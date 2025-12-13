@@ -9,12 +9,16 @@ import (
 )
 
 func TestMemorySource_GetPath(t *testing.T) {
-	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
+	ss := diagnostic.NewMemorySource(2)
+	ss.AddLine(diagnostic.LineStatusCode, "line 1")
+	ss.AddLine(diagnostic.LineStatusCode, "line 2")
 	assert.Equal(t, "", ss.GetPath())
 }
 
 func TestMemorySource_GetLocationByOffset(t *testing.T) {
-	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
+	ss := diagnostic.NewMemorySource(2)
+	ss.AddLine(diagnostic.LineStatusCode, "line 1")
+	ss.AddLine(diagnostic.LineStatusCode, "line 2")
 
 	// Test a valid offset
 	loc := ss.GetLocationByOffset(6, 1)
@@ -33,7 +37,9 @@ func TestMemorySource_GetLocationByOffset(t *testing.T) {
 }
 
 func TestMemorySource_GetLocation(t *testing.T) {
-	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
+	ss := diagnostic.NewMemorySource(2)
+	ss.AddLine(diagnostic.LineStatusCode, "line 1")
+	ss.AddLine(diagnostic.LineStatusCode, "line 2")
 
 	// Test a valid line and column
 	loc := ss.GetLocation(2, 1, 5)
@@ -46,7 +52,9 @@ func TestMemorySource_GetLocation(t *testing.T) {
 }
 
 func TestMemorySource_GetLine(t *testing.T) {
-	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
+	ss := diagnostic.NewMemorySource(2)
+	ss.AddLine(diagnostic.LineStatusCode, "line 1")
+	ss.AddLine(diagnostic.LineStatusCode, "line 2")
 
 	// Test a valid line
 	line := ss.GetLine(2)
@@ -59,7 +67,9 @@ func TestMemorySource_GetLine(t *testing.T) {
 }
 
 func TestMemorySource_GetFirstLineFrom(t *testing.T) {
-	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
+	ss := diagnostic.NewMemorySource(2)
+	ss.AddLine(diagnostic.LineStatusCode, "line 1")
+	ss.AddLine(diagnostic.LineStatusCode, "line 2")
 
 	// Test a valid location
 	loc := &diagnostic.Location{Offset: 6, Length: 1}
@@ -83,7 +93,9 @@ func TestMemorySource_GetFirstLineFrom(t *testing.T) {
 }
 
 func TestMemorySource_GetAllLines(t *testing.T) {
-	ss := diagnostic.NewMemorySource([]string{"line 1", "line 2"})
+	ss := diagnostic.NewMemorySource(2)
+	ss.AddLine(diagnostic.LineStatusCode, "line 1")
+	ss.AddLine(diagnostic.LineStatusCode, "line 2")
 	expectedLines := []*diagnostic.Line{
 		{Line: 1, Offset: 0, LeadingSpaceCount: 0, Text: "line 1", UnicodeLength: 7, LineStatus: diagnostic.LineStatusCode},
 		{Line: 2, Offset: 7, LeadingSpaceCount: 0, Text: "line 2", UnicodeLength: 7, LineStatus: diagnostic.LineStatusCode},
