@@ -18,12 +18,12 @@ var levelToString = map[Level]string{
 	LevelHelp:    "help",
 }
 
-// Level.String 实现了 fmt.Stringer 接口，用于将 Level 类型的值转换为字符串。
-// 这个方法主要用于日志记录、错误处理或其他需要将 Level 类型值以字符串形式展示的场景。
-// 参数: 无
-// 返回值: string 类型，表示 Level 类型的字符串表示。
-func (ss Level) String() string {
-	return levelToString[ss]
+// String implements the fmt.Stringer interface, converting a Level value to a string.
+// This method is mainly used for logging, error handling, or other scenarios where a Level value needs to be displayed as a string.
+// Parameters: none
+// Returns: string type, representing the string representation of the Level type.
+func (l Level) String() string {
+	return levelToString[l]
 }
 
 type LevelMessage struct {
@@ -35,4 +35,13 @@ type Block struct {
 	Source  Source
 	Message *LevelMessage
 	Hints   []*Hint
+}
+
+// GetSource returns the source for this block, falling back to the provided default source if block's source is nil.
+// This makes the fallback mechanism explicit and clear.
+func (b *Block) GetSource(defaultSource Source) Source {
+	if b.Source != nil {
+		return b.Source
+	}
+	return defaultSource
 }

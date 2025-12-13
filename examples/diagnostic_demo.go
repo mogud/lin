@@ -225,44 +225,6 @@ func main() {
 				},
 			},
 		},
-		Next: &diagnostic.Diagnostic{
-			Source: source2,
-			Text:   "invalid identifier",
-			Hints: []*diagnostic.Hint{
-				{
-					Level:    diagnostic.LevelError,
-					Location: source2.GetLocation(3, 1, 3),
-				},
-			},
-			Blocks: []*diagnostic.Block{
-				{
-					Source: source3,
-					Message: &diagnostic.LevelMessage{
-						Level: diagnostic.LevelHelp,
-						Texts: []string{"if you typed in a wrong word, here's the suggestion"},
-					},
-					Hints: []*diagnostic.Hint{
-						{
-							Location: source3.GetLocation(1, 1, 4),
-							Messages: []*diagnostic.LevelMessage{
-								{
-									Texts: []string{"replace 'fuc' with 'func'"},
-								},
-							},
-						},
-						{
-							Location: source3.GetLocation(1, 13, 36),
-							Messages: []*diagnostic.LevelMessage{
-								{
-									Level: diagnostic.LevelNote,
-									Texts: []string{"'main' function body range"},
-								},
-							},
-						},
-					},
-				},
-			},
-		},
 	}
 
 	diag2 := &diagnostic.Diagnostic{
@@ -304,7 +266,10 @@ func main() {
 		},
 	}
 
+	// Use DiagnosticGroup to render multiple diagnostics together
 	renderDevice := diagnostic.NewRenderDevice()
-	diag.Report(renderDevice)
-	diag2.Report(renderDevice)
+	group := diagnostic.NewDiagnosticGroup(diag, diag2)
+	if err := group.Report(renderDevice); err != nil {
+		panic(err)
+	}
 }
