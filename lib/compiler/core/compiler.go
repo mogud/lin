@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/mogud/lin/lib/compiler/bytecode"
+	"github.com/mogud/lin/lib/compiler/mir"
 	"github.com/mogud/lin/lib/compiler/parser"
 	"github.com/mogud/lin/lib/compiler/token"
 	"github.com/mogud/lin/lib/compiler/tokenizer"
@@ -33,7 +34,8 @@ func NewCompiler(filePath string) (*Compiler, error) {
 // Compile performs the compilation process:
 // 1. Tokenization - converts source code into tokens
 // 2. Parsing - builds an AST from tokens
-// 3. Code generation - generates bytecode
+// 3. AST to MIR - converts AST to Medium-level Intermediate Representation
+// 4. MIR to Bytecode - generates bytecode from MIR
 func (c *Compiler) Compile() ([]*bytecode.Instruction, error) {
 	// Step 1: Tokenization
 	tkn := tokenizer.NewTokenizer(c.filePath, c.source)
@@ -63,11 +65,18 @@ func (c *Compiler) Compile() ([]*bytecode.Instruction, error) {
 		return nil, fmt.Errorf("parsing error: %w", err)
 	}
 
-	// Step 3: Code generation - generate bytecode
-	gen := bytecode.NewGenerator()
-	instructions, err := gen.Generate(ast)
+	// Step 3: AST to MIR
+	astToMir := mir.NewASTToMIR()
+	mirRep, err := astToMir.Convert(ast)
 	if err != nil {
-		return nil, fmt.Errorf("code generation error: %w", err)
+		return nil, fmt.Errorf("AST to MIR conversion error: %w", err)
+	}
+
+	// Step 4: MIR to Bytecode
+	mirToBytecode := mir.NewMIRToBytecode()
+	instructions, err := mirToBytecode.Convert(mirRep)
+	if err != nil {
+		return nil, fmt.Errorf("MIR to bytecode conversion error: %w", err)
 	}
 
 	return instructions, nil
