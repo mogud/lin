@@ -36,19 +36,3 @@ func LoadFromFile(filePath string) ([]*Instruction, error) {
 
 	return instructions, nil
 }
-
-// FormatInstructions returns a human-readable string representation of instructions.
-func FormatInstructions(instructions []*Instruction) string {
-	if len(instructions) == 0 {
-		return "[]"
-	}
-
-	result := ""
-	for i, inst := range instructions {
-		if i > 0 {
-			result += "\n"
-		}
-		result += inst.String()
-	}
-	return result
-}
