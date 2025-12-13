@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/mogud/lin/lib/compiler/interpreter"
+	"github.com/mogud/lin/lib/compiler/bytecode"
 	"github.com/mogud/lin/lib/compiler/parser"
 	"github.com/mogud/lin/lib/compiler/token"
 	"github.com/mogud/lin/lib/compiler/tokenizer"
@@ -33,8 +33,8 @@ func NewCompiler(filePath string) (*Compiler, error) {
 // Compile performs the compilation process:
 // 1. Tokenization - converts source code into tokens
 // 2. Parsing - builds an AST from tokens
-// 3. Code generation - generates output (currently just prints "hello world")
-func (c *Compiler) Compile() error {
+// 3. Code generation - generates bytecode
+func (c *Compiler) Compile() ([]*bytecode.Instruction, error) {
 	// Step 1: Tokenization
 	tkn := tokenizer.NewTokenizer(c.filePath, c.source)
 
@@ -44,35 +44,31 @@ func (c *Compiler) Compile() error {
 		tk, err := tkn.Peek(i)
 		if err != nil {
 			// Report tokenization error
-			return fmt.Errorf("tokenization error: %w", err.Error())
+			return nil, fmt.Errorf("tokenization error: %w", err.Error())
 		}
 		if tk == nil {
 			// EOF
 			break
 		}
-		tokens = append(tokens, tk)
+		// Skip comments
+		if tk.TokenType() != token.TypeComment {
+			tokens = append(tokens, tk)
+		}
 	}
 
 	// Step 2: Parsing
 	p := parser.NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	if err != nil {
-		return fmt.Errorf("parsing error: %w", err)
+		return nil, fmt.Errorf("parsing error: %w", err)
 	}
 
-	// Step 3: Interpretation - execute the AST
-	return c.interpret(ast)
-}
-
-// interpret interprets and executes the AST.
-func (c *Compiler) interpret(ast *parser.AST) error {
-	interp := interpreter.NewInterpreter()
-	result, err := interp.Interpret(ast)
+	// Step 3: Code generation - generate bytecode
+	gen := bytecode.NewGenerator()
+	instructions, err := gen.Generate(ast)
 	if err != nil {
-		return fmt.Errorf("interpretation error: %w", err)
+		return nil, fmt.Errorf("code generation error: %w", err)
 	}
 
-	// Print the result
-	fmt.Println(result)
-	return nil
+	return instructions, nil
 }
