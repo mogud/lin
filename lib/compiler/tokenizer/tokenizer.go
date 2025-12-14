@@ -335,7 +335,7 @@ func (ss *Tokenizer) multipleLineString() {
 
 	indent := false
 	cur := ss.payload[ss.offset]
-	if cur == '!' { // 缩进
+	if cur == '!' { // indent
 		ss.offset++
 		ss.column++
 		indent = true
@@ -620,7 +620,7 @@ func (ss *Tokenizer) maybeFloat(advanceFunc func() bool, offset, line, column in
 		ss.column++
 
 		ss.maybeFloatWithExponent(offset, line, column)
-	case 'f': // 后缀
+	case 'f': // suffix
 		ss.offset++
 		ss.column++
 
@@ -675,7 +675,7 @@ func (ss *Tokenizer) maybeInteger(advanceFunc func() bool, offset, line, column 
 		ss.column++
 
 		ss.maybeFloatWithExponent(offset, line, column)
-	case 'i', 'u': // 后缀
+	case 'i', 'u': // suffix
 		ss.offset++
 		ss.column++
 

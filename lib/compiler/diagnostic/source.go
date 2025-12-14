@@ -45,9 +45,9 @@ type MemorySource struct {
 	lines []*Line
 }
 
-// NewMemorySource 创建一个新的 MemorySource 实例，用于处理给定的字符串切片。
-// 这个函数接收一个字符串切片 lines 作为参数，每个字符串代表一行文本。
-// 返回值是一个指向 MemorySource 的指针，它包含了处理后的文本行信息。
+// NewMemorySource creates a new MemorySource instance for processing the given string slice.
+// This function takes a string slice lines as a parameter, where each string represents a line of text.
+// Returns a pointer to MemorySource that contains the processed text line information.
 func NewMemorySource(capacity int) *MemorySource {
 	if capacity <= 0 {
 		return &MemorySource{}
@@ -68,12 +68,12 @@ func (m *MemorySource) AddLine(lineStatus LineStatus, stringLine string) {
 	}
 
 	m.lines = append(m.lines, &Line{
-		Line:              line,                                                     // 行号，从1开始计数。
-		Offset:            offset,                                                   // 当前行的文件偏移量。
-		LeadingSpaceCount: len(stringLine) - len(strings.TrimLeft(stringLine, " ")), // 行首空格数量。
-		Text:              stringLine,                                               // 原始文本内容。
-		UnicodeLength:     len([]rune(stringLine)) + 1,                              // Unicode字符长度，包括行尾符。
-		LineStatus:        lineStatus,                                               // 行状态初始化为正常。
+		Line:              line,                                                     // Line number, starting from 1.
+		Offset:            offset,                                                   // File offset of the current line.
+		LeadingSpaceCount: len(stringLine) - len(strings.TrimLeft(stringLine, " ")), // Number of leading spaces.
+		Text:              stringLine,                                               // Original text content.
+		UnicodeLength:     len([]rune(stringLine)) + 1,                              // Unicode character length, including line terminator.
+		LineStatus:        lineStatus,                                               // Line status initialized to normal.
 	})
 }
 
@@ -81,16 +81,17 @@ func (m *MemorySource) GetPath() string {
 	return ""
 }
 
-// GetLocationByOffset 根据给定的偏移量返回位置信息。
-// 此方法通过二分查找 MemorySource 中的所有行，找到包含给定偏移量的行，并计算出具体的位置信息。
-// 参数:
+// GetLocationByOffset returns location information based on the given offset.
+// This method uses binary search to find the line containing the given offset in all lines of MemorySource,
+// and calculates the specific location information.
+// Parameters:
 //
-//	offset - 文本中字符的索引位置。
-//	length - 待查找文本的长度。
+//	offset - The index position of the character in the text.
+//	length - The length of the text to be found.
 //
-// 返回值:
+// Returns:
 //
-//	*Location - 如果找到对应偏移量的位置信息，则返回位置信息的指针；否则返回nil。
+//	*Location - Returns a pointer to location information if found for the corresponding offset; otherwise returns nil.
 func (m *MemorySource) GetLocationByOffset(offset int, length int) *common.Location {
 	// Use binary search to optimize performance
 	left, right := 0, len(m.lines)-1
@@ -117,20 +118,20 @@ func (m *MemorySource) GetLocationByOffset(offset int, length int) *common.Locat
 	return nil
 }
 
-// GetLocation 获取给定行号和列号的位置信息。
-// 此函数通过行号获取对应的行数据，然后根据列号计算偏移量，
-// 最终返回一个包含位置信息的 Location 结构体指针。
-// 如果指定的行不存在，则返回nil。
+// GetLocation gets location information for the given line and column numbers.
+// This function gets the corresponding line data by line number, then calculates the offset based on the column number,
+// and finally returns a pointer to a Location struct containing location information.
+// Returns nil if the specified line does not exist.
 //
-// 参数:
+// Parameters:
 //
-//	line - 行号，表示需要获取位置信息的行。
-//	column - 列号，表示需要获取位置信息的列。
-//	length - 位置的长度，用于标识代码片段的长度。
+//	line - Line number, indicating the line for which location information needs to be obtained.
+//	column - Column number, indicating the column for which location information needs to be obtained.
+//	length - The length of the location, used to identify the length of the code fragment.
 //
-// 返回值:
+// Returns:
 //
-//	*Location - 指向Location结构体的指针，包含详细的代码位置信息。
+//	*Location - Pointer to Location struct containing detailed code location information.
 func (m *MemorySource) GetLocation(line int, column int, length int) *common.Location {
 	// Get the line data for the specified line number.
 	dl := m.GetLine(line)
@@ -158,16 +159,16 @@ func (m *MemorySource) GetLine(line int) *Line {
 	return m.lines[line-1]
 }
 
-// GetFirstLineFrom 根据给定的位置信息查找并返回包含该位置的第一行。
-// 此函数通过二分查找内存中的所有行，比较给定位置的偏移量与每行的偏移量及长度，
-// 来确定哪一行包含该位置。如果找到这样的行，则返回该行；否则返回nil。
-// 参数:
+// GetFirstLineFrom finds and returns the first line containing the given location based on the provided location information.
+// This function uses binary search to compare the offset of the given location with the offset and length of each line
+// in memory to determine which line contains the location. Returns the line if found; otherwise returns nil.
+// Parameters:
 //
-//	loc (*Location): 一个指向源代码中某个位置的指针，包含足够的信息以定位到具体位置。
+//	loc (*Location): A pointer to a location in the source code, containing sufficient information to locate the specific position.
 //
-// 返回值:
+// Returns:
 //
-//	*Line: 包含给定位置的第一行的指针，如果没有找到则返回 nil。
+//	*Line: Pointer to the first line containing the given location, or nil if not found.
 func (m *MemorySource) GetFirstLineFrom(loc *common.Location) *Line {
 	if loc == nil {
 		return nil
@@ -184,12 +185,12 @@ func (m *MemorySource) GetFirstLineFrom(loc *common.Location) *Line {
 		} else if loc.Offset >= dl.Offset+dl.UnicodeLength {
 			left = mid + 1
 		} else {
-			// 找到包含给定位置的行
+			// Found the line containing the given location
 			return dl
 		}
 	}
 
-	// 如果没有找到包含给定位置的行，返回nil。
+	// If no line containing the given location is found, return nil.
 	return nil
 }
 

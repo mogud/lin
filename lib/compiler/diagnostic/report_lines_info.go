@@ -40,7 +40,7 @@ func (r *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSource
 		startLoc := source.GetLocationByOffset(startOffset, 1)
 		endLoc := source.GetLocationByOffset(endOffset-1, 1)
 		if startLoc == nil || endLoc == nil {
-			// 跳过无效的位置信息
+			// Skip invalid location information
 			continue
 		}
 		startLine := startLoc.Line
@@ -96,13 +96,13 @@ func (r *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSource
 		})
 	}
 
-	// 补充关键行，让代码显示具有连续性
+	// Supplement key lines to make code display continuous
 	curKeyLinesCount := len(keyLines)
 	for i := 0; i < curKeyLinesCount-1; i++ {
 		dl := keyLines[i]
 		delta := keyLines[i+1].Line - keyLines[i].Line - 1
 		if delta <= 3 {
-			// 若中间间隔 3 行及以下，则补充所有行
+			// If the gap is 3 lines or less, supplement all lines
 			for j := 1; j <= delta; j++ {
 				line := dl.Line + j
 				ndl := source.GetLine(line)
@@ -110,7 +110,7 @@ func (r *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSource
 				lineHintInfos[line] = []*hintInfo{}
 			}
 		} else {
-			// 若中间间隔 4 行及以上，则只补充头尾两行
+			// If the gap is 4 lines or more, only supplement the first and last lines
 			lineBeforeFold := dl.Line + 1
 			dlBeforeFold := source.GetLine(lineBeforeFold)
 			keyLines = append(keyLines, dlBeforeFold)
@@ -135,11 +135,11 @@ func (r *reportLinesInfo) initLinesInfo(hints []*Hint, source Source, fullSource
 }
 
 func (r *reportLinesInfo) initDrawInfo() {
-	// 记录所有 Hint 在所有代码行及绘制行的位置
+	// Record the positions of all Hints in all code lines and drawing lines
 	drawHintInfos := map[int]map[int]*hintInfo{}
-	// 记录所有代码行对应的绘制行行数
+	// Record the drawing line count corresponding to all code lines
 	drawLineCount := map[int]int{}
-	// 当前代码展示区域共同的代码前置空格数，用以消除多余的缩进空白字符
+	// Common leading space count of code in the current code display area, used to eliminate redundant indentation whitespace
 	commonLeadingSpaceCount := math.MaxInt
 
 	for _, dl := range r.keyLines {
@@ -148,10 +148,10 @@ func (r *reportLinesInfo) initDrawInfo() {
 		curLine := dl.Line
 		hintInfos := r.lineHintInfos[curLine]
 
-		// 固定绘制行数量，即包含无文本的范围 Hint 结束和范围 Hint 开始
+		// Fixed drawing line count, i.e., including range Hint end without text and range Hint start
 		fixedDrawLineCount := 0
 
-		// 记录当前代码行的范围 Hint 的横线行，key：横线所在行偏移 value: 横线所属 hintInfo
+		// Record the horizontal line rows of range Hints for the current code line, key: horizontal line row offset, value: hintInfo to which the horizontal line belongs
 		drawLineHintInfos := map[int]*hintInfo{}
 
 		// Iterate in order, first calculate the draw line offset for range hints that end without text
@@ -185,9 +185,9 @@ func (r *reportLinesInfo) initDrawInfo() {
 			}
 		}
 
-		// 右边已经占据的行数量
+		// Number of lines already occupied on the right
 		rightOccupiedLineCount := 0
-		// 逆序遍历，计算需要插入文本的 Column
+		// Iterate in reverse order to calculate the Column where text needs to be inserted
 		for i := len(hintInfos) - 1; i >= 0; i-- {
 			hInfo := hintInfos[i]
 
@@ -244,7 +244,7 @@ func (r *reportLinesInfo) addRangeStartHintInfo(target *container.LinkedList[*hi
 				availOffset++
 			}
 
-			// 找到了空位就复用
+			// Reuse if an empty slot is found
 			if availOffset == -1 {
 				continue
 			}

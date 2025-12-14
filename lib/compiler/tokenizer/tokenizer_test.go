@@ -752,8 +752,8 @@ func TestTokenizerLocationWithUnicode(t *testing.T) {
 	require.NotNil(t, tk)
 	pos = tk.Pos()
 	assert.Equal(t, 1, pos.Line)
-	assert.Equal(t, 4, pos.Column) // 1 (start) + 2 (你好) + 1 (space) = 4
-	assert.Equal(t, 7, pos.Offset) // 0 + 6 (你好) + 1 (space) = 7
+	assert.Equal(t, 4, pos.Column) // 1 (start) + 2 (你好/nihao) + 1 (space) = 4
+	assert.Equal(t, 7, pos.Offset) // 0 + 6 (你好/nihao) + 1 (space) = 7
 	assert.Equal(t, 6, pos.Length)
 }
 

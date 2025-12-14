@@ -325,7 +325,7 @@ func (d *DefaultRenderDevice) WriteDiagnosticGroup(group *RenderDiagnosticGroup)
 }
 
 func (d *DefaultRenderDevice) writeDiagnostic(lineNumberWidth int, diag *RenderDiagnostic) {
-	// 首行
+	// First line
 	var firstLineHead string
 	if diag.codeIndex != 0 {
 		firstLineHead = fmt.Sprintf("%s[%d]", diag.level, diag.codeIndex)
@@ -346,14 +346,14 @@ func (d *DefaultRenderDevice) writeDiagnostic(lineNumberWidth int, diag *RenderD
 	}
 	d.writeText(fmt.Sprintf(" %s:%d:%d\n", sourcePath, diag.line, diag.column))
 
-	// 其他行
+	// Other lines
 	for _, line := range diag.lines {
 		d.writeDiagnosticLine(lineNumberWidth, line)
 	}
 }
 
 func (d *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *RenderDiagnosticLine) {
-	// 行号及状态列
+	// Line number and status column
 	switch line.status {
 	case LineStatusGraph:
 		d.writeText(strings.Repeat(" ", lineNumberWidth+2))
@@ -397,27 +397,27 @@ func (d *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *Ren
 
 	d.writeRuneMark(HintRuneMarkSpace)
 
-	// 连线列
+	// Wire column
 	for _, mark := range line.wireColumnMarks {
 		d.writeRuneMark(mark)
 	}
 
-	// 分割列
+	// Separator column
 	if line.isHorizontalLine {
 		d.writeRuneMark(HintRuneMarkHorizontal)
 	} else {
 		d.writeRuneMark(HintRuneMarkSpace)
 	}
 
-	// 代码列
+	// Code column
 	for idx, mark := range line.codeColumnMarks {
 		d.writeRuneMarkByLevel(mark, line.codeColumnMarkLevels[idx])
 	}
 
-	// 有代码或文本的行
+	// Lines with code or text
 	if len(line.codeOrText) > 0 {
 		if line.isFirstLine {
-			// 一定是带文本的行，且是第一行
+			// Must be a line with text, and it's the first line
 			d.writeText(" ")
 			if line.textLevel == LevelNone {
 				d.writeText(line.codeOrText)
@@ -426,14 +426,14 @@ func (d *DefaultRenderDevice) writeDiagnosticLine(lineNumberWidth int, line *Ren
 				d.writeText(fmt.Sprintf(": %s", line.codeOrText))
 			}
 		} else if line.status == LineStatusGraph {
-			// 一定是带文本的行，且不是第一行
+			// Must be a line with text, and it's not the first line
 			if line.textLevel != LevelNone {
 				d.writeText("  ")
 			}
 			d.writeText(strings.Repeat(" ", len(line.textLevel.String())+1))
 			d.writeText(line.codeOrText)
 		} else {
-			// 一定是代码行
+			// Must be a code line
 			d.writeTextByLineStatus(line.codeOrText, line.status)
 		}
 	}
@@ -468,9 +468,9 @@ func (d *DefaultRenderDevice) writeColorText(text string, color RenderColor) {
 		return
 	}
 
-	// 写入ANSI转义码的起始部分，用于后续指定颜色。
+	// Write the start part of ANSI escape code for subsequent color specification.
 	d.writeText("\x1b[")
-	// 根据提供的颜色参数，选择相应的ANSI转义码进行颜色设置。
+	// Select the corresponding ANSI escape code based on the provided color parameter for color setting.
 	switch color {
 	case RenderColorBlack:
 		d.writeText("30m")
@@ -511,9 +511,9 @@ func (d *DefaultRenderDevice) writeColorText(text string, color RenderColor) {
 		// Fallback to reset color for unknown color values
 		d.writeText("0m")
 	}
-	// 输出实际的文本内容。
+	// Output the actual text content.
 	d.writeText(text)
-	// 写入ANSI转义码以重置文本颜色。
+	// Write ANSI escape code to reset text color.
 	d.writeText("\x1b[0m")
 }
 

@@ -4,5 +4,6 @@ use (
 	./cmd/lin
 	./cmd/linc
 	./examples
+	./test
 	./lib
 )

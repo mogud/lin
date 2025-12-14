@@ -10,7 +10,7 @@ package common
 //   - Column: Column number (1-based, character position, NOT byte position)
 //
 // Important: Column is character-based to support Unicode correctly.
-// For example, a 3-byte UTF-8 character like "中" occupies 1 column but 3 bytes.
+// For example, a 3-byte UTF-8 character like "中" (Chinese character) occupies 1 column but 3 bytes.
 // This ensures that column numbers match what users see in their editors.
 type Location struct {
 	Offset int // Byte offset from start of file
