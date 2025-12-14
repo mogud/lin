@@ -1,28 +1,35 @@
 package tokenizer
 
 import (
-	"github.com/mogud/lin/lib/compiler/common"
-	"github.com/mogud/lin/lib/compiler/token"
 	"strings"
+
+	"github.com/mogud/lin/lib/compiler/common"
+	"github.com/mogud/lin/lib/compiler/operator"
+	"github.com/mogud/lin/lib/compiler/token"
 )
 
 func NewTokenizer(filePath string, bytes []byte) *Tokenizer {
 	return &Tokenizer{
-		filePath: filePath,
-		payload:  bytes,
-		line:     1,
-		column:   1,
+		filePath:      filePath,
+		payload:       bytes,
+		line:          1,
+		column:        1,
+		operatorReg:   operator.NewRegistry(),
+		lastTokenLine: 0,
 	}
 }
 
 type Tokenizer struct {
-	filePath string
-	payload  []byte
-	offset   int
-	line     int
-	column   int
-	tokens   []*token.Token
-	err      IError
+	filePath    string
+	payload     []byte
+	offset      int
+	line        int
+	column      int
+	tokens      []*token.Token
+	err         IError
+	operatorReg *operator.Registry
+	// Track the last non-whitespace token's line to detect line start
+	lastTokenLine int
 }
 
 func (ss *Tokenizer) Peek(n int) (*token.Token, IError) {
@@ -93,7 +100,19 @@ func (ss *Tokenizer) readToken() {
 		cur := ss.payload[ss.offset]
 		switch cur {
 		case 0, '\v', '\f', '\t', ' ', '\n', '\r':
+			// Check if we're at line start before skipping whitespace
+			wasAtLineStart := ss.isAtLineStart()
 			ss.advanceWhitespaces()
+			// After skipping whitespace, if we were at line start, check for operator precedence directive
+			if wasAtLineStart && !ss.eof() {
+				cur = ss.payload[ss.offset]
+				c, n := ss.peekCharacter()
+				if ss.isIdentifierHeadAscii(cur) || (n > 0 && ss.isIdentifierHead(c)) {
+					if ss.maybeParseOperatorPrecedenceDirective() {
+						continue // Directive parsed, continue to next token
+					}
+				}
+			}
 			continue
 		case '#':
 			ss.sign(token.SignTypePragma)
@@ -873,6 +892,11 @@ func (ss *Tokenizer) multipleLineComment() {
 }
 
 func (ss *Tokenizer) sign(ty token.SignType) {
+	if ty == token.SignTypePragma {
+		ss.parsePragma()
+		return
+	}
+
 	pos := &common.Location{
 		Offset: ss.offset,
 		Length: 1,
@@ -883,6 +907,247 @@ func (ss *Tokenizer) sign(ty token.SignType) {
 	ss.tokens = append(ss.tokens, tk)
 	ss.offset++
 	ss.column++
+}
+
+// parsePragma parses a pragma token (just the '#' symbol)
+// Operator precedence directives are handled separately by maybeParseOperatorPrecedenceDirective()
+func (ss *Tokenizer) parsePragma() {
+	pos := &common.Location{
+		Offset: ss.offset,
+		Length: 1,
+		Line:   ss.line,
+		Column: ss.column,
+	}
+	tk := token.NewSign(pos, token.SignTypePragma)
+	ss.tokens = append(ss.tokens, tk)
+	ss.offset++
+	ss.column++
+}
+
+// GetOperatorRegistry returns the operator registry
+func (ss *Tokenizer) GetOperatorRegistry() *operator.Registry {
+	return ss.operatorReg
+}
+
+// isAtLineStart checks if the current position is at the start of a line
+// (only whitespace characters before it on the current line)
+func (ss *Tokenizer) isAtLineStart() bool {
+	// Check if we're at the beginning of the file
+	if ss.offset == 0 {
+		return true
+	}
+
+	// Check backwards to see if we're at the start of a line
+	// Look for newline or start of file
+	for i := ss.offset - 1; i >= 0; i-- {
+		cur := ss.payload[i]
+		if cur == '\n' || cur == '\r' {
+			// Found a newline, check if there's only whitespace between it and current position
+			for j := i + 1; j < ss.offset; j++ {
+				c := ss.payload[j]
+				if c != ' ' && c != '\t' && c != '\v' && c != '\f' {
+					return false
+				}
+			}
+			return true
+		}
+		if cur != ' ' && cur != '\t' && cur != '\v' && cur != '\f' {
+			return false
+		}
+	}
+
+	// Reached start of file, so we're at line start
+	return true
+}
+
+// maybeParseOperatorPrecedenceDirective tries to parse an operator precedence directive
+// Syntax: (infix | prefix | postfix)\s+\{operator}\s*:\s*\{precedence_level}\s*(\n|\r\n|EOF)
+// Returns true if a directive was parsed, false otherwise
+func (ss *Tokenizer) maybeParseOperatorPrecedenceDirective() bool {
+	offset := ss.offset
+	column := ss.column
+
+	// Peek ahead to see if this is "infix", "prefix", or "postfix"
+	// We need to read the identifier first
+	identStart := ss.offset
+	for !ss.eof() {
+		cur := ss.payload[ss.offset]
+		if !ss.isIdentifierChar(rune(cur)) {
+			break
+		}
+		ss.offset++
+		ss.column++
+	}
+
+	if ss.offset == identStart {
+		return false
+	}
+
+	identStr := string(ss.payload[identStart:ss.offset])
+	var fixity operator.Fixity
+	switch identStr {
+	case "infix":
+		fixity = operator.FixityInfix
+	case "prefix":
+		fixity = operator.FixityPrefix
+	case "postfix":
+		fixity = operator.FixityPostfix
+	default:
+		// Not a directive, restore offset
+		ss.offset = offset
+		ss.column = column
+		return false
+	}
+
+	// Skip whitespace
+	ss.advanceWhitespaces()
+
+	// Parse operator (until colon or newline)
+	opStart := ss.offset
+	for !ss.eof() {
+		cur := ss.payload[ss.offset]
+		if cur == ':' || cur == '\r' || cur == '\n' {
+			break
+		}
+		if cur < 0x80 {
+			ss.offset++
+			ss.column++
+		} else {
+			_, n := ss.peekCharacter()
+			if n == 0 {
+				break
+			}
+			ss.offset += n
+			ss.column++
+		}
+	}
+
+	opStr := strings.TrimSpace(string(ss.payload[opStart:ss.offset]))
+	if opStr == "" {
+		// Operator is required after infix/prefix/postfix
+		ss.err = ss.errorUnexpectedCharacter("operator", ss.peekCharacterString())
+		return true
+	}
+
+	// Skip whitespace
+	ss.advanceWhitespaces()
+
+	// Expect colon (required)
+	if ss.eof() || ss.payload[ss.offset] != ':' {
+		ss.err = ss.errorUnexpectedCharacter(":", ss.peekCharacterString())
+		return true
+	}
+
+	ss.offset++
+	ss.column++
+
+	// Skip whitespace
+	ss.advanceWhitespaces()
+
+	// Parse precedence level (until newline or EOF)
+	precStart := ss.offset
+	for !ss.eof() {
+		cur := ss.payload[ss.offset]
+		if cur == '\r' || cur == '\n' {
+			break
+		}
+		if cur < 0x80 {
+			ss.offset++
+			ss.column++
+		} else {
+			_, n := ss.peekCharacter()
+			if n == 0 {
+				break
+			}
+			ss.offset += n
+			ss.column++
+		}
+	}
+
+	precStr := strings.TrimSpace(string(ss.payload[precStart:ss.offset]))
+	if precStr == "" {
+		// PrecedenceLevel is required after colon
+		ss.err = ss.errorUnexpectedEOF("PrecedenceLevel")
+		return true
+	}
+
+	// Map precedence string to PrecedenceLevel (only full enum names are supported)
+	var precedence operator.PrecedenceLevel
+	switch precStr {
+	case "PrecedenceAssignment":
+		precedence = operator.PrecedenceAssignment
+	case "PrecedenceConditional":
+		precedence = operator.PrecedenceConditional
+	case "PrecedenceLogicalOr":
+		precedence = operator.PrecedenceLogicalOr
+	case "PrecedenceLogicalAnd":
+		precedence = operator.PrecedenceLogicalAnd
+	case "PrecedenceBitwiseOr":
+		precedence = operator.PrecedenceBitwiseOr
+	case "PrecedenceBitwiseXor":
+		precedence = operator.PrecedenceBitwiseXor
+	case "PrecedenceBitwiseAnd":
+		precedence = operator.PrecedenceBitwiseAnd
+	case "PrecedenceEquality":
+		precedence = operator.PrecedenceEquality
+	case "PrecedenceComparison":
+		precedence = operator.PrecedenceComparison
+	case "PrecedenceShift":
+		precedence = operator.PrecedenceShift
+	case "PrecedenceAdditive":
+		precedence = operator.PrecedenceAdditive
+	case "PrecedenceMultiplicative":
+		precedence = operator.PrecedenceMultiplicative
+	case "PrecedenceExponentiation":
+		precedence = operator.PrecedenceExponentiation
+	case "PrecedenceUnary":
+		precedence = operator.PrecedenceUnary
+	case "PrecedencePostfix":
+		precedence = operator.PrecedencePostfix
+	case "PrecedencePrimary":
+		precedence = operator.PrecedencePrimary
+	default:
+		// Invalid precedence level name
+		ss.err = ss.errorInvalidCharacter("PrecedenceLevel enum name")
+		return true
+	}
+
+	// Determine associativity based on precedence
+	var associativity operator.Associativity
+	switch precedence {
+	case operator.PrecedenceAssignment, operator.PrecedenceExponentiation:
+		associativity = operator.AssocRight
+	case operator.PrecedenceEquality, operator.PrecedenceComparison:
+		associativity = operator.AssocNone
+	default:
+		associativity = operator.AssocLeft
+	}
+
+	// Register the operator
+	err := ss.operatorReg.Register(opStr, fixity, precedence, associativity)
+	if err != nil {
+		// Error registering operator
+		ss.err = ss.errorInvalidCharacter(err.Error())
+		return true
+	}
+
+	// Skip optional whitespace before line end
+	ss.advanceWhitespaces()
+
+	// Must be at line end (newline or EOF)
+	if !ss.eof() {
+		cur := ss.payload[ss.offset]
+		if cur != '\r' && cur != '\n' {
+			// Not at line end, this is an error
+			ss.err = ss.errorUnexpectedCharacter("newline", ss.peekCharacterString())
+			return true
+		}
+		// Consume newline
+		ss.advanceNewLine()
+	}
+
+	// Directive parsed successfully, don't create a token (it's a directive, not a token)
+	return true
 }
 
 func (ss *Tokenizer) rawIdentifier() {
