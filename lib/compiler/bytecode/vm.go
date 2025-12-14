@@ -67,6 +67,12 @@ func (vm *VM) executeInstruction(inst *Instruction) error {
 			return b / a
 		})
 
+	case OpPrintln:
+		// Print the string value and a newline
+		fmt.Println(inst.StringValue)
+		// OpPrintln returns Unit, so nothing is pushed onto the stack
+		return nil
+
 	default:
 		return fmt.Errorf("unknown opcode: %v", inst.Op)
 	}

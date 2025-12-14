@@ -883,6 +883,13 @@ func runFromC(filePath string) {
 
 // runFromASM compiles a .s file to exe and runs it
 func runFromASM(filePath string) {
+	// Convert to absolute path
+	absFilePath, err := filepath.Abs(filePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error converting path to absolute: %v\n", err)
+		os.Exit(1)
+	}
+
 	// Create temporary directory
 	tmpDir, err := os.MkdirTemp("", "lin_run_*")
 	if err != nil {
@@ -911,14 +918,14 @@ func runFromASM(filePath string) {
 		objFile = filepath.Join(tmpDir, "main.o")
 		assembler = "as"
 		linker = "gcc"
-		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, filePath}
+		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, absFilePath}
 		// Link with C runtime library (gcc should link it automatically)
 		linkArgs = []string{"-o", exeFile, objFile}
 	case "linux":
 		objFile = filepath.Join(tmpDir, "main.o")
 		assembler = "as"
 		linker = "ld"
-		asmArgs = []string{"--64", "-msyntax=intel", "-mnaked-reg", "-o", objFile, filePath}
+		asmArgs = []string{"--64", "-msyntax=intel", "-mnaked-reg", "-o", objFile, absFilePath}
 		linkArgs = []string{"-o", exeFile, objFile, "-lc", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"}
 	default:
 		fmt.Fprintf(os.Stderr, "Error: unsupported platform: %s\n", runtime.GOOS)

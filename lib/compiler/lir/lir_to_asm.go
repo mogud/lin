@@ -53,6 +53,7 @@ func (c *LIRToASM) generateHeader() {
 			c.output.WriteString("	.code64\n")
 			c.output.WriteString("	.global main\n")
 			c.output.WriteString("	.extern printf\n")
+			c.output.WriteString("	.extern puts\n")
 			c.output.WriteString("	.extern exit\n\n")
 		}
 	case "linux":
@@ -61,6 +62,10 @@ func (c *LIRToASM) generateHeader() {
 			c.output.WriteString("	.section	.text\n")
 			c.output.WriteString("	.global	main\n")
 			c.output.WriteString("	.type	main, @function\n\n")
+			// Declare external functions
+			c.output.WriteString("	.extern	printf\n")
+			c.output.WriteString("	.extern	puts\n")
+			c.output.WriteString("	.extern	exit\n\n")
 		}
 	}
 }
@@ -232,6 +237,9 @@ func (c *LIRToASM) convertInstructionWindows(inst *Instruction) error {
 	case OpAdd, OpSub, OpMul, OpDiv:
 		return c.convertBinaryOpWindows(inst)
 
+	case OpCall:
+		return c.convertCallWindows(inst)
+
 	default:
 		return fmt.Errorf("unsupported instruction: %v", inst.Op)
 	}
@@ -257,6 +265,9 @@ func (c *LIRToASM) convertInstructionLinux(inst *Instruction) error {
 
 	case OpAdd, OpSub, OpMul, OpDiv:
 		return c.convertBinaryOpLinux(inst)
+
+	case OpCall:
+		return c.convertCallLinux(inst)
 
 	default:
 		return fmt.Errorf("unsupported instruction: %v", inst.Op)
@@ -345,4 +356,80 @@ func (c *LIRToASM) convertBinaryOpLinux(inst *Instruction) error {
 	c.output.WriteString(fmt.Sprintf("	mov	[rsp+%d], rax\n", int(inst.ID)*8))
 
 	return nil
+}
+
+// convertCallWindows converts a function call instruction to Windows x64 assembly.
+func (c *LIRToASM) convertCallWindows(inst *Instruction) error {
+	if inst.FuncName == "println" {
+		// println is a builtin that takes a string and prints it
+		if len(inst.Operands) != 1 {
+			return fmt.Errorf("println requires 1 argument")
+		}
+		arg := inst.Operands[0]
+		if arg.Type != TypeString || !arg.IsConstant {
+			return fmt.Errorf("println argument must be a string constant")
+		}
+
+		// Generate string constant in .rdata section
+		strLabel := fmt.Sprintf("str_%d", inst.ID)
+		c.output.WriteString("	.section	.rdata\n")
+		c.output.WriteString(fmt.Sprintf("%s:\n", strLabel))
+		// Remove escaped quotes from string constant
+		strValue := arg.StringConstant
+		// Remove surrounding quotes if present
+		if len(strValue) >= 2 && strValue[0] == '"' && strValue[len(strValue)-1] == '"' {
+			strValue = strValue[1 : len(strValue)-1]
+		}
+		// Unescape quotes
+		strValue = strings.ReplaceAll(strValue, `\"`, `"`)
+		c.output.WriteString(fmt.Sprintf("	.asciz	%q\n\n", strValue))
+
+		// Call puts (which automatically adds newline)
+		c.output.WriteString("	.text\n")
+		c.output.WriteString(fmt.Sprintf("	lea	rcx, %s[rip]\n", strLabel))
+		c.output.WriteString("	call	puts\n")
+		// println returns Unit, so no result to store
+		return nil
+	}
+
+	// Other function calls not yet supported
+	return fmt.Errorf("function call to %s not supported in assembly", inst.FuncName)
+}
+
+// convertCallLinux converts a function call instruction to Linux x64 assembly.
+func (c *LIRToASM) convertCallLinux(inst *Instruction) error {
+	if inst.FuncName == "println" {
+		// println is a builtin that takes a string and prints it
+		if len(inst.Operands) != 1 {
+			return fmt.Errorf("println requires 1 argument")
+		}
+		arg := inst.Operands[0]
+		if arg.Type != TypeString || !arg.IsConstant {
+			return fmt.Errorf("println argument must be a string constant")
+		}
+
+		// Generate string constant in .rodata section
+		strLabel := fmt.Sprintf("str_%d", inst.ID)
+		c.output.WriteString("	.section	.rodata\n")
+		c.output.WriteString(fmt.Sprintf("%s:\n", strLabel))
+		// Remove escaped quotes from string constant
+		strValue := arg.StringConstant
+		// Remove surrounding quotes if present
+		if len(strValue) >= 2 && strValue[0] == '"' && strValue[len(strValue)-1] == '"' {
+			strValue = strValue[1 : len(strValue)-1]
+		}
+		// Unescape quotes
+		strValue = strings.ReplaceAll(strValue, `\"`, `"`)
+		c.output.WriteString(fmt.Sprintf("	.string	%q\n\n", strValue))
+
+		// Call puts (which automatically adds newline)
+		c.output.WriteString("	.section	.text\n")
+		c.output.WriteString(fmt.Sprintf("	lea	rdi, [rip+%s]\n", strLabel))
+		c.output.WriteString("	call	puts@PLT\n")
+		// println returns Unit, so no result to store
+		return nil
+	}
+
+	// Other function calls not yet supported
+	return fmt.Errorf("function call to %s not supported in assembly", inst.FuncName)
 }

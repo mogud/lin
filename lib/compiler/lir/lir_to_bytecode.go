@@ -2,6 +2,7 @@ package lir
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/mogud/lin/lib/compiler/bytecode"
 )
@@ -152,14 +153,35 @@ func (c *LIRToBytecode) convertBinaryOp(inst *Instruction) error {
 }
 
 // convertCall converts a function call instruction to bytecode.
-// For builtin functions like println that return Unit, we skip them.
+// For builtin functions like println, we generate appropriate bytecode instructions.
 // For other functions, we currently don't support them in bytecode.
 func (c *LIRToBytecode) convertCall(inst *Instruction) error {
 	// Handle builtin functions
 	if inst.FuncName == "println" {
-		// println returns Unit, so we don't need to push anything
-		// For bytecode, we skip println calls entirely since bytecode VM only supports integers
-		// and println is a side effect (printing) that doesn't affect the return value
+		// println takes a string argument and prints it
+		if len(inst.Operands) != 1 {
+			return fmt.Errorf("println requires 1 argument")
+		}
+		arg := inst.Operands[0]
+		if arg.Type != TypeString || !arg.IsConstant {
+			return fmt.Errorf("println argument must be a string constant")
+		}
+
+		// Extract string value (remove escaped quotes)
+		strValue := arg.StringConstant
+		// Remove surrounding quotes if present
+		if len(strValue) >= 2 && strValue[0] == '"' && strValue[len(strValue)-1] == '"' {
+			strValue = strValue[1 : len(strValue)-1]
+		}
+		// Unescape quotes
+		strValue = strings.ReplaceAll(strValue, `\"`, `"`)
+
+		// Generate OpPrintln instruction
+		c.instructions = append(c.instructions, &bytecode.Instruction{
+			Op:          bytecode.OpPrintln,
+			StringValue: strValue,
+		})
+
 		// Mark as emitted so we don't try to convert it again
 		c.emitted[inst.ID] = true
 		return nil

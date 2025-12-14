@@ -271,19 +271,67 @@ func parseInstruction(line string, fn *Function) (*Instruction, error) {
 	}
 
 	// Parse operation and operands
+	// Special handling for call instructions: "call funcName(arg1, arg2, ...)"
+	opStr := ""
+	var operands []*ValueRef
+	var funcName string
+	resultType := TypeInt64
+
+	if strings.HasPrefix(rightPart, "call ") {
+		// Parse call instruction: "call funcName(arg1, arg2, ...)"
+		op := OpCall
+		callPart := strings.TrimPrefix(rightPart, "call ")
+		callPart = strings.TrimSpace(callPart)
+
+		// Find function name and arguments
+		parenIdx := strings.Index(callPart, "(")
+		if parenIdx == -1 {
+			return nil, fmt.Errorf("invalid call instruction: missing '('")
+		}
+
+		funcName = strings.TrimSpace(callPart[:parenIdx])
+		argsPart := callPart[parenIdx+1:]
+		// Remove closing parenthesis
+		if !strings.HasSuffix(argsPart, ")") {
+			return nil, fmt.Errorf("invalid call instruction: missing ')'")
+		}
+		argsPart = strings.TrimSuffix(argsPart, ")")
+		argsPart = strings.TrimSpace(argsPart)
+
+		// Parse arguments (handle quoted strings)
+		if argsPart != "" {
+			var err error
+			operands, err = parseCallArguments(argsPart)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		// Determine result type based on function name
+		if funcName == "println" {
+			resultType = TypeUnit
+		} else if len(operands) > 0 {
+			resultType = operands[0].Type
+		}
+
+		inst := NewInstruction(ValueID(valueID), op, resultType, operands...)
+		inst.FuncName = funcName
+		return inst, nil
+	}
+
+	// Parse regular operations: "add 42, 10"
 	parts := strings.Fields(rightPart)
 	if len(parts) == 0 {
 		return nil, fmt.Errorf("empty instruction: %s", line)
 	}
 
-	opStr := parts[0]
+	opStr = parts[0]
 	op := parseOpCode(opStr)
 	if op == OpReturn { // OpReturn is 0, but we handle it separately above
 		return nil, fmt.Errorf("invalid operation: %s", opStr)
 	}
 
-	// Parse operands
-	var operands []*ValueRef
+	// Parse operands (for non-call instructions, use simple field splitting)
 	for i := 1; i < len(parts); i++ {
 		operandStr := parts[i]
 		// Remove trailing commas
@@ -300,7 +348,6 @@ func parseInstruction(line string, fn *Function) (*Instruction, error) {
 	}
 
 	// Determine result type (simplified: assume int64 for arithmetic operations)
-	resultType := TypeInt64
 	if len(operands) > 0 {
 		resultType = operands[0].Type
 	}
@@ -365,9 +412,85 @@ func parseOpCode(opStr string) OpCode {
 	}
 }
 
+// parseCallArguments parses function call arguments, handling quoted strings.
+func parseCallArguments(argsStr string) ([]*ValueRef, error) {
+	if argsStr == "" {
+		return nil, nil
+	}
+
+	var operands []*ValueRef
+	var current strings.Builder
+	inString := false
+	escapeNext := false
+
+	for _, r := range argsStr {
+		if escapeNext {
+			current.WriteRune(r)
+			escapeNext = false
+			continue
+		}
+
+		if r == '\\' {
+			escapeNext = true
+			current.WriteRune(r)
+			continue
+		}
+
+		if r == '"' {
+			if inString {
+				// End of string
+				current.WriteRune(r)
+				inString = false
+			} else {
+				// Start of string
+				current.WriteRune(r)
+				inString = true
+			}
+			continue
+		}
+
+		if !inString && (r == ',' || r == ' ') {
+			// End of argument
+			argStr := strings.TrimSpace(current.String())
+			if argStr != "" {
+				operand, err := parseValueRef(argStr, nil)
+				if err != nil {
+					return nil, fmt.Errorf("failed to parse argument %d: %w", len(operands), err)
+				}
+				operands = append(operands, operand)
+			}
+			current.Reset()
+			continue
+		}
+
+		current.WriteRune(r)
+	}
+
+	// Handle last argument
+	argStr := strings.TrimSpace(current.String())
+	if argStr != "" {
+		operand, err := parseValueRef(argStr, nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse last argument: %w", err)
+		}
+		operands = append(operands, operand)
+	}
+
+	return operands, nil
+}
+
 // parseValueRef parses a value reference (constant or variable).
 func parseValueRef(refStr string, fn *Function) (*ValueRef, error) {
 	refStr = strings.TrimSpace(refStr)
+
+	// Check if it's a string constant (quoted)
+	if strings.HasPrefix(refStr, `"`) && strings.HasSuffix(refStr, `"`) {
+		// Extract string value (remove quotes)
+		strValue := refStr[1 : len(refStr)-1]
+		// Unescape quotes
+		strValue = strings.ReplaceAll(strValue, `\"`, `"`)
+		return NewStringConstant(strValue, TypeString), nil
+	}
 
 	// Check if it's a constant (number)
 	if val, err := strconv.ParseInt(refStr, 10, 64); err == nil {
