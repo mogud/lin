@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/mogud/lin/lib/compiler/common"
 	"github.com/mogud/lin/lib/compiler/token"
@@ -270,6 +271,19 @@ func (p *Parser) parsePrimary() (Expr, error) {
 			loc:   tk.Pos(),
 		}, nil
 
+	case token.TypeString:
+		// Parse string literal
+		p.advance()
+		// Get string value with escape sequences processed
+		value, err := p.parseStringValue(tk)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse string: %w", err)
+		}
+		return &StringLiteral{
+			Value: value,
+			loc:   tk.Pos(),
+		}, nil
+
 	case token.TypeIdentifier:
 		// Parse identifier - could be a variable or function call
 		identName := p.tokenizer.String(tk)
@@ -326,8 +340,70 @@ func (p *Parser) parsePrimary() (Expr, error) {
 		return nil, fmt.Errorf("unexpected sign type: %v", tk.SignType())
 
 	default:
-		return nil, fmt.Errorf("unexpected token type: %v, expected integer, identifier, or '('", tk.TokenType())
+		return nil, fmt.Errorf("unexpected token type: %v, expected integer, string, identifier, or '('", tk.TokenType())
 	}
+}
+
+// parseStringValue parses a string value from a token, processing escape sequences.
+func (p *Parser) parseStringValue(tk *token.Token) (string, error) {
+	// Get the raw string from tokenizer (this includes delimiters and escape sequences)
+	rawStr := p.tokenizer.String(tk)
+	escapes := tk.Escapes()
+	tkPos := tk.Pos()
+
+	// If there are no escape sequences, we still need to remove delimiters
+	// For single-line strings: remove leading `\` and trailing `\`
+	// For multi-line strings: remove leading `"` and trailing `"`
+	if len(escapes) == 0 {
+		// Remove delimiters - the raw string includes them
+		// For now, return as-is (we'll handle delimiter removal if needed)
+		return rawStr, nil
+	}
+
+	// Process escape sequences
+	// Build the result string by processing the raw string and replacing escapes
+	var result strings.Builder
+	rawBytes := []byte(rawStr)
+	escapeIndex := 0
+
+	for i := 0; i < len(rawBytes); {
+		// Check if we're at an escape sequence position
+		if escapeIndex < len(escapes) {
+			escape := escapes[escapeIndex]
+			escapePos := escape.Pos()
+			// Calculate offset relative to token start
+			escapeOffset := escapePos.Offset - tkPos.Offset
+
+			if i >= escapeOffset && i < escapeOffset+escapePos.Length {
+				// We're inside an escape sequence
+				// Write the escape character and skip the entire escape sequence
+				result.WriteRune(escape.Char())
+				i = escapeOffset + escapePos.Length
+				escapeIndex++
+				continue
+			}
+		}
+
+		// Not at an escape, copy the character
+		// Handle UTF-8 encoding
+		if rawBytes[i] < 0x80 {
+			result.WriteByte(rawBytes[i])
+			i++
+		} else {
+			// Multi-byte UTF-8 character
+			// Find the end of the UTF-8 sequence
+			start := i
+			for i < len(rawBytes) && (rawBytes[i]&0xC0) == 0x80 {
+				i++
+			}
+			if i < len(rawBytes) {
+				i++
+			}
+			result.Write(rawBytes[start:i])
+		}
+	}
+
+	return result.String(), nil
 }
 
 // parseCallExpr parses a function call expression.

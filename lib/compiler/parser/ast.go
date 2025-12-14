@@ -65,6 +65,17 @@ func (e *CallExpr) Location() *common.Location {
 	return e.loc
 }
 
+// StringLiteral represents a string literal expression (e.g., "hello", "world\n").
+type StringLiteral struct {
+	Value string // The string value with escape sequences processed
+	loc   *common.Location
+}
+
+func (e *StringLiteral) exprNode() {}
+func (e *StringLiteral) Location() *common.Location {
+	return e.loc
+}
+
 // Parameter represents a function parameter.
 type Parameter struct {
 	Name string
