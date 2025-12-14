@@ -1,6 +1,9 @@
 package parser
 
-import "github.com/mogud/lin/lib/compiler/common"
+import (
+	"github.com/mogud/lin/lib/compiler/common"
+	"github.com/mogud/lin/lib/compiler/types"
+)
 
 // Node represents a node in the Abstract Syntax Tree.
 type Node interface {
@@ -30,6 +33,7 @@ func (e *BinaryExpr) Location() *common.Location {
 // IntegerLiteral represents an integer literal expression.
 type IntegerLiteral struct {
 	Value int64
+	Type  types.Type // The integer type (Int8, Int16, Int32, Int64, Int128, Int, UInt8, UInt16, UInt32, UInt64, UInt128, UInt)
 	loc   *common.Location
 }
 

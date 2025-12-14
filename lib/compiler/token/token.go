@@ -210,3 +210,9 @@ func (t *Token) IsMultiline() bool {
 func (t *Token) Escapes() []*Escape {
 	return t.escapes
 }
+
+// Bits returns the bit size for integer or float tokens.
+// Returns -1 if the bit size is unknown.
+func (t *Token) Bits() int {
+	return t.bits
+}

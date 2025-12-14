@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mogud/lin/lib/compiler/parser"
+	"github.com/mogud/lin/lib/compiler/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -13,7 +14,7 @@ import (
 func TestLIRToC_SimpleInteger(t *testing.T) {
 	// Create AST for: 42
 	ast := &parser.AST{
-		Root: &parser.IntegerLiteral{Value: 42},
+		Root: &parser.IntegerLiteral{Value: 42, Type: types.TypeInt64},
 	}
 
 	// Convert AST to LIR
@@ -38,9 +39,9 @@ func TestLIRToC_Addition(t *testing.T) {
 	// Create AST for: 1 + 2
 	ast := &parser.AST{
 		Root: &parser.BinaryExpr{
-			Left:     &parser.IntegerLiteral{Value: 1},
+			Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
 			Operator: "+",
-			Right:    &parser.IntegerLiteral{Value: 2},
+			Right:    &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
 		},
 	}
 
@@ -63,12 +64,12 @@ func TestLIRToC_ComplexExpression(t *testing.T) {
 	// Create AST for: 1 + 2 * 3
 	ast := &parser.AST{
 		Root: &parser.BinaryExpr{
-			Left:     &parser.IntegerLiteral{Value: 1},
+			Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
 			Operator: "+",
 			Right: &parser.BinaryExpr{
-				Left:     &parser.IntegerLiteral{Value: 2},
+				Left:     &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
 				Operator: "*",
-				Right:    &parser.IntegerLiteral{Value: 3},
+				Right:    &parser.IntegerLiteral{Value: 3, Type: types.TypeInt64},
 			},
 		},
 	}
@@ -117,9 +118,9 @@ func TestLIRToC_AllOperations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ast := &parser.AST{
 				Root: &parser.BinaryExpr{
-					Left:     &parser.IntegerLiteral{Value: 10},
+					Left:     &parser.IntegerLiteral{Value: 10, Type: types.TypeInt64},
 					Operator: tc.operator,
-					Right:    &parser.IntegerLiteral{Value: 5},
+					Right:    &parser.IntegerLiteral{Value: 5, Type: types.TypeInt64},
 				},
 			}
 

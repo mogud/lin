@@ -6,6 +6,7 @@ import (
 	"github.com/mogud/lin/lib/compiler/common"
 	"github.com/mogud/lin/lib/compiler/token"
 	"github.com/mogud/lin/lib/compiler/tokenizer"
+	"github.com/mogud/lin/lib/compiler/types"
 )
 
 // Parser performs syntax analysis on tokens.
@@ -231,13 +232,14 @@ func (p *Parser) parsePrimary() (Expr, error) {
 	case token.TypeInteger:
 		// Parse integer literal
 		p.advance()
-		// Get integer value from tokenizer string representation
-		value, err := p.parseIntegerValue(tk)
+		// Get integer value and type from tokenizer string representation
+		value, intType, err := p.parseIntegerValue(tk)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse integer: %w", err)
 		}
 		return &IntegerLiteral{
 			Value: value,
+			Type:  intType,
 			loc:   tk.Pos(),
 		}, nil
 
@@ -283,9 +285,51 @@ func (p *Parser) parsePrimary() (Expr, error) {
 	}
 }
 
-// parseIntegerValue parses an integer value from a token's string representation.
-func (p *Parser) parseIntegerValue(tk *token.Token) (int64, error) {
+// parseIntegerValue parses an integer value and type from a token's string representation.
+// Returns the value, the integer type, and an error.
+func (p *Parser) parseIntegerValue(tk *token.Token) (int64, types.Type, error) {
 	str := p.tokenizer.String(tk)
+	bits := tk.Bits()
+
+	// Determine the integer type from the suffix
+	var intType types.Type
+	switch bits {
+	case 8:
+		intType = types.TypeInt8
+	case 16:
+		intType = types.TypeInt16
+	case 32:
+		intType = types.TypeInt32
+	case 64:
+		intType = types.TypeInt64
+	case 128:
+		intType = types.TypeInt128
+	case -1:
+		// Check if string ends with 'in' (platform-dependent signed) or no suffix
+		if len(str) >= 2 && str[len(str)-2:] == "in" {
+			intType = types.TypeInt // Platform-dependent signed integer (in suffix)
+		} else {
+			intType = types.TypeInt64 // No suffix, default to Int64
+		}
+	case -2:
+		intType = types.TypeUInt // Platform-dependent unsigned integer (un suffix)
+	case -8:
+		intType = types.TypeUInt8
+	case -16:
+		intType = types.TypeUInt16
+	case -32:
+		intType = types.TypeUInt32
+	case -64:
+		intType = types.TypeUInt64
+	case -128:
+		intType = types.TypeUInt128
+	case -999:
+		// Invalid suffix - report error
+		return 0, types.TypeInvalid, fmt.Errorf("invalid integer suffix, expected one of: i8, i16, i32, i64, i128, in, u8, u16, u32, u64, u128, un")
+	default:
+		// Unknown bits value, default to Int64
+		intType = types.TypeInt64
+	}
 
 	// Parse the integer string
 	var value int64
@@ -303,19 +347,79 @@ func (p *Parser) parseIntegerValue(tk *token.Token) (int64, error) {
 		}
 	}
 
-	// Parse digits
-	for i := start; i < len(str); i++ {
+	// Determine base (decimal, hex, octal, binary)
+	base := 10
+	baseStart := start
+
+	if len(str) > start+1 {
+		if str[start] == '0' {
+			switch str[start+1] {
+			case 'x', 'X':
+				base = 16
+				baseStart = start + 2
+			case 'o', 'O':
+				base = 8
+				baseStart = start + 2
+			case 'b', 'B':
+				base = 2
+				baseStart = start + 2
+			}
+		}
+	}
+
+	// Parse digits according to base
+	// Stop when we encounter suffix characters 'i' or 'u'
+	for i := baseStart; i < len(str); i++ {
 		ch := str[i]
+
+		// Stop at suffix characters
+		if ch == 'i' || ch == 'u' {
+			break
+		}
+
 		if ch == '_' {
 			// Skip underscore separators
 			continue
 		}
-		if ch < '0' || ch > '9' {
-			// Stop at non-digit (might be suffix like 'i', 'u', etc.)
+
+		var digit int64
+		var validDigit bool
+		switch base {
+		case 16:
+			if ch >= '0' && ch <= '9' {
+				digit = int64(ch - '0')
+				validDigit = true
+			} else if ch >= 'a' && ch <= 'f' {
+				digit = int64(ch - 'a' + 10)
+				validDigit = true
+			} else if ch >= 'A' && ch <= 'F' {
+				digit = int64(ch - 'A' + 10)
+				validDigit = true
+			}
+		case 8:
+			if ch >= '0' && ch <= '7' {
+				digit = int64(ch - '0')
+				validDigit = true
+			}
+		case 2:
+			if ch >= '0' && ch <= '1' {
+				digit = int64(ch - '0')
+				validDigit = true
+			}
+		default: // decimal
+			if ch >= '0' && ch <= '9' {
+				digit = int64(ch - '0')
+				validDigit = true
+			}
+		}
+
+		if !validDigit {
+			// Stop at invalid character (might be suffix or error)
 			break
 		}
-		value = value*10 + int64(ch-'0')
+
+		value = value*int64(base) + digit
 	}
 
-	return sign * value, nil
+	return sign * value, intType, nil
 }

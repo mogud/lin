@@ -4,13 +4,14 @@ import (
 	"fmt"
 
 	"github.com/mogud/lin/lib/compiler/parser"
+	"github.com/mogud/lin/lib/compiler/types"
 )
 
 // ASTToLIR converts an AST to LIR representation.
 type ASTToLIR struct {
-	lir           *LIR
-	function      *Function
-	builder       *Builder
+	lir             *LIR
+	function        *Function
+	builder         *Builder
 	builtinRegistry *BuiltinRegistry
 }
 
@@ -53,8 +54,13 @@ func (c *ASTToLIR) Convert(ast *parser.AST) (*LIR, error) {
 func (c *ASTToLIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
 	switch e := expr.(type) {
 	case *parser.IntegerLiteral:
-		// Create a constant value
-		return NewConstant(e.Value, TypeInt64), nil
+		// Create a constant value with the correct type
+		// Default to Int64 if type is invalid (for backward compatibility)
+		typ := e.Type
+		if typ == types.TypeInvalid {
+			typ = types.TypeInt64
+		}
+		return NewConstant(e.Value, typ), nil
 
 	case *parser.BinaryExpr:
 		// Convert left operand

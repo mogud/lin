@@ -695,6 +695,7 @@ func (ss *Tokenizer) maybeInteger(advanceFunc func() bool, offset, line, column 
 
 		ss.maybeFloatWithExponent(offset, line, column)
 	case 'i', 'u': // suffix
+		isSigned := cur == 'i'
 		ss.offset++
 		ss.column++
 
@@ -703,15 +704,66 @@ func (ss *Tokenizer) maybeInteger(advanceFunc func() bool, offset, line, column 
 			return
 		}
 
+		// Parse suffix: in, un, i8, i16, i32, i64, i128, u8, u16, u32, u64, u128
+		bits := -1
 		if ss.payload[ss.offset] == 'n' {
+			// 'in' or 'un' - platform-dependent integer type
 			ss.offset++
 			ss.column++
+			bits = 0 // 0 means platform-dependent (Int/UInt)
 		} else {
+			// Parse bit size: 8, 16, 32, 64, 128
+			suffixOffset := ss.offset
 			if !ss.advanceDecimalBySeparator(false) {
+				ss.err = ss.errorUnexpectedCharacter("'0'..'9'", string(ss.payload[ss.offset]))
 				return
 			}
+
+			// Parse the bit size from the suffix
+			suffixStr := string(ss.payload[suffixOffset:ss.offset])
+			switch suffixStr {
+			case "8":
+				bits = 8
+			case "16":
+				bits = 16
+			case "32":
+				bits = 32
+			case "64":
+				bits = 64
+			case "128":
+				bits = 128
+			default:
+				// Invalid bit size - allow it for backward compatibility
+				// Parser will handle validation and error reporting
+				// Use a special value to indicate invalid suffix
+				bits = -999 // Special value for invalid suffix
+			}
 		}
-		fallthrough
+
+		pos := &common.Location{
+			Offset: offset,
+			Length: ss.offset - offset,
+			Line:   line,
+			Column: column,
+		}
+
+		// Store signed flag in bits: positive for signed, negative for unsigned
+		// bits = 0 means platform-dependent
+		if bits == 0 {
+			// Platform-dependent: use -1 for signed, -2 for unsigned
+			if isSigned {
+				bits = -1 // Int
+			} else {
+				bits = -2 // UInt
+			}
+		} else if !isSigned {
+			// Unsigned: make bits negative
+			bits = -bits
+		}
+
+		tk := token.NewInteger(pos, bits)
+		ss.tokens = append(ss.tokens, tk)
+		return
 	default:
 		pos := &common.Location{
 			Offset: offset,
