@@ -145,9 +145,7 @@ func runBuild() {
 			os.Exit(1)
 		}
 
-		fmt.Printf("Compiled successfully. Bytecode saved to: %s\n", outputFile)
-		fmt.Println("\nBytecode:")
-		fmt.Println(bytecode.FormatInstructions(instructions))
+		fmt.Printf("Compiled successfully. Output saved to: %s\n", outputFile)
 		return
 
 	case "c":

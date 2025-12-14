@@ -51,24 +51,33 @@ func (c *LIRToBinary) Convert(lir *LIR, outputPath string) error {
 	var linkArgs []string
 	var objFile string
 
+	// Convert output path to absolute path to ensure it's created in the correct location
+	absOutputPath, err := filepath.Abs(outputPath)
+	if err != nil {
+		return fmt.Errorf("failed to get absolute path for output: %w", err)
+	}
+
 	switch runtime.GOOS {
 	case "windows":
-		// Windows: use gas (GNU assembler) and ld (GNU linker)
+		// Windows: use gas (GNU assembler) and gcc (as linker wrapper)
 		// If outputPath doesn't have .exe extension, add it
-		if filepath.Ext(outputPath) != ".exe" {
-			outputPath = outputPath + ".exe"
+		if filepath.Ext(absOutputPath) != ".exe" {
+			absOutputPath = absOutputPath + ".exe"
 		}
 		objFile = filepath.Join(tmpDir, "main.o")
 		assembler = "as"
-		linker = "ld"
-		asmArgs = []string{"-o", objFile, asmFile}
+		linker = "gcc"
+		// Use Intel syntax (default is AT&T)
+		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, asmFile}
+		linkArgs = []string{"-o", absOutputPath, objFile}
 	case "linux":
 		// Linux: use gas and ld
 		objFile = filepath.Join(tmpDir, "main.o")
 		assembler = "as"
 		linker = "ld"
-		asmArgs = []string{"--64", "-o", objFile, asmFile}
-		linkArgs = []string{"-o", outputPath, objFile, "-lc", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"}
+		// Use Intel syntax (default is AT&T)
+		asmArgs = []string{"--64", "-msyntax=intel", "-mnaked-reg", "-o", objFile, asmFile}
+		linkArgs = []string{"-o", absOutputPath, objFile, "-lc", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"}
 	default:
 		return fmt.Errorf("unsupported platform: %s", runtime.GOOS)
 	}
@@ -137,12 +146,9 @@ func (c *LIRToBinary) Convert(lir *LIR, outputPath string) error {
 		return fmt.Errorf("linking failed: %w\nLinker output:\n%s", err, string(output))
 	}
 
-	// Verify output file exists
-	if runtime.GOOS == "windows" && filepath.Ext(outputPath) != ".exe" {
-		outputPath = outputPath + ".exe"
-	}
-	if _, err := os.Stat(outputPath); os.IsNotExist(err) {
-		return fmt.Errorf("compilation succeeded but output file not found: %s", outputPath)
+	// Verify output file exists (use absolute path)
+	if _, err := os.Stat(absOutputPath); os.IsNotExist(err) {
+		return fmt.Errorf("compilation succeeded but output file not found: %s", absOutputPath)
 	}
 
 	return nil

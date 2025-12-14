@@ -89,14 +89,16 @@ func (c *LIRToASM) convertFunctionWindows(fn *Function) error {
 		c.output.WriteString("	.text\n")
 		c.output.WriteString("	.global	main\n")
 		c.output.WriteString("main:\n")
-		c.output.WriteString("	sub	rsp, 40		; Allocate shadow space + align\n")
+		c.output.WriteString("	push	rbp\n")
+		c.output.WriteString("	mov	rbp, rsp\n")
+		c.output.WriteString("	sub	rsp, 32\n")
 		c.output.WriteString("	call	expr_main\n")
-		c.output.WriteString("	mov	rcx, rax	; First argument (result)\n")
-		c.output.WriteString("	lea	rdx, [rel format_str]\n")
+		c.output.WriteString("	lea	rcx, format_str[rip]\n")
+		c.output.WriteString("	mov	rdx, rax\n")
 		c.output.WriteString("	call	printf\n")
 		c.output.WriteString("	xor	rcx, rcx\n")
 		c.output.WriteString("	call	exit\n")
-		c.output.WriteString("	add	rsp, 40\n")
+		c.output.WriteString("	leave\n")
 		c.output.WriteString("	ret\n\n")
 
 		// Generate expr_main function
@@ -119,9 +121,15 @@ func (c *LIRToASM) convertFunctionWindows(fn *Function) error {
 		return err
 	}
 
-	// Function epilogue
-	c.output.WriteString("	leave\n")
-	c.output.WriteString("	ret\n\n")
+	// Function epilogue (only if not already terminated)
+	// Check if last instruction is return
+	block := fn.EntryBlock
+	if len(block.Instructions) == 0 || block.Instructions[len(block.Instructions)-1].Op != OpReturn {
+		c.output.WriteString("	leave\n")
+		c.output.WriteString("	ret\n\n")
+	} else {
+		c.output.WriteString("\n")
+	}
 	return nil
 }
 
@@ -141,9 +149,9 @@ func (c *LIRToASM) convertFunctionLinux(fn *Function) error {
 		c.output.WriteString("	mov	rbp, rsp\n")
 		c.output.WriteString("	sub	rsp, 16\n")
 		c.output.WriteString("	call	expr_main\n")
-		c.output.WriteString("	mov	rdi, rax	; First argument (result)\n")
-		c.output.WriteString("	lea	rsi, [rel format_str]\n")
-		c.output.WriteString("	xor	rax, rax	; No vector registers used\n")
+		c.output.WriteString("	mov	rdi, rax\n")
+		c.output.WriteString("	lea	rsi, [rip+format_str]\n")
+		c.output.WriteString("	xor	rax, rax\n")
 		c.output.WriteString("	call	printf@PLT\n")
 		c.output.WriteString("	xor	rdi, rdi\n")
 		c.output.WriteString("	call	exit@PLT\n")
@@ -170,9 +178,14 @@ func (c *LIRToASM) convertFunctionLinux(fn *Function) error {
 		return err
 	}
 
-	// Function epilogue
-	c.output.WriteString("	leave\n")
-	c.output.WriteString("	ret\n\n")
+	// Function epilogue (only if not already terminated)
+	block := fn.EntryBlock
+	if len(block.Instructions) == 0 || block.Instructions[len(block.Instructions)-1].Op != OpReturn {
+		c.output.WriteString("	leave\n")
+		c.output.WriteString("	ret\n\n")
+	} else {
+		c.output.WriteString("\n")
+	}
 	return nil
 }
 
@@ -208,12 +221,11 @@ func (c *LIRToASM) convertInstructionWindows(inst *Instruction) error {
 			if operand.IsConstant {
 				c.output.WriteString(fmt.Sprintf("	mov	rax, %d\n", operand.Constant))
 			} else {
-				// For now, assume values are in stack or registers
-				// This is a simplified version - in a full implementation,
-				// we'd need proper register allocation
-				c.output.WriteString(fmt.Sprintf("	mov	rax, [rsp+%d]\n", int(inst.ID)*8))
+				// Load from stack
+				c.output.WriteString(fmt.Sprintf("	mov	rax, [rsp+%d]\n", int(operand.ValueID)*8))
 			}
 		}
+		c.output.WriteString("	leave\n")
 		c.output.WriteString("	ret\n")
 		return nil
 
@@ -235,10 +247,11 @@ func (c *LIRToASM) convertInstructionLinux(inst *Instruction) error {
 			if operand.IsConstant {
 				c.output.WriteString(fmt.Sprintf("	mov	rax, %d\n", operand.Constant))
 			} else {
-				// For now, assume values are in stack or registers
-				c.output.WriteString(fmt.Sprintf("	mov	rax, [rsp+%d]\n", int(inst.ID)*8))
+				// Load from stack
+				c.output.WriteString(fmt.Sprintf("	mov	rax, [rsp+%d]\n", int(operand.ValueID)*8))
 			}
 		}
+		c.output.WriteString("	leave\n")
 		c.output.WriteString("	ret\n")
 		return nil
 
