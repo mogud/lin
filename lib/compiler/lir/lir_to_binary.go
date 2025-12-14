@@ -15,12 +15,23 @@ func getMSYS2Paths(toolName string) []string {
 	drives := []string{"E:", "C:", "D:"}
 	envs := []string{"ucrt64", "mingw64", "clang64", "msys"}
 
+	// Try Windows-style paths (E:\msys64\ucrt64\bin\gcc.exe)
 	for _, drive := range drives {
 		for _, env := range envs {
 			paths = append(paths, fmt.Sprintf("%s\\msys64\\%s\\bin\\%s.exe", drive, env, toolName))
 		}
 		// Also try usr/bin (not environment-specific)
 		paths = append(paths, fmt.Sprintf("%s\\msys64\\usr\\bin\\%s.exe", drive, toolName))
+	}
+
+	// Try Unix-style paths (/e/msys64/ucrt64/bin/gcc.exe)
+	unixDrives := []string{"/e", "/c", "/d"}
+	for _, drive := range unixDrives {
+		for _, env := range envs {
+			paths = append(paths, fmt.Sprintf("%s/msys64/%s/bin/%s.exe", drive, env, toolName))
+		}
+		// Also try usr/bin (not environment-specific)
+		paths = append(paths, fmt.Sprintf("%s/msys64/usr/bin/%s.exe", drive, toolName))
 	}
 
 	return paths
@@ -105,6 +116,7 @@ func (c *LIRToBinary) Convert(lir *LIR, outputPath string) error {
 		linker = "gcc"
 		// Use Intel syntax (default is AT&T)
 		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, asmFile}
+		// Link with C runtime library (gcc should link it automatically, but ensure it's available)
 		linkArgs = []string{"-o", absOutputPath, objFile}
 	case "linux":
 		// Linux: use gas and ld

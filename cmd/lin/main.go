@@ -454,6 +454,7 @@ func buildFromASM(asmFilePath string, outputPath string) {
 		assembler = "as"
 		linker = "gcc"
 		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, tmpAsmFile}
+		// Link with C runtime library (gcc should link it automatically)
 		linkArgs = []string{"-o", absOutputPath, objFile}
 	case "linux":
 		objFile = filepath.Join(tmpDir, "main.o")
@@ -900,6 +901,7 @@ func runFromASM(filePath string) {
 		assembler = "as"
 		linker = "gcc"
 		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, filePath}
+		// Link with C runtime library (gcc should link it automatically)
 		linkArgs = []string{"-o", exeFile, objFile}
 	case "linux":
 		objFile = filepath.Join(tmpDir, "main.o")
@@ -1275,12 +1277,23 @@ func getMSYS2Paths(toolName string) []string {
 	drives := []string{"E:", "C:", "D:"}
 	envs := []string{"ucrt64", "mingw64", "clang64", "msys"}
 
+	// Try Windows-style paths (E:\msys64\ucrt64\bin\gcc.exe)
 	for _, drive := range drives {
 		for _, env := range envs {
 			paths = append(paths, fmt.Sprintf("%s\\msys64\\%s\\bin\\%s.exe", drive, env, toolName))
 		}
 		// Also try usr/bin (not environment-specific)
 		paths = append(paths, fmt.Sprintf("%s\\msys64\\usr\\bin\\%s.exe", drive, toolName))
+	}
+
+	// Try Unix-style paths (/e/msys64/ucrt64/bin/gcc.exe)
+	unixDrives := []string{"/e", "/c", "/d"}
+	for _, drive := range unixDrives {
+		for _, env := range envs {
+			paths = append(paths, fmt.Sprintf("%s/msys64/%s/bin/%s.exe", drive, env, toolName))
+		}
+		// Also try usr/bin (not environment-specific)
+		paths = append(paths, fmt.Sprintf("%s/msys64/usr/bin/%s.exe", drive, toolName))
 	}
 
 	return paths

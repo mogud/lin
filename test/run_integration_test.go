@@ -1,6 +1,7 @@
 package test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -526,7 +527,7 @@ func TestRun_FromJSFile(t *testing.T) {
 	// First, create a .js file by building from source
 	tmpDir := t.TempDir()
 	sourceFile := filepath.Join(tmpDir, "test.lin")
-	err = common.WriteUTF8File(sourceFile, []byte("42"), 0644)
+	err = common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("42")), 0644)
 	require.NoError(t, err)
 
 	// Build to JavaScript first
@@ -877,12 +878,23 @@ func getMSYS2Paths(toolName string) []string {
 	drives := []string{"E:", "C:", "D:"}
 	envs := []string{"ucrt64", "mingw64", "clang64", "msys"}
 
+	// Try Windows-style paths (E:\msys64\ucrt64\bin\gcc.exe)
 	for _, drive := range drives {
 		for _, env := range envs {
 			paths = append(paths, filepath.Join(drive, "msys64", env, "bin", toolName+".exe"))
 		}
 		// Also try usr/bin (not environment-specific)
 		paths = append(paths, filepath.Join(drive, "msys64", "usr", "bin", toolName+".exe"))
+	}
+
+	// Try Unix-style paths (/e/msys64/ucrt64/bin/gcc.exe)
+	unixDrives := []string{"/e", "/c", "/d"}
+	for _, drive := range unixDrives {
+		for _, env := range envs {
+			paths = append(paths, fmt.Sprintf("%s/msys64/%s/bin/%s.exe", drive, env, toolName))
+		}
+		// Also try usr/bin (not environment-specific)
+		paths = append(paths, fmt.Sprintf("%s/msys64/usr/bin/%s.exe", drive, toolName))
 	}
 
 	return paths
