@@ -8,15 +8,17 @@ import (
 
 // ASTToLIR converts an AST to LIR representation.
 type ASTToLIR struct {
-	lir      *LIR
-	function *Function
-	builder  *Builder
+	lir           *LIR
+	function      *Function
+	builder       *Builder
+	builtinRegistry *BuiltinRegistry
 }
 
 // NewASTToLIR creates a new AST to LIR converter.
 func NewASTToLIR() *ASTToLIR {
 	return &ASTToLIR{
-		lir: NewLIR(),
+		lir:             NewLIR(),
+		builtinRegistry: NewBuiltinRegistry(),
 	}
 }
 
@@ -67,19 +69,20 @@ func (c *ASTToLIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
 			return nil, err
 		}
 
-		// Create the appropriate operation
-		switch e.Operator {
-		case "+":
-			return c.builder.Add(left, right, TypeInt64), nil
-		case "-":
-			return c.builder.Sub(left, right, TypeInt64), nil
-		case "*":
-			return c.builder.Mul(left, right, TypeInt64), nil
-		case "/":
-			return c.builder.Div(left, right, TypeInt64), nil
-		default:
+		// Convert operator to builtin function call
+		builtinName := c.builtinRegistry.GetOperatorBuiltin(e.Operator)
+		if builtinName == "" {
 			return nil, fmt.Errorf("unsupported operator: %s", e.Operator)
 		}
+
+		builtin := c.builtinRegistry.Get(builtinName)
+		if builtin == nil {
+			return nil, fmt.Errorf("builtin function not found: %s", builtinName)
+		}
+
+		// For builtin functions with direct OpCode mapping, use the operation directly
+		// This is an optimization - we could also always use function calls
+		return c.callBuiltin(builtin, []*ValueRef{left, right}), nil
 
 	case *parser.ParenExpr:
 		// Parentheses don't affect LIR generation
@@ -88,4 +91,71 @@ func (c *ASTToLIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
 	default:
 		return nil, fmt.Errorf("unsupported expression type: %T", expr)
 	}
+}
+
+// callBuiltin calls a builtin function, using direct operation if available.
+func (c *ASTToLIR) callBuiltin(builtin *BuiltinFunction, args []*ValueRef) *ValueRef {
+	// If the builtin has a direct OpCode mapping, use it directly
+	// This is an optimization - operators are syntactic sugar for function calls
+	if builtin.OpCode != OpCall {
+		// Use the direct operation
+		switch builtin.OpCode {
+		case OpAdd:
+			return c.builder.Add(args[0], args[1], builtin.ReturnType)
+		case OpSub:
+			return c.builder.Sub(args[0], args[1], builtin.ReturnType)
+		case OpMul:
+			return c.builder.Mul(args[0], args[1], builtin.ReturnType)
+		case OpDiv:
+			return c.builder.Div(args[0], args[1], builtin.ReturnType)
+		case OpMod:
+			id := c.function.NextValueID()
+			inst := NewInstruction(id, OpMod, builtin.ReturnType, args[0], args[1])
+			c.builder.CurrentBlock.AddInstruction(inst)
+			return NewValueRef(id, builtin.ReturnType)
+		case OpEq:
+			return c.builder.Eq(args[0], args[1], builtin.ReturnType)
+		case OpNe:
+			return c.builder.Ne(args[0], args[1], builtin.ReturnType)
+		case OpLt:
+			return c.builder.Lt(args[0], args[1], builtin.ReturnType)
+		case OpLe:
+			return c.builder.Le(args[0], args[1], builtin.ReturnType)
+		case OpGt:
+			return c.builder.Gt(args[0], args[1], builtin.ReturnType)
+		case OpGe:
+			return c.builder.Ge(args[0], args[1], builtin.ReturnType)
+		case OpAnd:
+			id := c.function.NextValueID()
+			inst := NewInstruction(id, OpAnd, builtin.ReturnType, args[0], args[1])
+			c.builder.CurrentBlock.AddInstruction(inst)
+			return NewValueRef(id, builtin.ReturnType)
+		case OpOr:
+			id := c.function.NextValueID()
+			inst := NewInstruction(id, OpOr, builtin.ReturnType, args[0], args[1])
+			c.builder.CurrentBlock.AddInstruction(inst)
+			return NewValueRef(id, builtin.ReturnType)
+		case OpXor:
+			id := c.function.NextValueID()
+			inst := NewInstruction(id, OpXor, builtin.ReturnType, args[0], args[1])
+			c.builder.CurrentBlock.AddInstruction(inst)
+			return NewValueRef(id, builtin.ReturnType)
+		case OpShl:
+			id := c.function.NextValueID()
+			inst := NewInstruction(id, OpShl, builtin.ReturnType, args[0], args[1])
+			c.builder.CurrentBlock.AddInstruction(inst)
+			return NewValueRef(id, builtin.ReturnType)
+		case OpShr:
+			id := c.function.NextValueID()
+			inst := NewInstruction(id, OpShr, builtin.ReturnType, args[0], args[1])
+			c.builder.CurrentBlock.AddInstruction(inst)
+			return NewValueRef(id, builtin.ReturnType)
+		default:
+			// Fall back to function call
+			return c.builder.Call(builtin.Name, args, builtin.ReturnType)
+		}
+	}
+
+	// Fall back to function call for builtins without direct OpCode
+	return c.builder.Call(builtin.Name, args, builtin.ReturnType)
 }
