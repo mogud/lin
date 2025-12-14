@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, js, lir, or exe")
+	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, js, lir, asm, or exe")
 	var outputFlag = flag.String("output", "", "Output file path (default: <file>.<ext> based on format)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] <file>\n", os.Args[0])
@@ -25,6 +25,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  c          - C source code\n")
 		fmt.Fprintf(os.Stderr, "  js         - JavaScript source code\n")
 		fmt.Fprintf(os.Stderr, "  lir        - LIR intermediate representation\n")
+		fmt.Fprintf(os.Stderr, "  asm        - Assembly source code (.s file)\n")
 		fmt.Fprintf(os.Stderr, "  exe        - Executable binary (Windows .exe or Linux binary)\n")
 	}
 	flag.Parse()
@@ -43,10 +44,11 @@ func main() {
 		"c":   true,
 		"js":  true,
 		"lir": true,
+		"asm": true,
 		"exe": true,
 	}
 	if !validFormats[format] {
-		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, js, lir, exe\n", format)
+		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, js, lir, asm, exe\n", format)
 		os.Exit(1)
 	}
 
@@ -74,6 +76,8 @@ func main() {
 			outputFile = baseName + ".js"
 		case "lir":
 			outputFile = baseName + ".lir"
+		case "asm":
+			outputFile = baseName + ".s"
 		case "exe":
 			if runtime.GOOS == "windows" {
 				outputFile = baseName + ".exe"
@@ -129,6 +133,14 @@ func main() {
 
 	case "lir":
 		outputContent = lirRep.String()
+
+	case "asm":
+		lirToASM := lir.NewLIRToASM()
+		outputContent, err = lirToASM.Convert(lirRep)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error converting LIR to assembly: %v\n", err)
+			os.Exit(1)
+		}
 
 	case "exe":
 		// Convert LIR to binary executable
