@@ -248,7 +248,7 @@ func (p *Parser) parseMultiplicative() (Expr, error) {
 	return left, nil
 }
 
-// parsePrimary parses primary expressions (integers, parenthesized expressions).
+// parsePrimary parses primary expressions (integers, identifiers, function calls, parenthesized expressions).
 func (p *Parser) parsePrimary() (Expr, error) {
 	tk := p.current()
 	if tk == nil {
@@ -269,6 +269,24 @@ func (p *Parser) parsePrimary() (Expr, error) {
 			Type:  intType,
 			loc:   tk.Pos(),
 		}, nil
+
+	case token.TypeIdentifier:
+		// Parse identifier - could be a variable or function call
+		identName := p.tokenizer.String(tk)
+		identStartLoc := tk.Pos()
+		p.advance()
+
+		// Check if next token is '(' - if so, it's a function call
+		nextTk := p.current()
+		if nextTk != nil && nextTk.TokenType() == token.TypeSign && nextTk.SignType() == token.SignTypeLeftParen {
+			// It's a function call
+			return p.parseCallExpr(identName, identStartLoc)
+		}
+
+		// Otherwise, it's just an identifier (variable reference)
+		// For now, we'll return an error since we don't have variable support yet
+		// TODO: Add IdentifierExpr for variable references
+		return nil, fmt.Errorf("identifier expressions not yet supported: %s", identName)
 
 	case token.TypeSign:
 		// Check if it's a left parenthesis
@@ -308,8 +326,75 @@ func (p *Parser) parsePrimary() (Expr, error) {
 		return nil, fmt.Errorf("unexpected sign type: %v", tk.SignType())
 
 	default:
-		return nil, fmt.Errorf("unexpected token type: %v, expected integer or '('", tk.TokenType())
+		return nil, fmt.Errorf("unexpected token type: %v, expected integer, identifier, or '('", tk.TokenType())
 	}
+}
+
+// parseCallExpr parses a function call expression.
+// Syntax: functionName(arg1, arg2, arg3)
+func (p *Parser) parseCallExpr(callee string, startLoc *common.Location) (Expr, error) {
+	// Expect left parenthesis (already checked in parsePrimary)
+	leftParen, err := p.expect(token.TypeSign)
+	if err != nil {
+		return nil, err
+	}
+	if leftParen.SignType() != token.SignTypeLeftParen {
+		return nil, fmt.Errorf("expected '(', got %v", leftParen.SignType())
+	}
+
+	var args []Expr
+	var rightParenLoc *common.Location
+
+	// Check if argument list is empty
+	tk := p.current()
+	if tk != nil && tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeRightParen {
+		// Empty argument list
+		rightParenLoc = tk.Pos()
+		p.advance()
+	} else {
+		// Parse arguments
+		for {
+			// Parse argument expression
+			arg, err := p.parseExpression()
+			if err != nil {
+				return nil, fmt.Errorf("failed to parse function argument: %w", err)
+			}
+			args = append(args, arg)
+
+			// Check for comma or right parenthesis
+			tk = p.current()
+			if tk == nil {
+				return nil, fmt.Errorf("unexpected EOF in function call arguments")
+			}
+			if tk.TokenType() == token.TypeSign {
+				if tk.SignType() == token.SignTypeRightParen {
+					// End of argument list
+					rightParenLoc = tk.Pos()
+					p.advance()
+					break
+				} else if tk.SignType() == token.SignTypeComma {
+					// More arguments
+					p.advance()
+					continue
+				}
+			}
+			return nil, fmt.Errorf("expected ',' or ')', got %v", tk.TokenType())
+		}
+	}
+
+	// Create location spanning from function name to closing ')'
+	loc := &common.Location{
+		Offset: startLoc.Offset,
+		Length: rightParenLoc.Offset + rightParenLoc.Length - startLoc.Offset,
+		Line:   startLoc.Line,
+		Column: startLoc.Column,
+	}
+
+	return &CallExpr{
+		Callee: callee,
+		Args:   args,
+		loc:    loc,
+	}, nil
 }
 
 // parseIntegerValue parses an integer value and type from a token's string representation.

@@ -53,6 +53,18 @@ func (e *ParenExpr) Location() *common.Location {
 	return e.loc
 }
 
+// CallExpr represents a function call expression (e.g., add(1, 2)).
+type CallExpr struct {
+	Callee string // Function name
+	Args   []Expr // Function arguments
+	loc    *common.Location
+}
+
+func (e *CallExpr) exprNode() {}
+func (e *CallExpr) Location() *common.Location {
+	return e.loc
+}
+
 // Parameter represents a function parameter.
 type Parameter struct {
 	Name string
