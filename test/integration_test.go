@@ -7,7 +7,7 @@ import (
 	"github.com/mogud/lin/lib/compiler/bytecode"
 	"github.com/mogud/lin/lib/compiler/common"
 	"github.com/mogud/lin/lib/compiler/core"
-	"github.com/mogud/lin/lib/compiler/mir"
+	"github.com/mogud/lin/lib/compiler/lir"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -91,25 +91,25 @@ func TestIntegration_CompileAndExecute(t *testing.T) {
 	}
 }
 
-// TestIntegration_CompileToMIR tests compilation to MIR intermediate representation
-func TestIntegration_CompileToMIR(t *testing.T) {
+// TestIntegration_CompileToLIR tests compilation to LIR intermediate representation
+func TestIntegration_CompileToLIR(t *testing.T) {
 	testCases := []struct {
 		name   string
 		source string
-		verify func(t *testing.T, mirRep *mir.MIR)
+		verify func(t *testing.T, lirRep *lir.LIR)
 	}{
 		{
 			name:   "simple_integer",
 			source: "42",
-			verify: func(t *testing.T, mirRep *mir.MIR) {
-				require.NotNil(t, mirRep)
-				require.Len(t, mirRep.Functions, 1)
-				fn := mirRep.Functions[0]
+			verify: func(t *testing.T, lirRep *lir.LIR) {
+				require.NotNil(t, lirRep)
+				require.Len(t, lirRep.Functions, 1)
+				fn := lirRep.Functions[0]
 				assert.Equal(t, "main", fn.Name)
 				require.NotNil(t, fn.EntryBlock)
 				require.Len(t, fn.EntryBlock.Instructions, 1)
 				inst := fn.EntryBlock.Instructions[0]
-				assert.Equal(t, mir.OpReturn, inst.Op)
+				assert.Equal(t, lir.OpReturn, inst.Op)
 				require.Len(t, inst.Operands, 1)
 				assert.True(t, inst.Operands[0].IsConstant)
 				assert.Equal(t, int64(42), inst.Operands[0].Constant)
@@ -118,10 +118,10 @@ func TestIntegration_CompileToMIR(t *testing.T) {
 		{
 			name:   "binary_expression",
 			source: "1 + 2",
-			verify: func(t *testing.T, mirRep *mir.MIR) {
-				require.NotNil(t, mirRep)
-				require.Len(t, mirRep.Functions, 1)
-				fn := mirRep.Functions[0]
+			verify: func(t *testing.T, lirRep *lir.LIR) {
+				require.NotNil(t, lirRep)
+				require.Len(t, lirRep.Functions, 1)
+				fn := lirRep.Functions[0]
 				require.NotNil(t, fn.EntryBlock)
 				// Should have an add instruction and a return instruction
 				assert.GreaterOrEqual(t, len(fn.EntryBlock.Instructions), 2)
@@ -139,12 +139,12 @@ func TestIntegration_CompileToMIR(t *testing.T) {
 			compiler, err := core.NewCompiler(sourceFile)
 			require.NoError(t, err)
 
-			mirRep, err := compiler.CompileToMIR()
-			require.NoError(t, err, "compilation to MIR should succeed")
-			require.NotNil(t, mirRep, "MIR representation should not be nil")
+			lirRep, err := compiler.CompileToLIR()
+			require.NoError(t, err, "compilation to LIR should succeed")
+			require.NotNil(t, lirRep, "LIR representation should not be nil")
 
 			if tc.verify != nil {
-				tc.verify(t, mirRep)
+				tc.verify(t, lirRep)
 			}
 		})
 	}
@@ -163,14 +163,14 @@ func TestIntegration_CompileToAllFormats(t *testing.T) {
 	compiler, err := core.NewCompiler(sourceFile)
 	require.NoError(t, err)
 
-	// Test compilation to MIR
-	mirRep, err := compiler.CompileToMIR()
+	// Test compilation to LIR
+	lirRep, err := compiler.CompileToLIR()
 	require.NoError(t, err)
-	require.NotNil(t, mirRep)
+	require.NotNil(t, lirRep)
 
-	// Test MIR to bytecode
-	mirToBytecode := mir.NewMIRToBytecode()
-	instructions, err := mirToBytecode.Convert(mirRep)
+	// Test LIR to bytecode
+	lirToBytecode := lir.NewLIRToBytecode()
+	instructions, err := lirToBytecode.Convert(lirRep)
 	require.NoError(t, err)
 	require.NotEmpty(t, instructions)
 
@@ -180,25 +180,25 @@ func TestIntegration_CompileToAllFormats(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, expectedResult, result)
 
-	// Test MIR to C code
-	mirToC := mir.NewMIRToC()
-	cCode, err := mirToC.Convert(mirRep)
+	// Test LIR to C code
+	lirToC := lir.NewLIRToC()
+	cCode, err := lirToC.Convert(lirRep)
 	require.NoError(t, err)
 	require.NotEmpty(t, cCode)
 	assert.Contains(t, cCode, "#include <stdio.h>")
 	assert.Contains(t, cCode, "long expr_main()")
 
-	// Test MIR to JavaScript code
-	// Note: mir_to_js.go file exists but may not be recognized by Go tools due to build configuration issues
+	// Test LIR to JavaScript code
+	// Note: lir_to_js.go file exists but may not be recognized by Go tools due to build configuration issues
 	// Keep commented for now, waiting for build configuration issues to be resolved
 	/*
-		mirToJS := mir.NewMIRToJS()
-		jsCode, err := mirToJS.Convert(mirRep)
+		lirToJS := lir.NewLIRToJS()
+		jsCode, err := lirToJS.Convert(lirRep)
 		require.NoError(t, err)
 		require.NotEmpty(t, jsCode)
 		assert.Contains(t, jsCode, "function main()")
 	*/
-	t.Log("Skipping JavaScript code generation test (mir_to_js.go exists but may not be properly included in package build)")
+	t.Log("Skipping JavaScript code generation test (lir_to_js.go exists but may not be properly included in package build)")
 }
 
 // TestIntegration_ErrorHandling tests error handling

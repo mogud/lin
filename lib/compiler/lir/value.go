@@ -1,4 +1,4 @@
-package mir
+package lir
 
 import "fmt"
 
@@ -15,7 +15,7 @@ type Value interface {
 // ValueID is a unique identifier for a value in SSA form.
 type ValueID uint32
 
-// Type represents a type in MIR.
+// Type represents a type in LIR.
 type Type uint8
 
 const (

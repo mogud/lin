@@ -1,13 +1,13 @@
-package mir
+package lir
 
 import (
 	"fmt"
 )
 
-// ExampleMIR demonstrates how to build a simple MIR function.
-func ExampleMIR() {
-	// Create a new MIR instance
-	mir := NewMIR()
+// ExampleLIR demonstrates how to build a simple LIR function.
+func ExampleLIR() {
+	// Create a new LIR instance
+	lir := NewLIR()
 
 	// Create a function: fn add(x: i64, y: i64) -> i64
 	fn := NewFunction("add", TypeInt64)
@@ -27,11 +27,11 @@ func ExampleMIR() {
 	// Return the result: return v0
 	builder.Return(result)
 
-	// Add function to MIR
-	mir.AddFunction(fn)
+	// Add function to LIR
+	lir.AddFunction(fn)
 
-	// Print the MIR
-	fmt.Println(mir.String())
+	// Print the LIR
+	fmt.Println(lir.String())
 
 	// Output:
 	// fn add(x: i64, y: i64) -> i64 {
@@ -41,9 +41,9 @@ func ExampleMIR() {
 	// }
 }
 
-// ExampleFunction_controlFlow demonstrates MIR with control flow (if-else).
+// ExampleFunction_controlFlow demonstrates LIR with control flow (if-else).
 func ExampleFunction_controlFlow() {
-	mir := NewMIR()
+	lir := NewLIR()
 
 	// fn max(x: i64, y: i64) -> i64
 	fn := NewFunction("max", TypeInt64)
@@ -81,13 +81,13 @@ func ExampleFunction_controlFlow() {
 	phiResult := mergeBuilder.Phi(TypeInt64, []*ValueRef{x, y}, []*BasicBlock{thenBlock, elseBlock})
 	mergeBuilder.Return(phiResult)
 
-	mir.AddFunction(fn)
-	fmt.Println(mir.String())
+	lir.AddFunction(fn)
+	fmt.Println(lir.String())
 }
 
 // ExampleFunction_arithmetic demonstrates arithmetic operations.
 func ExampleFunction_arithmetic() {
-	mir := NewMIR()
+	lir := NewLIR()
 
 	// fn compute(a: i64, b: i64, c: i64) -> i64
 	fn := NewFunction("compute", TypeInt64)
@@ -110,6 +110,6 @@ func ExampleFunction_arithmetic() {
 	// return v1
 	builder.Return(addResult)
 
-	mir.AddFunction(fn)
-	fmt.Println(mir.String())
+	lir.AddFunction(fn)
+	fmt.Println(lir.String())
 }

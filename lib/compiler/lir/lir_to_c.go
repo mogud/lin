@@ -1,25 +1,25 @@
-package mir
+package lir
 
 import (
 	"fmt"
 	"strings"
 )
 
-// MIRToC converts MIR to C code.
+// LIRToC converts LIR to C code.
 // The generated C code is UTF-8 encoded (strings.Builder uses UTF-8 by default).
-type MIRToC struct {
+type LIRToC struct {
 	output strings.Builder
 }
 
-// NewMIRToC creates a new MIR to C converter.
-func NewMIRToC() *MIRToC {
-	return &MIRToC{}
+// NewLIRToC creates a new LIR to C converter.
+func NewLIRToC() *LIRToC {
+	return &LIRToC{}
 }
 
-// Convert converts a MIR to C code.
-func (c *MIRToC) Convert(mir *MIR) (string, error) {
-	if len(mir.Functions) == 0 {
-		return "", fmt.Errorf("MIR has no functions")
+// Convert converts a LIR to C code.
+func (c *LIRToC) Convert(lir *LIR) (string, error) {
+	if len(lir.Functions) == 0 {
+		return "", fmt.Errorf("LIR has no functions")
 	}
 
 	c.output.Reset()
@@ -29,7 +29,7 @@ func (c *MIRToC) Convert(mir *MIR) (string, error) {
 
 	// Generate C code for each function
 	hasMain := false
-	for _, fn := range mir.Functions {
+	for _, fn := range lir.Functions {
 		err := c.convertFunction(fn)
 		if err != nil {
 			return "", err
@@ -39,7 +39,7 @@ func (c *MIRToC) Convert(mir *MIR) (string, error) {
 		}
 	}
 
-	// Generate main function if there's a main function in MIR
+	// Generate main function if there's a main function in LIR
 	if hasMain {
 		c.output.WriteString("int main() {\n")
 		c.output.WriteString("    long result = expr_main();\n")
@@ -51,8 +51,8 @@ func (c *MIRToC) Convert(mir *MIR) (string, error) {
 	return c.output.String(), nil
 }
 
-// convertFunction converts a MIR function to C code.
-func (c *MIRToC) convertFunction(fn *Function) error {
+// convertFunction converts a LIR function to C code.
+func (c *LIRToC) convertFunction(fn *Function) error {
 	// Generate function signature
 	returnType := c.typeToC(fn.ReturnType)
 
@@ -86,7 +86,7 @@ func (c *MIRToC) convertFunction(fn *Function) error {
 }
 
 // convertBlock converts a basic block to C code.
-func (c *MIRToC) convertBlock(block *BasicBlock) error {
+func (c *LIRToC) convertBlock(block *BasicBlock) error {
 	for _, inst := range block.Instructions {
 		err := c.convertInstruction(inst)
 		if err != nil {
@@ -96,8 +96,8 @@ func (c *MIRToC) convertBlock(block *BasicBlock) error {
 	return nil
 }
 
-// convertInstruction converts a MIR instruction to C code.
-func (c *MIRToC) convertInstruction(inst *Instruction) error {
+// convertInstruction converts a LIR instruction to C code.
+func (c *LIRToC) convertInstruction(inst *Instruction) error {
 	switch inst.Op {
 	case OpReturn:
 		if len(inst.Operands) > 0 {
@@ -139,15 +139,15 @@ func (c *MIRToC) convertInstruction(inst *Instruction) error {
 }
 
 // valueRefToC converts a ValueRef to C expression.
-func (c *MIRToC) valueRefToC(ref *ValueRef) string {
+func (c *LIRToC) valueRefToC(ref *ValueRef) string {
 	if ref.IsConstant {
 		return fmt.Sprintf("%d", ref.Constant)
 	}
 	return fmt.Sprintf("v%d", ref.ValueID)
 }
 
-// typeToC converts a MIR type to C type.
-func (c *MIRToC) typeToC(typ Type) string {
+// typeToC converts a LIR type to C type.
+func (c *LIRToC) typeToC(typ Type) string {
 	switch typ {
 	case TypeInt64:
 		return "long"

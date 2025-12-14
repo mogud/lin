@@ -1,8 +1,8 @@
-package mir
+package lir
 
 import "fmt"
 
-// Function represents a function in MIR.
+// Function represents a function in LIR.
 type Function struct {
 	Name         string
 	Params       []*Parameter

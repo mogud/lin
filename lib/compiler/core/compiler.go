@@ -8,7 +8,7 @@ import (
 	"github.com/mogud/lin/lib/compiler/bytecode"
 	"github.com/mogud/lin/lib/compiler/common"
 	"github.com/mogud/lin/lib/compiler/diagnostic"
-	"github.com/mogud/lin/lib/compiler/mir"
+	"github.com/mogud/lin/lib/compiler/lir"
 	"github.com/mogud/lin/lib/compiler/parser"
 	"github.com/mogud/lin/lib/compiler/token"
 	"github.com/mogud/lin/lib/compiler/tokenizer"
@@ -73,27 +73,27 @@ func NewCompiler(filePath string) (*Compiler, error) {
 // Compile performs the compilation process:
 // 1. Tokenization - converts source code into tokens
 // 2. Parsing - builds an AST from tokens
-// 3. AST to MIR - converts AST to Medium-level Intermediate Representation
-// 4. MIR to Bytecode - generates bytecode from MIR
+// 3. AST to LIR - converts AST to Lin Intermediate Representation
+// 4. LIR to Bytecode - generates bytecode from LIR
 func (c *Compiler) Compile() ([]*bytecode.Instruction, error) {
-	mirRep, err := c.CompileToMIR()
+	lirRep, err := c.CompileToLIR()
 	if err != nil {
 		return nil, err
 	}
 
-	// MIR to Bytecode
-	mirToBytecode := mir.NewMIRToBytecode()
-	instructions, err := mirToBytecode.Convert(mirRep)
+	// LIR to Bytecode
+	lirToBytecode := lir.NewLIRToBytecode()
+	instructions, err := lirToBytecode.Convert(lirRep)
 	if err != nil {
-		return nil, fmt.Errorf("MIR to bytecode conversion error: %w", err)
+		return nil, fmt.Errorf("LIR to bytecode conversion error: %w", err)
 	}
 
 	return instructions, nil
 }
 
-// CompileToMIR compiles the source to MIR representation.
-// This is useful when you need MIR for other code generation targets.
-func (c *Compiler) CompileToMIR() (*mir.MIR, error) {
+// CompileToLIR compiles the source to LIR representation.
+// This is useful when you need LIR for other code generation targets.
+func (c *Compiler) CompileToLIR() (*lir.LIR, error) {
 	// Check for UTF-8 BOM (defensive check, should already be validated in NewCompiler)
 	if len(c.source) >= 3 && c.source[0] == utf8BOM[0] && c.source[1] == utf8BOM[1] && c.source[2] == utf8BOM[2] {
 		// Create source for diagnostics
@@ -162,15 +162,15 @@ func (c *Compiler) CompileToMIR() (*mir.MIR, error) {
 		return nil, fmt.Errorf("parsing error: %w", err)
 	}
 
-	// Step 3: AST to MIR
-	astToMir := mir.NewASTToMIR()
-	mirRep, err := astToMir.Convert(ast)
+	// Step 3: AST to LIR
+	astToLIR := lir.NewASTToLIR()
+	lirRep, err := astToLIR.Convert(ast)
 	if err != nil {
-		// For AST to MIR errors, we may not have location info, so use simple error
-		return nil, fmt.Errorf("AST to MIR conversion error: %w", err)
+		// For AST to LIR errors, we may not have location info, so use simple error
+		return nil, fmt.Errorf("AST to LIR conversion error: %w", err)
 	}
 
-	return mirRep, nil
+	return lirRep, nil
 }
 
 // fileSource wraps a MemorySource to provide file path information.

@@ -1,4 +1,4 @@
-package mir
+package lir
 
 import (
 	"fmt"
@@ -6,32 +6,32 @@ import (
 	"github.com/mogud/lin/lib/compiler/bytecode"
 )
 
-// MIRToBytecode converts MIR to bytecode instructions.
-type MIRToBytecode struct {
+// LIRToBytecode converts LIR to bytecode instructions.
+type LIRToBytecode struct {
 	instructions []*bytecode.Instruction
 	valueMap     map[ValueID]*Instruction // Map from value ID to instruction
 	emitted      map[ValueID]bool         // Track which values have been emitted
 }
 
-// NewMIRToBytecode creates a new MIR to bytecode converter.
-func NewMIRToBytecode() *MIRToBytecode {
-	return &MIRToBytecode{
+// NewLIRToBytecode creates a new LIR to bytecode converter.
+func NewLIRToBytecode() *LIRToBytecode {
+	return &LIRToBytecode{
 		instructions: make([]*bytecode.Instruction, 0),
 		valueMap:     make(map[ValueID]*Instruction),
 		emitted:      make(map[ValueID]bool),
 	}
 }
 
-// Convert converts a MIR function to bytecode instructions.
+// Convert converts a LIR function to bytecode instructions.
 // For now, we only support simple expression functions without control flow.
-func (c *MIRToBytecode) Convert(mir *MIR) ([]*bytecode.Instruction, error) {
-	if len(mir.Functions) == 0 {
+func (c *LIRToBytecode) Convert(lir *LIR) ([]*bytecode.Instruction, error) {
+	if len(lir.Functions) == 0 {
 		return nil, nil
 	}
 
 	// For now, we only process the first function
 	// In the future, we might need to handle multiple functions
-	fn := mir.Functions[0]
+	fn := lir.Functions[0]
 
 	c.instructions = make([]*bytecode.Instruction, 0)
 	c.valueMap = make(map[ValueID]*Instruction)
@@ -50,7 +50,7 @@ func (c *MIRToBytecode) Convert(mir *MIR) ([]*bytecode.Instruction, error) {
 }
 
 // buildValueMap builds a map from value IDs to instructions.
-func (c *MIRToBytecode) buildValueMap(block *BasicBlock) {
+func (c *LIRToBytecode) buildValueMap(block *BasicBlock) {
 	for _, inst := range block.Instructions {
 		if inst.Op != OpReturn && inst.Op != OpJump && inst.Op != OpJumpIf && inst.Op != OpJumpIfNot {
 			c.valueMap[inst.ID] = inst
@@ -59,7 +59,7 @@ func (c *MIRToBytecode) buildValueMap(block *BasicBlock) {
 }
 
 // convertBlock converts a basic block to bytecode.
-func (c *MIRToBytecode) convertBlock(block *BasicBlock) error {
+func (c *LIRToBytecode) convertBlock(block *BasicBlock) error {
 	for _, inst := range block.Instructions {
 		if inst.Op == OpReturn {
 			// For return, we need to convert the return value
@@ -85,9 +85,9 @@ func (c *MIRToBytecode) convertBlock(block *BasicBlock) error {
 	return nil
 }
 
-// convertInstruction converts a MIR instruction to bytecode.
+// convertInstruction converts a LIR instruction to bytecode.
 // This assumes operands are already on the stack.
-func (c *MIRToBytecode) convertInstruction(inst *Instruction) error {
+func (c *LIRToBytecode) convertInstruction(inst *Instruction) error {
 	// Check if already emitted
 	if c.emitted[inst.ID] {
 		return nil
@@ -98,12 +98,12 @@ func (c *MIRToBytecode) convertInstruction(inst *Instruction) error {
 		return c.convertBinaryOp(inst)
 
 	default:
-		return fmt.Errorf("unsupported MIR instruction: %v", inst.Op)
+		return fmt.Errorf("unsupported LIR instruction: %v", inst.Op)
 	}
 }
 
 // convertBinaryOp converts a binary operation to bytecode.
-func (c *MIRToBytecode) convertBinaryOp(inst *Instruction) error {
+func (c *LIRToBytecode) convertBinaryOp(inst *Instruction) error {
 	if len(inst.Operands) != 2 {
 		return fmt.Errorf("binary operation requires 2 operands, got %d", len(inst.Operands))
 	}
@@ -151,7 +151,7 @@ func (c *MIRToBytecode) convertBinaryOp(inst *Instruction) error {
 // convertOperand converts an operand to bytecode.
 // If it's a constant, push it directly.
 // If it's a value reference, convert the value (which will handle dependencies).
-func (c *MIRToBytecode) convertOperand(operand *ValueRef) error {
+func (c *LIRToBytecode) convertOperand(operand *ValueRef) error {
 	if operand.IsConstant {
 		// Push constant directly
 		c.instructions = append(c.instructions, &bytecode.Instruction{
@@ -166,7 +166,7 @@ func (c *MIRToBytecode) convertOperand(operand *ValueRef) error {
 }
 
 // convertValue converts a value to bytecode by converting its producer instruction.
-func (c *MIRToBytecode) convertValue(valueID ValueID) error {
+func (c *LIRToBytecode) convertValue(valueID ValueID) error {
 	// Check if already emitted
 	if c.emitted[valueID] {
 		return nil

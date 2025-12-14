@@ -1,31 +1,31 @@
-package mir
+package lir
 
 import (
 	"fmt"
 	"strings"
 )
 
-// MIRToJS converts MIR to JavaScript code.
+// LIRToJS converts LIR to JavaScript code.
 // The generated JavaScript code is UTF-8 encoded (strings.Builder uses UTF-8 by default).
-type MIRToJS struct {
+type LIRToJS struct {
 	output strings.Builder
 }
 
-// NewMIRToJS creates a new MIR to JavaScript converter.
-func NewMIRToJS() *MIRToJS {
-	return &MIRToJS{}
+// NewLIRToJS creates a new LIR to JavaScript converter.
+func NewLIRToJS() *LIRToJS {
+	return &LIRToJS{}
 }
 
-// Convert converts a MIR to JavaScript code.
-func (c *MIRToJS) Convert(mir *MIR) (string, error) {
-	if len(mir.Functions) == 0 {
-		return "", fmt.Errorf("MIR has no functions")
+// Convert converts a LIR to JavaScript code.
+func (c *LIRToJS) Convert(lir *LIR) (string, error) {
+	if len(lir.Functions) == 0 {
+		return "", fmt.Errorf("LIR has no functions")
 	}
 
 	c.output.Reset()
 
 	// Generate JavaScript code for each function
-	for _, fn := range mir.Functions {
+	for _, fn := range lir.Functions {
 		err := c.convertFunction(fn)
 		if err != nil {
 			return "", err
@@ -33,7 +33,7 @@ func (c *MIRToJS) Convert(mir *MIR) (string, error) {
 	}
 
 	// Generate main call if there's a main function
-	for _, fn := range mir.Functions {
+	for _, fn := range lir.Functions {
 		if fn.Name == "main" {
 			c.output.WriteString("\n")
 			c.output.WriteString("const result = main();\n")
@@ -45,8 +45,8 @@ func (c *MIRToJS) Convert(mir *MIR) (string, error) {
 	return c.output.String(), nil
 }
 
-// convertFunction converts a MIR function to JavaScript code.
-func (c *MIRToJS) convertFunction(fn *Function) error {
+// convertFunction converts a LIR function to JavaScript code.
+func (c *LIRToJS) convertFunction(fn *Function) error {
 	// Generate function signature
 	c.output.WriteString(fmt.Sprintf("function %s(", fn.Name))
 
@@ -71,7 +71,7 @@ func (c *MIRToJS) convertFunction(fn *Function) error {
 }
 
 // convertBlock converts a basic block to JavaScript code.
-func (c *MIRToJS) convertBlock(block *BasicBlock) error {
+func (c *LIRToJS) convertBlock(block *BasicBlock) error {
 	for _, inst := range block.Instructions {
 		err := c.convertInstruction(inst)
 		if err != nil {
@@ -81,8 +81,8 @@ func (c *MIRToJS) convertBlock(block *BasicBlock) error {
 	return nil
 }
 
-// convertInstruction converts a MIR instruction to JavaScript code.
-func (c *MIRToJS) convertInstruction(inst *Instruction) error {
+// convertInstruction converts a LIR instruction to JavaScript code.
+func (c *LIRToJS) convertInstruction(inst *Instruction) error {
 	switch inst.Op {
 	case OpReturn:
 		if len(inst.Operands) > 0 {
@@ -122,7 +122,7 @@ func (c *MIRToJS) convertInstruction(inst *Instruction) error {
 }
 
 // valueRefToJS converts a ValueRef to JavaScript expression.
-func (c *MIRToJS) valueRefToJS(ref *ValueRef) string {
+func (c *LIRToJS) valueRefToJS(ref *ValueRef) string {
 	if ref.IsConstant {
 		return fmt.Sprintf("%d", ref.Constant)
 	}

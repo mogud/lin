@@ -1,4 +1,4 @@
-package mir
+package lir
 
 import "fmt"
 

@@ -1,4 +1,4 @@
-package mir
+package lir
 
 import (
 	"testing"
@@ -7,10 +7,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewMIR(t *testing.T) {
-	mir := NewMIR()
-	require.NotNil(t, mir)
-	assert.Empty(t, mir.Functions)
+func TestNewLIR(t *testing.T) {
+	lir := NewLIR()
+	require.NotNil(t, lir)
+	assert.Empty(t, lir.Functions)
 }
 
 func TestNewFunction(t *testing.T) {

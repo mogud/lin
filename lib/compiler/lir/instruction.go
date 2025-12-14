@@ -1,8 +1,8 @@
-package mir
+package lir
 
 import "fmt"
 
-// OpCode represents an operation code in MIR.
+// OpCode represents an operation code in LIR.
 type OpCode uint8
 
 const (
@@ -99,7 +99,7 @@ func (op OpCode) String() string {
 	}
 }
 
-// Instruction represents a single MIR instruction in SSA form.
+// Instruction represents a single LIR instruction in SSA form.
 type Instruction struct {
 	ID       ValueID  // Result value ID (for SSA)
 	Op       OpCode   // Operation code

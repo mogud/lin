@@ -12,13 +12,13 @@ import (
 func TestParseInteger(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("42"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast)
 	require.NotNil(t, ast.Root)
-	
+
 	lit, ok := ast.Root.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(42), lit.Value)
@@ -27,20 +27,20 @@ func TestParseInteger(t *testing.T) {
 func TestParseAddition(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("1 + 2"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	bin, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "+", bin.Operator)
-	
+
 	left, ok := bin.Left.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(1), left.Value)
-	
+
 	right, ok := bin.Right.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(2), right.Value)
@@ -49,20 +49,20 @@ func TestParseAddition(t *testing.T) {
 func TestParseSubtraction(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("5 - 3"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	bin, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "-", bin.Operator)
-	
+
 	left, ok := bin.Left.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(5), left.Value)
-	
+
 	right, ok := bin.Right.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(3), right.Value)
@@ -71,20 +71,20 @@ func TestParseSubtraction(t *testing.T) {
 func TestParseMultiplication(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("2 * 3"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	bin, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "*", bin.Operator)
-	
+
 	left, ok := bin.Left.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(2), left.Value)
-	
+
 	right, ok := bin.Right.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(3), right.Value)
@@ -93,20 +93,20 @@ func TestParseMultiplication(t *testing.T) {
 func TestParseDivision(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("10 / 2"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	bin, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "/", bin.Operator)
-	
+
 	left, ok := bin.Left.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(10), left.Value)
-	
+
 	right, ok := bin.Right.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(2), right.Value)
@@ -117,31 +117,31 @@ func TestParseOperatorPrecedence(t *testing.T) {
 	// 1 + 2 * 3 should be parsed as 1 + (2 * 3)
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("1 + 2 * 3"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	// Root should be addition
 	root, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "+", root.Operator)
-	
+
 	// Left should be 1
 	left, ok := root.Left.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(1), left.Value)
-	
+
 	// Right should be multiplication (2 * 3)
 	right, ok := root.Right.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "*", right.Operator)
-	
+
 	rightLeft, ok := right.Left.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(2), rightLeft.Value)
-	
+
 	rightRight, ok := right.Right.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(3), rightRight.Value)
@@ -152,22 +152,22 @@ func TestParseComplexExpression(t *testing.T) {
 	// Should be parsed as: (1 + (2 * 3)) - (4 / 2)
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("1 + 2 * 3 - 4 / 2"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	// Root should be subtraction
 	root, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "-", root.Operator)
-	
+
 	// Left should be addition: 1 + (2 * 3)
 	left, ok := root.Left.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "+", left.Operator)
-	
+
 	// Right should be division: 4 / 2
 	right, ok := root.Right.(*BinaryExpr)
 	require.True(t, ok)
@@ -179,26 +179,26 @@ func TestParseParentheses(t *testing.T) {
 	// Should be parsed as: (1 + 2) * 3
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("(1 + 2) * 3"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	// Root should be multiplication
 	root, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "*", root.Operator)
-	
+
 	// Left should be parenthesized expression
 	left, ok := root.Left.(*ParenExpr)
 	require.True(t, ok)
-	
+
 	// Inside parentheses should be addition
 	inner, ok := left.Expr.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "+", inner.Operator)
-	
+
 	// Right should be 3
 	right, ok := root.Right.(*IntegerLiteral)
 	require.True(t, ok)
@@ -209,16 +209,16 @@ func TestParseNestedParentheses(t *testing.T) {
 	// Test: ((1 + 2) * 3)
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("((1 + 2) * 3)"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	// Root should be parenthesized expression
 	root, ok := ast.Root.(*ParenExpr)
 	require.True(t, ok)
-	
+
 	// Inside should be multiplication
 	inner, ok := root.Expr.(*BinaryExpr)
 	require.True(t, ok)
@@ -230,22 +230,22 @@ func TestParseLeftAssociativity(t *testing.T) {
 	// Should be parsed as: (1 - 2) - 3 (left associative)
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("1 - 2 - 3"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	// Root should be subtraction
 	root, ok := ast.Root.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "-", root.Operator)
-	
+
 	// Left should be subtraction: 1 - 2
 	left, ok := root.Left.(*BinaryExpr)
 	require.True(t, ok)
 	assert.Equal(t, "-", left.Operator)
-	
+
 	// Right should be 3
 	right, ok := root.Right.(*IntegerLiteral)
 	require.True(t, ok)
@@ -256,25 +256,25 @@ func TestParseSignedInteger(t *testing.T) {
 	// Test positive signed integer
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("+42"))
 	tokens := collectTokens(t, tkn)
-	
+
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast.Root)
-	
+
 	lit, ok := ast.Root.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(42), lit.Value)
-	
+
 	// Test negative signed integer
 	tkn2 := tokenizer.NewTokenizer("test.lin", []byte("-10"))
 	tokens2 := collectTokens(t, tkn2)
-	
+
 	p2 := NewParser(tkn2, tokens2)
 	ast2, err := p2.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast2.Root)
-	
+
 	lit2, ok := ast2.Root.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(-10), lit2.Value)
@@ -285,7 +285,7 @@ func collectTokens(t *testing.T, tkn *tokenizer.Tokenizer) []*token.Token {
 	for i := 0; ; i++ {
 		tk, err := tkn.Peek(i)
 		if err != nil {
-			require.NoError(t, err.Error())
+			require.NoError(t, err)
 		}
 		if tk == nil {
 			break
@@ -297,4 +297,3 @@ func collectTokens(t *testing.T, tkn *tokenizer.Tokenizer) []*token.Token {
 	}
 	return tokens
 }
-

@@ -1,6 +1,6 @@
-package mir
+package lir
 
-// Builder provides a convenient API for building MIR instructions.
+// Builder provides a convenient API for building LIR instructions.
 type Builder struct {
 	CurrentBlock *BasicBlock
 	Function     *Function

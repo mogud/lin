@@ -1,4 +1,4 @@
-package mir
+package lir
 
 import (
 	"fmt"
@@ -10,20 +10,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMIRToC_SimpleInteger(t *testing.T) {
+func TestLIRToC_SimpleInteger(t *testing.T) {
 	// Create AST for: 42
 	ast := &parser.AST{
 		Root: &parser.IntegerLiteral{Value: 42},
 	}
 
-	// Convert AST to MIR
-	astToMir := NewASTToMIR()
-	mir, err := astToMir.Convert(ast)
+	// Convert AST to LIR
+	astToLIR := NewASTToLIR()
+	lir, err := astToLIR.Convert(ast)
 	require.NoError(t, err)
 
-	// Convert MIR to C
-	mirToC := NewMIRToC()
-	cCode, err := mirToC.Convert(mir)
+	// Convert LIR to C
+	lirToC := NewLIRToC()
+	cCode, err := lirToC.Convert(lir)
 	require.NoError(t, err)
 
 	// Verify C code contains expected elements
@@ -34,7 +34,7 @@ func TestMIRToC_SimpleInteger(t *testing.T) {
 	assert.Contains(t, cCode, "printf")
 }
 
-func TestMIRToC_Addition(t *testing.T) {
+func TestLIRToC_Addition(t *testing.T) {
 	// Create AST for: 1 + 2
 	ast := &parser.AST{
 		Root: &parser.BinaryExpr{
@@ -44,14 +44,14 @@ func TestMIRToC_Addition(t *testing.T) {
 		},
 	}
 
-	// Convert AST to MIR
-	astToMir := NewASTToMIR()
-	mir, err := astToMir.Convert(ast)
+	// Convert AST to LIR
+	astToLIR := NewASTToLIR()
+	lir, err := astToLIR.Convert(ast)
 	require.NoError(t, err)
 
-	// Convert MIR to C
-	mirToC := NewMIRToC()
-	cCode, err := mirToC.Convert(mir)
+	// Convert LIR to C
+	lirToC := NewLIRToC()
+	cCode, err := lirToC.Convert(lir)
 	require.NoError(t, err)
 
 	// Verify C code contains expected elements
@@ -59,7 +59,7 @@ func TestMIRToC_Addition(t *testing.T) {
 	assert.Contains(t, cCode, "return v0;")
 }
 
-func TestMIRToC_ComplexExpression(t *testing.T) {
+func TestLIRToC_ComplexExpression(t *testing.T) {
 	// Create AST for: 1 + 2 * 3
 	ast := &parser.AST{
 		Root: &parser.BinaryExpr{
@@ -73,14 +73,14 @@ func TestMIRToC_ComplexExpression(t *testing.T) {
 		},
 	}
 
-	// Convert AST to MIR
-	astToMir := NewASTToMIR()
-	mir, err := astToMir.Convert(ast)
+	// Convert AST to LIR
+	astToLIR := NewASTToLIR()
+	lir, err := astToLIR.Convert(ast)
 	require.NoError(t, err)
 
-	// Convert MIR to C
-	mirToC := NewMIRToC()
-	cCode, err := mirToC.Convert(mir)
+	// Convert LIR to C
+	lirToC := NewLIRToC()
+	cCode, err := lirToC.Convert(lir)
 	require.NoError(t, err)
 
 	// Verify C code contains expected elements
@@ -101,7 +101,7 @@ func TestMIRToC_ComplexExpression(t *testing.T) {
 	assert.True(t, hasAdd, "Should contain addition")
 }
 
-func TestMIRToC_AllOperations(t *testing.T) {
+func TestLIRToC_AllOperations(t *testing.T) {
 	testCases := []struct {
 		name     string
 		operator string
@@ -123,12 +123,12 @@ func TestMIRToC_AllOperations(t *testing.T) {
 				},
 			}
 
-			astToMir := NewASTToMIR()
-			mir, err := astToMir.Convert(ast)
+			astToLIR := NewASTToLIR()
+			lir, err := astToLIR.Convert(ast)
 			require.NoError(t, err)
 
-			mirToC := NewMIRToC()
-			cCode, err := mirToC.Convert(mir)
+			lirToC := NewLIRToC()
+			cCode, err := lirToC.Convert(lir)
 			require.NoError(t, err)
 
 			assert.Contains(t, cCode, fmt.Sprintf("10 %s 5", tc.expected))

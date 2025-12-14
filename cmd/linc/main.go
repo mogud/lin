@@ -9,11 +9,11 @@ import (
 
 	"github.com/mogud/lin/lib/compiler/bytecode"
 	"github.com/mogud/lin/lib/compiler/core"
-	"github.com/mogud/lin/lib/compiler/mir"
+	"github.com/mogud/lin/lib/compiler/lir"
 )
 
 func main() {
-	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, js, or mir")
+	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, js, or lir")
 	var outputFlag = flag.String("output", "", "Output file path (default: <file>.<ext> based on format)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] <file>\n", os.Args[0])
@@ -23,7 +23,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  lbc        - Bytecode (default)\n")
 		fmt.Fprintf(os.Stderr, "  c          - C source code\n")
 		fmt.Fprintf(os.Stderr, "  js         - JavaScript source code\n")
-		fmt.Fprintf(os.Stderr, "  mir        - MIR intermediate representation\n")
+		fmt.Fprintf(os.Stderr, "  lir        - LIR intermediate representation\n")
 	}
 	flag.Parse()
 
@@ -40,10 +40,10 @@ func main() {
 		"lbc": true,
 		"c":   true,
 		"js":  true,
-		"mir": true,
+		"lir": true,
 	}
 	if !validFormats[format] {
-		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, js, mir\n", format)
+		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, js, lir\n", format)
 		os.Exit(1)
 	}
 
@@ -69,13 +69,13 @@ func main() {
 			outputFile = baseName + ".c"
 		case "js":
 			outputFile = baseName + ".js"
-		case "mir":
-			outputFile = baseName + ".mir"
+		case "lir":
+			outputFile = baseName + ".lir"
 		}
 	}
 
-	// Compile to MIR first (needed for all formats)
-	mirRep, err := c.CompileToMIR()
+	// Compile to LIR first (needed for all formats)
+	lirRep, err := c.CompileToLIR()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Compilation error: %v\n", err)
 		os.Exit(1)
@@ -85,11 +85,11 @@ func main() {
 	var outputContent string
 	switch format {
 	case "lbc":
-		// MIR to Bytecode
-		mirToBytecode := mir.NewMIRToBytecode()
-		instructions, err := mirToBytecode.Convert(mirRep)
+		// LIR to Bytecode
+		lirToBytecode := lir.NewLIRToBytecode()
+		instructions, err := lirToBytecode.Convert(lirRep)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error converting MIR to bytecode: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error converting LIR to bytecode: %v\n", err)
 			os.Exit(1)
 		}
 
@@ -106,25 +106,25 @@ func main() {
 		return
 
 	case "c":
-		mirToC := mir.NewMIRToC()
-		outputContent, err = mirToC.Convert(mirRep)
+		lirToC := lir.NewLIRToC()
+		outputContent, err = lirToC.Convert(lirRep)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error converting MIR to C: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error converting LIR to C: %v\n", err)
 			os.Exit(1)
 		}
 
 	case "js":
 		// For now, use a simple JavaScript generator
-		// TODO: Use mir.NewMIRToJS() when the file is properly recognized
-		outputContent = generateJavaScript(mirRep)
+		// TODO: Use lir.NewLIRToJS() when the file is properly recognized
+		outputContent = generateJavaScript(lirRep)
 
-	case "mir":
-		outputContent = mirRep.String()
+	case "lir":
+		outputContent = lirRep.String()
 	}
 
 	// Save text output to file
 	// Note: os.WriteFile writes UTF-8 by default in Go, and no BOM is added.
-	// All generated files (C, JavaScript, MIR) are UTF-8 encoded without BOM.
+	// All generated files (C, JavaScript, LIR) are UTF-8 encoded without BOM.
 	err = os.WriteFile(outputFile, []byte(outputContent), 0644)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error saving file: %v\n", err)
@@ -134,14 +134,14 @@ func main() {
 	fmt.Printf("Compiled successfully. Output saved to: %s\n", outputFile)
 }
 
-// generateJavaScript generates JavaScript code from MIR (temporary implementation)
-func generateJavaScript(mirRep *mir.MIR) string {
-	if len(mirRep.Functions) == 0 {
+// generateJavaScript generates JavaScript code from LIR (temporary implementation)
+func generateJavaScript(lirRep *lir.LIR) string {
+	if len(lirRep.Functions) == 0 {
 		return ""
 	}
 
 	var output strings.Builder
-	for _, fn := range mirRep.Functions {
+	for _, fn := range lirRep.Functions {
 		output.WriteString(fmt.Sprintf("function %s(", fn.Name))
 		for i, param := range fn.Params {
 			if i > 0 {
@@ -153,14 +153,14 @@ func generateJavaScript(mirRep *mir.MIR) string {
 
 		// Convert instructions
 		for _, inst := range fn.EntryBlock.Instructions {
-			if inst.Op == mir.OpReturn && len(inst.Operands) > 0 {
+			if inst.Op == lir.OpReturn && len(inst.Operands) > 0 {
 				val := inst.Operands[0]
 				if val.IsConstant {
 					output.WriteString(fmt.Sprintf("    return %d;\n", val.Constant))
 				} else {
 					output.WriteString(fmt.Sprintf("    return v%d;\n", val.ValueID))
 				}
-			} else if inst.Op == mir.OpAdd || inst.Op == mir.OpSub || inst.Op == mir.OpMul || inst.Op == mir.OpDiv {
+			} else if inst.Op == lir.OpAdd || inst.Op == lir.OpSub || inst.Op == lir.OpMul || inst.Op == lir.OpDiv {
 				if len(inst.Operands) == 2 {
 					left := inst.Operands[0]
 					right := inst.Operands[1]
@@ -178,13 +178,13 @@ func generateJavaScript(mirRep *mir.MIR) string {
 					}
 					op := ""
 					switch inst.Op {
-					case mir.OpAdd:
+					case lir.OpAdd:
 						op = "+"
-					case mir.OpSub:
+					case lir.OpSub:
 						op = "-"
-					case mir.OpMul:
+					case lir.OpMul:
 						op = "*"
-					case mir.OpDiv:
+					case lir.OpDiv:
 						op = "/"
 					}
 					output.WriteString(fmt.Sprintf("    let v%d = %s %s %s;\n", inst.ID, leftStr, op, rightStr))
@@ -195,7 +195,7 @@ func generateJavaScript(mirRep *mir.MIR) string {
 	}
 
 	// Add main call
-	for _, fn := range mirRep.Functions {
+	for _, fn := range lirRep.Functions {
 		if fn.Name == "main" {
 			output.WriteString("const result = main();\n")
 			output.WriteString("console.log(result);\n")

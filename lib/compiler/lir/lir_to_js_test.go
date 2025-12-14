@@ -1,4 +1,4 @@
-package mir
+package lir
 
 import (
 	"fmt"
@@ -10,17 +10,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMIRToJS_SimpleInteger(t *testing.T) {
+func TestLIRToJS_SimpleInteger(t *testing.T) {
 	ast := &parser.AST{
 		Root: &parser.IntegerLiteral{Value: 42},
 	}
 
-	astToMir := NewASTToMIR()
-	mir, err := astToMir.Convert(ast)
+	astToLIR := NewASTToLIR()
+	lir, err := astToLIR.Convert(ast)
 	require.NoError(t, err)
 
-	mirToJS := NewMIRToJS()
-	jsCode, err := mirToJS.Convert(mir)
+	lirToJS := NewLIRToJS()
+	jsCode, err := lirToJS.Convert(lir)
 	require.NoError(t, err)
 
 	assert.Contains(t, jsCode, "function main()")
@@ -29,7 +29,7 @@ func TestMIRToJS_SimpleInteger(t *testing.T) {
 	assert.Contains(t, jsCode, "console.log(result);")
 }
 
-func TestMIRToJS_Addition(t *testing.T) {
+func TestLIRToJS_Addition(t *testing.T) {
 	ast := &parser.AST{
 		Root: &parser.BinaryExpr{
 			Left:     &parser.IntegerLiteral{Value: 1},
@@ -38,19 +38,19 @@ func TestMIRToJS_Addition(t *testing.T) {
 		},
 	}
 
-	astToMir := NewASTToMIR()
-	mir, err := astToMir.Convert(ast)
+	astToLIR := NewASTToLIR()
+	lir, err := astToLIR.Convert(ast)
 	require.NoError(t, err)
 
-	mirToJS := NewMIRToJS()
-	jsCode, err := mirToJS.Convert(mir)
+	lirToJS := NewLIRToJS()
+	jsCode, err := lirToJS.Convert(lir)
 	require.NoError(t, err)
 
 	assert.Contains(t, jsCode, "let v0 = 1 + 2;")
 	assert.Contains(t, jsCode, "return v0;")
 }
 
-func TestMIRToJS_ComplexExpression(t *testing.T) {
+func TestLIRToJS_ComplexExpression(t *testing.T) {
 	ast := &parser.AST{
 		Root: &parser.BinaryExpr{
 			Left:     &parser.IntegerLiteral{Value: 1},
@@ -63,12 +63,12 @@ func TestMIRToJS_ComplexExpression(t *testing.T) {
 		},
 	}
 
-	astToMir := NewASTToMIR()
-	mir, err := astToMir.Convert(ast)
+	astToLIR := NewASTToLIR()
+	lir, err := astToLIR.Convert(ast)
 	require.NoError(t, err)
 
-	mirToJS := NewMIRToJS()
-	jsCode, err := mirToJS.Convert(mir)
+	lirToJS := NewLIRToJS()
+	jsCode, err := lirToJS.Convert(lir)
 	require.NoError(t, err)
 
 	lines := strings.Split(jsCode, "\n")
@@ -86,7 +86,7 @@ func TestMIRToJS_ComplexExpression(t *testing.T) {
 	assert.True(t, hasAdd, "Should contain addition")
 }
 
-func TestMIRToJS_AllOperations(t *testing.T) {
+func TestLIRToJS_AllOperations(t *testing.T) {
 	testCases := []struct {
 		name     string
 		operator string
@@ -108,12 +108,12 @@ func TestMIRToJS_AllOperations(t *testing.T) {
 				},
 			}
 
-			astToMir := NewASTToMIR()
-			mir, err := astToMir.Convert(ast)
+			astToLIR := NewASTToLIR()
+			lir, err := astToLIR.Convert(ast)
 			require.NoError(t, err)
 
-			mirToJS := NewMIRToJS()
-			jsCode, err := mirToJS.Convert(mir)
+			lirToJS := NewLIRToJS()
+			jsCode, err := lirToJS.Convert(lir)
 			require.NoError(t, err)
 
 			assert.Contains(t, jsCode, fmt.Sprintf("10 %s 5", tc.expected))

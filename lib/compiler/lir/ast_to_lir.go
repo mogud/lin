@@ -1,4 +1,4 @@
-package mir
+package lir
 
 import (
 	"fmt"
@@ -6,25 +6,25 @@ import (
 	"github.com/mogud/lin/lib/compiler/parser"
 )
 
-// ASTToMIR converts an AST to MIR representation.
-type ASTToMIR struct {
-	mir      *MIR
+// ASTToLIR converts an AST to LIR representation.
+type ASTToLIR struct {
+	lir      *LIR
 	function *Function
 	builder  *Builder
 }
 
-// NewASTToMIR creates a new AST to MIR converter.
-func NewASTToMIR() *ASTToMIR {
-	return &ASTToMIR{
-		mir: NewMIR(),
+// NewASTToLIR creates a new AST to LIR converter.
+func NewASTToLIR() *ASTToLIR {
+	return &ASTToLIR{
+		lir: NewLIR(),
 	}
 }
 
-// Convert converts an AST to MIR.
+// Convert converts an AST to LIR.
 // For now, we treat the entire program as a single expression function.
-func (c *ASTToMIR) Convert(ast *parser.AST) (*MIR, error) {
+func (c *ASTToLIR) Convert(ast *parser.AST) (*LIR, error) {
 	if ast == nil || ast.Root == nil {
-		return c.mir, nil
+		return c.lir, nil
 	}
 
 	// Create a function to hold the expression
@@ -41,14 +41,14 @@ func (c *ASTToMIR) Convert(ast *parser.AST) (*MIR, error) {
 	// Return the result
 	c.builder.Return(result)
 
-	// Add function to MIR
-	c.mir.AddFunction(c.function)
+	// Add function to LIR
+	c.lir.AddFunction(c.function)
 
-	return c.mir, nil
+	return c.lir, nil
 }
 
-// convertExpr converts an AST expression to MIR values.
-func (c *ASTToMIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
+// convertExpr converts an AST expression to LIR values.
+func (c *ASTToLIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
 	switch e := expr.(type) {
 	case *parser.IntegerLiteral:
 		// Create a constant value
@@ -82,7 +82,7 @@ func (c *ASTToMIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
 		}
 
 	case *parser.ParenExpr:
-		// Parentheses don't affect MIR generation
+		// Parentheses don't affect LIR generation
 		return c.convertExpr(e.Expr)
 
 	default:
