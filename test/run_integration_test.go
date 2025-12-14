@@ -232,27 +232,9 @@ func TestRun_SourceToC(t *testing.T) {
 // TestRun_SourceToASM tests running from source (assembly format)
 func TestRun_SourceToASM(t *testing.T) {
 	// Check if assembler and linker are available
-	_, err := exec.LookPath("as")
+	_, err := findASM()
 	if err != nil {
-		// On Windows, try to find MSYS2 paths
-		if runtime.GOOS == "windows" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\as.exe",
-				"C:\\msys64\\mingw64\\bin\\as.exe",
-			}
-			found := false
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					found = true
-					break
-				}
-			}
-			if !found {
-				t.Skip("Skipping test: assembler not installed")
-			}
-		} else {
-			t.Skip("Skipping test: assembler not installed")
-		}
+		t.Skip("Skipping test: assembler not installed")
 	}
 
 	linExe := findLinExecutable(t)
@@ -674,26 +656,9 @@ func TestRun_FromCFile(t *testing.T) {
 // TestRun_FromASMFile tests running from .s (assembly) intermediate files
 func TestRun_FromASMFile(t *testing.T) {
 	// Check if assembler is available
-	_, err := exec.LookPath("as")
+	_, err := findASM()
 	if err != nil {
-		if runtime.GOOS == "windows" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\as.exe",
-				"C:\\msys64\\mingw64\\bin\\as.exe",
-			}
-			found := false
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					found = true
-					break
-				}
-			}
-			if !found {
-				t.Skip("Skipping test: assembler not installed")
-			}
-		} else {
-			t.Skip("Skipping test: assembler not installed")
-		}
+		t.Skip("Skipping test: assembler not installed")
 	}
 
 	linExe := findLinExecutable(t)
@@ -785,27 +750,9 @@ func TestRun_FromLIRFile(t *testing.T) {
 	t.Run("lir_to_lbc", func(t *testing.T) {
 		// Check if assembler is available
 		// Note: When input is .lir file and format is lbc, it defaults to exe
-		_, err := exec.LookPath("as")
+		_, err := findASM()
 		if err != nil {
-			// On Windows, try MSYS2 paths
-			if runtime.GOOS == "windows" {
-				msys2Paths := []string{
-					"e:\\msys64\\mingw64\\bin\\as.exe",
-					"C:\\msys64\\mingw64\\bin\\as.exe",
-				}
-				found := false
-				for _, path := range msys2Paths {
-					if _, statErr := os.Stat(path); statErr == nil {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Skip("Skipping test: assembler not installed (lbc format defaults to exe for .lir files)")
-				}
-			} else {
-				t.Skip("Skipping test: assembler not installed (lbc format defaults to exe for .lir files)")
-			}
+			t.Skip("Skipping test: assembler not installed (lbc format defaults to exe for .lir files)")
 		}
 
 		// Run from .lir file with lbc format (will default to exe)
@@ -863,27 +810,9 @@ func TestRun_FromLIRFile(t *testing.T) {
 
 	t.Run("lir_to_exe", func(t *testing.T) {
 		// Check if assembler is available
-		_, err := exec.LookPath("as")
+		_, err := findASM()
 		if err != nil {
-			// On Windows, try MSYS2 paths
-			if runtime.GOOS == "windows" {
-				msys2Paths := []string{
-					"e:\\msys64\\mingw64\\bin\\as.exe",
-					"C:\\msys64\\mingw64\\bin\\as.exe",
-				}
-				found := false
-				for _, path := range msys2Paths {
-					if _, statErr := os.Stat(path); statErr == nil {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Skip("Skipping test: assembler not installed")
-				}
-			} else {
-				t.Skip("Skipping test: assembler not installed")
-			}
+			t.Skip("Skipping test: assembler not installed")
 		}
 
 		// Run from .lir file with exe format
@@ -911,27 +840,9 @@ func TestRun_FromLIRFile(t *testing.T) {
 
 	t.Run("lir_default_format", func(t *testing.T) {
 		// Check if assembler is available
-		_, err := exec.LookPath("as")
+		_, err := findASM()
 		if err != nil {
-			// On Windows, try MSYS2 paths
-			if runtime.GOOS == "windows" {
-				msys2Paths := []string{
-					"e:\\msys64\\mingw64\\bin\\as.exe",
-					"C:\\msys64\\mingw64\\bin\\as.exe",
-				}
-				found := false
-				for _, path := range msys2Paths {
-					if _, statErr := os.Stat(path); statErr == nil {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Skip("Skipping test: assembler not installed")
-				}
-			} else {
-				t.Skip("Skipping test: assembler not installed")
-			}
+			t.Skip("Skipping test: assembler not installed")
 		}
 
 		// Run from .lir file without format (should default to exe)
@@ -948,24 +859,62 @@ func TestRun_FromLIRFile(t *testing.T) {
 	})
 }
 
+// getMSYS2Paths returns possible MSYS2/MinGW paths for a tool
+func getMSYS2Paths(toolName string) []string {
+	paths := []string{}
+	// Try multiple drive letters and environments
+	drives := []string{"E:", "C:", "D:"}
+	envs := []string{"ucrt64", "mingw64", "clang64", "msys"}
+
+	for _, drive := range drives {
+		for _, env := range envs {
+			paths = append(paths, filepath.Join(drive, "msys64", env, "bin", toolName+".exe"))
+		}
+		// Also try usr/bin (not environment-specific)
+		paths = append(paths, filepath.Join(drive, "msys64", "usr", "bin", toolName+".exe"))
+	}
+
+	return paths
+}
+
+// findToolInPaths finds a tool in multiple possible paths, trying in order
+func findToolInPaths(toolName string, possiblePaths []string) (string, error) {
+	// First try PATH
+	path, err := exec.LookPath(toolName)
+	if err == nil {
+		return path, nil
+	}
+
+	// Then try provided paths
+	for _, possiblePath := range possiblePaths {
+		if _, statErr := os.Stat(possiblePath); statErr == nil {
+			return possiblePath, nil
+		}
+	}
+
+	return "", err
+}
+
 // findGCC finds gcc compiler (for C format tests)
 func findGCC() (string, error) {
-	gccPath, err := exec.LookPath("gcc")
-	if err != nil {
-		// On Windows, try MSYS2/MinGW paths
-		if runtime.GOOS == "windows" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\gcc.exe",
-				"e:\\msys64\\usr\\bin\\gcc.exe",
-				"C:\\msys64\\mingw64\\bin\\gcc.exe",
-				"C:\\msys64\\usr\\bin\\gcc.exe",
-			}
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					return path, nil
-				}
-			}
+	if runtime.GOOS == "windows" {
+		paths := getMSYS2Paths("gcc")
+		path, err := findToolInPaths("gcc", paths)
+		if err == nil {
+			return path, nil
 		}
+		// Try clang as fallback
+		clangPaths := getMSYS2Paths("clang")
+		clangPath, clangErr := findToolInPaths("clang", clangPaths)
+		if clangErr == nil {
+			return clangPath, nil
+		}
+		return "", err
+	}
+
+	// On non-Windows, just use PATH
+	path, err := exec.LookPath("gcc")
+	if err != nil {
 		// Try clang as fallback
 		clangPath, clangErr := exec.LookPath("clang")
 		if clangErr == nil {
@@ -973,5 +922,14 @@ func findGCC() (string, error) {
 		}
 		return "", err
 	}
-	return gccPath, nil
+	return path, nil
+}
+
+// findASM finds assembler (as)
+func findASM() (string, error) {
+	if runtime.GOOS == "windows" {
+		paths := getMSYS2Paths("as")
+		return findToolInPaths("as", paths)
+	}
+	return exec.LookPath("as")
 }
