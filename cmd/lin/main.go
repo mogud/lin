@@ -26,6 +26,8 @@ func main() {
 		runBuild()
 	case "run":
 		runRun()
+	case "clean":
+		runClean()
 	default:
 		fmt.Fprintf(os.Stderr, "Error: unknown command '%s'\n\n", command)
 		printUsage()
@@ -37,7 +39,8 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "Usage: %s <command> [options] <file>\n\n", os.Args[0])
 	fmt.Fprintf(os.Stderr, "Commands:\n")
 	fmt.Fprintf(os.Stderr, "  build     - Compile source file to target format (default: exe)\n")
-	fmt.Fprintf(os.Stderr, "  run       - Compile and run source file (default format: lbc)\n\n")
+	fmt.Fprintf(os.Stderr, "  run       - Compile and run source file (default format: lbc)\n")
+	fmt.Fprintf(os.Stderr, "  clean     - Clean all intermediate files in .lin directory\n\n")
 	fmt.Fprintf(os.Stderr, "Global options:\n")
 	fmt.Fprintf(os.Stderr, "  --format string\n")
 	fmt.Fprintf(os.Stderr, "    	Output format: lbc, c, js, lir, asm, or exe\n")
@@ -49,6 +52,7 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "  lir        - LIR intermediate representation\n")
 	fmt.Fprintf(os.Stderr, "  asm        - Assembly source code (.s file)\n")
 	fmt.Fprintf(os.Stderr, "  exe        - Executable binary (Windows .exe or Linux binary)\n")
+	fmt.Fprintf(os.Stderr, "\nNote: Intermediate files (lbc, c, js, lir, asm) are saved to .lin directory.\n")
 }
 
 func runBuild() {
@@ -99,22 +103,33 @@ func runBuild() {
 		// Default: replace extension based on format
 		ext := filepath.Ext(filePath)
 		baseName := strings.TrimSuffix(filePath, ext)
-		switch format {
-		case "lbc":
-			outputFile = baseName + ".lbc"
-		case "c":
-			outputFile = baseName + ".c"
-		case "js":
-			outputFile = baseName + ".js"
-		case "lir":
-			outputFile = baseName + ".lir"
-		case "asm":
-			outputFile = baseName + ".s"
-		case "exe":
+		baseFileName := filepath.Base(baseName)
+
+		// Intermediate files go to .lin directory, exe stays in current directory
+		if format == "exe" {
 			if runtime.GOOS == "windows" {
 				outputFile = baseName + ".exe"
 			} else {
 				outputFile = baseName
+			}
+		} else {
+			// Intermediate files: save to .lin directory
+			linDir, err := ensureLinDir()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error creating .lin directory: %v\n", err)
+				os.Exit(1)
+			}
+			switch format {
+			case "lbc":
+				outputFile = filepath.Join(linDir, baseFileName+".lbc")
+			case "c":
+				outputFile = filepath.Join(linDir, baseFileName+".c")
+			case "js":
+				outputFile = filepath.Join(linDir, baseFileName+".js")
+			case "lir":
+				outputFile = filepath.Join(linDir, baseFileName+".lir")
+			case "asm":
+				outputFile = filepath.Join(linDir, baseFileName+".s")
 			}
 		}
 	}
@@ -533,6 +548,70 @@ func runExe(lirRep *lir.LIR) {
 		fmt.Fprintf(os.Stderr, "Error running executable: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// ensureLinDir ensures the .lin directory exists and returns its path
+func ensureLinDir() (string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("failed to get current working directory: %w", err)
+	}
+	linDir := filepath.Join(cwd, ".lin")
+	err = os.MkdirAll(linDir, 0755)
+	if err != nil {
+		return "", fmt.Errorf("failed to create .lin directory: %w", err)
+	}
+	return linDir, nil
+}
+
+// runClean removes all files in the .lin directory
+func runClean() {
+	linDir, err := ensureLinDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Check if directory exists
+	info, err := os.Stat(linDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			fmt.Printf(".lin directory does not exist, nothing to clean.\n")
+			return
+		}
+		fmt.Fprintf(os.Stderr, "Error checking .lin directory: %v\n", err)
+		os.Exit(1)
+	}
+	if !info.IsDir() {
+		fmt.Fprintf(os.Stderr, "Error: .lin exists but is not a directory\n")
+		os.Exit(1)
+	}
+
+	// Read directory contents
+	entries, err := os.ReadDir(linDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error reading .lin directory: %v\n", err)
+		os.Exit(1)
+	}
+
+	if len(entries) == 0 {
+		fmt.Printf(".lin directory is already empty.\n")
+		return
+	}
+
+	// Remove all files
+	removedCount := 0
+	for _, entry := range entries {
+		entryPath := filepath.Join(linDir, entry.Name())
+		err := os.RemoveAll(entryPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to remove %s: %v\n", entryPath, err)
+		} else {
+			removedCount++
+		}
+	}
+
+	fmt.Printf("Cleaned %d file(s) from .lin directory.\n", removedCount)
 }
 
 // findGCC finds gcc compiler
