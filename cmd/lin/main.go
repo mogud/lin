@@ -332,12 +332,27 @@ func buildFromC(cFilePath string, format string, outputPath string) {
 		} else {
 			ext := filepath.Ext(cFilePath)
 			baseName := strings.TrimSuffix(cFilePath, ext)
+			// If input file is in .lin directory, put output in parent directory
+			dir := filepath.Dir(baseName)
+			base := filepath.Base(baseName)
+			if filepath.Base(dir) == ".lin" {
+				parentDir := filepath.Dir(dir)
+				baseName = filepath.Join(parentDir, base)
+			}
 			if runtime.GOOS == "windows" {
 				outputFile = baseName + ".exe"
 			} else {
 				outputFile = baseName
 			}
 		}
+
+		// Convert to absolute path to ensure correct location
+		absOutputFile, err := filepath.Abs(outputFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error getting absolute path: %v\n", err)
+			os.Exit(1)
+		}
+		outputFile = absOutputFile
 
 		// Create temporary directory for compilation
 		tmpDir, err := os.MkdirTemp("", "lin_compile_*")
@@ -382,6 +397,13 @@ func buildFromASM(asmFilePath string, outputPath string) {
 	} else {
 		ext := filepath.Ext(asmFilePath)
 		baseName := strings.TrimSuffix(asmFilePath, ext)
+		// If input file is in .lin directory, put output in parent directory
+		dir := filepath.Dir(baseName)
+		base := filepath.Base(baseName)
+		if filepath.Base(dir) == ".lin" {
+			parentDir := filepath.Dir(dir)
+			baseName = filepath.Join(parentDir, base)
+		}
 		if runtime.GOOS == "windows" {
 			outputFile = baseName + ".exe"
 		} else {
@@ -445,27 +467,15 @@ func buildFromASM(asmFilePath string, outputPath string) {
 	}
 
 	// Find assembler
-	assemblerPath, err := exec.LookPath(assembler)
+	var assemblerPath string
+	if assembler == "as" {
+		assemblerPath, err = findASM()
+	} else {
+		assemblerPath, err = exec.LookPath(assembler)
+	}
 	if err != nil {
-		if runtime.GOOS == "windows" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\as.exe",
-				"e:\\msys64\\usr\\bin\\as.exe",
-				"C:\\msys64\\mingw64\\bin\\as.exe",
-				"C:\\msys64\\usr\\bin\\as.exe",
-			}
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					assemblerPath = path
-					err = nil
-					break
-				}
-			}
-		}
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: assembler not found, please install binutils (as): %v\n", err)
-			os.Exit(1)
-		}
+		fmt.Fprintf(os.Stderr, "Error: assembler not found, please install binutils (as): %v\n", err)
+		os.Exit(1)
 	}
 
 	// Assemble
@@ -478,23 +488,15 @@ func buildFromASM(asmFilePath string, outputPath string) {
 	}
 
 	// Find linker
-	linkerPath, err := exec.LookPath(linker)
-	if err != nil {
-		if runtime.GOOS == "windows" && linker == "gcc" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\gcc.exe",
-				"e:\\msys64\\usr\\bin\\gcc.exe",
-				"C:\\msys64\\mingw64\\bin\\gcc.exe",
-				"C:\\msys64\\usr\\bin\\gcc.exe",
-			}
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					linkerPath = path
-					err = nil
-					break
-				}
-			}
+	var linkerPath string
+	if linker == "gcc" {
+		linkerPath, err = findGCC()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: linker not found, please install binutils (ld) or gcc: %v\n", err)
+			os.Exit(1)
 		}
+	} else {
+		linkerPath, err = exec.LookPath(linker)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: linker not found, please install binutils (ld) or gcc: %v\n", err)
 			os.Exit(1)
@@ -538,6 +540,13 @@ func buildFromLIR(lirFilePath string, format string, outputPath string) {
 		baseFileName := filepath.Base(baseName)
 
 		if format == "exe" {
+			// If input file is in .lin directory, put output in parent directory
+			dir := filepath.Dir(baseName)
+			base := filepath.Base(baseName)
+			if filepath.Base(dir) == ".lin" {
+				parentDir := filepath.Dir(dir)
+				baseName = filepath.Join(parentDir, base)
+			}
 			if runtime.GOOS == "windows" {
 				outputFile = baseName + ".exe"
 			} else {
@@ -904,27 +913,15 @@ func runFromASM(filePath string) {
 	}
 
 	// Find assembler
-	assemblerPath, err := exec.LookPath(assembler)
+	var assemblerPath string
+	if assembler == "as" {
+		assemblerPath, err = findASM()
+	} else {
+		assemblerPath, err = exec.LookPath(assembler)
+	}
 	if err != nil {
-		if runtime.GOOS == "windows" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\as.exe",
-				"e:\\msys64\\usr\\bin\\as.exe",
-				"C:\\msys64\\mingw64\\bin\\as.exe",
-				"C:\\msys64\\usr\\bin\\as.exe",
-			}
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					assemblerPath = path
-					err = nil
-					break
-				}
-			}
-		}
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: assembler not found, please install binutils (as): %v\n", err)
-			os.Exit(1)
-		}
+		fmt.Fprintf(os.Stderr, "Error: assembler not found, please install binutils (as): %v\n", err)
+		os.Exit(1)
 	}
 
 	// Assemble
@@ -937,23 +934,15 @@ func runFromASM(filePath string) {
 	}
 
 	// Find linker
-	linkerPath, err := exec.LookPath(linker)
-	if err != nil {
-		if runtime.GOOS == "windows" && linker == "gcc" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\gcc.exe",
-				"e:\\msys64\\usr\\bin\\gcc.exe",
-				"C:\\msys64\\mingw64\\bin\\gcc.exe",
-				"C:\\msys64\\usr\\bin\\gcc.exe",
-			}
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					linkerPath = path
-					err = nil
-					break
-				}
-			}
+	var linkerPath string
+	if linker == "gcc" {
+		linkerPath, err = findGCC()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: linker not found, please install binutils (ld) or gcc: %v\n", err)
+			os.Exit(1)
 		}
+	} else {
+		linkerPath, err = exec.LookPath(linker)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: linker not found, please install binutils (ld) or gcc: %v\n", err)
 			os.Exit(1)
@@ -1279,24 +1268,62 @@ func runClean() {
 	fmt.Printf("Cleaned %d file(s) from .lin directory.\n", removedCount)
 }
 
+// getMSYS2Paths returns possible MSYS2/MinGW paths for a tool
+func getMSYS2Paths(toolName string) []string {
+	paths := []string{}
+	// Try multiple drive letters and environments
+	drives := []string{"E:", "C:", "D:"}
+	envs := []string{"ucrt64", "mingw64", "clang64", "msys"}
+
+	for _, drive := range drives {
+		for _, env := range envs {
+			paths = append(paths, fmt.Sprintf("%s\\msys64\\%s\\bin\\%s.exe", drive, env, toolName))
+		}
+		// Also try usr/bin (not environment-specific)
+		paths = append(paths, fmt.Sprintf("%s\\msys64\\usr\\bin\\%s.exe", drive, toolName))
+	}
+
+	return paths
+}
+
+// findToolInPaths finds a tool in multiple possible paths, trying in order
+func findToolInPaths(toolName string, possiblePaths []string) (string, error) {
+	// First try PATH
+	path, err := exec.LookPath(toolName)
+	if err == nil {
+		return path, nil
+	}
+
+	// Then try provided paths
+	for _, possiblePath := range possiblePaths {
+		if _, statErr := os.Stat(possiblePath); statErr == nil {
+			return possiblePath, nil
+		}
+	}
+
+	return "", fmt.Errorf("%s not found", toolName)
+}
+
 // findGCC finds gcc compiler
 func findGCC() (string, error) {
-	gccPath, err := exec.LookPath("gcc")
-	if err != nil {
-		// On Windows, try MSYS2/MinGW paths
-		if runtime.GOOS == "windows" {
-			msys2Paths := []string{
-				"e:\\msys64\\mingw64\\bin\\gcc.exe",
-				"e:\\msys64\\usr\\bin\\gcc.exe",
-				"C:\\msys64\\mingw64\\bin\\gcc.exe",
-				"C:\\msys64\\usr\\bin\\gcc.exe",
-			}
-			for _, path := range msys2Paths {
-				if _, statErr := os.Stat(path); statErr == nil {
-					return path, nil
-				}
-			}
+	if runtime.GOOS == "windows" {
+		paths := getMSYS2Paths("gcc")
+		path, err := findToolInPaths("gcc", paths)
+		if err == nil {
+			return path, nil
 		}
+		// Try clang as fallback
+		clangPaths := getMSYS2Paths("clang")
+		clangPath, clangErr := findToolInPaths("clang", clangPaths)
+		if clangErr == nil {
+			return clangPath, nil
+		}
+		return "", fmt.Errorf("c compiler not found, please install gcc or clang")
+	}
+
+	// On non-Windows, just use PATH
+	path, err := exec.LookPath("gcc")
+	if err != nil {
 		// Try clang as fallback
 		clangPath, clangErr := exec.LookPath("clang")
 		if clangErr == nil {
@@ -1304,5 +1331,14 @@ func findGCC() (string, error) {
 		}
 		return "", fmt.Errorf("c compiler not found, please install gcc or clang")
 	}
-	return gccPath, nil
+	return path, nil
+}
+
+// findASM finds assembler (as)
+func findASM() (string, error) {
+	if runtime.GOOS == "windows" {
+		paths := getMSYS2Paths("as")
+		return findToolInPaths("as", paths)
+	}
+	return exec.LookPath("as")
 }

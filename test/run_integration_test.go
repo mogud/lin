@@ -783,7 +783,32 @@ func TestRun_FromLIRFile(t *testing.T) {
 	assertFileExists(t, lirFile, "LIR file should exist")
 
 	t.Run("lir_to_lbc", func(t *testing.T) {
-		// Run from .lir file with lbc format
+		// Check if assembler is available
+		// Note: When input is .lir file and format is lbc, it defaults to exe
+		_, err := exec.LookPath("as")
+		if err != nil {
+			// On Windows, try MSYS2 paths
+			if runtime.GOOS == "windows" {
+				msys2Paths := []string{
+					"e:\\msys64\\mingw64\\bin\\as.exe",
+					"C:\\msys64\\mingw64\\bin\\as.exe",
+				}
+				found := false
+				for _, path := range msys2Paths {
+					if _, statErr := os.Stat(path); statErr == nil {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Skip("Skipping test: assembler not installed (lbc format defaults to exe for .lir files)")
+				}
+			} else {
+				t.Skip("Skipping test: assembler not installed (lbc format defaults to exe for .lir files)")
+			}
+		}
+
+		// Run from .lir file with lbc format (will default to exe)
 		runCmd := exec.Command(linExe, "run", "--format", "lbc", lirFile)
 		runCmd.Dir = tmpDir
 		runOutput, err := runCmd.CombinedOutput()
@@ -839,8 +864,26 @@ func TestRun_FromLIRFile(t *testing.T) {
 	t.Run("lir_to_exe", func(t *testing.T) {
 		// Check if assembler is available
 		_, err := exec.LookPath("as")
-		if err != nil && runtime.GOOS != "windows" {
-			t.Skip("Skipping test: assembler not installed")
+		if err != nil {
+			// On Windows, try MSYS2 paths
+			if runtime.GOOS == "windows" {
+				msys2Paths := []string{
+					"e:\\msys64\\mingw64\\bin\\as.exe",
+					"C:\\msys64\\mingw64\\bin\\as.exe",
+				}
+				found := false
+				for _, path := range msys2Paths {
+					if _, statErr := os.Stat(path); statErr == nil {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Skip("Skipping test: assembler not installed")
+				}
+			} else {
+				t.Skip("Skipping test: assembler not installed")
+			}
 		}
 
 		// Run from .lir file with exe format
@@ -869,8 +912,26 @@ func TestRun_FromLIRFile(t *testing.T) {
 	t.Run("lir_default_format", func(t *testing.T) {
 		// Check if assembler is available
 		_, err := exec.LookPath("as")
-		if err != nil && runtime.GOOS != "windows" {
-			t.Skip("Skipping test: assembler not installed")
+		if err != nil {
+			// On Windows, try MSYS2 paths
+			if runtime.GOOS == "windows" {
+				msys2Paths := []string{
+					"e:\\msys64\\mingw64\\bin\\as.exe",
+					"C:\\msys64\\mingw64\\bin\\as.exe",
+				}
+				found := false
+				for _, path := range msys2Paths {
+					if _, statErr := os.Stat(path); statErr == nil {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Skip("Skipping test: assembler not installed")
+				}
+			} else {
+				t.Skip("Skipping test: assembler not installed")
+			}
 		}
 
 		// Run from .lir file without format (should default to exe)
