@@ -856,7 +856,12 @@ func (p *Parser) parseFunctionDecl() (*FunctionDecl, error) {
 			body = nil
 		} else {
 			// Parse expressions greedily until we hit '}'
+			// Rules:
+			// - Multiple expressions cannot be on the same line
+			// - If multiple expressions are on the same line, they must be separated by ';'
+			// - Expressions on different lines are automatically separated
 			bodyStartLoc := tk.Pos()
+
 			for {
 				// Check if we've reached the end
 				tk := p.current()
@@ -874,16 +879,38 @@ func (p *Parser) parseFunctionDecl() (*FunctionDecl, error) {
 				}
 				expressions = append(expressions, expr)
 
+				// Get the line number of the expression end
+				exprEndLine := expr.Location().Line
+
 				// Skip comments after expression
 				p.skipComments()
 
-				// Check if next token is '}' or another expression
+				// Check what comes after the expression
 				tk = p.current()
 				if tk == nil {
 					return nil, fmt.Errorf("unexpected EOF in function body")
 				}
 				if tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeRightBrace {
 					break
+				}
+
+				// Check if we need a semicolon separator
+				nextLine := tk.Pos().Line
+				if nextLine == exprEndLine {
+					// Next expression is on the same line - must have semicolon
+					if tk.TokenType() != token.TypeSign || tk.SignType() != token.SignTypeSemicolon {
+						return nil, fmt.Errorf("multiple expressions on the same line must be separated by ';'")
+					}
+					// Consume the semicolon
+					p.advance()
+					p.skipComments()
+				} else {
+					// Next expression is on a different line - no semicolon needed
+					// But if there's a semicolon, consume it (optional trailing semicolon)
+					if tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeSemicolon {
+						p.advance()
+						p.skipComments()
+					}
 				}
 			}
 

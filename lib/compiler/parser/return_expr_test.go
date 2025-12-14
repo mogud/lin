@@ -65,11 +65,10 @@ func TestParseFunctionBody_SingleExpression(t *testing.T) {
 	assert.Equal(t, int64(42), lit.Value)
 }
 
-func TestParseFunctionBody_MultipleExpressions(t *testing.T) {
-	// Test: func test(): Int64 { 1 2 3 }
-	// Note: This might need adjustment based on how greedy parsing works
-	// For now, we'll test with expressions that can be parsed
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("func test(): Int64 { 1 + 2 3 + 4 }"))
+func TestParseFunctionBody_MultipleExpressions_NewLine(t *testing.T) {
+	// Test: func test(): Int64 { 1 + 2\n3 + 4 }
+	// Multiple expressions on different lines - no semicolon needed
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func test(): Int64 { 1 + 2\n3 + 4 }"))
 	tokens := collectTokens(t, tkn)
 
 	p := NewParser(tkn, tokens)
@@ -79,10 +78,80 @@ func TestParseFunctionBody_MultipleExpressions(t *testing.T) {
 
 	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
 	require.True(t, ok)
-	
+
 	// Should be a BlockExpr with multiple expressions
 	block, ok := funcDecl.Body.(*BlockExpr)
 	require.True(t, ok, "Expected BlockExpr, got %T", funcDecl.Body)
-	assert.GreaterOrEqual(t, len(block.Expressions), 1)
+	assert.Equal(t, 2, len(block.Expressions))
 }
 
+func TestParseFunctionBody_MultipleExpressions_Semicolon(t *testing.T) {
+	// Test: func test(): Int64 { 1 + 2; 3 + 4 }
+	// Multiple expressions on same line - semicolon required
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func test(): Int64 { 1 + 2; 3 + 4 }"))
+	tokens := collectTokens(t, tkn)
+
+	p := NewParser(tkn, tokens)
+	ast, err := p.Parse()
+	require.NoError(t, err)
+	require.Len(t, ast.Declarations, 1)
+
+	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
+	require.True(t, ok)
+
+	// Should be a BlockExpr with multiple expressions
+	block, ok := funcDecl.Body.(*BlockExpr)
+	require.True(t, ok, "Expected BlockExpr, got %T", funcDecl.Body)
+	assert.Equal(t, 2, len(block.Expressions))
+}
+
+func TestParseFunctionBody_MultipleExpressions_Error_NoSemicolon(t *testing.T) {
+	// Test: func test(): Int64 { 1 + 2 3 + 4 }
+	// Multiple expressions on same line without semicolon - should error
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func test(): Int64 { 1 + 2 3 + 4 }"))
+	tokens := collectTokens(t, tkn)
+
+	p := NewParser(tkn, tokens)
+	_, err := p.Parse()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "multiple expressions on the same line must be separated by ';'")
+}
+
+func TestParseFunctionBody_Mixed_NewLineAndSemicolon(t *testing.T) {
+	// Test: func test(): Int64 { 1 + 2; 3 + 4\n5 + 6 }
+	// Mix of semicolon-separated and newline-separated expressions
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func test(): Int64 { 1 + 2; 3 + 4\n5 + 6 }"))
+	tokens := collectTokens(t, tkn)
+
+	p := NewParser(tkn, tokens)
+	ast, err := p.Parse()
+	require.NoError(t, err)
+	require.Len(t, ast.Declarations, 1)
+
+	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
+	require.True(t, ok)
+
+	block, ok := funcDecl.Body.(*BlockExpr)
+	require.True(t, ok)
+	assert.Equal(t, 3, len(block.Expressions))
+}
+
+func TestParseFunctionBody_TrailingSemicolon(t *testing.T) {
+	// Test: func test(): Int64 { 42; }
+	// Trailing semicolon after single expression (optional)
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func test(): Int64 { 42; }"))
+	tokens := collectTokens(t, tkn)
+
+	p := NewParser(tkn, tokens)
+	ast, err := p.Parse()
+	require.NoError(t, err)
+	require.Len(t, ast.Declarations, 1)
+
+	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
+	require.True(t, ok)
+
+	// Should still be a single expression, not a BlockExpr
+	lit, ok := funcDecl.Body.(*IntegerLiteral)
+	require.True(t, ok)
+	assert.Equal(t, int64(42), lit.Value)
+}
