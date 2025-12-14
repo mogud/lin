@@ -3,8 +3,6 @@ package core
 import (
 	"fmt"
 	"os"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/mogud/lin/lib/compiler/bytecode"
@@ -140,7 +138,7 @@ func (c *Compiler) CompileToMIR() (*mir.MIR, error) {
 			diagnostics.Add(diag)
 			// Report diagnostics and return error
 			c.reportDiagnostics(diagnostics)
-			return nil, fmt.Errorf("tokenization error: %w", err.Error())
+			return nil, fmt.Errorf("tokenization error: %w", err)
 		}
 		if tk == nil {
 			// EOF
@@ -200,40 +198,30 @@ func (c *Compiler) createSource() diagnostic.Source {
 
 // tokenizerErrorToDiagnostic converts a tokenizer error to a diagnostic.
 func (c *Compiler) tokenizerErrorToDiagnostic(err tokenizer.IError, source diagnostic.Source) *diagnostic.Diagnostic {
-	// Extract error information
-	errMsg := err.Error().Error()
+	// Get location directly from error (no regex parsing needed)
+	errLoc := err.Location()
 
-	// Parse error message to extract line and column
-	// Error format: "tokenizer error, <filePath>(<line>:<column>): <message>"
-	line := 1
-	column := 1
-
-	// Try to extract line and column from error message using regex
-	re := regexp.MustCompile(`\((\d+):(\d+)\):`)
-	matches := re.FindStringSubmatch(errMsg)
-	if len(matches) >= 3 {
-		if l, err := strconv.Atoi(matches[1]); err == nil {
-			line = l
-		}
-		if col, err := strconv.Atoi(matches[2]); err == nil {
-			column = col
-		}
+	// Get location from source using offset if available, otherwise use line/column
+	var loc *common.Location
+	if errLoc.Offset >= 0 {
+		loc = source.GetLocationByOffset(errLoc.Offset, errLoc.Length)
 	}
-
-	// Get location from source
-	loc := source.GetLocation(line, column, 1)
 	if loc == nil {
-		// Fallback: create location from line/column
-		loc = &common.Location{
-			Line:   line,
-			Column: column,
-			Length: 1,
-		}
+		// Fallback to line/column
+		loc = source.GetLocation(errLoc.Line, errLoc.Column, errLoc.Length)
 	}
+	if loc == nil {
+		// Ultimate fallback: use error location directly
+		loc = errLoc
+	}
+
+	// Get error message
+	errMsg := err.Message()
+	fullErrMsg := err.Error() // IError now implements error interface directly
 
 	return &diagnostic.Diagnostic{
 		Source: source,
-		Text:   errMsg,
+		Text:   fullErrMsg,
 		Hints: []*diagnostic.Hint{
 			{
 				Level:    diagnostic.LevelError,

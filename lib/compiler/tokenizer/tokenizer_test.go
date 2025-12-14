@@ -560,7 +560,7 @@ func TestTokenizerError_InvalidCharacter(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte{0x7F}) // DEL character
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid character")
+	assert.Contains(t, err.Error(), "invalid character")
 }
 
 func TestTokenizerError_UnexpectedEOF_Character(t *testing.T) {
@@ -568,7 +568,7 @@ func TestTokenizerError_UnexpectedEOF_Character(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("'"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerError_UnexpectedEOF_String(t *testing.T) {
@@ -576,7 +576,7 @@ func TestTokenizerError_UnexpectedEOF_String(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("\\"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerError_UnexpectedEOF_MultiLineString(t *testing.T) {
@@ -584,7 +584,7 @@ func TestTokenizerError_UnexpectedEOF_MultiLineString(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("\""))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerError_UnexpectedEOF_RawIdentifier(t *testing.T) {
@@ -595,7 +595,7 @@ func TestTokenizerError_UnexpectedEOF_RawIdentifier(t *testing.T) {
 	// The error might be nil if advanceUntil handles EOF differently
 	// Let's check if we get an error or if the tokenizer handles it gracefully
 	if err != nil {
-		errStr := err.Error().Error()
+		errStr := err.Error()
 		assert.Contains(t, errStr, "unexpected EOF", "Expected 'unexpected EOF' error, got: %s", errStr)
 	} else {
 		// If no error, the tokenizer might have handled it differently
@@ -609,7 +609,7 @@ func TestTokenizerError_UnexpectedNewLine_RawIdentifier(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("`hello\n"))
 	_, err := tkn.Peek(0)
 	if err != nil {
-		errStr := err.Error().Error()
+		errStr := err.Error()
 		assert.Contains(t, errStr, "unexpected new line", "Expected 'unexpected new line' error, got: %s", errStr)
 	} else {
 		// If no error, check if token was created (might be acceptable)
@@ -625,7 +625,7 @@ func TestTokenizerError_InvalidEscapeCharacter(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("'\\x'"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid escape character")
+	assert.Contains(t, err.Error(), "invalid escape character")
 }
 
 func TestTokenizerError_InvalidUnicodeEscapeFormat(t *testing.T) {
@@ -633,7 +633,7 @@ func TestTokenizerError_InvalidUnicodeEscapeFormat(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("'\\u{'"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid unicode escape format")
+	assert.Contains(t, err.Error(), "invalid unicode escape format")
 }
 
 func TestTokenizerError_InvalidUnicodePoint(t *testing.T) {
@@ -641,7 +641,7 @@ func TestTokenizerError_InvalidUnicodePoint(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("'\\u{D800}'"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid unicode point")
+	assert.Contains(t, err.Error(), "invalid unicode point")
 }
 
 func TestTokenizerError_UnexpectedEOF_Comment(t *testing.T) {
@@ -649,7 +649,7 @@ func TestTokenizerError_UnexpectedEOF_Comment(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("/*"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerError_FileFormat(t *testing.T) {
@@ -657,7 +657,7 @@ func TestTokenizerError_FileFormat(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte{0xFF, 0xFE})
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid file format")
+	assert.Contains(t, err.Error(), "invalid file format")
 }
 
 // Unicode character tests
@@ -809,7 +809,7 @@ func TestTokenizerNumberEdgeCases(t *testing.T) {
 	// Both behaviors are acceptable
 	if err != nil {
 		// Error is acceptable for invalid number format
-		assert.Contains(t, err.Error().Error(), "unexpected")
+		assert.Contains(t, err.Error(), "unexpected")
 	} else {
 		// If no error, it should be parsed as "0x"
 		require.NotNil(t, tk)
@@ -879,7 +879,7 @@ func TestTokenizerErrorPropagation(t *testing.T) {
 
 	_, err2 := tkn.Peek(0)
 	assert.NotNil(t, err2)
-	assert.Equal(t, err1.Error().Error(), err2.Error().Error())
+	assert.Equal(t, err1.Error(), err2.Error())
 
 	// Consume should also return error
 	err3 := tkn.Consume(1)
@@ -1300,7 +1300,7 @@ func TestTokenizerError_UnexpectedEOF_NumberExponent(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("1.5e"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerError_UnexpectedEOF_IntegerSuffix(t *testing.T) {
@@ -1309,7 +1309,7 @@ func TestTokenizerError_UnexpectedEOF_IntegerSuffix(t *testing.T) {
 	// This might succeed or fail depending on implementation
 	_, err := tkn.Peek(0)
 	if err != nil {
-		assert.Contains(t, err.Error().Error(), "unexpected EOF")
+		assert.Contains(t, err.Error(), "unexpected EOF")
 	}
 }
 
@@ -1318,7 +1318,7 @@ func TestTokenizerError_InvalidEscapeInChar(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("'\\x'"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid escape")
+	assert.Contains(t, err.Error(), "invalid escape")
 }
 
 func TestTokenizerError_InvalidEscapeInString(t *testing.T) {
@@ -1327,7 +1327,7 @@ func TestTokenizerError_InvalidEscapeInString(t *testing.T) {
 	_, err := tkn.Peek(0)
 	// May or may not error depending on implementation
 	if err != nil {
-		assert.Contains(t, err.Error().Error(), "invalid")
+		assert.Contains(t, err.Error(), "invalid")
 	}
 }
 
@@ -1442,7 +1442,7 @@ func TestTokenizerAdvanceHex_NoDigits(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("0x "))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected")
+	assert.Contains(t, err.Error(), "unexpected")
 }
 
 func TestTokenizerAdvanceOctal_NoDigits(t *testing.T) {
@@ -1450,7 +1450,7 @@ func TestTokenizerAdvanceOctal_NoDigits(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("0o "))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected")
+	assert.Contains(t, err.Error(), "unexpected")
 }
 
 func TestTokenizerAdvanceBinary_NoDigits(t *testing.T) {
@@ -1458,7 +1458,7 @@ func TestTokenizerAdvanceBinary_NoDigits(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("0b "))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected")
+	assert.Contains(t, err.Error(), "unexpected")
 }
 
 func TestTokenizerAdvanceDecimal_NoDigits(t *testing.T) {
@@ -1468,7 +1468,7 @@ func TestTokenizerAdvanceDecimal_NoDigits(t *testing.T) {
 	_, err := tkn.Peek(0)
 	// If error, it should be about unexpected character
 	if err != nil {
-		assert.Contains(t, err.Error().Error(), "unexpected")
+		assert.Contains(t, err.Error(), "unexpected")
 	}
 }
 
@@ -1477,7 +1477,7 @@ func TestTokenizerAdvanceHex_InvalidCharacter(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("0xG"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected")
+	assert.Contains(t, err.Error(), "unexpected")
 }
 
 func TestTokenizerAdvanceOctal_InvalidCharacter(t *testing.T) {
@@ -1485,7 +1485,7 @@ func TestTokenizerAdvanceOctal_InvalidCharacter(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("0o8"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected")
+	assert.Contains(t, err.Error(), "unexpected")
 }
 
 func TestTokenizerAdvanceBinary_InvalidCharacter(t *testing.T) {
@@ -1493,7 +1493,7 @@ func TestTokenizerAdvanceBinary_InvalidCharacter(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("0b2"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected")
+	assert.Contains(t, err.Error(), "unexpected")
 }
 
 func TestTokenizerFloatExponent_NoDigits(t *testing.T) {
@@ -1501,7 +1501,7 @@ func TestTokenizerFloatExponent_NoDigits(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("1.5e"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerFloatExponent_WithSignNoDigits(t *testing.T) {
@@ -1509,7 +1509,7 @@ func TestTokenizerFloatExponent_WithSignNoDigits(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("1.5e+"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected")
+	assert.Contains(t, err.Error(), "unexpected")
 }
 
 func TestTokenizerIntegerSuffix_NoValue(t *testing.T) {
@@ -1518,7 +1518,7 @@ func TestTokenizerIntegerSuffix_NoValue(t *testing.T) {
 	_, err := tkn.Peek(0)
 	// May error if suffix requires digits, or succeed if 'in' is expected
 	if err != nil {
-		assert.Contains(t, err.Error().Error(), "unexpected EOF")
+		assert.Contains(t, err.Error(), "unexpected EOF")
 	}
 }
 
@@ -1528,7 +1528,7 @@ func TestTokenizerFloatSuffix_NoValue(t *testing.T) {
 	_, err := tkn.Peek(0)
 	// May error if suffix requires digits
 	if err != nil {
-		assert.Contains(t, err.Error().Error(), "unexpected")
+		assert.Contains(t, err.Error(), "unexpected")
 	}
 }
 
@@ -1538,7 +1538,7 @@ func TestTokenizerUnicodeEscape_EmptyBrace(t *testing.T) {
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
 	// Error might be about invalid format or EOF
-	errStr := err.Error().Error()
+	errStr := err.Error()
 	assert.True(t,
 		strings.Contains(errStr, "unexpected EOF") || strings.Contains(errStr, "invalid unicode escape format"),
 		"Expected error about EOF or invalid format, got: %s", errStr)
@@ -1550,7 +1550,7 @@ func TestTokenizerUnicodeEscape_NoClosingBrace(t *testing.T) {
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
 	// Error might be about invalid format or EOF
-	errStr := err.Error().Error()
+	errStr := err.Error()
 	assert.True(t,
 		strings.Contains(errStr, "unexpected EOF") || strings.Contains(errStr, "invalid unicode escape format"),
 		"Expected error about EOF or invalid format, got: %s", errStr)
@@ -1561,7 +1561,7 @@ func TestTokenizerUnicodeEscape_InvalidAfterBrace(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("'\\u{G'"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid unicode escape format")
+	assert.Contains(t, err.Error(), "invalid unicode escape format")
 }
 
 func TestTokenizerEscape_MultipleBackslashes(t *testing.T) {
@@ -1580,7 +1580,7 @@ func TestTokenizerSingleLineString_InvalidSecondChar(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("\\x"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "invalid character")
+	assert.Contains(t, err.Error(), "invalid character")
 }
 
 func TestTokenizerSingleLineString_EOFAfterBackslash(t *testing.T) {
@@ -1588,7 +1588,7 @@ func TestTokenizerSingleLineString_EOFAfterBackslash(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("\\"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerMultiLineComment_NoClosing(t *testing.T) {
@@ -1596,7 +1596,7 @@ func TestTokenizerMultiLineComment_NoClosing(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("/* comment"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
 
 func TestTokenizerMultiLineComment_WithStars(t *testing.T) {
@@ -1629,7 +1629,7 @@ func TestTokenizerNumber_ZeroWithPrefix(t *testing.T) {
 	// These should cause errors for invalid number format
 	tk, err := tkn.Peek(0)
 	if err != nil {
-		assert.Contains(t, err.Error().Error(), "unexpected")
+		assert.Contains(t, err.Error(), "unexpected")
 	} else {
 		// If parsed, verify it's a number or operator
 		assert.NotNil(t, tk)
@@ -1772,5 +1772,5 @@ func TestTokenizerComment_MultiLineAtEOF(t *testing.T) {
 	tkn := tokenizer.NewTokenizer("test.lin", []byte("/* comment"))
 	_, err := tkn.Peek(0)
 	assert.NotNil(t, err)
-	assert.Contains(t, err.Error().Error(), "unexpected EOF")
+	assert.Contains(t, err.Error(), "unexpected EOF")
 }
