@@ -37,7 +37,7 @@ func (c *LIRToJS) Convert(lir *LIR) (string, error) {
 		if fn.Name == "main" {
 			c.output.WriteString("\n")
 			c.output.WriteString("const result = main();\n")
-			c.output.WriteString("console.log(result);\n")
+			c.output.WriteString("process.exit(result);\n")
 			break
 		}
 	}

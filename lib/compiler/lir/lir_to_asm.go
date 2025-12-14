@@ -85,12 +85,7 @@ func (c *LIRToASM) convertFunction(fn *Function) error {
 // convertFunctionWindows converts a function to Windows x64 assembly.
 func (c *LIRToASM) convertFunctionWindows(fn *Function) error {
 	if fn.Name == "main" {
-		// Generate format string first
-		c.output.WriteString("	.section	.rdata\n")
-		c.output.WriteString("format_str:\n")
-		c.output.WriteString("	.asciz	\"%ld\\n\"\n\n")
-
-		// Generate main function that calls expr_main and prints result
+		// Generate main function that calls expr_main and returns its result
 		c.output.WriteString("	.text\n")
 		c.output.WriteString("	.global	main\n")
 		c.output.WriteString("main:\n")
@@ -98,11 +93,6 @@ func (c *LIRToASM) convertFunctionWindows(fn *Function) error {
 		c.output.WriteString("	mov	rbp, rsp\n")
 		c.output.WriteString("	sub	rsp, 32\n")
 		c.output.WriteString("	call	expr_main\n")
-		c.output.WriteString("	lea	rcx, format_str[rip]\n")
-		c.output.WriteString("	mov	rdx, rax\n")
-		c.output.WriteString("	call	printf\n")
-		c.output.WriteString("	xor	rcx, rcx\n")
-		c.output.WriteString("	call	exit\n")
 		c.output.WriteString("	leave\n")
 		c.output.WriteString("	ret\n\n")
 
@@ -141,12 +131,7 @@ func (c *LIRToASM) convertFunctionWindows(fn *Function) error {
 // convertFunctionLinux converts a function to Linux x64 assembly.
 func (c *LIRToASM) convertFunctionLinux(fn *Function) error {
 	if fn.Name == "main" {
-		// Generate format string first
-		c.output.WriteString("	.section	.rodata\n")
-		c.output.WriteString("format_str:\n")
-		c.output.WriteString("	.string	\"%ld\\n\"\n\n")
-
-		// Generate main function that calls expr_main and prints result
+		// Generate main function that calls expr_main and returns its result
 		c.output.WriteString("	.section	.text\n")
 		c.output.WriteString("	.global	main\n")
 		c.output.WriteString("main:\n")
@@ -154,12 +139,6 @@ func (c *LIRToASM) convertFunctionLinux(fn *Function) error {
 		c.output.WriteString("	mov	rbp, rsp\n")
 		c.output.WriteString("	sub	rsp, 16\n")
 		c.output.WriteString("	call	expr_main\n")
-		c.output.WriteString("	mov	rdi, rax\n")
-		c.output.WriteString("	lea	rsi, [rip+format_str]\n")
-		c.output.WriteString("	xor	rax, rax\n")
-		c.output.WriteString("	call	printf@PLT\n")
-		c.output.WriteString("	xor	rdi, rdi\n")
-		c.output.WriteString("	call	exit@PLT\n")
 		c.output.WriteString("	leave\n")
 		c.output.WriteString("	ret\n\n")
 

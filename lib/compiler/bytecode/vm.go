@@ -28,8 +28,9 @@ func (vm *VM) Execute(instructions []*Instruction) (int64, error) {
 	}
 
 	// Result should be on top of stack
+	// If stack is empty (e.g., program only has println without return), return 0 (success)
 	if len(vm.stack) == 0 {
-		return 0, fmt.Errorf("stack is empty after execution")
+		return 0, nil
 	}
 
 	if len(vm.stack) > 1 {

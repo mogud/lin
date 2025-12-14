@@ -823,7 +823,8 @@ func runFromBytecode(filePath string) {
 		os.Exit(1)
 	}
 
-	fmt.Println(result)
+	// Return main's return value as exit code
+	os.Exit(int(result))
 }
 
 // runFromJavaScript runs a JavaScript file with node
@@ -833,9 +834,13 @@ func runFromJavaScript(filePath string) {
 	cmd.Stderr = os.Stderr
 	err := cmd.Run()
 	if err != nil {
+		if exitError, ok := err.(*exec.ExitError); ok {
+			os.Exit(exitError.ExitCode())
+		}
 		fmt.Fprintf(os.Stderr, "Error running JavaScript: %v\n", err)
 		os.Exit(1)
 	}
+	os.Exit(0)
 }
 
 // runFromC compiles a .c file to exe and runs it
@@ -876,9 +881,13 @@ func runFromC(filePath string) {
 	cmd.Stderr = os.Stderr
 	err = cmd.Run()
 	if err != nil {
+		if exitError, ok := err.(*exec.ExitError); ok {
+			os.Exit(exitError.ExitCode())
+		}
 		fmt.Fprintf(os.Stderr, "Error running executable: %v\n", err)
 		os.Exit(1)
 	}
+	os.Exit(0)
 }
 
 // runFromASM compiles a .s file to exe and runs it
@@ -984,9 +993,13 @@ func runFromASM(filePath string) {
 	cmd.Stderr = os.Stderr
 	err = cmd.Run()
 	if err != nil {
+		if exitError, ok := err.(*exec.ExitError); ok {
+			os.Exit(exitError.ExitCode())
+		}
 		fmt.Fprintf(os.Stderr, "Error running executable: %v\n", err)
 		os.Exit(1)
 	}
+	os.Exit(0)
 }
 
 // runFromLIR loads a .lir file and runs it in the specified format
@@ -1032,7 +1045,8 @@ func runBytecode(lirRep *lir.LIR) {
 		os.Exit(1)
 	}
 
-	fmt.Println(result)
+	// Return main's return value as exit code
+	os.Exit(int(result))
 }
 
 // runJavaScript compiles to JavaScript and runs with node
@@ -1067,9 +1081,13 @@ func runJavaScript(lirRep *lir.LIR) {
 	cmd.Stderr = os.Stderr
 	err = cmd.Run()
 	if err != nil {
+		if exitError, ok := err.(*exec.ExitError); ok {
+			os.Exit(exitError.ExitCode())
+		}
 		fmt.Fprintf(os.Stderr, "Error running JavaScript: %v\n", err)
 		os.Exit(1)
 	}
+	os.Exit(0)
 }
 
 // runC compiles to C, then compiles to exe and runs
@@ -1127,9 +1145,13 @@ func runC(lirRep *lir.LIR) {
 	cmd.Stderr = os.Stderr
 	err = cmd.Run()
 	if err != nil {
+		if exitError, ok := err.(*exec.ExitError); ok {
+			os.Exit(exitError.ExitCode())
+		}
 		fmt.Fprintf(os.Stderr, "Error running executable: %v\n", err)
 		os.Exit(1)
 	}
+	os.Exit(0)
 }
 
 // runASM compiles to assembly, then compiles to exe and runs

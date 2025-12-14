@@ -45,8 +45,7 @@ func (c *LIRToC) Convert(lir *LIR) (string, error) {
 		c.output.WriteString("int main() {\n")
 		// expr_main returns Int (platform-dependent, typically long)
 		c.output.WriteString("    long result = expr_main();\n")
-		c.output.WriteString("    printf(\"%ld\\n\", result);\n")
-		c.output.WriteString("    return 0;\n")
+		c.output.WriteString("    return result;\n")
 		c.output.WriteString("}\n")
 	}
 
