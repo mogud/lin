@@ -53,7 +53,38 @@ func (e *ParenExpr) Location() *common.Location {
 	return e.loc
 }
 
+// Parameter represents a function parameter.
+type Parameter struct {
+	Name string
+	Type types.Type
+	loc  *common.Location
+}
+
+func (p *Parameter) Location() *common.Location {
+	return p.loc
+}
+
+// Decl represents a declaration node in the AST.
+type Decl interface {
+	Node
+	declNode()
+}
+
+// FunctionDecl represents a function declaration.
+type FunctionDecl struct {
+	Name       string
+	Parameters []*Parameter
+	ReturnType types.Type
+	Body       Expr // Function body (can be a block expression or statement)
+	loc        *common.Location
+}
+
+func (f *FunctionDecl) declNode() {}
+func (f *FunctionDecl) Location() *common.Location {
+	return f.loc
+}
+
 // AST represents the Abstract Syntax Tree.
 type AST struct {
-	Root Expr // Root expression of the AST
+	Root interface{} // Root node of the AST (can be Decl or Expr)
 }

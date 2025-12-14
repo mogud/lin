@@ -28,7 +28,7 @@ func NewParser(tkn *tokenizer.Tokenizer, tokens []*token.Token) *Parser {
 }
 
 // Parse parses the token stream and builds an AST.
-// It parses an expression and returns the AST.
+// It can parse either a function declaration or an expression.
 func (p *Parser) Parse() (*AST, error) {
 	// Skip comments and whitespace at the beginning
 	p.skipComments()
@@ -36,6 +36,33 @@ func (p *Parser) Parse() (*AST, error) {
 	// If no tokens, return empty AST
 	if p.pos >= len(p.tokens) {
 		return &AST{Root: nil}, nil
+	}
+
+	// Check if this is a function declaration
+	tk := p.current()
+	if tk != nil && tk.TokenType() == token.TypeIdentifier {
+		// Check if it's the "func" keyword
+		identStr := p.tokenizer.String(tk)
+		if identStr == "func" {
+			// Parse function declaration
+			funcDecl, err := p.parseFunctionDecl()
+			if err != nil {
+				return nil, err
+			}
+
+			// Skip trailing comments
+			p.skipComments()
+
+			// Check if there are unexpected tokens
+			if p.pos < len(p.tokens) {
+				tk := p.current()
+				if tk != nil {
+					return nil, fmt.Errorf("unexpected token at position %d", p.pos)
+				}
+			}
+
+			return &AST{Root: funcDecl}, nil
+		}
 	}
 
 	// Parse an expression
@@ -422,4 +449,251 @@ func (p *Parser) parseIntegerValue(tk *token.Token) (int64, types.Type, error) {
 	}
 
 	return sign * value, intType, nil
+}
+
+// parseType parses a type name from the token stream.
+func (p *Parser) parseType() (types.Type, error) {
+	tk := p.current()
+	if tk == nil {
+		return types.TypeInvalid, fmt.Errorf("unexpected EOF, expected type")
+	}
+
+	if tk.TokenType() != token.TypeIdentifier {
+		return types.TypeInvalid, fmt.Errorf("unexpected token type %v, expected identifier for type", tk.TokenType())
+	}
+
+	typeName := p.tokenizer.String(tk)
+	p.advance()
+
+	// Map type name to Type enum
+	switch typeName {
+	case "Bool":
+		return types.TypeBool, nil
+	case "Int8":
+		return types.TypeInt8, nil
+	case "Int16":
+		return types.TypeInt16, nil
+	case "Int32":
+		return types.TypeInt32, nil
+	case "Int64":
+		return types.TypeInt64, nil
+	case "Int128":
+		return types.TypeInt128, nil
+	case "Int":
+		return types.TypeInt, nil
+	case "UInt8":
+		return types.TypeUInt8, nil
+	case "UInt16":
+		return types.TypeUInt16, nil
+	case "UInt32":
+		return types.TypeUInt32, nil
+	case "UInt64":
+		return types.TypeUInt64, nil
+	case "UInt128":
+		return types.TypeUInt128, nil
+	case "UInt":
+		return types.TypeUInt, nil
+	case "Float16":
+		return types.TypeFloat16, nil
+	case "Float32":
+		return types.TypeFloat32, nil
+	case "Float64":
+		return types.TypeFloat64, nil
+	case "Char":
+		return types.TypeChar, nil
+	case "String":
+		return types.TypeString, nil
+	case "Any":
+		return types.TypeAny, nil
+	case "Never":
+		return types.TypeNever, nil
+	case "Unit":
+		return types.TypeUnit, nil
+	default:
+		return types.TypeInvalid, fmt.Errorf("unknown type: %s", typeName)
+	}
+}
+
+// parseParameterList parses a parameter list: (param1: Type1, param2: Type2)
+func (p *Parser) parseParameterList() ([]*Parameter, error) {
+	// Expect left parenthesis
+	leftParen, err := p.expect(token.TypeSign)
+	if err != nil {
+		return nil, err
+	}
+	if leftParen.SignType() != token.SignTypeLeftParen {
+		return nil, fmt.Errorf("expected '(', got %v", leftParen.SignType())
+	}
+
+	var params []*Parameter
+
+	// Check if parameter list is empty
+	tk := p.current()
+	if tk != nil && tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeRightParen {
+		// Empty parameter list
+		p.advance()
+		return params, nil
+	}
+
+	// Parse parameters
+	for {
+		// Parse parameter name
+		nameTk := p.current()
+		if nameTk == nil || nameTk.TokenType() != token.TypeIdentifier {
+			return nil, fmt.Errorf("expected parameter name, got %v", nameTk)
+		}
+		paramName := p.tokenizer.String(nameTk)
+		paramStartLoc := nameTk.Pos()
+		p.advance()
+
+		// Expect colon
+		colon, err := p.expect(token.TypeSign)
+		if err != nil {
+			return nil, err
+		}
+		if colon.SignType() != token.SignTypeColon {
+			return nil, fmt.Errorf("expected ':', got %v", colon.SignType())
+		}
+
+		// Parse parameter type
+		paramType, err := p.parseType()
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse parameter type: %w", err)
+		}
+
+		// Create parameter
+		paramLoc := &common.Location{
+			Offset: paramStartLoc.Offset,
+			Length: colon.Pos().Offset + colon.Pos().Length - paramStartLoc.Offset,
+			Line:   paramStartLoc.Line,
+			Column: paramStartLoc.Column,
+		}
+		params = append(params, &Parameter{
+			Name: paramName,
+			Type: paramType,
+			loc:  paramLoc,
+		})
+
+		// Check for comma or right parenthesis
+		tk = p.current()
+		if tk == nil {
+			return nil, fmt.Errorf("unexpected EOF in parameter list")
+		}
+		if tk.TokenType() == token.TypeSign {
+			if tk.SignType() == token.SignTypeRightParen {
+				// End of parameter list
+				p.advance()
+				break
+			} else if tk.SignType() == token.SignTypeComma {
+				// More parameters
+				p.advance()
+				continue
+			}
+		}
+		return nil, fmt.Errorf("expected ',' or ')', got %v", tk.TokenType())
+	}
+
+	return params, nil
+}
+
+// parseFunctionDecl parses a function declaration.
+// Syntax: func functionName(param1: Type1, param2: Type2): ReturnType { body }
+func (p *Parser) parseFunctionDecl() (*FunctionDecl, error) {
+	startLoc := p.current().Pos()
+
+	// Expect "func" keyword
+	funcTk, err := p.expect(token.TypeIdentifier)
+	if err != nil {
+		return nil, err
+	}
+	funcStr := p.tokenizer.String(funcTk)
+	if funcStr != "func" {
+		return nil, fmt.Errorf("expected 'func', got %s", funcStr)
+	}
+
+	// Parse function name
+	nameTk := p.current()
+	if nameTk == nil || nameTk.TokenType() != token.TypeIdentifier {
+		return nil, fmt.Errorf("expected function name, got %v", nameTk)
+	}
+	funcName := p.tokenizer.String(nameTk)
+	p.advance()
+
+	// Parse parameter list
+	params, err := p.parseParameterList()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse parameter list: %w", err)
+	}
+
+	// Expect colon for return type
+	colon, err := p.expect(token.TypeSign)
+	if err != nil {
+		return nil, err
+	}
+	if colon.SignType() != token.SignTypeColon {
+		return nil, fmt.Errorf("expected ':' before return type, got %v", colon.SignType())
+	}
+
+	// Parse return type
+	returnType, err := p.parseType()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse return type: %w", err)
+	}
+
+	// Parse function body (expecting { ... })
+	bodyStartLoc := p.current()
+	if bodyStartLoc == nil {
+		return nil, fmt.Errorf("unexpected EOF, expected function body")
+	}
+	if bodyStartLoc.TokenType() != token.TypeSign || bodyStartLoc.SignType() != token.SignTypeLeftBrace {
+		return nil, fmt.Errorf("expected '{' for function body, got %v", bodyStartLoc.TokenType())
+	}
+
+	// For now, we'll just parse the body as a block (we can enhance this later)
+	// Skip the body for now - just consume until matching '}'
+	p.advance() // consume '{'
+	braceCount := 1
+	for braceCount > 0 && p.pos < len(p.tokens) {
+		tk := p.current()
+		if tk == nil {
+			break
+		}
+		if tk.TokenType() == token.TypeSign {
+			if tk.SignType() == token.SignTypeLeftBrace {
+				braceCount++
+			} else if tk.SignType() == token.SignTypeRightBrace {
+				braceCount--
+			}
+		}
+		if braceCount > 0 {
+			p.advance()
+		}
+	}
+
+	if braceCount > 0 {
+		return nil, fmt.Errorf("unclosed function body")
+	}
+
+	// Consume the closing '}'
+	rightBrace := p.current()
+	if rightBrace == nil || rightBrace.TokenType() != token.TypeSign || rightBrace.SignType() != token.SignTypeRightBrace {
+		return nil, fmt.Errorf("expected '}', got %v", rightBrace)
+	}
+	p.advance()
+
+	// Create location spanning the entire function
+	loc := &common.Location{
+		Offset: startLoc.Offset,
+		Length: rightBrace.Pos().Offset + rightBrace.Pos().Length - startLoc.Offset,
+		Line:   startLoc.Line,
+		Column: startLoc.Column,
+	}
+
+	return &FunctionDecl{
+		Name:       funcName,
+		Parameters: params,
+		ReturnType: returnType,
+		Body:       nil, // TODO: Parse function body properly
+		loc:        loc,
+	}, nil
 }
