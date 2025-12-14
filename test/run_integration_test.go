@@ -54,7 +54,8 @@ func TestRun_SourceDefaultFormat(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Execute lin run (default format lbc)
@@ -102,7 +103,8 @@ func TestRun_SourceToLBC(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Execute lin run --format lbc
@@ -156,7 +158,8 @@ func TestRun_SourceToJS(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Execute lin run --format js
@@ -211,7 +214,8 @@ func TestRun_SourceToC(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Execute lin run --format c
@@ -260,7 +264,8 @@ func TestRun_SourceToASM(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Execute lin run --format asm
@@ -314,7 +319,8 @@ func TestRun_SourceToExe(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Execute lin run --format exe
@@ -346,7 +352,7 @@ func TestRun_ErrorCases(t *testing.T) {
 	t.Run("invalid_format", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		sourceFile := filepath.Join(tmpDir, "test.lin")
-		err := common.WriteUTF8File(sourceFile, []byte("42"), 0644)
+		err := common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("42")), 0644)
 		require.NoError(t, err)
 
 		// lir format cannot be used for run
@@ -368,7 +374,7 @@ func TestRun_ErrorCases(t *testing.T) {
 		tmpDir := t.TempDir()
 		sourceFile := filepath.Join(tmpDir, "test.lin")
 		// Write invalid syntax
-		err := common.WriteUTF8File(sourceFile, []byte("1 + + 2"), 0644)
+		err := common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("1 + + 2")), 0644)
 		require.NoError(t, err)
 
 		cmd := exec.Command(linExe, "run", sourceFile)
@@ -414,7 +420,8 @@ func TestRun_ComplexExpressions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Execute lin run (default format)
@@ -439,7 +446,7 @@ func TestRun_FromBytecodeFile(t *testing.T) {
 	// First, create a .lbc file by building from source
 	tmpDir := t.TempDir()
 	sourceFile := filepath.Join(tmpDir, "test.lin")
-	err := common.WriteUTF8File(sourceFile, []byte("42"), 0644)
+	err := common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("42")), 0644)
 	require.NoError(t, err)
 
 	// Build to bytecode first
@@ -478,7 +485,8 @@ func TestRun_FromBytecodeFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Create new bytecode file for this test case
 			testSourceFile := filepath.Join(tmpDir, tc.name+".lin")
-			err := common.WriteUTF8File(testSourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(testSourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Build to bytecode
@@ -552,7 +560,8 @@ func TestRun_FromJSFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Create new JS file for this test case
 			testSourceFile := filepath.Join(tmpDir, tc.name+".lin")
-			err := common.WriteUTF8File(testSourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(testSourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Build to JavaScript
@@ -592,7 +601,7 @@ func TestRun_FromCFile(t *testing.T) {
 	// First, create a .c file by building from source
 	tmpDir := t.TempDir()
 	sourceFile := filepath.Join(tmpDir, "test.lin")
-	err = common.WriteUTF8File(sourceFile, []byte("42"), 0644)
+	err = common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("42")), 0644)
 	require.NoError(t, err)
 
 	// Build to C first
@@ -626,7 +635,8 @@ func TestRun_FromCFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Create new C file for this test case
 			testSourceFile := filepath.Join(tmpDir, tc.name+".lin")
-			err := common.WriteUTF8File(testSourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(testSourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Build to C
@@ -666,7 +676,7 @@ func TestRun_FromASMFile(t *testing.T) {
 	// First, create a .s file by building from source
 	tmpDir := t.TempDir()
 	sourceFile := filepath.Join(tmpDir, "test.lin")
-	err = common.WriteUTF8File(sourceFile, []byte("42"), 0644)
+	err = common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("42")), 0644)
 	require.NoError(t, err)
 
 	// Build to assembly first
@@ -700,7 +710,8 @@ func TestRun_FromASMFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Create new assembly file for this test case
 			testSourceFile := filepath.Join(tmpDir, tc.name+".lin")
-			err := common.WriteUTF8File(testSourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(testSourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Build to assembly
@@ -734,7 +745,7 @@ func TestRun_FromLIRFile(t *testing.T) {
 	// First, create a .lir file by building from source
 	tmpDir := t.TempDir()
 	sourceFile := filepath.Join(tmpDir, "test.lin")
-	err := common.WriteUTF8File(sourceFile, []byte("42"), 0644)
+	err := common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("42")), 0644)
 	require.NoError(t, err)
 
 	// Build to LIR first

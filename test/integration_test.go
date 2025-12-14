@@ -71,7 +71,8 @@ func TestIntegration_CompileAndExecute(t *testing.T) {
 			// Create temporary source file
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			// Create compiler and compile
@@ -133,7 +134,8 @@ func TestIntegration_CompileToLIR(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			compiler, err := core.NewCompiler(sourceFile)
@@ -157,7 +159,8 @@ func TestIntegration_CompileToAllFormats(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	sourceFile := filepath.Join(tmpDir, "test.lin")
-	err := common.WriteUTF8File(sourceFile, []byte(source), 0644)
+	wrappedSource := wrapInMainFunction(source)
+	err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 	require.NoError(t, err)
 
 	compiler, err := core.NewCompiler(sourceFile)
@@ -213,7 +216,7 @@ func TestIntegration_ErrorHandling(t *testing.T) {
 		tmpDir := t.TempDir()
 		sourceFile := filepath.Join(tmpDir, "test.lin")
 		// Write invalid syntax
-		err := common.WriteUTF8File(sourceFile, []byte("1 + + 2"), 0644)
+		err := common.WriteUTF8File(sourceFile, []byte(wrapInMainFunction("1 + + 2")), 0644)
 		require.NoError(t, err)
 
 		compiler, err := core.NewCompiler(sourceFile)
@@ -263,7 +266,8 @@ func TestIntegration_BytecodeSerialization(t *testing.T) {
 	sourceFile := filepath.Join(tmpDir, "test.lin")
 	bytecodeFile := filepath.Join(tmpDir, "test.lbc")
 
-	err := common.WriteUTF8File(sourceFile, []byte(source), 0644)
+	wrappedSource := wrapInMainFunction(source)
+	err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 	require.NoError(t, err)
 
 	// Compile source file
@@ -326,7 +330,8 @@ func TestIntegration_ComplexExpressions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			compiler, err := core.NewCompiler(sourceFile)
@@ -379,7 +384,8 @@ func TestIntegration_OperatorPrecedence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
 			sourceFile := filepath.Join(tmpDir, "test.lin")
-			err := common.WriteUTF8File(sourceFile, []byte(tc.source), 0644)
+			wrappedSource := wrapInMainFunction(tc.source)
+			err := common.WriteUTF8File(sourceFile, []byte(wrappedSource), 0644)
 			require.NoError(t, err)
 
 			compiler, err := core.NewCompiler(sourceFile)

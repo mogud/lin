@@ -24,8 +24,9 @@ func (c *LIRToC) Convert(lir *LIR) (string, error) {
 
 	c.output.Reset()
 
-	// Add stdio.h for printf
-	c.output.WriteString("#include <stdio.h>\n\n")
+	// Add necessary headers
+	c.output.WriteString("#include <stdio.h>\n")
+	c.output.WriteString("#include <stdint.h>\n\n")
 
 	// Generate C code for each function
 	hasMain := false
