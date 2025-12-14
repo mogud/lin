@@ -280,10 +280,15 @@ func (p *Parser) parsePrimary() (Expr, error) {
 		}, nil
 
 	case token.TypeIdentifier:
-		// Parse identifier - could be a variable or function call
+		// Parse identifier - could be a variable, function call, or return keyword
 		identName := p.tokenizer.String(tk)
 		identStartLoc := tk.Pos()
 		p.advance()
+
+		// Check if it's the "return" keyword
+		if identName == "return" {
+			return p.parseReturnExpr(identStartLoc)
+		}
 
 		// Check if next token is '(' - if so, it's a function call
 		nextTk := p.current()
@@ -465,6 +470,30 @@ func (p *Parser) parseCallExpr(callee string, startLoc *common.Location) (Expr, 
 		Callee: callee,
 		Args:   args,
 		loc:    loc,
+	}, nil
+}
+
+// parseReturnExpr parses a return expression.
+// Syntax: return expression
+// The return type of ReturnExpr is Never.
+func (p *Parser) parseReturnExpr(startLoc *common.Location) (Expr, error) {
+	// Parse the expression to return
+	value, err := p.parseExpression()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse return value: %w", err)
+	}
+
+	// Create location spanning from "return" to the end of the expression
+	loc := &common.Location{
+		Offset: startLoc.Offset,
+		Length: value.Location().Offset + value.Location().Length - startLoc.Offset,
+		Line:   startLoc.Line,
+		Column: startLoc.Column,
+	}
+
+	return &ReturnExpr{
+		Value: value,
+		loc:   loc,
 	}, nil
 }
 
@@ -807,22 +836,78 @@ func (p *Parser) parseFunctionDecl() (*FunctionDecl, error) {
 
 	p.advance() // consume '{'
 
-	// Parse the body expression
+	// Parse function body: a sequence of expressions (greedy parsing)
+	// Rules:
+	// - Empty body -> returns Unit (body = nil)
+	// - Single expression -> that expression's value is the return value
+	// - Multiple expressions -> BlockExpr containing all expressions
+	// - return expression -> ReturnExpr (returns Never, but the value is the function's return value)
 	var body Expr
+	var expressions []Expr
+
+	// Skip comments and whitespace
+	p.skipComments()
 
 	// Check if body is empty
-	p.skipComments()
 	if p.pos < len(p.tokens) {
 		tk := p.current()
 		if tk != nil && tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeRightBrace {
-			// Empty body
+			// Empty body -> returns Unit
 			body = nil
 		} else {
-			// Parse expression
-			var parseErr error
-			body, parseErr = p.parseExpression()
-			if parseErr != nil {
-				return nil, fmt.Errorf("failed to parse function body: %w", parseErr)
+			// Parse expressions greedily until we hit '}'
+			bodyStartLoc := tk.Pos()
+			for {
+				// Check if we've reached the end
+				tk := p.current()
+				if tk == nil {
+					return nil, fmt.Errorf("unexpected EOF in function body")
+				}
+				if tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeRightBrace {
+					break
+				}
+
+				// Parse an expression (greedy - will consume as much as possible)
+				expr, err := p.parseExpression()
+				if err != nil {
+					return nil, fmt.Errorf("failed to parse expression in function body: %w", err)
+				}
+				expressions = append(expressions, expr)
+
+				// Skip comments after expression
+				p.skipComments()
+
+				// Check if next token is '}' or another expression
+				tk = p.current()
+				if tk == nil {
+					return nil, fmt.Errorf("unexpected EOF in function body")
+				}
+				if tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeRightBrace {
+					break
+				}
+			}
+
+			// Determine body structure based on number of expressions
+			if len(expressions) == 0 {
+				// Empty body -> returns Unit
+				body = nil
+			} else if len(expressions) == 1 {
+				// Single expression -> that expression's value is the return value
+				body = expressions[0]
+			} else {
+				// Multiple expressions -> BlockExpr
+				// The last expression's value is the return value
+				bodyEndLoc := expressions[len(expressions)-1].Location()
+				loc := &common.Location{
+					Offset: bodyStartLoc.Offset,
+					Length: bodyEndLoc.Offset + bodyEndLoc.Length - bodyStartLoc.Offset,
+					Line:   bodyStartLoc.Line,
+					Column: bodyStartLoc.Column,
+				}
+				body = &BlockExpr{
+					Expressions: expressions,
+					loc:         loc,
+				}
 			}
 		}
 	}

@@ -63,16 +63,30 @@ func (c *ASTToLIR) convertFunctionDecl(funcDecl *parser.FunctionDecl) error {
 
 	// Convert function body
 	if funcDecl.Body != nil {
-		result, err := c.convertExpr(funcDecl.Body)
-		if err != nil {
-			return fmt.Errorf("failed to convert function body: %w", err)
+		// Check if body is a ReturnExpr
+		if returnExpr, ok := funcDecl.Body.(*parser.ReturnExpr); ok {
+			// Return expression: convert the value and return it
+			result, err := c.convertExpr(returnExpr.Value)
+			if err != nil {
+				return fmt.Errorf("failed to convert return value: %w", err)
+			}
+			c.builder.Return(result)
+		} else {
+			// Regular expression or BlockExpr: convert and return
+			result, err := c.convertExpr(funcDecl.Body)
+			if err != nil {
+				return fmt.Errorf("failed to convert function body: %w", err)
+			}
+			c.builder.Return(result)
 		}
-		c.builder.Return(result)
 	} else {
-		// Empty body - return default value based on return type
-		// For now, we'll return a zero value
-		zeroVal := c.getZeroValue(returnType)
-		c.builder.Return(zeroVal)
+		// Empty body -> returns Unit
+		if returnType == TypeUnit {
+			c.builder.Return(nil) // Unit return
+		} else {
+			// Non-Unit return type with empty body is an error
+			return fmt.Errorf("function with non-Unit return type must have a body")
+		}
 	}
 
 	// Add function to LIR
@@ -97,9 +111,8 @@ func (c *ASTToLIR) getZeroValue(typ Type) *ValueRef {
 	case TypeString:
 		return NewStringConstant("", typ)
 	case TypeUnit:
-		// Unit has no value, but we need to return something
-		// For now, return a constant 0 (this might need adjustment)
-		return NewConstant(0, TypeInt64)
+		// Unit has no value - return nil (handled specially in Return)
+		return nil
 	default:
 		return NewConstant(0, TypeInt64)
 	}
@@ -176,6 +189,26 @@ func (c *ASTToLIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
 	case *parser.StringLiteral:
 		// Create a string constant
 		return NewStringConstant(e.Value, TypeString), nil
+
+	case *parser.ReturnExpr:
+		// ReturnExpr should not appear in convertExpr - it's handled in convertFunctionDecl
+		// But if it does, convert the value
+		return c.convertExpr(e.Value)
+
+	case *parser.BlockExpr:
+		// BlockExpr: execute all expressions, return the last one's value
+		if len(e.Expressions) == 0 {
+			return nil, fmt.Errorf("BlockExpr must have at least one expression")
+		}
+		// Convert all expressions (side effects)
+		for i := 0; i < len(e.Expressions)-1; i++ {
+			_, err := c.convertExpr(e.Expressions[i])
+			if err != nil {
+				return nil, fmt.Errorf("failed to convert expression in block: %w", err)
+			}
+		}
+		// Return the last expression's value
+		return c.convertExpr(e.Expressions[len(e.Expressions)-1])
 
 	default:
 		return nil, fmt.Errorf("unsupported expression type: %T", expr)

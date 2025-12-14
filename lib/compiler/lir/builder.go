@@ -54,7 +54,11 @@ func (b *Builder) Div(left, right *ValueRef, typ Type) *ValueRef {
 // Return creates a return instruction.
 func (b *Builder) Return(value *ValueRef) {
 	id := b.Function.NextValueID()
-	inst := NewInstruction(id, OpReturn, TypeUnit, value)
+	var operands []*ValueRef
+	if value != nil {
+		operands = []*ValueRef{value}
+	}
+	inst := NewInstruction(id, OpReturn, TypeUnit, operands...)
 	b.CurrentBlock.AddInstruction(inst)
 }
 

@@ -76,6 +76,32 @@ func (e *StringLiteral) Location() *common.Location {
 	return e.loc
 }
 
+// ReturnExpr represents a return expression.
+// Syntax: return expression
+// The return type of ReturnExpr is Never.
+type ReturnExpr struct {
+	Value Expr // The expression to return
+	loc   *common.Location
+}
+
+func (e *ReturnExpr) exprNode() {}
+func (e *ReturnExpr) Location() *common.Location {
+	return e.loc
+}
+
+// BlockExpr represents a block of expressions.
+// In Lin, a function body can contain multiple expressions.
+// The last expression's value is the return value.
+type BlockExpr struct {
+	Expressions []Expr // Expressions in the block
+	loc         *common.Location
+}
+
+func (e *BlockExpr) exprNode() {}
+func (e *BlockExpr) Location() *common.Location {
+	return e.loc
+}
+
 // Parameter represents a function parameter.
 type Parameter struct {
 	Name string
