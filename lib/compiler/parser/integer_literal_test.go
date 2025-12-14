@@ -3,7 +3,6 @@ package parser
 import (
 	"testing"
 
-	"github.com/mogud/lin/lib/compiler/tokenizer"
 	"github.com/mogud/lin/lib/compiler/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,7 +22,7 @@ func TestParseIntegerLiteralTypes(t *testing.T) {
 		{"Int64", "42i64", types.TypeInt64, 42},
 		{"Int128", "42i128", types.TypeInt128, 42},
 		{"Int (platform)", "42in", types.TypeInt, 42},
-		
+
 		// Unsigned integer types
 		{"UInt8", "42u8", types.TypeUInt8, 42},
 		{"UInt16", "42u16", types.TypeUInt16, 42},
@@ -31,14 +30,14 @@ func TestParseIntegerLiteralTypes(t *testing.T) {
 		{"UInt64", "42u64", types.TypeUInt64, 42},
 		{"UInt128", "42u128", types.TypeUInt128, 42},
 		{"UInt (platform)", "42un", types.TypeUInt, 42},
-		
+
 		// Default (no suffix)
 		{"Default (no suffix)", "42", types.TypeInt64, 42},
-		
+
 		// Negative values
 		{"Negative Int64", "-42i64", types.TypeInt64, -42},
 		{"Negative Int32", "-42i32", types.TypeInt32, -42},
-		
+
 		// Different bases
 		{"Hex Int64", "0xFFi64", types.TypeInt64, 255},
 		{"Octal Int32", "0o77i32", types.TypeInt32, 63},
@@ -47,17 +46,11 @@ func TestParseIntegerLiteralTypes(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			tkn := tokenizer.NewTokenizer("test.lin", []byte(test.input))
-			tokens := collectTokens(t, tkn)
-			
-			p := NewParser(tkn, tokens)
-			ast, err := p.Parse()
-			require.NoError(t, err)
-			require.NotNil(t, ast)
-			require.NotNil(t, ast.Root)
-			
-			lit, ok := ast.Root.(*IntegerLiteral)
-			require.True(t, ok, "Expected IntegerLiteral, got %T", ast.Root)
+			_, funcDecl := parseAsMainFunction(t, test.input)
+			require.NotNil(t, funcDecl.Body)
+
+			lit, ok := funcDecl.Body.(*IntegerLiteral)
+			require.True(t, ok, "Expected IntegerLiteral, got %T", funcDecl.Body)
 			assert.Equal(t, test.value, lit.Value, "Value mismatch")
 			assert.Equal(t, test.expected, lit.Type, "Type mismatch")
 		})
@@ -78,19 +71,13 @@ func TestParseIntegerLiteralWithUnderscores(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			tkn := tokenizer.NewTokenizer("test.lin", []byte(test.input))
-			tokens := collectTokens(t, tkn)
-			
-			p := NewParser(tkn, tokens)
-			ast, err := p.Parse()
-			require.NoError(t, err)
-			require.NotNil(t, ast.Root)
-			
-			lit, ok := ast.Root.(*IntegerLiteral)
+			_, funcDecl := parseAsMainFunction(t, test.input)
+			require.NotNil(t, funcDecl.Body)
+
+			lit, ok := funcDecl.Body.(*IntegerLiteral)
 			require.True(t, ok)
 			assert.Equal(t, test.expected, lit.Value)
 			assert.Equal(t, test.typ, lit.Type)
 		})
 	}
 }
-

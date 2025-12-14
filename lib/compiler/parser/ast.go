@@ -108,6 +108,10 @@ func (f *FunctionDecl) Location() *common.Location {
 }
 
 // AST represents the Abstract Syntax Tree.
+// A Lin source file consists of:
+// 1. Operator precedence directives (infix/prefix/postfix)
+// 2. Function declarations
+// The main function (if present) is the entry point and has no parameters.
 type AST struct {
-	Root interface{} // Root node of the AST (can be Decl or Expr)
+	Declarations []Decl // All declarations in the source file (operator directives and functions)
 }

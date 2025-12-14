@@ -9,17 +9,11 @@ import (
 )
 
 func TestParseCallExpr_Simple(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("add(1, 2)"))
-	tokens := collectTokens(t, tkn)
+	_, funcDecl := parseAsMainFunction(t, "add(1, 2)")
+	require.NotNil(t, funcDecl.Body)
 
-	p := NewParser(tkn, tokens)
-	ast, err := p.Parse()
-	require.NoError(t, err)
-	require.NotNil(t, ast)
-	require.NotNil(t, ast.Root)
-
-	call, ok := ast.Root.(*CallExpr)
-	require.True(t, ok, "Expected CallExpr, got %T", ast.Root)
+	call, ok := funcDecl.Body.(*CallExpr)
+	require.True(t, ok, "Expected CallExpr, got %T", funcDecl.Body)
 	assert.Equal(t, "add", call.Callee)
 	assert.Len(t, call.Args, 2)
 
@@ -33,30 +27,20 @@ func TestParseCallExpr_Simple(t *testing.T) {
 }
 
 func TestParseCallExpr_NoArguments(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("main()"))
-	tokens := collectTokens(t, tkn)
+	_, funcDecl := parseAsMainFunction(t, "main()")
+	require.NotNil(t, funcDecl.Body)
 
-	p := NewParser(tkn, tokens)
-	ast, err := p.Parse()
-	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
-
-	call, ok := ast.Root.(*CallExpr)
+	call, ok := funcDecl.Body.(*CallExpr)
 	require.True(t, ok)
 	assert.Equal(t, "main", call.Callee)
 	assert.Len(t, call.Args, 0)
 }
 
 func TestParseCallExpr_MultipleArguments(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("calculate(1, 2, 3)"))
-	tokens := collectTokens(t, tkn)
+	_, funcDecl := parseAsMainFunction(t, "calculate(1, 2, 3)")
+	require.NotNil(t, funcDecl.Body)
 
-	p := NewParser(tkn, tokens)
-	ast, err := p.Parse()
-	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
-
-	call, ok := ast.Root.(*CallExpr)
+	call, ok := funcDecl.Body.(*CallExpr)
 	require.True(t, ok)
 	assert.Equal(t, "calculate", call.Callee)
 	assert.Len(t, call.Args, 3)
@@ -69,15 +53,10 @@ func TestParseCallExpr_MultipleArguments(t *testing.T) {
 }
 
 func TestParseCallExpr_WithExpressions(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("add(1 + 2, 3 * 4)"))
-	tokens := collectTokens(t, tkn)
+	_, funcDecl := parseAsMainFunction(t, "add(1 + 2, 3 * 4)")
+	require.NotNil(t, funcDecl.Body)
 
-	p := NewParser(tkn, tokens)
-	ast, err := p.Parse()
-	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
-
-	call, ok := ast.Root.(*CallExpr)
+	call, ok := funcDecl.Body.(*CallExpr)
 	require.True(t, ok)
 	assert.Equal(t, "add", call.Callee)
 	assert.Len(t, call.Args, 2)
@@ -94,15 +73,10 @@ func TestParseCallExpr_WithExpressions(t *testing.T) {
 }
 
 func TestParseCallExpr_NestedCalls(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("add(multiply(2, 3), 4)"))
-	tokens := collectTokens(t, tkn)
+	_, funcDecl := parseAsMainFunction(t, "add(multiply(2, 3), 4)")
+	require.NotNil(t, funcDecl.Body)
 
-	p := NewParser(tkn, tokens)
-	ast, err := p.Parse()
-	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
-
-	call, ok := ast.Root.(*CallExpr)
+	call, ok := funcDecl.Body.(*CallExpr)
 	require.True(t, ok)
 	assert.Equal(t, "add", call.Callee)
 	assert.Len(t, call.Args, 2)
@@ -120,15 +94,10 @@ func TestParseCallExpr_NestedCalls(t *testing.T) {
 }
 
 func TestParseCallExpr_WithParentheses(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("add((1 + 2), 3)"))
-	tokens := collectTokens(t, tkn)
+	_, funcDecl := parseAsMainFunction(t, "add((1 + 2), 3)")
+	require.NotNil(t, funcDecl.Body)
 
-	p := NewParser(tkn, tokens)
-	ast, err := p.Parse()
-	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
-
-	call, ok := ast.Root.(*CallExpr)
+	call, ok := funcDecl.Body.(*CallExpr)
 	require.True(t, ok)
 	assert.Equal(t, "add", call.Callee)
 	assert.Len(t, call.Args, 2)
@@ -156,7 +125,9 @@ func TestParseCallExpr_InvalidSyntax(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			tkn := tokenizer.NewTokenizer("test.lin", []byte(tc.input))
+			// Wrap in function for invalid syntax tests
+			fullInput := "func main(): Int64 { " + tc.input + " }"
+			tkn := tokenizer.NewTokenizer("test.lin", []byte(fullInput))
 			tokens := collectTokens(t, tkn)
 
 			p := NewParser(tkn, tokens)

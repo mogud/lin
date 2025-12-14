@@ -29,61 +29,56 @@ func NewParser(tkn *tokenizer.Tokenizer, tokens []*token.Token) *Parser {
 }
 
 // Parse parses the token stream and builds an AST.
-// It can parse either a function declaration or an expression.
+// A Lin source file consists of:
+// 1. Operator precedence directives (handled by tokenizer, not parsed here)
+// 2. Function declarations
+// The main function (if present) is the entry point and has no parameters.
 func (p *Parser) Parse() (*AST, error) {
-	// Skip comments and whitespace at the beginning
-	p.skipComments()
-
-	// If no tokens, return empty AST
-	if p.pos >= len(p.tokens) {
-		return &AST{Root: nil}, nil
+	ast := &AST{
+		Declarations: make([]Decl, 0),
 	}
 
-	// Check if this is a function declaration
-	tk := p.current()
-	if tk != nil && tk.TokenType() == token.TypeIdentifier {
-		// Check if it's the "func" keyword
-		identStr := p.tokenizer.String(tk)
-		if identStr == "func" {
-			// Parse function declaration
-			funcDecl, err := p.parseFunctionDecl()
-			if err != nil {
-				return nil, err
-			}
+	// Parse all declarations in the file
+	for {
+		// Skip comments and whitespace
+		p.skipComments()
 
-			// Skip trailing comments
-			p.skipComments()
-
-			// Check if there are unexpected tokens
-			if p.pos < len(p.tokens) {
-				tk := p.current()
-				if tk != nil {
-					return nil, fmt.Errorf("unexpected token at position %d", p.pos)
-				}
-			}
-
-			return &AST{Root: funcDecl}, nil
+		// If no more tokens, we're done
+		if p.pos >= len(p.tokens) {
+			break
 		}
-	}
 
-	// Parse an expression
-	expr, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-
-	// Skip trailing comments
-	p.skipComments()
-
-	// Check if there are unexpected tokens
-	if p.pos < len(p.tokens) {
+		// Check if this is a function declaration
 		tk := p.current()
-		if tk != nil {
-			return nil, fmt.Errorf("unexpected token at position %d", p.pos)
+		if tk != nil && tk.TokenType() == token.TypeIdentifier {
+			// Check if it's the "func" keyword
+			identStr := p.tokenizer.String(tk)
+			if identStr == "func" {
+				// Parse function declaration
+				funcDecl, err := p.parseFunctionDecl()
+				if err != nil {
+					return nil, err
+				}
+
+				// Validate main function: must have no parameters
+				if funcDecl.Name == "main" && len(funcDecl.Parameters) > 0 {
+					return nil, fmt.Errorf("main function must have no parameters")
+				}
+
+				ast.Declarations = append(ast.Declarations, funcDecl)
+				continue
+			}
 		}
+
+		// If we get here, it's not a recognized declaration
+		// This could be an error or we've reached the end
+		if tk != nil {
+			return nil, fmt.Errorf("unexpected token at position %d: expected function declaration", p.pos)
+		}
+		break
 	}
 
-	return &AST{Root: expr}, nil
+	return ast, nil
 }
 
 // current returns the current token without advancing.
@@ -801,7 +796,7 @@ func (p *Parser) parseFunctionDecl() (*FunctionDecl, error) {
 		return nil, fmt.Errorf("failed to parse return type: %w", err)
 	}
 
-	// Parse function body (expecting { ... })
+	// Parse function body (expecting { expression })
 	bodyStartLoc := p.current()
 	if bodyStartLoc == nil {
 		return nil, fmt.Errorf("unexpected EOF, expected function body")
@@ -810,37 +805,37 @@ func (p *Parser) parseFunctionDecl() (*FunctionDecl, error) {
 		return nil, fmt.Errorf("expected '{' for function body, got %v", bodyStartLoc.TokenType())
 	}
 
-	// For now, we'll just parse the body as a block (we can enhance this later)
-	// Skip the body for now - just consume until matching '}'
 	p.advance() // consume '{'
-	braceCount := 1
-	for braceCount > 0 && p.pos < len(p.tokens) {
+
+	// Parse the body expression
+	var body Expr
+
+	// Check if body is empty
+	p.skipComments()
+	if p.pos < len(p.tokens) {
 		tk := p.current()
-		if tk == nil {
-			break
-		}
-		if tk.TokenType() == token.TypeSign {
-			if tk.SignType() == token.SignTypeLeftBrace {
-				braceCount++
-			} else if tk.SignType() == token.SignTypeRightBrace {
-				braceCount--
+		if tk != nil && tk.TokenType() == token.TypeSign && tk.SignType() == token.SignTypeRightBrace {
+			// Empty body
+			body = nil
+		} else {
+			// Parse expression
+			var parseErr error
+			body, parseErr = p.parseExpression()
+			if parseErr != nil {
+				return nil, fmt.Errorf("failed to parse function body: %w", parseErr)
 			}
 		}
-		if braceCount > 0 {
-			p.advance()
-		}
 	}
 
-	if braceCount > 0 {
-		return nil, fmt.Errorf("unclosed function body")
+	// Expect closing '}'
+	p.skipComments()
+	rightBrace, expectErr := p.expect(token.TypeSign)
+	if expectErr != nil {
+		return nil, fmt.Errorf("expected '}' after function body: %w", expectErr)
 	}
-
-	// Consume the closing '}'
-	rightBrace := p.current()
-	if rightBrace == nil || rightBrace.TokenType() != token.TypeSign || rightBrace.SignType() != token.SignTypeRightBrace {
-		return nil, fmt.Errorf("expected '}', got %v", rightBrace)
+	if rightBrace.SignType() != token.SignTypeRightBrace {
+		return nil, fmt.Errorf("expected '}', got %v", rightBrace.SignType())
 	}
-	p.advance()
 
 	// Create location spanning the entire function
 	loc := &common.Location{
@@ -854,7 +849,7 @@ func (p *Parser) parseFunctionDecl() (*FunctionDecl, error) {
 		Name:       funcName,
 		Parameters: params,
 		ReturnType: returnType,
-		Body:       nil, // TODO: Parse function body properly
+		Body:       body,
 		loc:        loc,
 	}, nil
 }

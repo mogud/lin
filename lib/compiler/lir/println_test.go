@@ -28,8 +28,8 @@ func TestPrintlnBuiltin(t *testing.T) {
 }
 
 func TestPrintlnInLIR(t *testing.T) {
-	// Create AST for: println("hello")
-	tkn := tokenizer.NewTokenizer("test.lin", []byte(`println("hello")`))
+	// Create AST for: func main(): Int64 { println("hello") }
+	tkn := tokenizer.NewTokenizer("test.lin", []byte(`func main(): Int64 { println("hello") }`))
 	var tokens []*token.Token
 	for i := 0; ; i++ {
 		tk, err := tkn.Peek(i)
@@ -47,7 +47,11 @@ func TestPrintlnInLIR(t *testing.T) {
 	p := parser.NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
+	require.Len(t, ast.Declarations, 1)
+	
+	funcDecl, ok := ast.Declarations[0].(*parser.FunctionDecl)
+	require.True(t, ok)
+	require.NotNil(t, funcDecl.Body)
 
 	// Convert AST to LIR
 	astToLIR := NewASTToLIR()
@@ -69,6 +73,11 @@ func TestPrintlnInLIR(t *testing.T) {
 	assert.True(t, callInst.Operands[0].IsConstant)
 	// The string constant may include quotes from tokenizer, so check if it contains "hello"
 	assert.Contains(t, callInst.Operands[0].StringConstant, "hello")
+	
+	// Verify the function body is a CallExpr
+	callExpr, ok := funcDecl.Body.(*parser.CallExpr)
+	require.True(t, ok)
+	assert.Equal(t, "println", callExpr.Callee)
 }
 
 func TestPrintlnToC(t *testing.T) {

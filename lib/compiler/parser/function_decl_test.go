@@ -10,17 +10,18 @@ import (
 )
 
 func TestParseFunctionDecl_Simple(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("func add(x: Int64, y: Int64): Int64 { return x + y }"))
+	// For now, function body is just an expression (no return statement yet)
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func add(x: Int64, y: Int64): Int64 { 42 }"))
 	tokens := collectTokens(t, tkn)
 
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.NotNil(t, ast)
-	require.NotNil(t, ast.Root)
+	require.Len(t, ast.Declarations, 1)
 
-	funcDecl, ok := ast.Root.(*FunctionDecl)
-	require.True(t, ok, "Expected FunctionDecl, got %T", ast.Root)
+	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
+	require.True(t, ok, "Expected FunctionDecl, got %T", ast.Declarations[0])
 	assert.Equal(t, "add", funcDecl.Name)
 	assert.Equal(t, types.TypeInt64, funcDecl.ReturnType)
 	assert.Len(t, funcDecl.Parameters, 2)
@@ -31,15 +32,16 @@ func TestParseFunctionDecl_Simple(t *testing.T) {
 }
 
 func TestParseFunctionDecl_NoParameters(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("func main(): Int64 { return 42 }"))
+	// main function has no parameters
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func main(): Int64 { 42 }"))
 	tokens := collectTokens(t, tkn)
 
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
+	require.Len(t, ast.Declarations, 1)
 
-	funcDecl, ok := ast.Root.(*FunctionDecl)
+	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
 	require.True(t, ok)
 	assert.Equal(t, "main", funcDecl.Name)
 	assert.Equal(t, types.TypeInt64, funcDecl.ReturnType)
@@ -47,15 +49,16 @@ func TestParseFunctionDecl_NoParameters(t *testing.T) {
 }
 
 func TestParseFunctionDecl_MultipleParameters(t *testing.T) {
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("func calculate(a: Int32, b: Int32, c: Float64): Float64 { return 0.0 }"))
+	// For now, function body is just an expression
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func calculate(a: Int32, b: Int32, c: Float64): Float64 { 0 }"))
 	tokens := collectTokens(t, tkn)
 
 	p := NewParser(tkn, tokens)
 	ast, err := p.Parse()
 	require.NoError(t, err)
-	require.NotNil(t, ast.Root)
+	require.Len(t, ast.Declarations, 1)
 
-	funcDecl, ok := ast.Root.(*FunctionDecl)
+	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
 	require.True(t, ok)
 	assert.Equal(t, "calculate", funcDecl.Name)
 	assert.Equal(t, types.TypeFloat64, funcDecl.ReturnType)
@@ -90,9 +93,9 @@ func TestParseFunctionDecl_DifferentReturnTypes(t *testing.T) {
 			p := NewParser(tkn, tokens)
 			ast, err := p.Parse()
 			require.NoError(t, err)
-			require.NotNil(t, ast.Root)
+			require.Len(t, ast.Declarations, 1)
 
-			funcDecl, ok := ast.Root.(*FunctionDecl)
+			funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
 			require.True(t, ok)
 			assert.Equal(t, tc.returnType, funcDecl.ReturnType)
 		})

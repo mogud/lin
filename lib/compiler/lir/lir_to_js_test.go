@@ -13,7 +13,14 @@ import (
 
 func TestLIRToJS_SimpleInteger(t *testing.T) {
 	ast := &parser.AST{
-		Root: &parser.IntegerLiteral{Value: 42, Type: types.TypeInt64},
+		Declarations: []parser.Decl{
+			&parser.FunctionDecl{
+				Name:       "main",
+				Parameters: []*parser.Parameter{},
+				ReturnType: types.TypeInt64,
+				Body:       &parser.IntegerLiteral{Value: 42, Type: types.TypeInt64},
+			},
+		},
 	}
 
 	astToLIR := NewASTToLIR()
@@ -32,10 +39,17 @@ func TestLIRToJS_SimpleInteger(t *testing.T) {
 
 func TestLIRToJS_Addition(t *testing.T) {
 	ast := &parser.AST{
-		Root: &parser.BinaryExpr{
-			Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
-			Operator: "+",
-			Right:    &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
+		Declarations: []parser.Decl{
+			&parser.FunctionDecl{
+				Name:       "main",
+				Parameters: []*parser.Parameter{},
+				ReturnType: types.TypeInt64,
+				Body: &parser.BinaryExpr{
+					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
+					Operator: "+",
+					Right:    &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
+				},
+			},
 		},
 	}
 
@@ -53,13 +67,20 @@ func TestLIRToJS_Addition(t *testing.T) {
 
 func TestLIRToJS_ComplexExpression(t *testing.T) {
 	ast := &parser.AST{
-		Root: &parser.BinaryExpr{
-			Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
-			Operator: "+",
-			Right: &parser.BinaryExpr{
-				Left:     &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
-				Operator: "*",
-				Right:    &parser.IntegerLiteral{Value: 3, Type: types.TypeInt64},
+		Declarations: []parser.Decl{
+			&parser.FunctionDecl{
+				Name:       "main",
+				Parameters: []*parser.Parameter{},
+				ReturnType: types.TypeInt64,
+				Body: &parser.BinaryExpr{
+					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
+					Operator: "+",
+					Right: &parser.BinaryExpr{
+						Left:     &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
+						Operator: "*",
+						Right:    &parser.IntegerLiteral{Value: 3, Type: types.TypeInt64},
+					},
+				},
 			},
 		},
 	}
@@ -102,10 +123,17 @@ func TestLIRToJS_AllOperations(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ast := &parser.AST{
-				Root: &parser.BinaryExpr{
-					Left:     &parser.IntegerLiteral{Value: 10, Type: types.TypeInt64},
-					Operator: tc.operator,
-					Right:    &parser.IntegerLiteral{Value: 5, Type: types.TypeInt64},
+				Declarations: []parser.Decl{
+					&parser.FunctionDecl{
+						Name:       "main",
+						Parameters: []*parser.Parameter{},
+						ReturnType: types.TypeInt64,
+						Body: &parser.BinaryExpr{
+							Left:     &parser.IntegerLiteral{Value: 10, Type: types.TypeInt64},
+							Operator: tc.operator,
+							Right:    &parser.IntegerLiteral{Value: 5, Type: types.TypeInt64},
+						},
+					},
 				},
 			}
 

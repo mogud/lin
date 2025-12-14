@@ -24,37 +24,85 @@ func NewASTToLIR() *ASTToLIR {
 }
 
 // Convert converts an AST to LIR.
-// For now, we treat the entire program as a single expression function.
+// A Lin source file consists of function declarations.
+// The main function (if present) is the entry point and has no parameters.
 func (c *ASTToLIR) Convert(ast *parser.AST) (*LIR, error) {
-	if ast == nil || ast.Root == nil {
+	if ast == nil || len(ast.Declarations) == 0 {
 		return c.lir, nil
 	}
 
-	// Check if root is an expression or declaration
-	expr, ok := ast.Root.(parser.Expr)
-	if !ok {
-		// For now, we only support expressions at the root level
-		return nil, fmt.Errorf("AST root must be an expression, got %T", ast.Root)
+	// Convert all function declarations
+	for _, decl := range ast.Declarations {
+		funcDecl, ok := decl.(*parser.FunctionDecl)
+		if !ok {
+			return nil, fmt.Errorf("unsupported declaration type: %T", decl)
+		}
+
+		// Convert function declaration to LIR function
+		err := c.convertFunctionDecl(funcDecl)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert function %s: %w", funcDecl.Name, err)
+		}
 	}
 
-	// Create a function to hold the expression
-	// For now, we'll create a function named "main" that returns the expression result
-	c.function = NewFunction("main", TypeInt64)
+	return c.lir, nil
+}
+
+// convertFunctionDecl converts a function declaration to LIR.
+func (c *ASTToLIR) convertFunctionDecl(funcDecl *parser.FunctionDecl) error {
+	// Create LIR function
+	returnType := c.typeToLIR(funcDecl.ReturnType)
+	c.function = NewFunction(funcDecl.Name, returnType)
 	c.builder = NewBuilder(c.function, c.function.EntryBlock)
 
-	// Convert the expression
-	result, err := c.convertExpr(expr)
-	if err != nil {
-		return nil, err
+	// Add parameters
+	for _, param := range funcDecl.Parameters {
+		paramType := c.typeToLIR(param.Type)
+		c.function.AddParameter(param.Name, paramType)
 	}
 
-	// Return the result
-	c.builder.Return(result)
+	// Convert function body
+	if funcDecl.Body != nil {
+		result, err := c.convertExpr(funcDecl.Body)
+		if err != nil {
+			return fmt.Errorf("failed to convert function body: %w", err)
+		}
+		c.builder.Return(result)
+	} else {
+		// Empty body - return default value based on return type
+		// For now, we'll return a zero value
+		zeroVal := c.getZeroValue(returnType)
+		c.builder.Return(zeroVal)
+	}
 
 	// Add function to LIR
 	c.lir.AddFunction(c.function)
 
-	return c.lir, nil
+	return nil
+}
+
+// typeToLIR converts a parser type to LIR type.
+func (c *ASTToLIR) typeToLIR(typ types.Type) Type {
+	return Type(typ) // Types are the same
+}
+
+// getZeroValue returns a zero value for the given type.
+func (c *ASTToLIR) getZeroValue(typ Type) *ValueRef {
+	switch typ {
+	case TypeInt8, TypeInt16, TypeInt32, TypeInt64, TypeInt128, TypeInt,
+		TypeUInt8, TypeUInt16, TypeUInt32, TypeUInt64, TypeUInt128, TypeUInt:
+		return NewConstant(0, typ)
+	case TypeBool:
+		return NewConstant(0, typ) // false is 0
+	case TypeString:
+		return NewStringConstant("", typ)
+	case TypeUnit:
+		// Unit has no value, but we need to return something
+		// For now, return a constant 0 (this might need adjustment)
+		return NewConstant(0, TypeInt64)
+	default:
+		return NewConstant(0, TypeInt64)
+	}
 }
 
 // convertExpr converts an AST expression to LIR values.
