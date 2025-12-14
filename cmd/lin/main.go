@@ -220,8 +220,13 @@ func runBuild() {
 		}
 
 	case "js":
-		// Use simple JavaScript generator
-		outputContent = generateJavaScript(lirRep)
+		// Use LIR to JavaScript converter
+		lirToJS := lir.NewLIRToJS()
+		outputContent, err = lirToJS.Convert(lirRep)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error converting LIR to JavaScript: %v\n", err)
+			os.Exit(1)
+		}
 
 	case "lir":
 		outputContent = lirRep.String()
@@ -599,7 +604,13 @@ func buildFromLIR(lirFilePath string, format string, outputPath string) {
 		}
 
 	case "js":
-		outputContent = generateJavaScript(lirRep)
+		// Use LIR to JavaScript converter
+		lirToJS := lir.NewLIRToJS()
+		outputContent, err = lirToJS.Convert(lirRep)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error converting LIR to JavaScript: %v\n", err)
+			os.Exit(1)
+		}
 
 	case "asm":
 		lirToASM := lir.NewLIRToASM()
@@ -1029,7 +1040,12 @@ func runJavaScript(lirRep *lir.LIR) {
 	tmpFile.Close()
 
 	// Generate JavaScript code
-	jsCode := generateJavaScript(lirRep)
+	lirToJS := lir.NewLIRToJS()
+	jsCode, err := lirToJS.Convert(lirRep)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error converting LIR to JavaScript: %v\n", err)
+		os.Exit(1)
+	}
 
 	// Write to temporary file
 	err = os.WriteFile(tmpFile.Name(), []byte(jsCode), 0644)

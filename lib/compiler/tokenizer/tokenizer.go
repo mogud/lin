@@ -348,6 +348,7 @@ func (ss *Tokenizer) multipleLineString() {
 	ss.column++
 
 	if ss.eof() {
+		// Already at EOF, error position is correct
 		ss.err = ss.errorUnexpectedEOF("\"")
 		return
 	}
@@ -366,6 +367,9 @@ func (ss *Tokenizer) multipleLineString() {
 	var escapes []*token.Escape
 	for {
 		if ss.eof() {
+			// Report error at the start of the string, not at EOF
+			ss.line = line
+			ss.column = column
 			ss.err = ss.errorUnexpectedEOF("\"")
 			return
 		}
@@ -403,6 +407,9 @@ func (ss *Tokenizer) multipleLineString() {
 		case ']':
 			endN := ss.advanceUntilRepeat(']', 0, true, false)
 			if ss.eof() {
+				// Report error at the start of the string, not at EOF
+				ss.line = line
+				ss.column = column
 				ss.err = ss.errorUnexpectedEOF("\"")
 				return
 			}

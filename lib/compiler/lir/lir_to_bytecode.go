@@ -97,6 +97,9 @@ func (c *LIRToBytecode) convertInstruction(inst *Instruction) error {
 	case OpAdd, OpSub, OpMul, OpDiv:
 		return c.convertBinaryOp(inst)
 
+	case OpCall:
+		return c.convertCall(inst)
+
 	default:
 		return fmt.Errorf("unsupported LIR instruction: %v", inst.Op)
 	}
@@ -148,12 +151,36 @@ func (c *LIRToBytecode) convertBinaryOp(inst *Instruction) error {
 	return nil
 }
 
+// convertCall converts a function call instruction to bytecode.
+// For builtin functions like println that return Unit, we skip them.
+// For other functions, we currently don't support them in bytecode.
+func (c *LIRToBytecode) convertCall(inst *Instruction) error {
+	// Handle builtin functions
+	if inst.FuncName == "println" {
+		// println returns Unit, so we don't need to push anything
+		// For bytecode, we skip println calls entirely since bytecode VM only supports integers
+		// and println is a side effect (printing) that doesn't affect the return value
+		// Mark as emitted so we don't try to convert it again
+		c.emitted[inst.ID] = true
+		return nil
+	}
+
+	// For other function calls, we currently don't support them in bytecode
+	return fmt.Errorf("function call to %s not supported in bytecode", inst.FuncName)
+}
+
 // convertOperand converts an operand to bytecode.
 // If it's a constant, push it directly.
 // If it's a value reference, convert the value (which will handle dependencies).
 func (c *LIRToBytecode) convertOperand(operand *ValueRef) error {
 	if operand.IsConstant {
-		// Push constant directly
+		// Only push integer constants (bytecode VM only supports integers)
+		if operand.Type == TypeString {
+			// String constants are not supported in bytecode
+			// This should only happen for println calls, which are handled separately
+			return fmt.Errorf("string constants not supported in bytecode")
+		}
+		// Push integer constant directly
 		c.instructions = append(c.instructions, &bytecode.Instruction{
 			Op:    bytecode.OpPush,
 			Value: operand.Constant,
