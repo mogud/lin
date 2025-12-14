@@ -54,7 +54,7 @@ func (b *Builder) Div(left, right *ValueRef, typ Type) *ValueRef {
 // Return creates a return instruction.
 func (b *Builder) Return(value *ValueRef) {
 	id := b.Function.NextValueID()
-	inst := NewInstruction(id, OpReturn, TypeVoid, value)
+	inst := NewInstruction(id, OpReturn, TypeUnit, value)
 	b.CurrentBlock.AddInstruction(inst)
 }
 
@@ -62,7 +62,7 @@ func (b *Builder) Return(value *ValueRef) {
 func (b *Builder) Jump(target *BasicBlock) {
 	id := b.Function.NextValueID()
 	blockRef := NewConstant(int64(target.ID), TypeInt32)
-	inst := NewInstruction(id, OpJump, TypeVoid, blockRef)
+	inst := NewInstruction(id, OpJump, TypeUnit, blockRef)
 	b.CurrentBlock.AddInstruction(inst)
 	b.CurrentBlock.AddSuccessor(target)
 	target.AddPredecessor(b.CurrentBlock)
@@ -73,7 +73,7 @@ func (b *Builder) JumpIf(cond *ValueRef, thenBlock, elseBlock *BasicBlock) {
 	id := b.Function.NextValueID()
 	thenRef := NewConstant(int64(thenBlock.ID), TypeInt32)
 	elseRef := NewConstant(int64(elseBlock.ID), TypeInt32)
-	inst := NewInstruction(id, OpJumpIf, TypeVoid, cond, thenRef, elseRef)
+	inst := NewInstruction(id, OpJumpIf, TypeUnit, cond, thenRef, elseRef)
 	b.CurrentBlock.AddInstruction(inst)
 	b.CurrentBlock.AddSuccessor(thenBlock)
 	b.CurrentBlock.AddSuccessor(elseBlock)

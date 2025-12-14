@@ -159,8 +159,53 @@ func ParseLIRFromString(content string) (*LIR, error) {
 }
 
 // parseType parses a type string and returns the Type.
+// Supports both new type names (Int64, Bool, etc.) and legacy short names (i64, bool, etc.)
 func parseType(typeStr string) Type {
 	switch typeStr {
+	// New type names
+	case "Bool":
+		return TypeBool
+	case "Int8":
+		return TypeInt8
+	case "Int16":
+		return TypeInt16
+	case "Int32":
+		return TypeInt32
+	case "Int64":
+		return TypeInt64
+	case "Int128":
+		return TypeInt128
+	case "Int":
+		return TypeInt
+	case "UInt8":
+		return TypeUInt8
+	case "UInt16":
+		return TypeUInt16
+	case "UInt32":
+		return TypeUInt32
+	case "UInt64":
+		return TypeUInt64
+	case "UInt128":
+		return TypeUInt128
+	case "UInt":
+		return TypeUInt
+	case "Float16":
+		return TypeFloat16
+	case "Float32":
+		return TypeFloat32
+	case "Float64":
+		return TypeFloat64
+	case "Char":
+		return TypeChar
+	case "String":
+		return TypeString
+	case "Any":
+		return TypeAny
+	case "Never":
+		return TypeNever
+	case "Unit":
+		return TypeUnit
+	// Legacy short names (for backward compatibility)
 	case "i64":
 		return TypeInt64
 	case "i32":
@@ -184,7 +229,7 @@ func parseType(typeStr string) Type {
 	case "bool":
 		return TypeBool
 	case "void":
-		return TypeVoid
+		return TypeUnit // Legacy: void maps to Unit
 	default:
 		return TypeInvalid
 	}

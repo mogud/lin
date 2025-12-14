@@ -1,82 +1,66 @@
 package lir
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/mogud/lin/lib/compiler/types"
+)
 
 // Value represents a value in SSA form.
 // In SSA, each value is assigned exactly once.
 type Value interface {
 	// ID returns the unique identifier of this value.
 	ID() ValueID
-	
+
 	// Type returns the type of this value.
-	Type() Type
+	Type() types.Type
 }
 
 // ValueID is a unique identifier for a value in SSA form.
 type ValueID uint32
 
-// Type represents a type in LIR.
-type Type uint8
+// Type is an alias for types.Type for backward compatibility.
+// Use types.Type directly in new code.
+type Type = types.Type
 
+// Legacy type constants for backward compatibility.
+// These map to the new type system.
 const (
-	TypeInvalid Type = iota
-	TypeInt64
-	TypeInt32
-	TypeInt16
-	TypeInt8
-	TypeUInt64
-	TypeUInt32
-	TypeUInt16
-	TypeUInt8
-	TypeFloat64
-	TypeFloat32
-	TypeBool
-	TypeVoid
+	TypeInvalid = types.TypeInvalid
+	TypeBool    = types.TypeBool
+	TypeInt8    = types.TypeInt8
+	TypeInt16   = types.TypeInt16
+	TypeInt32   = types.TypeInt32
+	TypeInt64   = types.TypeInt64
+	TypeInt128  = types.TypeInt128
+	TypeInt     = types.TypeInt
+	TypeUInt8   = types.TypeUInt8
+	TypeUInt16  = types.TypeUInt16
+	TypeUInt32  = types.TypeUInt32
+	TypeUInt64  = types.TypeUInt64
+	TypeUInt128 = types.TypeUInt128
+	TypeUInt    = types.TypeUInt
+	TypeFloat16 = types.TypeFloat16
+	TypeFloat32 = types.TypeFloat32
+	TypeFloat64 = types.TypeFloat64
+	TypeChar    = types.TypeChar
+	TypeString  = types.TypeString
+	TypeAny     = types.TypeAny
+	TypeNever   = types.TypeNever
+	TypeUnit    = types.TypeUnit
 )
-
-// String returns the string representation of a type.
-func (t Type) String() string {
-	switch t {
-	case TypeInt64:
-		return "i64"
-	case TypeInt32:
-		return "i32"
-	case TypeInt16:
-		return "i16"
-	case TypeInt8:
-		return "i8"
-	case TypeUInt64:
-		return "u64"
-	case TypeUInt32:
-		return "u32"
-	case TypeUInt16:
-		return "u16"
-	case TypeUInt8:
-		return "u8"
-	case TypeFloat64:
-		return "f64"
-	case TypeFloat32:
-		return "f32"
-	case TypeBool:
-		return "bool"
-	case TypeVoid:
-		return "void"
-	default:
-		return "invalid"
-	}
-}
 
 // ValueRef represents a reference to a value.
 // It can be either a constant or a variable (SSA value).
 type ValueRef struct {
 	IsConstant bool
-	Constant   int64  // For integer constants
-	ValueID    ValueID // For SSA values
-	Type       Type
+	Constant   int64      // For integer constants
+	ValueID    ValueID    // For SSA values
+	Type       types.Type // Type of the value
 }
 
 // NewConstant creates a new constant value reference.
-func NewConstant(value int64, typ Type) *ValueRef {
+func NewConstant(value int64, typ types.Type) *ValueRef {
 	return &ValueRef{
 		IsConstant: true,
 		Constant:   value,
@@ -85,7 +69,7 @@ func NewConstant(value int64, typ Type) *ValueRef {
 }
 
 // NewValueRef creates a new SSA value reference.
-func NewValueRef(id ValueID, typ Type) *ValueRef {
+func NewValueRef(id ValueID, typ types.Type) *ValueRef {
 	return &ValueRef{
 		IsConstant: false,
 		ValueID:    id,
@@ -100,4 +84,3 @@ func (v *ValueRef) String() string {
 	}
 	return fmt.Sprintf("v%d", v.ValueID)
 }
-

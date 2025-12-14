@@ -34,7 +34,7 @@ func ExampleLIR() {
 	fmt.Println(lir.String())
 
 	// Output:
-	// fn add(x: i64, y: i64) -> i64 {
+	// fn add(x: Int64, y: Int64) -> Int64 {
 	// bb0 entry:
 	//   v2 = add v0, v1
 	//   return v2

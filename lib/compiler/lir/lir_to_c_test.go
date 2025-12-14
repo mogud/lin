@@ -28,7 +28,7 @@ func TestLIRToC_SimpleInteger(t *testing.T) {
 
 	// Verify C code contains expected elements
 	assert.Contains(t, cCode, "#include <stdio.h>")
-	assert.Contains(t, cCode, "long expr_main()")
+	assert.Contains(t, cCode, "int64_t expr_main()")
 	assert.Contains(t, cCode, "return 42;")
 	assert.Contains(t, cCode, "int main()")
 	assert.Contains(t, cCode, "printf")
@@ -55,7 +55,7 @@ func TestLIRToC_Addition(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify C code contains expected elements
-	assert.Contains(t, cCode, "long v0 = 1 + 2;")
+	assert.Contains(t, cCode, "int64_t v0 = 1 + 2;")
 	assert.Contains(t, cCode, "return v0;")
 }
 

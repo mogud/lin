@@ -1,10 +1,12 @@
 package lir
 
+import "github.com/mogud/lin/lib/compiler/types"
+
 // BuiltinFunction represents a built-in function in LIR.
 type BuiltinFunction struct {
 	Name       string
-	ParamTypes []Type
-	ReturnType Type
+	ParamTypes []types.Type
+	ReturnType types.Type
 	OpCode     OpCode // Optional: if set, this builtin maps to a direct operation
 }
 
@@ -48,7 +50,7 @@ func (r *BuiltinRegistry) initDefaults() {
 }
 
 // Register registers a built-in function.
-func (r *BuiltinRegistry) Register(name string, paramTypes []Type, returnType Type, opCode OpCode) {
+func (r *BuiltinRegistry) Register(name string, paramTypes []types.Type, returnType types.Type, opCode OpCode) {
 	r.builtins[name] = &BuiltinFunction{
 		Name:       name,
 		ParamTypes: paramTypes,

@@ -217,8 +217,8 @@ func TestFunctionString(t *testing.T) {
 	
 	str := fn.String()
 	assert.Contains(t, str, "fn add")
-	assert.Contains(t, str, "x: i64")
-	assert.Contains(t, str, "y: i64")
-	assert.Contains(t, str, "-> i64")
+	assert.Contains(t, str, "x: Int64")
+	assert.Contains(t, str, "y: Int64")
+	assert.Contains(t, str, "-> Int64")
 }
 

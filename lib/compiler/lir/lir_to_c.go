@@ -149,30 +149,48 @@ func (c *LIRToC) valueRefToC(ref *ValueRef) string {
 // typeToC converts a LIR type to C type.
 func (c *LIRToC) typeToC(typ Type) string {
 	switch typ {
-	case TypeInt64:
-		return "long"
-	case TypeInt32:
-		return "int"
-	case TypeInt16:
-		return "short"
 	case TypeInt8:
-		return "char"
-	case TypeUInt64:
-		return "unsigned long"
-	case TypeUInt32:
-		return "unsigned int"
-	case TypeUInt16:
-		return "unsigned short"
+		return "int8_t"
+	case TypeInt16:
+		return "int16_t"
+	case TypeInt32:
+		return "int32_t"
+	case TypeInt64:
+		return "int64_t"
+	case TypeInt128:
+		return "__int128_t"
+	case TypeInt:
+		return "long" // Platform-dependent, typically 64-bit
 	case TypeUInt8:
-		return "unsigned char"
-	case TypeFloat64:
-		return "double"
+		return "uint8_t"
+	case TypeUInt16:
+		return "uint16_t"
+	case TypeUInt32:
+		return "uint32_t"
+	case TypeUInt64:
+		return "uint64_t"
+	case TypeUInt128:
+		return "__uint128_t"
+	case TypeUInt:
+		return "unsigned long" // Platform-dependent, typically 64-bit
+	case TypeFloat16:
+		return "_Float16" // C23 _Float16, fallback to float if not available
 	case TypeFloat32:
 		return "float"
+	case TypeFloat64:
+		return "double"
 	case TypeBool:
-		return "int"
-	case TypeVoid:
-		return "void"
+		return "_Bool" // C99 _Bool, fallback to int if not available
+	case TypeChar:
+		return "uint32_t" // Unicode code point (U+0000 to U+10FFFF)
+	case TypeString:
+		return "char*" // String is a pointer to char array
+	case TypeAny:
+		return "void*" // Any type represented as void pointer
+	case TypeNever:
+		return "void" // Never type (unreachable code) represented as void
+	case TypeUnit:
+		return "void" // Unit type represented as void
 	default:
 		return "int"
 	}
