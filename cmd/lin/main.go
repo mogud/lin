@@ -55,6 +55,15 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "\nNote: Intermediate files (lbc, c, js, lir, asm) are saved to .lin directory.\n")
 }
 
+// getFileExtension returns the file extension without the dot
+func getFileExtension(filePath string) string {
+	ext := filepath.Ext(filePath)
+	if len(ext) > 0 {
+		return ext[1:] // Remove the dot
+	}
+	return ""
+}
+
 func runBuild() {
 	buildFlags := flag.NewFlagSet("build", flag.ExitOnError)
 	formatFlag := buildFlags.String("format", "exe", "Output format: lbc, c, js, lir, asm, or exe")
@@ -73,8 +82,47 @@ func runBuild() {
 
 	filePath := buildFlags.Arg(0)
 	format := strings.ToLower(*formatFlag)
+	fileExt := strings.ToLower(getFileExtension(filePath))
 
-	// Validate format
+	// Handle intermediate files
+	switch fileExt {
+	case "lbc", "js":
+		fmt.Fprintf(os.Stderr, "Error: %s is already a final target file, cannot be used as input\n", filePath)
+		os.Exit(1)
+	case "c":
+		// .c files: default to exe, --format can be asm or exe
+		if format == "" {
+			format = "exe"
+		}
+		if format != "asm" && format != "exe" {
+			fmt.Fprintf(os.Stderr, "Error: when input is .c file, --format can only be 'asm' or 'exe'\n")
+			os.Exit(1)
+		}
+		buildFromC(filePath, format, *outputFlag)
+		return
+	case "s":
+		// .s files: can only compile to exe
+		if format != "" && format != "exe" {
+			fmt.Fprintf(os.Stderr, "Error: when input is .s file, --format can only be 'exe'\n")
+			os.Exit(1)
+		}
+		format = "exe"
+		buildFromASM(filePath, *outputFlag)
+		return
+	case "lir":
+		// .lir files: --format can be any except lir
+		if format == "lir" {
+			fmt.Fprintf(os.Stderr, "Error: when input is .lir file, --format cannot be 'lir'\n")
+			os.Exit(1)
+		}
+		if format == "" {
+			format = "exe"
+		}
+		buildFromLIR(filePath, format, *outputFlag)
+		return
+	}
+
+	// Validate format for source files
 	validFormats := map[string]bool{
 		"lbc": true,
 		"c":   true,
@@ -88,7 +136,7 @@ func runBuild() {
 		os.Exit(1)
 	}
 
-	// Create compiler instance
+	// Create compiler instance for source file
 	c, err := core.NewCompiler(filePath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -210,6 +258,368 @@ func runBuild() {
 	fmt.Printf("Compiled successfully. Output saved to: %s\n", outputFile)
 }
 
+// buildFromC compiles a .c file to asm or exe
+func buildFromC(cFilePath string, format string, outputPath string) {
+	cCode, err := os.ReadFile(cFilePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error reading C file: %v\n", err)
+		os.Exit(1)
+	}
+
+	switch format {
+	case "asm":
+		// Compile C to assembly using gcc -S
+		gccPath, err := findGCC()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+
+		// Determine output file
+		var outputFile string
+		if outputPath != "" {
+			outputFile = outputPath
+		} else {
+			ext := filepath.Ext(cFilePath)
+			baseName := strings.TrimSuffix(cFilePath, ext)
+			baseFileName := filepath.Base(baseName)
+			linDir, err := ensureLinDir()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error creating .lin directory: %v\n", err)
+				os.Exit(1)
+			}
+			outputFile = filepath.Join(linDir, baseFileName+".s")
+		}
+
+		// Create temporary directory for compilation
+		tmpDir, err := os.MkdirTemp("", "lin_compile_*")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error creating temporary directory: %v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(tmpDir)
+
+		// Write C file to temp directory
+		tmpCFile := filepath.Join(tmpDir, "main.c")
+		err = os.WriteFile(tmpCFile, cCode, 0644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error writing C file: %v\n", err)
+			os.Exit(1)
+		}
+
+		// Compile to assembly
+		cmd := exec.Command(gccPath, "-S", "-o", outputFile, tmpCFile)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error compiling C to assembly: %v\n%s", err, string(output))
+			os.Exit(1)
+		}
+
+		fmt.Printf("Compiled successfully. Output saved to: %s\n", outputFile)
+
+	case "exe":
+		// Compile C to executable
+		gccPath, err := findGCC()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+
+		// Determine output file
+		var outputFile string
+		if outputPath != "" {
+			outputFile = outputPath
+		} else {
+			ext := filepath.Ext(cFilePath)
+			baseName := strings.TrimSuffix(cFilePath, ext)
+			if runtime.GOOS == "windows" {
+				outputFile = baseName + ".exe"
+			} else {
+				outputFile = baseName
+			}
+		}
+
+		// Create temporary directory for compilation
+		tmpDir, err := os.MkdirTemp("", "lin_compile_*")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error creating temporary directory: %v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(tmpDir)
+
+		// Write C file to temp directory
+		tmpCFile := filepath.Join(tmpDir, "main.c")
+		err = os.WriteFile(tmpCFile, cCode, 0644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error writing C file: %v\n", err)
+			os.Exit(1)
+		}
+
+		// Compile to executable
+		cmd := exec.Command(gccPath, "-o", outputFile, tmpCFile)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error compiling C to executable: %v\n%s", err, string(output))
+			os.Exit(1)
+		}
+
+		fmt.Printf("Compiled successfully. Executable saved to: %s\n", outputFile)
+	}
+}
+
+// buildFromASM compiles a .s file to exe
+func buildFromASM(asmFilePath string, outputPath string) {
+	asmCode, err := os.ReadFile(asmFilePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error reading assembly file: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Determine output file
+	var outputFile string
+	if outputPath != "" {
+		outputFile = outputPath
+	} else {
+		ext := filepath.Ext(asmFilePath)
+		baseName := strings.TrimSuffix(asmFilePath, ext)
+		if runtime.GOOS == "windows" {
+			outputFile = baseName + ".exe"
+		} else {
+			outputFile = baseName
+		}
+	}
+
+	// Create temporary directory for compilation
+	tmpDir, err := os.MkdirTemp("", "lin_compile_*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error creating temporary directory: %v\n", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	// Write assembly file to temp directory
+	tmpAsmFile := filepath.Join(tmpDir, "main.s")
+	err = os.WriteFile(tmpAsmFile, asmCode, 0644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error writing assembly file: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Use lirToBinary to compile assembly (it handles as + ld/gcc)
+	// We need to create a dummy LIR, but actually we should compile the assembly directly
+	// For now, let's use the existing assembly compilation logic from lir_to_binary.go
+	// Actually, we can't easily reuse that code, so let's implement it here
+
+	// Determine assembler, linker based on platform
+	var assembler string
+	var linker string
+	var asmArgs []string
+	var linkArgs []string
+	var objFile string
+
+	absOutputPath, err := filepath.Abs(outputFile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error getting absolute path: %v\n", err)
+		os.Exit(1)
+	}
+
+	switch runtime.GOOS {
+	case "windows":
+		if filepath.Ext(absOutputPath) != ".exe" {
+			absOutputPath = absOutputPath + ".exe"
+		}
+		objFile = filepath.Join(tmpDir, "main.o")
+		assembler = "as"
+		linker = "gcc"
+		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, tmpAsmFile}
+		linkArgs = []string{"-o", absOutputPath, objFile}
+	case "linux":
+		objFile = filepath.Join(tmpDir, "main.o")
+		assembler = "as"
+		linker = "ld"
+		asmArgs = []string{"--64", "-msyntax=intel", "-mnaked-reg", "-o", objFile, tmpAsmFile}
+		linkArgs = []string{"-o", absOutputPath, objFile, "-lc", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"}
+	default:
+		fmt.Fprintf(os.Stderr, "Error: unsupported platform: %s\n", runtime.GOOS)
+		os.Exit(1)
+	}
+
+	// Find assembler
+	assemblerPath, err := exec.LookPath(assembler)
+	if err != nil {
+		if runtime.GOOS == "windows" {
+			msys2Paths := []string{
+				"e:\\msys64\\mingw64\\bin\\as.exe",
+				"e:\\msys64\\usr\\bin\\as.exe",
+				"C:\\msys64\\mingw64\\bin\\as.exe",
+				"C:\\msys64\\usr\\bin\\as.exe",
+			}
+			for _, path := range msys2Paths {
+				if _, statErr := os.Stat(path); statErr == nil {
+					assemblerPath = path
+					err = nil
+					break
+				}
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: assembler not found, please install binutils (as): %v\n", err)
+			os.Exit(1)
+		}
+	}
+
+	// Assemble
+	cmd := exec.Command(assemblerPath, asmArgs...)
+	cmd.Dir = tmpDir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error assembling: %v\n%s", err, string(output))
+		os.Exit(1)
+	}
+
+	// Find linker
+	linkerPath, err := exec.LookPath(linker)
+	if err != nil {
+		if runtime.GOOS == "windows" && linker == "gcc" {
+			msys2Paths := []string{
+				"e:\\msys64\\mingw64\\bin\\gcc.exe",
+				"e:\\msys64\\usr\\bin\\gcc.exe",
+				"C:\\msys64\\mingw64\\bin\\gcc.exe",
+				"C:\\msys64\\usr\\bin\\gcc.exe",
+			}
+			for _, path := range msys2Paths {
+				if _, statErr := os.Stat(path); statErr == nil {
+					linkerPath = path
+					err = nil
+					break
+				}
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: linker not found, please install binutils (ld) or gcc: %v\n", err)
+			os.Exit(1)
+		}
+	}
+
+	// Link
+	cmd = exec.Command(linkerPath, linkArgs...)
+	cmd.Dir = tmpDir
+	output, err = cmd.CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error linking: %v\n%s", err, string(output))
+		os.Exit(1)
+	}
+
+	// Verify output exists
+	if _, err := os.Stat(absOutputPath); os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "Error: compilation succeeded but output file not found: %s\n", absOutputPath)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Compiled successfully. Executable saved to: %s\n", absOutputPath)
+}
+
+// buildFromLIR loads a .lir file and compiles to target format
+func buildFromLIR(lirFilePath string, format string, outputPath string) {
+	// Load LIR from file
+	lirRep, err := lir.ParseLIRFromFile(lirFilePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading LIR file: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Determine output file
+	var outputFile string
+	if outputPath != "" {
+		outputFile = outputPath
+	} else {
+		ext := filepath.Ext(lirFilePath)
+		baseName := strings.TrimSuffix(lirFilePath, ext)
+		baseFileName := filepath.Base(baseName)
+
+		if format == "exe" {
+			if runtime.GOOS == "windows" {
+				outputFile = baseName + ".exe"
+			} else {
+				outputFile = baseName
+			}
+		} else {
+			linDir, err := ensureLinDir()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error creating .lin directory: %v\n", err)
+				os.Exit(1)
+			}
+			switch format {
+			case "lbc":
+				outputFile = filepath.Join(linDir, baseFileName+".lbc")
+			case "c":
+				outputFile = filepath.Join(linDir, baseFileName+".c")
+			case "js":
+				outputFile = filepath.Join(linDir, baseFileName+".js")
+			case "asm":
+				outputFile = filepath.Join(linDir, baseFileName+".s")
+			}
+		}
+	}
+
+	// Generate output based on format
+	var outputContent string
+	switch format {
+	case "lbc":
+		lirToBytecode := lir.NewLIRToBytecode()
+		instructions, err := lirToBytecode.Convert(lirRep)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error converting LIR to bytecode: %v\n", err)
+			os.Exit(1)
+		}
+		err = bytecode.SaveToFile(instructions, outputFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error saving bytecode: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Compiled successfully. Output saved to: %s\n", outputFile)
+		return
+
+	case "c":
+		lirToC := lir.NewLIRToC()
+		outputContent, err = lirToC.Convert(lirRep)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error converting LIR to C: %v\n", err)
+			os.Exit(1)
+		}
+
+	case "js":
+		outputContent = generateJavaScript(lirRep)
+
+	case "asm":
+		lirToASM := lir.NewLIRToASM()
+		outputContent, err = lirToASM.Convert(lirRep)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error converting LIR to assembly: %v\n", err)
+			os.Exit(1)
+		}
+
+	case "exe":
+		lirToBinary := lir.NewLIRToBinary()
+		err = lirToBinary.Convert(lirRep, outputFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error compiling to binary: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Compiled successfully. Executable saved to: %s\n", outputFile)
+		return
+	}
+
+	// Save text output to file
+	err = os.WriteFile(outputFile, []byte(outputContent), 0644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error saving file: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Compiled successfully. Output saved to: %s\n", outputFile)
+}
+
 // generateJavaScript generates JavaScript code from LIR (temporary implementation)
 func generateJavaScript(lirRep *lir.LIR) string {
 	if len(lirRep.Functions) == 0 {
@@ -299,7 +709,42 @@ func runRun() {
 
 	filePath := runFlags.Arg(0)
 	format := strings.ToLower(*formatFlag)
+	fileExt := strings.ToLower(getFileExtension(filePath))
 
+	// Handle intermediate files
+	switch fileExt {
+	case "lbc":
+		// .lbc files: use VM to run, --format not supported
+		// Check if format was explicitly set (not default)
+		// Since we can't easily detect this, we'll just ignore format for these files
+		runFromBytecode(filePath)
+		return
+	case "js":
+		// .js files: use node to run, --format not supported
+		runFromJavaScript(filePath)
+		return
+	case "c":
+		// .c files: compile to exe and run, --format not supported
+		runFromC(filePath)
+		return
+	case "s":
+		// .s files: compile to exe and run, --format not supported
+		runFromASM(filePath)
+		return
+	case "lir":
+		// .lir files: can use --format to select target, but not lir
+		if format == "lir" {
+			fmt.Fprintf(os.Stderr, "Error: when input is .lir file, --format cannot be 'lir'\n")
+			os.Exit(1)
+		}
+		if format == "lbc" {
+			format = "exe" // Default to exe for lir files
+		}
+		runFromLIR(filePath, format)
+		return
+	}
+
+	// For source files, use original logic
 	// Validate format (lir cannot be run)
 	validFormats := map[string]bool{
 		"lbc": true,
@@ -339,6 +784,226 @@ func runRun() {
 		runASM(lirRep)
 	case "exe":
 		runExe(lirRep)
+	}
+}
+
+// runFromBytecode loads bytecode from file and executes using VM
+func runFromBytecode(filePath string) {
+	instructions, err := bytecode.LoadFromFile(filePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading bytecode: %v\n", err)
+		os.Exit(1)
+	}
+
+	vm := bytecode.NewVM()
+	result, err := vm.Execute(instructions)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Execution error: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println(result)
+}
+
+// runFromJavaScript runs a JavaScript file with node
+func runFromJavaScript(filePath string) {
+	cmd := exec.Command("node", filePath)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	err := cmd.Run()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error running JavaScript: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// runFromC compiles a .c file to exe and runs it
+func runFromC(filePath string) {
+	// Create temporary directory
+	tmpDir, err := os.MkdirTemp("", "lin_run_*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error creating temporary directory: %v\n", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	// Compile C to executable
+	var exeFile string
+	if runtime.GOOS == "windows" {
+		exeFile = filepath.Join(tmpDir, "main.exe")
+	} else {
+		exeFile = filepath.Join(tmpDir, "main")
+	}
+
+	gccPath, err := findGCC()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Compile
+	cmd := exec.Command(gccPath, "-o", exeFile, filePath)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error compiling C code: %v\n%s", err, string(output))
+		os.Exit(1)
+	}
+
+	// Run executable
+	cmd = exec.Command(exeFile)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	err = cmd.Run()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error running executable: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// runFromASM compiles a .s file to exe and runs it
+func runFromASM(filePath string) {
+	// Create temporary directory
+	tmpDir, err := os.MkdirTemp("", "lin_run_*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error creating temporary directory: %v\n", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	// Compile assembly to executable
+	var exeFile string
+	if runtime.GOOS == "windows" {
+		exeFile = filepath.Join(tmpDir, "main.exe")
+	} else {
+		exeFile = filepath.Join(tmpDir, "main")
+	}
+
+	// Use the same logic as buildFromASM
+	var assembler string
+	var linker string
+	var asmArgs []string
+	var linkArgs []string
+	var objFile string
+
+	switch runtime.GOOS {
+	case "windows":
+		objFile = filepath.Join(tmpDir, "main.o")
+		assembler = "as"
+		linker = "gcc"
+		asmArgs = []string{"-msyntax=intel", "-mnaked-reg", "-o", objFile, filePath}
+		linkArgs = []string{"-o", exeFile, objFile}
+	case "linux":
+		objFile = filepath.Join(tmpDir, "main.o")
+		assembler = "as"
+		linker = "ld"
+		asmArgs = []string{"--64", "-msyntax=intel", "-mnaked-reg", "-o", objFile, filePath}
+		linkArgs = []string{"-o", exeFile, objFile, "-lc", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"}
+	default:
+		fmt.Fprintf(os.Stderr, "Error: unsupported platform: %s\n", runtime.GOOS)
+		os.Exit(1)
+	}
+
+	// Find assembler
+	assemblerPath, err := exec.LookPath(assembler)
+	if err != nil {
+		if runtime.GOOS == "windows" {
+			msys2Paths := []string{
+				"e:\\msys64\\mingw64\\bin\\as.exe",
+				"e:\\msys64\\usr\\bin\\as.exe",
+				"C:\\msys64\\mingw64\\bin\\as.exe",
+				"C:\\msys64\\usr\\bin\\as.exe",
+			}
+			for _, path := range msys2Paths {
+				if _, statErr := os.Stat(path); statErr == nil {
+					assemblerPath = path
+					err = nil
+					break
+				}
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: assembler not found, please install binutils (as): %v\n", err)
+			os.Exit(1)
+		}
+	}
+
+	// Assemble
+	cmd := exec.Command(assemblerPath, asmArgs...)
+	cmd.Dir = tmpDir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error assembling: %v\n%s", err, string(output))
+		os.Exit(1)
+	}
+
+	// Find linker
+	linkerPath, err := exec.LookPath(linker)
+	if err != nil {
+		if runtime.GOOS == "windows" && linker == "gcc" {
+			msys2Paths := []string{
+				"e:\\msys64\\mingw64\\bin\\gcc.exe",
+				"e:\\msys64\\usr\\bin\\gcc.exe",
+				"C:\\msys64\\mingw64\\bin\\gcc.exe",
+				"C:\\msys64\\usr\\bin\\gcc.exe",
+			}
+			for _, path := range msys2Paths {
+				if _, statErr := os.Stat(path); statErr == nil {
+					linkerPath = path
+					err = nil
+					break
+				}
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: linker not found, please install binutils (ld) or gcc: %v\n", err)
+			os.Exit(1)
+		}
+	}
+
+	// Link
+	cmd = exec.Command(linkerPath, linkArgs...)
+	cmd.Dir = tmpDir
+	output, err = cmd.CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error linking: %v\n%s", err, string(output))
+		os.Exit(1)
+	}
+
+	// Run executable
+	cmd = exec.Command(exeFile)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	err = cmd.Run()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error running executable: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// runFromLIR loads a .lir file and runs it in the specified format
+func runFromLIR(lirFilePath string, format string) {
+	// Load LIR from file
+	lirRep, err := lir.ParseLIRFromFile(lirFilePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading LIR file: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Run based on format
+	switch format {
+	case "lbc":
+		runBytecode(lirRep)
+	case "js":
+		runJavaScript(lirRep)
+	case "c":
+		runC(lirRep)
+	case "asm":
+		runASM(lirRep)
+	case "exe":
+		runExe(lirRep)
+	default:
+		fmt.Fprintf(os.Stderr, "Error: invalid format '%s' for run. Valid formats: lbc, c, js, asm, exe\n", format)
+		os.Exit(1)
 	}
 }
 
