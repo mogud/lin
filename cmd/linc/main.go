@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, javascript, or mir")
+	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, js, or mir")
 	var outputFlag = flag.String("output", "", "Output file path (default: <file>.<ext> based on format)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] <file>\n", os.Args[0])
@@ -22,7 +22,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\nFormats:\n")
 		fmt.Fprintf(os.Stderr, "  lbc        - Bytecode (default)\n")
 		fmt.Fprintf(os.Stderr, "  c          - C source code\n")
-		fmt.Fprintf(os.Stderr, "  javascript - JavaScript source code\n")
+		fmt.Fprintf(os.Stderr, "  js         - JavaScript source code\n")
 		fmt.Fprintf(os.Stderr, "  mir        - MIR intermediate representation\n")
 	}
 	flag.Parse()
@@ -37,20 +37,14 @@ func main() {
 
 	// Validate format
 	validFormats := map[string]bool{
-		"lbc":        true,
-		"c":          true,
-		"javascript": true,
-		"js":         true,
-		"mir":        true,
+		"lbc": true,
+		"c":   true,
+		"js":  true,
+		"mir": true,
 	}
 	if !validFormats[format] {
-		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, javascript, mir\n", format)
+		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, js, mir\n", format)
 		os.Exit(1)
-	}
-
-	// Normalize format aliases
-	if format == "js" {
-		format = "javascript"
 	}
 
 	// Create compiler instance
@@ -73,7 +67,7 @@ func main() {
 			outputFile = baseName + ".lbc"
 		case "c":
 			outputFile = baseName + ".c"
-		case "javascript":
+		case "js":
 			outputFile = baseName + ".js"
 		case "mir":
 			outputFile = baseName + ".mir"
@@ -119,7 +113,7 @@ func main() {
 			os.Exit(1)
 		}
 
-	case "javascript", "js":
+	case "js":
 		// For now, use a simple JavaScript generator
 		// TODO: Use mir.NewMIRToJS() when the file is properly recognized
 		outputContent = generateJavaScript(mirRep)
