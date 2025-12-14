@@ -24,4 +24,4 @@ vendor/
 .vscode
 .vs
 
-test.lin
+test_*
