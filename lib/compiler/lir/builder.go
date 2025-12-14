@@ -154,17 +154,11 @@ func (b *Builder) Phi(typ Type, values []*ValueRef, blocks []*BasicBlock) *Value
 // returnType is the return type of the function.
 func (b *Builder) Call(funcName string, args []*ValueRef, returnType Type) *ValueRef {
 	id := b.Function.NextValueID()
-	// For function calls, we'll use a special convention:
-	// The first operand is a constant string reference to the function name
-	// (for now, we'll use a placeholder value ID that represents the function name)
-	// Followed by the actual arguments
-	operands := make([]*ValueRef, 0, len(args)+1)
-	// TODO: In a full implementation, we'd need a way to represent function names
-	// For now, we'll use a special convention where we store the function name
-	// in the instruction somehow, or use a different approach
+	operands := make([]*ValueRef, 0, len(args))
 	operands = append(operands, args...)
 
 	inst := NewInstruction(id, OpCall, returnType, operands...)
+	inst.FuncName = funcName
 	b.CurrentBlock.AddInstruction(inst)
 	return NewValueRef(id, returnType)
 }

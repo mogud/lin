@@ -12,7 +12,7 @@ const (
 	OpMul
 	OpDiv
 	OpMod
-	
+
 	// Comparison operations
 	OpEq
 	OpNe
@@ -20,25 +20,25 @@ const (
 	OpLe
 	OpGt
 	OpGe
-	
+
 	// Bitwise operations
 	OpAnd
 	OpOr
 	OpXor
 	OpShl
 	OpShr
-	
+
 	// Control flow
 	OpJump
 	OpJumpIf
 	OpJumpIfNot
 	OpReturn
 	OpCall
-	
+
 	// Memory operations
 	OpLoad
 	OpStore
-	
+
 	// Phi node (SSA specific)
 	OpPhi
 )
@@ -101,11 +101,12 @@ func (op OpCode) String() string {
 
 // Instruction represents a single LIR instruction in SSA form.
 type Instruction struct {
-	ID       ValueID  // Result value ID (for SSA)
-	Op       OpCode   // Operation code
+	ID       ValueID     // Result value ID (for SSA)
+	Op       OpCode      // Operation code
 	Operands []*ValueRef // Operands
-	Type     Type     // Result type
+	Type     Type        // Result type
 	Block    *BasicBlock // The basic block this instruction belongs to
+	FuncName string      // Function name (for OpCall instructions)
 }
 
 // NewInstruction creates a new instruction.
@@ -126,14 +127,14 @@ func (inst *Instruction) String() string {
 		}
 		return fmt.Sprintf("return %s", inst.Operands[0])
 	}
-	
+
 	if inst.Op == OpJump {
 		if len(inst.Operands) > 0 && inst.Operands[0].IsConstant {
 			return fmt.Sprintf("jump bb%d", inst.Operands[0].Constant)
 		}
 		return "jump <block>"
 	}
-	
+
 	if inst.Op == OpJumpIf || inst.Op == OpJumpIfNot {
 		if len(inst.Operands) >= 2 {
 			cond := inst.Operands[0]
@@ -148,7 +149,7 @@ func (inst *Instruction) String() string {
 			return fmt.Sprintf("%s %s, <block>", opStr, cond)
 		}
 	}
-	
+
 	if inst.Op == OpPhi {
 		result := fmt.Sprintf("v%d = phi(", inst.ID)
 		for i, op := range inst.Operands {
@@ -168,18 +169,30 @@ func (inst *Instruction) String() string {
 		result += ")"
 		return result
 	}
-	
+
+	// Function call
+	if inst.Op == OpCall {
+		result := fmt.Sprintf("v%d = call %s(", inst.ID, inst.FuncName)
+		for i, op := range inst.Operands {
+			if i > 0 {
+				result += ", "
+			}
+			result += op.String()
+		}
+		result += ")"
+		return result
+	}
+
 	// Binary operations
 	if len(inst.Operands) == 2 {
 		return fmt.Sprintf("v%d = %s %s, %s", inst.ID, inst.Op, inst.Operands[0], inst.Operands[1])
 	}
-	
+
 	// Unary operations
 	if len(inst.Operands) == 1 {
 		return fmt.Sprintf("v%d = %s %s", inst.ID, inst.Op, inst.Operands[0])
 	}
-	
+
 	// No operands
 	return fmt.Sprintf("v%d = %s", inst.ID, inst.Op)
 }
-

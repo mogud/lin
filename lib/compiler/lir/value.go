@@ -53,10 +53,11 @@ const (
 // ValueRef represents a reference to a value.
 // It can be either a constant or a variable (SSA value).
 type ValueRef struct {
-	IsConstant bool
-	Constant   int64      // For integer constants
-	ValueID    ValueID    // For SSA values
-	Type       types.Type // Type of the value
+	IsConstant     bool
+	Constant       int64      // For integer constants
+	StringConstant string     // For string constants
+	ValueID        ValueID    // For SSA values
+	Type           types.Type // Type of the value
 }
 
 // NewConstant creates a new constant value reference.
@@ -65,6 +66,15 @@ func NewConstant(value int64, typ types.Type) *ValueRef {
 		IsConstant: true,
 		Constant:   value,
 		Type:       typ,
+	}
+}
+
+// NewStringConstant creates a new string constant value reference.
+func NewStringConstant(value string, typ types.Type) *ValueRef {
+	return &ValueRef{
+		IsConstant:     true,
+		StringConstant: value,
+		Type:           typ,
 	}
 }
 
@@ -80,6 +90,9 @@ func NewValueRef(id ValueID, typ types.Type) *ValueRef {
 // String returns a string representation of the value reference.
 func (v *ValueRef) String() string {
 	if v.IsConstant {
+		if v.Type == TypeString && v.StringConstant != "" {
+			return fmt.Sprintf("%q", v.StringConstant)
+		}
 		return fmt.Sprintf("%d", v.Constant)
 	}
 	return fmt.Sprintf("v%d", v.ValueID)

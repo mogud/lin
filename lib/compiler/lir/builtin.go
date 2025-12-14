@@ -47,6 +47,10 @@ func (r *BuiltinRegistry) initDefaults() {
 	r.Register("__xor__", []Type{TypeInt64, TypeInt64}, TypeInt64, OpXor)
 	r.Register("__shl__", []Type{TypeInt64, TypeInt64}, TypeInt64, OpShl)
 	r.Register("__shr__", []Type{TypeInt64, TypeInt64}, TypeInt64, OpShr)
+
+	// Built-in functions
+	// println accepts a String and returns Unit
+	r.Register("println", []Type{TypeString}, TypeUnit, OpCall)
 }
 
 // Register registers a built-in function.

@@ -30,13 +30,20 @@ func (c *ASTToLIR) Convert(ast *parser.AST) (*LIR, error) {
 		return c.lir, nil
 	}
 
+	// Check if root is an expression or declaration
+	expr, ok := ast.Root.(parser.Expr)
+	if !ok {
+		// For now, we only support expressions at the root level
+		return nil, fmt.Errorf("AST root must be an expression, got %T", ast.Root)
+	}
+
 	// Create a function to hold the expression
 	// For now, we'll create a function named "main" that returns the expression result
 	c.function = NewFunction("main", TypeInt64)
 	c.builder = NewBuilder(c.function, c.function.EntryBlock)
 
 	// Convert the expression
-	result, err := c.convertExpr(ast.Root)
+	result, err := c.convertExpr(expr)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +100,34 @@ func (c *ASTToLIR) convertExpr(expr parser.Expr) (*ValueRef, error) {
 	case *parser.ParenExpr:
 		// Parentheses don't affect LIR generation
 		return c.convertExpr(e.Expr)
+
+	case *parser.CallExpr:
+		// Convert function call
+		// Convert arguments
+		args := make([]*ValueRef, 0, len(e.Args))
+		for _, arg := range e.Args {
+			argVal, err := c.convertExpr(arg)
+			if err != nil {
+				return nil, fmt.Errorf("failed to convert function argument: %w", err)
+			}
+			args = append(args, argVal)
+		}
+
+		// Check if it's a builtin function
+		if c.builtinRegistry.IsBuiltin(e.Callee) {
+			builtin := c.builtinRegistry.Get(e.Callee)
+			if builtin == nil {
+				return nil, fmt.Errorf("builtin function not found: %s", e.Callee)
+			}
+			return c.callBuiltin(builtin, args), nil
+		}
+
+		// Regular function call (not yet supported for user-defined functions)
+		return nil, fmt.Errorf("function calls not yet supported: %s", e.Callee)
+
+	case *parser.StringLiteral:
+		// Create a string constant
+		return NewStringConstant(e.Value, TypeString), nil
 
 	default:
 		return nil, fmt.Errorf("unsupported expression type: %T", expr)
@@ -163,5 +198,6 @@ func (c *ASTToLIR) callBuiltin(builtin *BuiltinFunction, args []*ValueRef) *Valu
 	}
 
 	// Fall back to function call for builtins without direct OpCode
+	// This includes builtins like println that use OpCall
 	return c.builder.Call(builtin.Name, args, builtin.ReturnType)
 }

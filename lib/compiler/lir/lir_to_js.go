@@ -116,6 +116,35 @@ func (c *LIRToJS) convertInstruction(inst *Instruction) error {
 		c.output.WriteString(fmt.Sprintf("    let v%d = %s %s %s;\n", inst.ID, left, op, right))
 		return nil
 
+	case OpCall:
+		// Handle function calls
+		if inst.FuncName == "println" {
+			// println is a builtin that takes a string and prints it
+			if len(inst.Operands) != 1 {
+				return fmt.Errorf("println requires 1 argument")
+			}
+			arg := c.valueRefToJS(inst.Operands[0])
+			// Use console.log for JavaScript (like Go's println)
+			c.output.WriteString(fmt.Sprintf("    console.log(%s);\n", arg))
+			// println returns Unit, so no assignment needed
+			return nil
+		}
+		// Other function calls
+		funcName := inst.FuncName
+		argsStr := ""
+		for i, arg := range inst.Operands {
+			if i > 0 {
+				argsStr += ", "
+			}
+			argsStr += c.valueRefToJS(arg)
+		}
+		if inst.Type != TypeUnit {
+			c.output.WriteString(fmt.Sprintf("    let v%d = %s(%s);\n", inst.ID, funcName, argsStr))
+		} else {
+			c.output.WriteString(fmt.Sprintf("    %s(%s);\n", funcName, argsStr))
+		}
+		return nil
+
 	default:
 		return fmt.Errorf("unsupported instruction: %v", inst.Op)
 	}
@@ -124,6 +153,11 @@ func (c *LIRToJS) convertInstruction(inst *Instruction) error {
 // valueRefToJS converts a ValueRef to JavaScript expression.
 func (c *LIRToJS) valueRefToJS(ref *ValueRef) string {
 	if ref.IsConstant {
+		if ref.Type == TypeString && ref.StringConstant != "" {
+			// Use Go's %q which properly escapes strings for JavaScript
+			// %q produces a double-quoted string with proper escaping
+			return fmt.Sprintf("%q", ref.StringConstant)
+		}
 		return fmt.Sprintf("%d", ref.Constant)
 	}
 	return fmt.Sprintf("v%d", ref.ValueID)
