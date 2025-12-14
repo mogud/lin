@@ -6,6 +6,7 @@ import (
 )
 
 // MIRToJS converts MIR to JavaScript code.
+// The generated JavaScript code is UTF-8 encoded (strings.Builder uses UTF-8 by default).
 type MIRToJS struct {
 	output strings.Builder
 }

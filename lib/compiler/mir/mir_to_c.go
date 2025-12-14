@@ -6,6 +6,7 @@ import (
 )
 
 // MIRToC converts MIR to C code.
+// The generated C code is UTF-8 encoded (strings.Builder uses UTF-8 by default).
 type MIRToC struct {
 	output strings.Builder
 }

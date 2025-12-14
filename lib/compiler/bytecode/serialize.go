@@ -7,6 +7,7 @@ import (
 )
 
 // SaveToFile saves bytecode instructions to a file in JSON format.
+// The file is written using UTF-8 encoding without BOM.
 func SaveToFile(instructions []*Instruction, filePath string) error {
 	file, err := os.Create(filePath)
 	if err != nil {
@@ -14,6 +15,7 @@ func SaveToFile(instructions []*Instruction, filePath string) error {
 	}
 	defer file.Close()
 
+	// JSON encoder uses UTF-8 by default, no BOM is added
 	encoder := json.NewEncoder(file)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(instructions)

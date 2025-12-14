@@ -237,6 +237,21 @@ func TestIntegration_ErrorHandling(t *testing.T) {
 		// Here we only verify it doesn't panic
 		_ = err
 	})
+
+	t.Run("file_with_bom", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		sourceFile := filepath.Join(tmpDir, "test.lin")
+		// Create file with UTF-8 BOM (0xEF 0xBB 0xBF)
+		bom := []byte{0xEF, 0xBB, 0xBF}
+		content := []byte("42")
+		err := os.WriteFile(sourceFile, append(bom, content...), 0644)
+		require.NoError(t, err)
+
+		_, err = core.NewCompiler(sourceFile)
+		require.Error(t, err, "file with BOM should cause error")
+		assert.Contains(t, err.Error(), "UTF-8 BOM")
+		assert.Contains(t, err.Error(), "not allowed")
+	})
 }
 
 // TestIntegration_BytecodeSerialization tests bytecode serialization and deserialization

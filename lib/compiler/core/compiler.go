@@ -23,11 +23,47 @@ type Compiler struct {
 	source   []byte
 }
 
+// UTF-8 BOM (Byte Order Mark) bytes: 0xEF 0xBB 0xBF
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 // NewCompiler creates a new Compiler instance for the given file.
+// It validates that the source file does not contain a BOM (Byte Order Mark).
+// If a BOM is detected, it returns an error with diagnostic information.
 func NewCompiler(filePath string) (*Compiler, error) {
 	source, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file %s: %w", filePath, err)
+	}
+
+	// Check for UTF-8 BOM
+	if len(source) >= 3 && source[0] == utf8BOM[0] && source[1] == utf8BOM[1] && source[2] == utf8BOM[2] {
+		// Create a temporary compiler to generate diagnostic
+		tempCompiler := &Compiler{
+			filePath: filePath,
+			source:   source,
+		}
+		diagSource := tempCompiler.createSource()
+		diagnostics := diagnostic.NewDiagnosticGroup()
+
+		// Create diagnostic for BOM error
+		diag := &diagnostic.Diagnostic{
+			Source: diagSource,
+			Text:   "source file contains UTF-8 BOM (Byte Order Mark) at the beginning, which is not allowed",
+			Hints: []*diagnostic.Hint{
+				{
+					Level:    diagnostic.LevelError,
+					Location: diagSource.GetLocation(1, 1, 3),
+					Messages: []*diagnostic.LevelMessage{
+						{
+							Texts: []string{"UTF-8 BOM (0xEF 0xBB 0xBF) detected at the beginning of the file"},
+						},
+					},
+				},
+			},
+		}
+		diagnostics.Add(diag)
+		tempCompiler.reportDiagnostics(diagnostics)
+		return nil, fmt.Errorf("file %s contains UTF-8 BOM, which is not allowed", filePath)
 	}
 
 	return &Compiler{
@@ -60,6 +96,33 @@ func (c *Compiler) Compile() ([]*bytecode.Instruction, error) {
 // CompileToMIR compiles the source to MIR representation.
 // This is useful when you need MIR for other code generation targets.
 func (c *Compiler) CompileToMIR() (*mir.MIR, error) {
+	// Check for UTF-8 BOM (defensive check, should already be validated in NewCompiler)
+	if len(c.source) >= 3 && c.source[0] == utf8BOM[0] && c.source[1] == utf8BOM[1] && c.source[2] == utf8BOM[2] {
+		// Create source for diagnostics
+		source := c.createSource()
+		diagnostics := diagnostic.NewDiagnosticGroup()
+
+		// Create diagnostic for BOM error
+		diag := &diagnostic.Diagnostic{
+			Source: source,
+			Text:   "source file contains UTF-8 BOM (Byte Order Mark) at the beginning, which is not allowed",
+			Hints: []*diagnostic.Hint{
+				{
+					Level:    diagnostic.LevelError,
+					Location: source.GetLocation(1, 1, 3),
+					Messages: []*diagnostic.LevelMessage{
+						{
+							Texts: []string{"UTF-8 BOM detected at the beginning of the file"},
+						},
+					},
+				},
+			},
+		}
+		diagnostics.Add(diag)
+		c.reportDiagnostics(diagnostics)
+		return nil, fmt.Errorf("source file contains UTF-8 BOM, which is not allowed")
+	}
+
 	// Create source for diagnostics
 	source := c.createSource()
 	diagnostics := diagnostic.NewDiagnosticGroup()

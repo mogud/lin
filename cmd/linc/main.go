@@ -123,6 +123,8 @@ func main() {
 	}
 
 	// Save text output to file
+	// Note: os.WriteFile writes UTF-8 by default in Go, and no BOM is added.
+	// All generated files (C, JavaScript, MIR) are UTF-8 encoded without BOM.
 	err = os.WriteFile(outputFile, []byte(outputContent), 0644)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error saving file: %v\n", err)
