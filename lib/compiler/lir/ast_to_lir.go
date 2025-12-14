@@ -25,7 +25,7 @@ func NewASTToLIR() *ASTToLIR {
 
 // Convert converts an AST to LIR.
 // A Lin source file consists of function declarations.
-// The main function (if present) is the entry point and has no parameters.
+// The main function (if present) is the entry point, has no parameters, and returns Int.
 func (c *ASTToLIR) Convert(ast *parser.AST) (*LIR, error) {
 	if ast == nil || len(ast.Declarations) == 0 {
 		return c.lir, nil

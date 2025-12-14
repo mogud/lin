@@ -42,6 +42,7 @@ func (c *LIRToC) Convert(lir *LIR) (string, error) {
 	// Generate main function if there's a main function in LIR
 	if hasMain {
 		c.output.WriteString("int main() {\n")
+		// expr_main returns Int (platform-dependent, typically long)
 		c.output.WriteString("    long result = expr_main();\n")
 		c.output.WriteString("    printf(\"%ld\\n\", result);\n")
 		c.output.WriteString("    return 0;\n")

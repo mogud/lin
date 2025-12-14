@@ -137,7 +137,7 @@ func (f *FunctionDecl) Location() *common.Location {
 // A Lin source file consists of:
 // 1. Operator precedence directives (infix/prefix/postfix)
 // 2. Function declarations
-// The main function (if present) is the entry point and has no parameters.
+// The main function (if present) is the entry point, has no parameters, and returns Int.
 type AST struct {
 	Declarations []Decl // All declarations in the source file (operator directives and functions)
 }

@@ -17,8 +17,8 @@ func TestLIRToJS_SimpleInteger(t *testing.T) {
 			&parser.FunctionDecl{
 				Name:       "main",
 				Parameters: []*parser.Parameter{},
-				ReturnType: types.TypeInt64,
-				Body:       &parser.IntegerLiteral{Value: 42, Type: types.TypeInt64},
+				ReturnType: types.TypeInt,
+				Body:       &parser.IntegerLiteral{Value: 42, Type: types.TypeInt},
 			},
 		},
 	}
@@ -43,11 +43,11 @@ func TestLIRToJS_Addition(t *testing.T) {
 			&parser.FunctionDecl{
 				Name:       "main",
 				Parameters: []*parser.Parameter{},
-				ReturnType: types.TypeInt64,
+				ReturnType: types.TypeInt,
 				Body: &parser.BinaryExpr{
-					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
+					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt},
 					Operator: "+",
-					Right:    &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
+					Right:    &parser.IntegerLiteral{Value: 2, Type: types.TypeInt},
 				},
 			},
 		},
@@ -71,14 +71,14 @@ func TestLIRToJS_ComplexExpression(t *testing.T) {
 			&parser.FunctionDecl{
 				Name:       "main",
 				Parameters: []*parser.Parameter{},
-				ReturnType: types.TypeInt64,
+				ReturnType: types.TypeInt,
 				Body: &parser.BinaryExpr{
-					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
+					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt},
 					Operator: "+",
 					Right: &parser.BinaryExpr{
-						Left:     &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
+						Left:     &parser.IntegerLiteral{Value: 2, Type: types.TypeInt},
 						Operator: "*",
-						Right:    &parser.IntegerLiteral{Value: 3, Type: types.TypeInt64},
+						Right:    &parser.IntegerLiteral{Value: 3, Type: types.TypeInt},
 					},
 				},
 			},
@@ -127,11 +127,11 @@ func TestLIRToJS_AllOperations(t *testing.T) {
 					&parser.FunctionDecl{
 						Name:       "main",
 						Parameters: []*parser.Parameter{},
-						ReturnType: types.TypeInt64,
+						ReturnType: types.TypeInt,
 						Body: &parser.BinaryExpr{
-							Left:     &parser.IntegerLiteral{Value: 10, Type: types.TypeInt64},
+							Left:     &parser.IntegerLiteral{Value: 10, Type: types.TypeInt},
 							Operator: tc.operator,
-							Right:    &parser.IntegerLiteral{Value: 5, Type: types.TypeInt64},
+							Right:    &parser.IntegerLiteral{Value: 5, Type: types.TypeInt},
 						},
 					},
 				},

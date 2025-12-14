@@ -32,7 +32,7 @@ func NewParser(tkn *tokenizer.Tokenizer, tokens []*token.Token) *Parser {
 // A Lin source file consists of:
 // 1. Operator precedence directives (handled by tokenizer, not parsed here)
 // 2. Function declarations
-// The main function (if present) is the entry point and has no parameters.
+// The main function (if present) is the entry point, has no parameters, and returns Int.
 func (p *Parser) Parse() (*AST, error) {
 	ast := &AST{
 		Declarations: make([]Decl, 0),
@@ -60,9 +60,14 @@ func (p *Parser) Parse() (*AST, error) {
 					return nil, err
 				}
 
-				// Validate main function: must have no parameters
-				if funcDecl.Name == "main" && len(funcDecl.Parameters) > 0 {
-					return nil, fmt.Errorf("main function must have no parameters")
+				// Validate main function: must have no parameters and return type must be Int
+				if funcDecl.Name == "main" {
+					if len(funcDecl.Parameters) > 0 {
+						return nil, fmt.Errorf("main function must have no parameters")
+					}
+					if funcDecl.ReturnType != types.TypeInt {
+						return nil, fmt.Errorf("main function must return Int, got %v", funcDecl.ReturnType)
+					}
 				}
 
 				ast.Declarations = append(ast.Declarations, funcDecl)

@@ -32,8 +32,8 @@ func TestParseFunctionDecl_Simple(t *testing.T) {
 }
 
 func TestParseFunctionDecl_NoParameters(t *testing.T) {
-	// main function has no parameters
-	tkn := tokenizer.NewTokenizer("test.lin", []byte("func main(): Int64 { 42 }"))
+	// main function has no parameters and returns Int
+	tkn := tokenizer.NewTokenizer("test.lin", []byte("func main(): Int { 42 }"))
 	tokens := collectTokens(t, tkn)
 
 	p := NewParser(tkn, tokens)
@@ -44,7 +44,7 @@ func TestParseFunctionDecl_NoParameters(t *testing.T) {
 	funcDecl, ok := ast.Declarations[0].(*FunctionDecl)
 	require.True(t, ok)
 	assert.Equal(t, "main", funcDecl.Name)
-	assert.Equal(t, types.TypeInt64, funcDecl.ReturnType)
+	assert.Equal(t, types.TypeInt, funcDecl.ReturnType)
 	assert.Len(t, funcDecl.Parameters, 0)
 }
 

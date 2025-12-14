@@ -126,7 +126,7 @@ func TestParseCallExpr_InvalidSyntax(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Wrap in function for invalid syntax tests
-			fullInput := "func main(): Int64 { " + tc.input + " }"
+			fullInput := "func main(): Int { " + tc.input + " }"
 			tkn := tokenizer.NewTokenizer("test.lin", []byte(fullInput))
 			tokens := collectTokens(t, tkn)
 

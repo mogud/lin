@@ -12,14 +12,14 @@ import (
 )
 
 func TestLIRToC_SimpleInteger(t *testing.T) {
-	// Create AST for: func main(): Int64 { 42 }
+	// Create AST for: func main(): Int { 42 }
 	ast := &parser.AST{
 		Declarations: []parser.Decl{
 			&parser.FunctionDecl{
 				Name:       "main",
 				Parameters: []*parser.Parameter{},
-				ReturnType: types.TypeInt64,
-				Body:       &parser.IntegerLiteral{Value: 42, Type: types.TypeInt64},
+				ReturnType: types.TypeInt,
+				Body:       &parser.IntegerLiteral{Value: 42, Type: types.TypeInt},
 			},
 		},
 	}
@@ -36,24 +36,24 @@ func TestLIRToC_SimpleInteger(t *testing.T) {
 
 	// Verify C code contains expected elements
 	assert.Contains(t, cCode, "#include <stdio.h>")
-	assert.Contains(t, cCode, "int64_t expr_main()")
+	assert.Contains(t, cCode, "long expr_main()") // Int maps to long (platform-dependent)
 	assert.Contains(t, cCode, "return 42;")
 	assert.Contains(t, cCode, "int main()")
 	assert.Contains(t, cCode, "printf")
 }
 
 func TestLIRToC_Addition(t *testing.T) {
-	// Create AST for: func main(): Int64 { 1 + 2 }
+	// Create AST for: func main(): Int { 1 + 2 }
 	ast := &parser.AST{
 		Declarations: []parser.Decl{
 			&parser.FunctionDecl{
 				Name:       "main",
 				Parameters: []*parser.Parameter{},
-				ReturnType: types.TypeInt64,
+				ReturnType: types.TypeInt,
 				Body: &parser.BinaryExpr{
-					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
+					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt},
 					Operator: "+",
-					Right:    &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
+					Right:    &parser.IntegerLiteral{Value: 2, Type: types.TypeInt},
 				},
 			},
 		},
@@ -75,20 +75,20 @@ func TestLIRToC_Addition(t *testing.T) {
 }
 
 func TestLIRToC_ComplexExpression(t *testing.T) {
-	// Create AST for: func main(): Int64 { 1 + 2 * 3 }
+	// Create AST for: func main(): Int { 1 + 2 * 3 }
 	ast := &parser.AST{
 		Declarations: []parser.Decl{
 			&parser.FunctionDecl{
 				Name:       "main",
 				Parameters: []*parser.Parameter{},
-				ReturnType: types.TypeInt64,
+				ReturnType: types.TypeInt,
 				Body: &parser.BinaryExpr{
-					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt64},
+					Left:     &parser.IntegerLiteral{Value: 1, Type: types.TypeInt},
 					Operator: "+",
 					Right: &parser.BinaryExpr{
-						Left:     &parser.IntegerLiteral{Value: 2, Type: types.TypeInt64},
+						Left:     &parser.IntegerLiteral{Value: 2, Type: types.TypeInt},
 						Operator: "*",
-						Right:    &parser.IntegerLiteral{Value: 3, Type: types.TypeInt64},
+						Right:    &parser.IntegerLiteral{Value: 3, Type: types.TypeInt},
 					},
 				},
 			},
@@ -107,7 +107,7 @@ func TestLIRToC_ComplexExpression(t *testing.T) {
 
 	// Verify C code contains expected elements
 	lines := strings.Split(cCode, "\n")
-	
+
 	// Should have multiplication first (v0 = 2 * 3)
 	hasMul := false
 	hasAdd := false
@@ -142,11 +142,11 @@ func TestLIRToC_AllOperations(t *testing.T) {
 					&parser.FunctionDecl{
 						Name:       "main",
 						Parameters: []*parser.Parameter{},
-						ReturnType: types.TypeInt64,
+						ReturnType: types.TypeInt,
 						Body: &parser.BinaryExpr{
-							Left:     &parser.IntegerLiteral{Value: 10, Type: types.TypeInt64},
+							Left:     &parser.IntegerLiteral{Value: 10, Type: types.TypeInt},
 							Operator: tc.operator,
-							Right:    &parser.IntegerLiteral{Value: 5, Type: types.TypeInt64},
+							Right:    &parser.IntegerLiteral{Value: 5, Type: types.TypeInt},
 						},
 					},
 				},
@@ -164,4 +164,3 @@ func TestLIRToC_AllOperations(t *testing.T) {
 		})
 	}
 }
-

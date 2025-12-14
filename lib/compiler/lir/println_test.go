@@ -28,8 +28,8 @@ func TestPrintlnBuiltin(t *testing.T) {
 }
 
 func TestPrintlnInLIR(t *testing.T) {
-	// Create AST for: func main(): Int64 { println("hello") }
-	tkn := tokenizer.NewTokenizer("test.lin", []byte(`func main(): Int64 { println("hello") }`))
+	// Create AST for: func main(): Int { println("hello") }
+	tkn := tokenizer.NewTokenizer("test.lin", []byte(`func main(): Int { println("hello") }`))
 	var tokens []*token.Token
 	for i := 0; ; i++ {
 		tk, err := tkn.Peek(i)
@@ -48,7 +48,7 @@ func TestPrintlnInLIR(t *testing.T) {
 	ast, err := p.Parse()
 	require.NoError(t, err)
 	require.Len(t, ast.Declarations, 1)
-	
+
 	funcDecl, ok := ast.Declarations[0].(*parser.FunctionDecl)
 	require.True(t, ok)
 	require.NotNil(t, funcDecl.Body)
@@ -73,7 +73,7 @@ func TestPrintlnInLIR(t *testing.T) {
 	assert.True(t, callInst.Operands[0].IsConstant)
 	// The string constant may include quotes from tokenizer, so check if it contains "hello"
 	assert.Contains(t, callInst.Operands[0].StringConstant, "hello")
-	
+
 	// Verify the function body is a CallExpr
 	callExpr, ok := funcDecl.Body.(*parser.CallExpr)
 	require.True(t, ok)
@@ -82,7 +82,7 @@ func TestPrintlnInLIR(t *testing.T) {
 
 func TestPrintlnToC(t *testing.T) {
 	// Create LIR with println call
-	fn := NewFunction("main", TypeInt64)
+	fn := NewFunction("main", TypeInt)
 	builder := NewBuilder(fn, fn.EntryBlock)
 
 	// Create a string constant
@@ -92,7 +92,7 @@ func TestPrintlnToC(t *testing.T) {
 	builder.Call("println", []*ValueRef{strConst}, TypeUnit)
 
 	// Return 0
-	builder.Return(NewConstant(0, TypeInt64))
+	builder.Return(NewConstant(0, TypeInt))
 
 	lir := NewLIR()
 	lir.AddFunction(fn)
@@ -111,7 +111,7 @@ func TestPrintlnToC(t *testing.T) {
 // TODO: Re-enable once the build issue is resolved
 func _TestPrintlnToJS(t *testing.T) {
 	// Create LIR with println call
-	fn := NewFunction("main", TypeInt64)
+	fn := NewFunction("main", TypeInt)
 	builder := NewBuilder(fn, fn.EntryBlock)
 
 	// Create a string constant
@@ -121,7 +121,7 @@ func _TestPrintlnToJS(t *testing.T) {
 	builder.Call("println", []*ValueRef{strConst}, TypeUnit)
 
 	// Return 0
-	builder.Return(NewConstant(0, TypeInt64))
+	builder.Return(NewConstant(0, TypeInt))
 
 	lir := NewLIR()
 	lir.AddFunction(fn)
@@ -133,7 +133,7 @@ func _TestPrintlnToJS(t *testing.T) {
 
 func TestPrintlnWithEscapeSequences(t *testing.T) {
 	// Test println with string containing escape sequences
-	fn := NewFunction("main", TypeInt64)
+	fn := NewFunction("main", TypeInt)
 	builder := NewBuilder(fn, fn.EntryBlock)
 
 	// Create a string constant with escape sequences
@@ -143,7 +143,7 @@ func TestPrintlnWithEscapeSequences(t *testing.T) {
 	builder.Call("println", []*ValueRef{strConst}, TypeUnit)
 
 	// Return 0
-	builder.Return(NewConstant(0, TypeInt64))
+	builder.Return(NewConstant(0, TypeInt))
 
 	lir := NewLIR()
 	lir.AddFunction(fn)
