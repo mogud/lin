@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/mogud/lin/lib/compiler/bytecode"
@@ -13,7 +14,7 @@ import (
 )
 
 func main() {
-	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, js, or lir")
+	var formatFlag = flag.String("format", "lbc", "Output format: lbc (bytecode), c, js, lir, or exe")
 	var outputFlag = flag.String("output", "", "Output file path (default: <file>.<ext> based on format)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] <file>\n", os.Args[0])
@@ -24,6 +25,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  c          - C source code\n")
 		fmt.Fprintf(os.Stderr, "  js         - JavaScript source code\n")
 		fmt.Fprintf(os.Stderr, "  lir        - LIR intermediate representation\n")
+		fmt.Fprintf(os.Stderr, "  exe        - Executable binary (Windows .exe or Linux binary)\n")
 	}
 	flag.Parse()
 
@@ -41,9 +43,10 @@ func main() {
 		"c":   true,
 		"js":  true,
 		"lir": true,
+		"exe": true,
 	}
 	if !validFormats[format] {
-		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, js, lir\n", format)
+		fmt.Fprintf(os.Stderr, "Error: invalid format '%s'. Valid formats: lbc, c, js, lir, exe\n", format)
 		os.Exit(1)
 	}
 
@@ -71,6 +74,12 @@ func main() {
 			outputFile = baseName + ".js"
 		case "lir":
 			outputFile = baseName + ".lir"
+		case "exe":
+			if runtime.GOOS == "windows" {
+				outputFile = baseName + ".exe"
+			} else {
+				outputFile = baseName
+			}
 		}
 	}
 
@@ -120,6 +129,17 @@ func main() {
 
 	case "lir":
 		outputContent = lirRep.String()
+
+	case "exe":
+		// Convert LIR to binary executable
+		lirToBinary := lir.NewLIRToBinary()
+		err = lirToBinary.Convert(lirRep, outputFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error compiling to binary: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Compiled successfully. Executable saved to: %s\n", outputFile)
+		return
 	}
 
 	// Save text output to file
