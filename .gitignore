@@ -15,13 +15,14 @@
 vendor/
 
 # Go workspace file
-# Note: go.work and go.work.sum should be committed for team collaboration
-# go.work
-# go.work.sum
+go.work
+go.work.sum
 
 # IDE
 .idea
 .vscode
 .vs
 
-test_*
+# Lin
+.lin
+test_*.lin
