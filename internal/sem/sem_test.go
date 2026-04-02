@@ -10,6 +10,69 @@ import (
 
 func sp() diag.Span { return diag.Span{File: "test.lin", StartLine: 1, StartCol: 1, EndLine: 1, EndCol: 1} }
 
+func TestFindReturnTerm_FindsReturnNotOnlyInFirstBlock(t *testing.T) {
+	s := sp()
+	// Return sits on block 1; block 0 has a non-return terminator (ignored by finder).
+	f := &lir.Function{
+		Name: "f",
+		Blocks: []*lir.Block{
+			{ID: 0, Term: &lir.Br{Target: 1, S: s}},
+			{ID: 1, Instrs: []lir.Instr{&lir.ConstInt{Result: 1, Value: 42, S: s}}, Term: &lir.Return{Value: 1, S: s}},
+		},
+	}
+	ret, ds := findReturnTerm(f)
+	if len(ds) != 0 {
+		t.Fatalf("unexpected diags: %s", ds.Error())
+	}
+	if ret == nil || ret.Value != 1 {
+		t.Fatalf("expected Return referencing value 1, got %#v", ret)
+	}
+}
+
+func TestFindReturnTerm_NoReturn(t *testing.T) {
+	s := sp()
+	f := &lir.Function{
+		Name: "f",
+		Blocks: []*lir.Block{
+			{ID: 0, Term: &lir.Br{Target: 1, S: s}},
+		},
+	}
+	_, ds := findReturnTerm(f)
+	if len(ds) != 1 || ds[0].Code != "SemMissingReturn" {
+		t.Fatalf("expected SemMissingReturn, got %#v", ds)
+	}
+}
+
+func TestFindReturnTerm_MultipleReturns(t *testing.T) {
+	s := sp()
+	f := &lir.Function{
+		Name: "f",
+		Blocks: []*lir.Block{
+			{ID: 0, Term: &lir.Return{Value: 1, S: s}},
+			{ID: 1, Term: &lir.Return{Value: 2, S: s}},
+		},
+	}
+	_, ds := findReturnTerm(f)
+	if len(ds) != 1 || ds[0].Code != "SemMultipleReturns" {
+		t.Fatalf("expected SemMultipleReturns, got %#v", ds)
+	}
+}
+
+func TestSem_UnsupportedCFG_MultiBlockStillRejected(t *testing.T) {
+	s := sp()
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{
+			{ID: 0, Instrs: []lir.Instr{&lir.ConstInt{Result: 1, Value: 1, S: s}}, Term: &lir.Br{Target: 1, S: s}},
+			{ID: 1, Instrs: []lir.Instr{&lir.ConstInt{Result: 2, Value: 0, S: s}}, Term: &lir.Return{Value: 2, S: s}},
+		},
+	}}}
+	_, ds := Analyze(m, Options{})
+	if len(ds) != 1 || ds[0].Code != "SemUnsupportedCFG" {
+		t.Fatalf("expected SemUnsupportedCFG, got %#v", ds)
+	}
+}
+
 func mustAnalyze(t *testing.T, m *lir.Module, opts Options) *tir.Module {
 	t.Helper()
 	out, ds := Analyze(m, opts)

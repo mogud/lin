@@ -181,6 +181,37 @@ func dceSingleBlock(fn *tir.Function) *tir.Function {
 	return fn
 }
 
+// findReturnTerm scans all basic blocks and finds the unique *lir.Return terminator.
+// Other terminator kinds are ignored. It is used so single-block analysis does not
+// assume the return lives in Blocks[0].
+func findReturnTerm(f *lir.Function) (*lir.Return, diag.Diags) {
+	if f == nil {
+		return nil, diag.Diags{{Code: "SemNilFunc", Message: "nil function"}}
+	}
+	var ret *lir.Return
+	for _, b := range f.Blocks {
+		if b == nil {
+			continue
+		}
+		if r, ok := b.Term.(*lir.Return); ok {
+			if ret != nil {
+				return nil, diag.Diags{{
+					Code:    "SemMultipleReturns",
+					Message: "multiple return terminators",
+				}}
+			}
+			ret = r
+		}
+	}
+	if ret == nil {
+		return nil, diag.Diags{{
+			Code:    "SemMissingReturn",
+			Message: "missing return terminator",
+		}}
+	}
+	return ret, nil
+}
+
 type funcCtx struct {
 	syms map[string]FuncSig
 
@@ -211,6 +242,12 @@ func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.
 		}}
 	}
 
+	var block *lir.Block
+	for _, b := range f.Blocks {
+		block = b
+		break
+	}
+
 	c := &funcCtx{
 		syms:      syms,
 		def:       map[lir.ValueID]lir.Instr{},
@@ -223,7 +260,7 @@ func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.
 	c.fn.Blocks = []*tir.Block{c.cur}
 
 	// Index definitions.
-	for _, ins := range f.Blocks[0].Instrs {
+	for _, ins := range block.Instrs {
 		switch i := ins.(type) {
 		case *lir.ConstInt:
 			c.def[i.Result] = ins
@@ -252,7 +289,7 @@ func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.
 	}
 
 	// Lower instructions in order.
-	for _, ins := range f.Blocks[0].Instrs {
+	for _, ins := range block.Instrs {
 		switch i := ins.(type) {
 		case *lir.ConstInt:
 			tv := c.newValue()
@@ -361,24 +398,17 @@ func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.
 		}
 	}
 
-	switch rt := f.Blocks[0].Term.(type) {
-	case *lir.Return:
-		v := rt.Value
-		tv, ty, ds := c.requireValue(v, rt.S)
-		if len(ds) != 0 {
-			return nil, ds
-		}
-		c.emit(&tir.Return{Value: &tv, Ty: ty, S: rt.S})
-		return c.fn, nil
-	case nil:
-		return nil, diag.Diags{{Code: "SemMissingTerminator", Message: "missing block terminator"}}
-	default:
-		return nil, diag.Diags{{
-			Code:    "SemUnsupportedTerminator",
-			Message: fmt.Sprintf("unsupported LIR terminator %T", rt),
-			Span:    rt.Span(),
-		}}
+	rt, ds := findReturnTerm(f)
+	if len(ds) != 0 {
+		return nil, ds
 	}
+	v := rt.Value
+	tv, ty, ds2 := c.requireValue(v, rt.S)
+	if len(ds2) != 0 {
+		return nil, ds2
+	}
+	c.emit(&tir.Return{Value: &tv, Ty: ty, S: rt.S})
+	return c.fn, nil
 }
 
 func (c *funcCtx) newValue() tir.ValueID {
