@@ -1,0 +1,379 @@
+package sem
+
+import (
+	"fmt"
+	"math"
+
+	"lin/internal/diag"
+	"lin/internal/ir/lir"
+	"lin/internal/ir/tir"
+)
+
+type FuncSig struct {
+	Params []tir.Type
+	Ret    tir.Type
+}
+
+type Options struct {
+	// ExternFuncs declares available external functions (e.g. now(): Int).
+	ExternFuncs map[string]FuncSig
+	// Builtins optionally overrides/extends builtin function signatures.
+	// If nil, MVP builtins are injected.
+	Builtins map[string]FuncSig
+	// DeclaredFuncs declares additional known functions (useful for tests, e.g. foo(Int)->Void).
+	DeclaredFuncs map[string]FuncSig
+}
+
+func Analyze(m *lir.Module, opts Options) (*tir.Module, diag.Diags) {
+	if m == nil {
+		return nil, diag.Diags{{Code: "SemNilModule", Message: "nil module"}}
+	}
+
+	syms := map[string]FuncSig{}
+	for k, v := range opts.DeclaredFuncs {
+		syms[k] = v
+	}
+	for k, v := range opts.ExternFuncs {
+		syms[k] = v
+	}
+
+	if opts.Builtins != nil {
+		for k, v := range opts.Builtins {
+			syms[k] = v
+		}
+	} else {
+		// MVP builtin: println(string) -> Void
+		syms["println"] = FuncSig{Params: []tir.Type{tir.TypeString}, Ret: tir.TypeVoid}
+	}
+
+	out := &tir.Module{}
+	for _, f := range m.Functions {
+		tf, ds := analyzeFunc(f, syms)
+		if len(ds) != 0 {
+			return nil, ds
+		}
+		out.Functions = append(out.Functions, tf)
+	}
+	return out, nil
+}
+
+type funcCtx struct {
+	syms map[string]FuncSig
+
+	// LIR lookup
+	def map[lir.ValueID]lir.Instr
+
+	// TIR building
+	fn        *tir.Function
+	cur       *tir.Block
+	nextValue tir.ValueID
+
+	// LIR->TIR value mapping for non-folded defs.
+	valMap map[lir.ValueID]tir.ValueID
+
+	// TIR types for produced values.
+	ty map[tir.ValueID]tir.Type
+}
+
+func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.Diags) {
+	if f == nil {
+		return nil, diag.Diags{{Code: "SemNilFunc", Message: "nil function"}}
+	}
+	// MVP: only supports single-block sequential flow.
+	if len(f.Blocks) != 1 {
+		return nil, diag.Diags{{
+			Code:    "SemUnsupportedCFG",
+			Message: "unsupported control flow (MVP expects one block)",
+		}}
+	}
+
+	c := &funcCtx{
+		syms:      syms,
+		def:       map[lir.ValueID]lir.Instr{},
+		fn:        &tir.Function{Name: f.Name},
+		cur:       &tir.Block{ID: 0},
+		nextValue: 1,
+		valMap:    map[lir.ValueID]tir.ValueID{},
+		ty:        map[tir.ValueID]tir.Type{},
+	}
+	c.fn.Blocks = []*tir.Block{c.cur}
+
+	// Index definitions.
+	for _, ins := range f.Blocks[0].Instrs {
+		switch i := ins.(type) {
+		case *lir.ConstInt:
+			c.def[i.Result] = ins
+		case *lir.ConstString:
+			c.def[i.Result] = ins
+		case *lir.Ref:
+			c.def[i.Result] = ins
+		case *lir.BinOp:
+			c.def[i.Result] = ins
+		case *lir.Call:
+			c.def[i.Result] = ins
+		case *lir.Return:
+			// no result
+		default:
+			if ins == nil {
+				return nil, diag.Diags{{Code: "SemNilInstr", Message: "nil instruction"}}
+			}
+			return nil, diag.Diags{{
+				Code:    "SemUnsupportedInstr",
+				Message: fmt.Sprintf("unsupported LIR instr %T", ins),
+				Span:    ins.Span(),
+			}}
+		}
+	}
+
+	// Lower instructions in order.
+	for _, ins := range f.Blocks[0].Instrs {
+		switch i := ins.(type) {
+		case *lir.ConstInt:
+			tv := c.newValue()
+			c.emit(&tir.ConstInt{Result: tv, Value: i.Value, Ty: tir.TypeInt, S: i.S})
+			c.valMap[i.Result] = tv
+			c.ty[tv] = tir.TypeInt
+		case *lir.ConstString:
+			tv := c.newValue()
+			c.emit(&tir.ConstString{Result: tv, Value: i.Value, Ty: tir.TypeString, S: i.S})
+			c.valMap[i.Result] = tv
+			c.ty[tv] = tir.TypeString
+		case *lir.Ref:
+			// Any symbolic value must be defined as a value symbol (MVP: no locals),
+			// so this is an undefined symbol error.
+			return nil, diag.Diags{{
+				Code:    "UndefinedSymbol",
+				Message: fmt.Sprintf("undefined symbol %q", i.Name),
+				Span:    i.S,
+			}}
+		case *lir.BinOp:
+			// Materialize as runtime expression unless it gets folded at a use site.
+			lv, lty, ds := c.requireValue(i.Left, i.S)
+			if len(ds) != 0 {
+				return nil, ds
+			}
+			rv, rty, ds := c.requireValue(i.Right, i.S)
+			if len(ds) != 0 {
+				return nil, ds
+			}
+			if lty != tir.TypeInt || rty != tir.TypeInt {
+				return nil, diag.Diags{{
+					Code:    "TypeMismatch",
+					Message: "binary op expects Int operands",
+					Span:    i.S,
+				}}
+			}
+			tv := c.newValue()
+			c.emit(&tir.BinOp{Result: tv, Op: i.Op, Left: lv, Right: rv, Ty: tir.TypeInt, S: i.S})
+			c.valMap[i.Result] = tv
+			c.ty[tv] = tir.TypeInt
+		case *lir.Call:
+			sig, ok := c.syms[i.Callee]
+			if !ok {
+				return nil, diag.Diags{{
+					Code:    "UndefinedSymbol",
+					Message: fmt.Sprintf("undefined function %q", i.Callee),
+					Span:    i.S,
+				}}
+			}
+			if len(sig.Params) != len(i.Args) {
+				return nil, diag.Diags{{
+					Code:    "ArityMismatch",
+					Message: fmt.Sprintf("function %q expects %d args, got %d", i.Callee, len(sig.Params), len(i.Args)),
+					Span:    i.S,
+				}}
+			}
+
+			var targs []tir.ValueID
+			for ai, a := range i.Args {
+				want := sig.Params[ai]
+				tv, ty, ds := c.lowerArg(i, a, want)
+				if len(ds) != 0 {
+					return nil, ds
+				}
+				targs = append(targs, tv)
+				if want != tir.TypeInvalid && ty != want {
+					return nil, diag.Diags{{
+						Code:    "TypeMismatch",
+						Message: fmt.Sprintf("arg %d to %q expects %s", ai, i.Callee, typeName(want)),
+						Span:    i.S,
+					}}
+				}
+			}
+
+			tv := c.newValue()
+			c.emit(&tir.Call{
+				Result:        tv,
+				Callee:        i.Callee,
+				Args:          targs,
+				RetTy:         sig.Ret,
+				IsBracketCall: i.IsBracketCall,
+				S:             i.S,
+			})
+			c.valMap[i.Result] = tv
+			c.ty[tv] = sig.Ret
+		case *lir.Return:
+			v := i.Value
+			tv, ty, ds := c.requireValue(v, i.S)
+			if len(ds) != 0 {
+				return nil, ds
+			}
+			c.emit(&tir.Return{Value: &tv, Ty: ty, S: i.S})
+			// MVP: ignore anything after return.
+			return c.fn, nil
+		default:
+			return nil, diag.Diags{{
+				Code:    "SemUnsupportedInstr",
+				Message: fmt.Sprintf("unsupported LIR instr %T", ins),
+				Span:    ins.Span(),
+			}}
+		}
+	}
+
+	return c.fn, nil
+}
+
+func (c *funcCtx) newValue() tir.ValueID {
+	v := c.nextValue
+	c.nextValue++
+	return v
+}
+
+func (c *funcCtx) emit(i tir.Instr) {
+	c.cur.Instrs = append(c.cur.Instrs, i)
+}
+
+func typeName(t tir.Type) string {
+	switch t {
+	case tir.TypeInt:
+		return "Int"
+	case tir.TypeString:
+		return "String"
+	case tir.TypeVoid:
+		return "Void"
+	default:
+		return "<invalid>"
+	}
+}
+
+func (c *funcCtx) requireValue(v lir.ValueID, at diag.Span) (tir.ValueID, tir.Type, diag.Diags) {
+	if v == 0 {
+		return 0, tir.TypeInvalid, diag.Diags{{Code: "ValueExpected", Message: "expected value", Span: at}}
+	}
+	tv, ok := c.valMap[v]
+	if !ok {
+		ins, ok := c.def[v]
+		if !ok || ins == nil {
+			return 0, tir.TypeInvalid, diag.Diags{{Code: "UnknownValue", Message: "unknown value", Span: at}}
+		}
+		// If we reach here, the value exists in LIR but hasn't been lowered yet.
+		// In MVP's sequential SSA, this indicates malformed input.
+		return 0, tir.TypeInvalid, diag.Diags{{Code: "UseBeforeDef", Message: "use before definition", Span: ins.Span()}}
+	}
+	return tv, c.ty[tv], nil
+}
+
+// lowerArg lowers a call argument. For bracket-calls, it tries best-effort constant folding.
+func (c *funcCtx) lowerArg(call *lir.Call, arg lir.ValueID, want tir.Type) (tir.ValueID, tir.Type, diag.Diags) {
+	// Best-effort comptime folding for bracket-call args only.
+	if call.IsBracketCall {
+		if ci, ok, ds := c.tryFoldInt(arg); len(ds) != 0 {
+			return 0, tir.TypeInvalid, ds
+		} else if ok {
+			tv := c.newValue()
+			c.emit(&tir.ConstInt{Result: tv, Value: ci, Ty: tir.TypeInt, S: call.S})
+			c.ty[tv] = tir.TypeInt
+			return tv, tir.TypeInt, nil
+		}
+	}
+
+	// Fallback: lower as runtime value (but still must pass name resolution/type checks).
+	tv, ty, ds := c.requireValue(arg, call.S)
+	if len(ds) != 0 {
+		return 0, tir.TypeInvalid, ds
+	}
+	_ = want
+	return tv, ty, nil
+}
+
+func (c *funcCtx) tryFoldInt(v lir.ValueID) (int64, bool, diag.Diags) {
+	ins := c.def[v]
+	switch i := ins.(type) {
+	case *lir.ConstInt:
+		return i.Value, true, nil
+	case *lir.BinOp:
+		lv, ok, ds := c.tryFoldInt(i.Left)
+		if len(ds) != 0 {
+			return 0, false, ds
+		}
+		if !ok {
+			return 0, false, nil
+		}
+		rv, ok, ds := c.tryFoldInt(i.Right)
+		if len(ds) != 0 {
+			return 0, false, ds
+		}
+		if !ok {
+			return 0, false, nil
+		}
+		out, ds := evalIntBinOp(i.Op, lv, rv, i.S)
+		if len(ds) != 0 {
+			return 0, false, ds
+		}
+		return out, true, nil
+	case *lir.Call:
+		// Calls are never foldable (impure/unknown), but undefined-symbol must be
+		// reported elsewhere during lowering (callee is checked in analyzeFunc).
+		return 0, false, nil
+	case *lir.Ref:
+		// Identifiers require runtime info, but MUST be undefined-checked. In MVP,
+		// any Ref is undefined (no locals), so report here to avoid fallback.
+		return 0, false, diag.Diags{{
+			Code:    "UndefinedSymbol",
+			Message: fmt.Sprintf("undefined symbol %q", i.Name),
+			Span:    i.S,
+		}}
+	default:
+		// Unknown node kinds: not foldable; fallback.
+		return 0, false, nil
+	}
+}
+
+func evalIntBinOp(op string, a, b int64, sp diag.Span) (int64, diag.Diags) {
+	switch op {
+	case "+":
+		if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
+			return 0, diag.Diags{{Code: "IntOverflow", Message: "integer overflow", Span: sp}}
+		}
+		return a + b, nil
+	case "-":
+		if (b < 0 && a > math.MaxInt64+b) || (b > 0 && a < math.MinInt64+b) {
+			return 0, diag.Diags{{Code: "IntOverflow", Message: "integer overflow", Span: sp}}
+		}
+		return a - b, nil
+	case "*":
+		if a != 0 && b != 0 {
+			if a == math.MinInt64 && b == -1 {
+				return 0, diag.Diags{{Code: "IntOverflow", Message: "integer overflow", Span: sp}}
+			}
+			if b == math.MinInt64 && a == -1 {
+				return 0, diag.Diags{{Code: "IntOverflow", Message: "integer overflow", Span: sp}}
+			}
+			if a > math.MaxInt64/b || a < math.MinInt64/b {
+				return 0, diag.Diags{{Code: "IntOverflow", Message: "integer overflow", Span: sp}}
+			}
+		}
+		return a * b, nil
+	case "/":
+		if b == 0 {
+			return 0, diag.Diags{{Code: "DivByZero", Message: "division by zero", Span: sp}}
+		}
+		if a == math.MinInt64 && b == -1 {
+			return 0, diag.Diags{{Code: "IntOverflow", Message: "integer overflow", Span: sp}}
+		}
+		return a / b, nil
+	default:
+		return 0, diag.Diags{{Code: "UnsupportedOp", Message: fmt.Sprintf("unsupported op %q", op), Span: sp}}
+	}
+}
+

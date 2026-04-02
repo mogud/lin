@@ -25,6 +25,20 @@ type Instr interface {
 	Span() diag.Span
 }
 
+// Ref is a symbolic reference to a value (variable/constant/function value).
+// For MVP, it's primarily used to represent identifiers in expression position
+// so semantic analysis can report undefined symbols.
+type Ref struct {
+	Result ValueID
+	Name   string
+	S      diag.Span
+}
+
+func (*Ref) instrNode() {}
+func (i *Ref) Span() diag.Span {
+	return i.S
+}
+
 type ConstInt struct {
 	Result ValueID
 	Value  int64
@@ -44,6 +58,19 @@ type ConstString struct {
 
 func (*ConstString) instrNode() {}
 func (i *ConstString) Span() diag.Span {
+	return i.S
+}
+
+type BinOp struct {
+	Result ValueID
+	Op     string
+	Left   ValueID
+	Right  ValueID
+	S      diag.Span
+}
+
+func (*BinOp) instrNode() {}
+func (i *BinOp) Span() diag.Span {
 	return i.S
 }
 

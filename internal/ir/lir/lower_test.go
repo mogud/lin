@@ -130,12 +130,22 @@ func TestLower_DiagCarriesSpanFile(t *testing.T) {
 		t.Fatalf("parse diags:\n%s", p.Diags().Error())
 	}
 
-	_, ds := LowerProgram(prog)
-	if len(ds) == 0 {
-		t.Fatalf("expected lowering diagnostics")
+	m, ds := LowerProgram(prog)
+	if len(ds) != 0 {
+		t.Fatalf("unexpected lowering diagnostics:\n%s", ds.Error())
 	}
-	if ds[0].Span.File == "" {
-		t.Fatalf("expected lowering diag Span.File non-empty, got: %#v", ds[0])
+	// Ensure at least one instruction spans the source file.
+	found := false
+	for _, b := range m.Functions[0].Blocks {
+		for _, ins := range b.Instrs {
+			if ins != nil && ins.Span().File != "" {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected at least one lowered instr to carry Span.File")
 	}
 }
 

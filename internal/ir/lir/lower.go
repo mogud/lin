@@ -116,16 +116,25 @@ func (c *lowerCtx) lowerExpr(e parser.Expr) (ValueID, diag.Diags) {
 	case *parser.StringLitExpr:
 		return c.emitConstString(ex.Value, ex.S), nil
 	case *parser.IdentExpr:
-		// For MVP we don't have variables; identifiers only appear as callees.
-		return 0, diag.Diags{{
-			Code:    "LowerUnsupportedIdent",
-			Message: "unsupported bare identifier",
-			Span:    ex.S,
-		}}
+		id := c.newValue()
+		c.emit(&Ref{Result: id, Name: ex.Name, S: ex.S})
+		return id, nil
 	case *parser.CallExpr:
 		return c.lowerCall(ex.Callee, ex.Args, false)
 	case *parser.BracketCallExpr:
 		return c.lowerCall(ex.Callee, ex.Args, true)
+	case *parser.InfixExpr:
+		lv, ds := c.lowerExpr(ex.Left)
+		if len(ds) != 0 {
+			return 0, ds
+		}
+		rv, ds := c.lowerExpr(ex.Right)
+		if len(ds) != 0 {
+			return 0, ds
+		}
+		res := c.newValue()
+		c.emit(&BinOp{Result: res, Op: ex.Op, Left: lv, Right: rv, S: ex.S})
+		return res, nil
 	default:
 		return 0, diag.Diags{{
 			Code:    "LowerUnsupportedExpr",
