@@ -228,3 +228,30 @@ func TestExpr_Pratt_ImportedPublicOperatorInjection(t *testing.T) {
 	}
 }
 
+func TestFunc_ReturnWithoutExpr_DoesNotPanic(t *testing.T) {
+	src := `func main(): Int { return }`
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := NewParser(toks, ParserOptions{})
+	_ = p.ParseProgram()
+	if len(p.Diags()) == 0 {
+		t.Fatalf("expected diagnostics")
+	}
+	if !strings.Contains(p.Diags().Error(), "ExprExpected") {
+		t.Fatalf("expected ExprExpected, got:\n%s", p.Diags().Error())
+	}
+	// Ensure at least one diagnostic carries file info (span isn't empty).
+	foundFile := false
+	for _, d := range p.Diags() {
+		if d.Span.File != "" {
+			foundFile = true
+			break
+		}
+	}
+	if !foundFile {
+		t.Fatalf("expected diagnostics to carry non-empty Span.File, got: %#v", p.Diags())
+	}
+}
+

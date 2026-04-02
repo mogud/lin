@@ -136,7 +136,27 @@ func (p *Parser) parseFuncDecl() *FuncDecl {
 
 		if t.Kind == token.Keyword && t.Text == "return" {
 			rtok := p.next()
+			// Avoid nil-panic and avoid consuming '}' when the return expression is missing.
+			if p.isExprStop(p.peek()) {
+				p.errorAt(rtok, "ExprExpected", "expected expression after return")
+				stmts = append(stmts, &ReturnStmt{
+					Value: nil,
+					S:     rtok.Span,
+				})
+				p.maybeSemi()
+				continue
+			}
+
 			val := p.parseExpr(0)
+			if val == nil {
+				p.errorAt(rtok, "ExprExpected", "expected expression after return")
+				stmts = append(stmts, &ReturnStmt{
+					Value: nil,
+					S:     rtok.Span,
+				})
+				p.maybeSemi()
+				continue
+			}
 			stmts = append(stmts, &ReturnStmt{
 				Value: val,
 				S:     mergeSpan(rtok.Span, val.Span()),

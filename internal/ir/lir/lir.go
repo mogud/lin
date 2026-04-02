@@ -1,5 +1,7 @@
 package lir
 
+import "lin/internal/diag"
+
 // ValueID identifies an SSA value definition.
 // ValueID 0 is reserved as "no value".
 type ValueID uint32
@@ -20,34 +22,51 @@ type Block struct {
 
 type Instr interface {
 	instrNode()
+	Span() diag.Span
 }
 
 type ConstInt struct {
 	Result ValueID
 	Value  int64
+	S      diag.Span
 }
 
 func (*ConstInt) instrNode() {}
+func (i *ConstInt) Span() diag.Span {
+	return i.S
+}
 
 type ConstString struct {
 	Result ValueID
 	Value  string
+	S      diag.Span
 }
 
 func (*ConstString) instrNode() {}
+func (i *ConstString) Span() diag.Span {
+	return i.S
+}
 
 type Call struct {
 	Result        ValueID
 	Callee        string
 	Args          []ValueID
 	IsBracketCall bool
+	S             diag.Span
 }
 
 func (*Call) instrNode() {}
+func (i *Call) Span() diag.Span {
+	return i.S
+}
 
 type Return struct {
 	Value ValueID
+	S     diag.Span
 }
 
 func (*Return) instrNode() {}
+func (i *Return) Span() diag.Span {
+	return i.S
+}
 

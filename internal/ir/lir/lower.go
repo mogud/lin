@@ -1,9 +1,9 @@
 package lir
 
 import (
-	"fmt"
 	"strconv"
 
+	"lin/internal/diag"
 	"lin/internal/parser"
 )
 
@@ -13,22 +13,22 @@ type lowerCtx struct {
 	nextValue ValueID
 }
 
-func LowerProgram(p *parser.Program) (*Module, error) {
+func LowerProgram(p *parser.Program) (*Module, diag.Diags) {
 	if p == nil {
-		return nil, fmt.Errorf("nil program")
+		return nil, diag.Diags{{Code: "LowerNilProgram", Message: "nil program"}}
 	}
 	m := &Module{}
 	for _, f := range p.Funcs {
-		lfn, err := lowerFunc(&f)
-		if err != nil {
-			return nil, err
+		lfn, ds := lowerFunc(&f)
+		if len(ds) != 0 {
+			return nil, ds
 		}
 		m.Functions = append(m.Functions, lfn)
 	}
 	return m, nil
 }
 
-func lowerFunc(f *parser.FuncDecl) (*Function, error) {
+func lowerFunc(f *parser.FuncDecl) (*Function, diag.Diags) {
 	fn := &Function{Name: f.Name}
 	entry := &Block{ID: 0}
 	fn.Blocks = []*Block{entry}
@@ -41,26 +41,29 @@ func lowerFunc(f *parser.FuncDecl) (*Function, error) {
 	for _, s := range f.Body.Stmts {
 		switch st := s.(type) {
 		case *parser.ExprStmt:
-			_, err := c.lowerExpr(st.Expr)
-			if err != nil {
-				return nil, err
+			_, ds := c.lowerExpr(st.Expr)
+			if len(ds) != 0 {
+				return nil, ds
 			}
 		case *parser.ReturnStmt:
-			v, err := c.lowerExpr(st.Value)
-			if err != nil {
-				return nil, err
+			v, ds := c.lowerExpr(st.Value)
+			if len(ds) != 0 {
+				return nil, ds
 			}
-			c.emit(&Return{Value: v})
+			c.emit(&Return{Value: v, S: st.S})
 			// MVP: ignore any statements after return.
 			return fn, nil
 		default:
-			return nil, fmt.Errorf("unsupported stmt %T", s)
+			return nil, diag.Diags{{
+				Code:    "LowerUnsupportedStmt",
+				Message: "unsupported stmt",
+			}}
 		}
 	}
 
 	// If no explicit return, return 0 (keeps MVP robust).
-	z := c.emitConstInt(0)
-	c.emit(&Return{Value: z})
+	z := c.emitConstInt(0, f.S)
+	c.emit(&Return{Value: z, S: f.S})
 	return fn, nil
 }
 
@@ -74,50 +77,69 @@ func (c *lowerCtx) emit(i Instr) {
 	c.cur.Instrs = append(c.cur.Instrs, i)
 }
 
-func (c *lowerCtx) emitConstInt(n int64) ValueID {
+func (c *lowerCtx) emitConstInt(n int64, s diag.Span) ValueID {
 	id := c.newValue()
-	c.emit(&ConstInt{Result: id, Value: n})
+	c.emit(&ConstInt{Result: id, Value: n, S: s})
 	return id
 }
 
-func (c *lowerCtx) emitConstString(s string) ValueID {
+func (c *lowerCtx) emitConstString(v string, s diag.Span) ValueID {
 	id := c.newValue()
-	c.emit(&ConstString{Result: id, Value: s})
+	c.emit(&ConstString{Result: id, Value: v, S: s})
 	return id
 }
 
-func (c *lowerCtx) lowerExpr(e parser.Expr) (ValueID, error) {
+func (c *lowerCtx) lowerExpr(e parser.Expr) (ValueID, diag.Diags) {
+	if e == nil {
+		return 0, diag.Diags{{Code: "LowerExprExpected", Message: "expected expression"}}
+	}
 	switch ex := e.(type) {
 	case *parser.IntLitExpr:
 		n, err := strconv.ParseInt(ex.Value, 10, 64)
 		if err != nil {
-			return 0, fmt.Errorf("invalid int literal %q", ex.Value)
+			return 0, diag.Diags{{
+				Code:    "LowerInvalidIntLit",
+				Message: "invalid int literal",
+				Span:    ex.S,
+			}}
 		}
-		return c.emitConstInt(n), nil
+		return c.emitConstInt(n, ex.S), nil
 	case *parser.StringLitExpr:
-		return c.emitConstString(ex.Value), nil
+		return c.emitConstString(ex.Value, ex.S), nil
 	case *parser.IdentExpr:
 		// For MVP we don't have variables; identifiers only appear as callees.
-		return 0, fmt.Errorf("unsupported bare identifier %q", ex.Name)
+		return 0, diag.Diags{{
+			Code:    "LowerUnsupportedIdent",
+			Message: "unsupported bare identifier",
+			Span:    ex.S,
+		}}
 	case *parser.CallExpr:
 		return c.lowerCall(ex.Callee, ex.Args, false)
 	case *parser.BracketCallExpr:
 		return c.lowerCall(ex.Callee, ex.Args, true)
 	default:
-		return 0, fmt.Errorf("unsupported expr %T", e)
+		return 0, diag.Diags{{
+			Code:    "LowerUnsupportedExpr",
+			Message: "unsupported expr",
+			Span:    e.Span(),
+		}}
 	}
 }
 
-func (c *lowerCtx) lowerCall(callee parser.Expr, args []parser.Expr, isBracket bool) (ValueID, error) {
+func (c *lowerCtx) lowerCall(callee parser.Expr, args []parser.Expr, isBracket bool) (ValueID, diag.Diags) {
 	id, ok := callee.(*parser.IdentExpr)
 	if !ok {
-		return 0, fmt.Errorf("unsupported callee %T (MVP expects identifier)", callee)
+		return 0, diag.Diags{{
+			Code:    "LowerUnsupportedCallee",
+			Message: "unsupported callee (MVP expects identifier)",
+			Span:    callee.Span(),
+		}}
 	}
 	var av []ValueID
 	for _, a := range args {
-		v, err := c.lowerExpr(a)
-		if err != nil {
-			return 0, err
+		v, ds := c.lowerExpr(a)
+		if len(ds) != 0 {
+			return 0, ds
 		}
 		av = append(av, v)
 	}
@@ -127,6 +149,7 @@ func (c *lowerCtx) lowerCall(callee parser.Expr, args []parser.Expr, isBracket b
 		Callee:        id.Name,
 		Args:          av,
 		IsBracketCall: isBracket,
+		S:             callee.Span(),
 	})
 	return res, nil
 }

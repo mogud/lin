@@ -38,9 +38,9 @@ func TestLower_MVP_FromTestMainLin(t *testing.T) {
 		t.Fatalf("parse diags:\n%s", p.Diags().Error())
 	}
 
-	m, err := LowerProgram(prog)
-	if err != nil {
-		t.Fatalf("lower: %v", err)
+	m, ds := LowerProgram(prog)
+	if len(ds) != 0 {
+		t.Fatalf("lower diags:\n%s", ds.Error())
 	}
 	if got := len(m.Functions); got != 1 {
 		t.Fatalf("expected 1 function, got %d", got)
@@ -97,9 +97,9 @@ func TestLower_BracketCallFlag(t *testing.T) {
 		t.Fatalf("parse diags:\n%s", p.Diags().Error())
 	}
 
-	m, err := LowerProgram(prog)
-	if err != nil {
-		t.Fatalf("lower: %v", err)
+	m, ds := LowerProgram(prog)
+	if len(ds) != 0 {
+		t.Fatalf("lower diags:\n%s", ds.Error())
 	}
 
 	var sawBracket bool
@@ -114,6 +114,27 @@ func TestLower_BracketCallFlag(t *testing.T) {
 	}
 	if !sawBracket {
 		t.Fatalf("expected a Call to foo with IsBracketCall=true")
+	}
+}
+
+func TestLower_DiagCarriesSpanFile(t *testing.T) {
+	src := `func main(): Int { x; return 0 }`
+	toks, err := lexer.Lex("bad.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := parser.NewParser(toks, parser.ParserOptions{})
+	prog := p.ParseProgram()
+	if len(p.Diags()) != 0 {
+		t.Fatalf("parse diags:\n%s", p.Diags().Error())
+	}
+
+	_, ds := LowerProgram(prog)
+	if len(ds) == 0 {
+		t.Fatalf("expected lowering diagnostics")
+	}
+	if ds[0].Span.File == "" {
+		t.Fatalf("expected lowering diag Span.File non-empty, got: %#v", ds[0])
 	}
 }
 
