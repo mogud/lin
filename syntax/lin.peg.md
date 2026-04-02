@@ -2,6 +2,8 @@
 
 本文件定义 Lin 语言在 MVP 阶段的**最小**语法/词法约定（偏 PEG 表达方式）。它不是最终实现代码，仅作为 parser/lexer 的约定与测试样例来源。
 
+<!-- lin-peg-sync: keywords=if,else,for,func,return,package,import,operator,public,private,internal -->
+
 ## 范围与目标
 
 - **目标**：覆盖最小可运行结构：
@@ -25,8 +27,23 @@
 
 - **Identifier**：
   - 形状：`[A-Za-z_][A-Za-z0-9_]*`
-  - 关键字保留：`package import operator func return`
+  - **关键字保留**（与 lexer `isKeyword` 一致）：`if` `else` `for` `func` `return` `package` `import` `operator` `public` `internal` `private`
   - **类型名**在 MVP 中同样用 Identifier（例如 `Int`），语义层再区分。
+- **布尔字面量 `true` / `false`**：词法上**不是**关键字，按普通标识符输出（`Identifier` token）；**parser 将** `true` 与 `false` 解析为布尔字面量（AST：`BoolLitExpr`）。类型检查（布尔上下文）由语义层负责（见 `sem`）。
+
+### 续行规则 B
+
+换行默认插入语句分隔（`StmtSep`）；若上一枚**有效** token 满足续行条件，则**不**插入 `StmtSep`，换行视为空白（与 lexer 中 **Spec B** 一致）：
+
+- **`Keyword` 续行**：`if` `else` `for` `return` `func` `operator` `import` `package`
+- **`Operator` token**：任意运算符 token 后换行可续行
+- **`Punct` 续行**：`,` `.` `:` 与开括号 `(` `[` `{`
+
+### if 表达式
+
+- 形状：`if` *CondExpr* `{` *ThenBlock* `}`（可选 `else` `{` *ElseBlock* `}`）
+- **then / else 分支必须是块**：`{ ... }`。否则报错 `IfRequiresBraces` / `ElseRequiresBraces`。
+- **`else if` 不支持**：`else` 后若紧跟 `if`，报错 `ElseIfNotSupported`；应写嵌套 `if` 在 `else { ... }` 内。
 
 ### 字面量（string / int）
 
@@ -178,7 +195,7 @@ LineComment <- '//' (!'\\n' .)* ('\\n' / EOF)
 BlockComment<- '/*' (!'*/' .)* '*/'
 
 Identifier  <- !Keyword [A-Za-z_][A-Za-z0-9_]*
-Keyword     <- 'package' / 'import' / 'operator' / 'func' / 'return'
+Keyword     <- 'if' / 'else' / 'for' / 'package' / 'import' / 'operator' / 'func' / 'return' / 'public' / 'internal' / 'private'
 
 IntLiteral  <- '0' / [1-9][0-9]*
 StringLiteral <- '\"' (Escape / !'\"' .)* '\"'

@@ -156,6 +156,39 @@ func TestLex_CommentDoesNotBreakContinuation(t *testing.T) {
 	}
 }
 
+func TestLex_IfContinuesAcrossNewline_SpecB(t *testing.T) {
+	src := "if\n{\n}\n"
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for i := 0; i+1 < len(toks); i++ {
+		if toks[i].Kind == token.Keyword && toks[i].Text == "if" {
+			if toks[i+1].Kind == token.StmtSep {
+				t.Fatalf("unexpected StmtSep after if: %+v", toks)
+			}
+			return
+		}
+	}
+	t.Fatalf("expected if token in: %+v", toks)
+}
+
+func TestLex_OperatorContinuesAcrossNewline_SpecB(t *testing.T) {
+	src := "1+\n2\n"
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for i := 0; i+2 < len(toks); i++ {
+		if toks[i].Kind == token.Operator && toks[i].Text == "+" {
+			if toks[i+1].Kind == token.StmtSep {
+				t.Fatalf("unexpected StmtSep after +: %+v", toks[i+1])
+			}
+			break
+		}
+	}
+}
+
 func TestLex_KeywordContinuation_ElsePackageImport(t *testing.T) {
 	cases := []struct {
 		name string

@@ -5,7 +5,7 @@ features:
     spec_refs:
       - docs/superpowers/specs/2026-04-02-lin-if-cfg-design.md#if-作为表达式已确认
     syntax_refs:
-      - syntax/lin.peg.md#函数与块
+      - syntax/lin.peg.md#if-表达式
     impl_refs:
       - internal/parser/parser.go::parseIfExpr
       - internal/ir/lir/lower.go::lowerIfExpr
