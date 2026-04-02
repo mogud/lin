@@ -8,6 +8,12 @@
 - **Pratt parsing**：通过 `nud`/`led` 与 binding power（BP）驱动表达式优先级/结合性解析。
 - **可用运算符集合（Available Operators）**：在解析任何函数体/表达式之前，由“内置表 + 头部 operator 声明 + import 导入的导出运算符”合并得到；头部结束后不得再变化。
 
+lexer/解析职责（强调：lexer 不做“表”校验）：
+
+- lexer 可以对“潜在运算符字符序列”做尽量贪婪/最长匹配的 token 化，统一产出 `Operator(text)`
+- lexer 不需要知道当前文件头部声明了哪些运算符，也不做“是否允许/是否在表中”的判断
+- “是否允许/是否在表中”由 header scan 构建可用集合，并在 Pratt 阶段通过 `resolveOperator(text)` 校验
+
 ## 2. 运算符声明模型（用户运算符）
 
 用户运算符声明在 MVP 中定义为一条记录（可映射为 AST/IR 数据结构）：

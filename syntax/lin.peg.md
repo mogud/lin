@@ -19,7 +19,7 @@
 
 - **Whitespace**：`[ \\t\\r\\n]+`（除字符串内部）
 - **Line comment**：`//` 到行尾
-- **Block comment**：`/* ... */`（MVP 可选实现，若不实现则在文档中标注不支持）
+- **Block comment**：`/* ... */`（MVP 支持）
 
 ### 标识符（identifier）
 
@@ -40,9 +40,13 @@
 MVP 里将运算符分成两类：
 
 - **内置运算符 token**：`+ - * /`（作为单独 token，lexer 可直接识别）
-- **用户运算符 token**：来自 `operator` 声明（见下文头部），其文本字段 `text` 可能是 1+ 个非字母数字的符号串（例如 `**`、`%%`）。实现建议 lexer 在读取 token 时：
-  - 先用“最长匹配”识别符号串（与内置运算符集合、已声明用户运算符集合合并）
-  - 产出统一的 `Operator(text)` token（内置亦同）
+- **用户运算符 token**：来自 `operator` 声明（见下文头部），其文本字段 `text` 可能是 1+ 个非字母数字的符号串（例如 `**`、`%%`）。
+
+lexer/解析职责（与实现解耦，避免职责矛盾）：
+
+- lexer 只做**形状**上的 token 化：将“潜在运算符字符序列”尽量用**贪婪/最长匹配**切分并产出 `Operator(text)` token（内置亦可统一为 `Operator(text)`）
+- lexer **不需要**也**不应该**依赖“已声明/已导入运算符集合”
+- `Operator(text)` 是否允许、是否在表中：由 **header scan** 构建可用集合，并在 **Pratt 解析阶段**做校验（见下文与 `syntax/pratt-table.md`）
 
 #### “先声明/导入后使用”的校验约定（关键）
 
@@ -68,7 +72,7 @@ MVP 里将运算符分成两类：
 可见性前缀（与 spec 对齐）：
 
 - `public` / `internal` / `private` 允许作为 `package` / `import` / `operator` 的**前缀**
-- MVP 至少要求 `operator` 支持前缀；本文件同时把 `package/import` 也写入语法形状以便统一
+- MVP **至少要求** `operator` 支持前缀；`package/import` 的可见性前缀在本文档中**预留（not required for MVP）**，实现可先不支持
 
 示例（允许）：
 
@@ -77,7 +81,7 @@ MVP 里将运算符分成两类：
 - package + imports + operators + funcs：
   - `package hello`
   - `import std.io`
-  - `operator infixl 60 "**" public`
+  - `public operator infixl 60 "**"`
   - `func main(): Int { ... }`
 
 示例（禁止）：
@@ -101,12 +105,14 @@ Header      <- PackageDecl? ImportDecl* OperatorDecl*
 
 Visibility  <- 'public' / 'internal' / 'private'
 
-PackageDecl <- Visibility? Sp 'package' Sp Identifier Sp Semi?
-ImportDecl  <- Visibility? Sp 'import'  Sp ImportPath Sp Semi?
+PackageDecl <- 'package' Sp Identifier Sp Semi?
+ImportDecl  <- 'import'  Sp ImportPath Sp Semi?
 
 ImportPath  <- Identifier ('.' Identifier)*
 
 OperatorDecl <- Visibility? Sp 'operator' Sp OperatorSig Sp Semi?
+OperatorSig  <- OperatorFixity Sp IntLiteral Sp StringLiteral
+OperatorFixity <- 'infixl' / 'infixr' / 'infix'
 
 TopLevelDecl <- FuncDecl
 ```
