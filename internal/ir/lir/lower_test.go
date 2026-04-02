@@ -1,9 +1,6 @@
 package lir
 
 import (
-	"os"
-	"path/filepath"
-	"runtime"
 	"testing"
 
 	"lin/internal/diag"
@@ -11,25 +8,14 @@ import (
 	"lin/internal/parser"
 )
 
-func repoRootFromTest(t *testing.T) string {
-	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatalf("runtime.Caller failed")
-	}
-	// internal/ir/lir -> repo root
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
-}
-
 func TestLower_MVP_FromTestMainLin(t *testing.T) {
-	root := repoRootFromTest(t)
-	srcBytes, err := os.ReadFile(filepath.Join(root, "test_main.lin"))
-	if err != nil {
-		t.Fatalf("read test_main.lin: %v", err)
-	}
-
-	src := string(srcBytes)
-	toks, err := lexer.Lex("test_main.lin", src)
+	// Keep this test self-contained: do not depend on a checked-in fixture file
+	// (repo .gitignore ignores test_*.lin).
+	src := `func main(): Int {
+    println("Hello, World!")
+    return 0
+}`
+	toks, err := lexer.Lex("mvp_main.lin", src)
 	if err != nil {
 		t.Fatalf("lex: %v", err)
 	}

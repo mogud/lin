@@ -33,7 +33,14 @@ func TestE2E_HelloWorld(t *testing.T) {
 	repoRoot := findRepoRoot(t)
 	tempDir := t.TempDir()
 
-	linPath := filepath.Join(repoRoot, "test_main.lin")
+	linPath := filepath.Join(tempDir, "main.lin")
+	if err := os.WriteFile(linPath, []byte(`func main(): Int {
+    println("Hello, World!")
+    return 0
+}
+`), 0o644); err != nil {
+		t.Fatalf("write main.lin: %v", err)
+	}
 	outGoPath := filepath.Join(tempDir, "out.go")
 
 	// 1) go run ./cmd/lin --out <tempdir>/out.go test_main.lin
@@ -71,6 +78,14 @@ func TestE2E_HelloWorld(t *testing.T) {
 			t.Fatalf("mkdir tmp: %v", err)
 		}
 
+		linPath := filepath.Join(workDir, "main.lin")
+		if err := os.WriteFile(linPath, []byte(`func main(): Int {
+    println("Hello, World!")
+    return 0
+}
+`), 0o644); err != nil {
+			t.Fatalf("write main.lin: %v", err)
+		}
 		absOut := filepath.Join(workDir, "tmp", "out.go")
 		linCtx, linCancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer linCancel()
