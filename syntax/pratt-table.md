@@ -18,7 +18,7 @@
 | `prec` | int | 优先级（数值越大绑定越紧；建议范围 0..255，MVP 不强制） |
 | `assoc` | enum | 结合性：`left` / `right` / `none` |
 | `fixity` | enum | 位置：`infix` / `prefix` / `postfix`（MVP 可先只实现 `infix`） |
-| `visibility` | enum | 可见性：`public` / `private`（影响 import 后可用性） |
+| `visibility` | enum | 可见性：`public` / `internal` / `private`（影响 export/import 可用性） |
 
 > `text` 是 key：同一作用域内不得重复声明相同 `text`。
 
@@ -27,7 +27,7 @@
 `syntax/lin.peg.md` 中 `OperatorDecl` 的 `OperatorSig` 在 MVP 可取以下形式之一（实现可从最简单开始）：
 
 - **最小形式**（建议先实现）：
-  - `operator infixl <prec> "<text>" <visibility>`
+  - `<visibility> operator infixl <prec> "<text>"`
 - 允许的关键字映射：
   - `infixl` → `fixity=infix, assoc=left`
   - `infixr` → `fixity=infix, assoc=right`
@@ -36,7 +36,7 @@
 示例：
 
 ```
-operator infixl 60 "**" public;
+public operator infixl 60 "**";
 ```
 
 解析为：
@@ -46,6 +46,17 @@ operator infixl 60 "**" public;
 - `assoc=left`
 - `fixity=infix`
 - `visibility=public`
+
+### 2.2 可见性对导出/导入的影响（MVP 文档级约束）
+
+- `public`：可被其他模块通过 `import` 获取并加入“可用运算符集合”
+- `internal`：仅允许同 package（或同工作区/同构建单元，具体以实现为准）导入；跨 package 导入应报错
+- `private`：不导出；其他模块导入应报错（或视为不存在）
+
+冲突处理（MVP）：
+
+- 若 `import` 带来的运算符 `text` 与当前文件头部已声明的用户运算符 `text` 冲突：**报错（重复定义/冲突）**
+- 若 `import` 带来的运算符 `text` 与任何内置运算符冲突：**报错**（内置不可覆盖）
 
 ## 3. 内置运算符表（MVP 占位）
 
@@ -97,15 +108,20 @@ MVP 内置运算符（不可覆盖）：
 - `assoc`
 - `fixity`
 
-## 6. 与调用/索引的关系（MVP 关键点）
+## 6. 与调用/ bracket-call 的关系（MVP 关键点）
 
-调用 `()` 与索引 `[]` 在表达式里表现为**后缀操作**（postfix）。在 Pratt 里它们通常是：
+调用 `()` 与 bracket-call `[]` 在表达式里表现为**后缀操作**（postfix）。在 Pratt 里它们通常是：
 
 - 作为 `led`（left denotation）的特殊分支，不走 `Operator(text)` token
 - 绑定强度应高于所有中缀运算符（例如等价于 `prec=1000` 的 postfix）
 
 因此：
 
-- `f(x)[0] + 1` 应解析为 `(((f(x))[0]) + 1)`
+- `f(x)[a, b] + 1` 应解析为 `(((f(x))[a, b]) + 1)`
 - 这不依赖用户运算符声明，且不受“未知运算符”规则影响
+
+并且（与 spec 对齐）：
+
+- `[]` 不是索引语法；它是 bracket-call（调用形态），允许 0+ 个实参：`foo[]`、`foo[a]`、`foo[a, b]`
+- 语义层面：对每个实参做 best-effort 的 comptime 折叠（不在本文档展开）
 

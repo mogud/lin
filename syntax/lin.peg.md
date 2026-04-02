@@ -7,7 +7,7 @@
 - **目标**：覆盖最小可运行结构：
   - `package` / `import` / `operator` 头部（可选，但**顺序严格**）
   - 最小函数定义 `func main(): Int { println("Hello, World!"); return 0 }`
-  - 调用 `()` 与索引 `[]`
+  - 调用 `()` 与 bracket-call `[]`（`foo[a, b]`；**不是索引**）
   - 表达式采用 Pratt（见 `syntax/pratt-table.md`），本 PEG 只负责结构与 token 形状
 - **非目标**：类型系统细节、完整语句集合、完整字面量/转义规范、错误恢复策略。
 
@@ -65,6 +65,11 @@ MVP 里将运算符分成两类：
 - `operator`（可选，0+ 次，必须在 package 与所有 import 之后）
 - 头部结束后进入“顶层声明区”（MVP：仅 `func`），此后**禁止**再出现 `operator`
 
+可见性前缀（与 spec 对齐）：
+
+- `public` / `internal` / `private` 允许作为 `package` / `import` / `operator` 的**前缀**
+- MVP 至少要求 `operator` 支持前缀；本文件同时把 `package/import` 也写入语法形状以便统一
+
 示例（允许）：
 
 - 仅函数：
@@ -94,12 +99,14 @@ Header      <- PackageDecl? ImportDecl* OperatorDecl*
              / ImportDecl+ OperatorDecl*             # 无 package
              / OperatorDecl+                         # 无 package/import
 
-PackageDecl <- 'package' Sp Identifier Sp Semi?
-ImportDecl  <- 'import'  Sp ImportPath Sp Semi?
+Visibility  <- 'public' / 'internal' / 'private'
+
+PackageDecl <- Visibility? Sp 'package' Sp Identifier Sp Semi?
+ImportDecl  <- Visibility? Sp 'import'  Sp ImportPath Sp Semi?
 
 ImportPath  <- Identifier ('.' Identifier)*
 
-OperatorDecl <- 'operator' Sp OperatorSig Sp Semi?
+OperatorDecl <- Visibility? Sp 'operator' Sp OperatorSig Sp Semi?
 
 TopLevelDecl <- FuncDecl
 ```
@@ -129,9 +136,12 @@ ReturnStmt  <- 'return' (Sp Expr)?                # MVP: 允许 return; 或 retu
 ExprStmt    <- Expr
 ```
 
-### 表达式与后缀（调用与索引）
+### 表达式与后缀（调用与 bracket-call）
 
-Pratt 负责中缀/前缀等；但 MVP 明确需要 `()` 与 `[]` 后缀链：
+Pratt 负责中缀/前缀等；但 MVP 明确需要 `()` 与 `[]` 后缀链，其中 `[]` 是 **bracket-call**：
+
+- 形状：`foo[a, b]`（允许 0+ 个实参）
+- 语义：调用形态（不是数组/切片索引）
 
 ```
 Expr        <- PrattExpr
@@ -139,10 +149,11 @@ Expr        <- PrattExpr
 PrattExpr   <- PostfixExpr                         # 占位：实现用 Pratt，且把 Postfix 视作 led/nud 组合
 
 PostfixExpr <- Primary (Sp? PostfixOp)*
-PostfixOp   <- CallSuffix / IndexSuffix
+PostfixOp   <- CallSuffix / BracketCallSuffix
 
 CallSuffix  <- '(' Sp? (Expr (Sp? ',' Sp? Expr)*)? Sp? ')'
-IndexSuffix <- '[' Sp? Expr Sp? ']'
+BracketCallSuffix <- '[' Sp? BracketCallArgs? Sp? ']'
+BracketCallArgs   <- Expr (Sp? ',' Sp? Expr)*
 
 Primary     <- IntLiteral
              / StringLiteral
@@ -178,11 +189,11 @@ func main(): Int {
 }
 ```
 
-调用与索引链：
+调用与 bracket-call 链：
 
 ```
 func main(): Int {
-  arr[0](1, 2)
+  foo["a", "b"](1, 2)
   return 0
 }
 ```
