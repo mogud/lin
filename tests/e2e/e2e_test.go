@@ -99,7 +99,7 @@ func TestE2E_HelloWorld(t *testing.T) {
 		runCtx, runCancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer runCancel()
 		goCmd := exec.CommandContext(runCtx, "go", "run", absOut)
-		goCmd.Dir = workDir
+		goCmd.Dir = repoRoot
 		var outBuf2 bytes.Buffer
 		goCmd.Stdout = &outBuf2
 		goCmd.Stderr = &outBuf2
