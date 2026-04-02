@@ -28,6 +28,23 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  --run          compile to temp out.go and `go run` it (stdout/stderr passthrough)")
 }
 
+func findRepoRootFromCWD() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", errors.New("repo root not found (missing go.mod)")
+		}
+		dir = parent
+	}
+}
+
 func run(stdout, stderr io.Writer, args []string) int {
 	fs := flag.NewFlagSet("lin", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -119,7 +136,9 @@ func run(stdout, stderr io.Writer, args []string) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "go", "run", absOut)
-		cmd.Dir = filepath.Dir(absOut)
+		if repoRoot, err := findRepoRootFromCWD(); err == nil {
+			cmd.Dir = repoRoot
+		}
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
 

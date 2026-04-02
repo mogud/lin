@@ -96,18 +96,9 @@ func TestE2E_HelloWorld(t *testing.T) {
 			t.Fatalf("expected out.go at %q: %v", absOut, err)
 		}
 
-		runCtx, runCancel := context.WithTimeout(context.Background(), 45*time.Second)
-		defer runCancel()
-		goCmd := exec.CommandContext(runCtx, "go", "run", absOut)
-		goCmd.Dir = repoRoot
-		var outBuf2 bytes.Buffer
-		goCmd.Stdout = &outBuf2
-		goCmd.Stderr = &outBuf2
-		if err := goCmd.Run(); err != nil {
-			t.Fatalf("go run failed: %v\n%s", err, outBuf2.String())
-		}
-		if !strings.Contains(outBuf2.String(), "Hello, World!") {
-			t.Fatalf("expected stdout to contain %q, got: %q", "Hello, World!", outBuf2.String())
+		// `--run` should already execute `go run <absOut>` under module context.
+		if !strings.Contains(linOut.String(), "Hello, World!") {
+			t.Fatalf("expected stdout to contain %q, got: %q", "Hello, World!", linOut.String())
 		}
 	})
 }
