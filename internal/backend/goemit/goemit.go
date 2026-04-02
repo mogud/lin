@@ -156,18 +156,8 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 			}
 		case *tir.Return:
 			usedImports["os"] = true
-
-			if i.Value == nil || *i.Value == 0 {
-				out.WriteString("\tos.Exit(0)\n")
-				continue
-			}
-
-			if skipConst[*i.Value] {
-				out.WriteString("\tos.Exit(0)\n")
-				continue
-			}
-
-			fmt.Fprintf(&out, "\tos.Exit(int(v%d))\n", *i.Value)
+			// Plan constraint: main's return value is ignored in MVP.
+			out.WriteString("\tos.Exit(0)\n")
 		case *tir.Ref:
 			// Sem MVP doesn't produce Refs, but keep a reasonable fallback.
 			fmt.Fprintf(&out, "\tv%d := %s\n", i.Result, i.Name)

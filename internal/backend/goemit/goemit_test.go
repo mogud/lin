@@ -58,3 +58,33 @@ func TestEmitModule_GoRun_StdoutContainsHelloWorld(t *testing.T) {
 	}
 }
 
+func TestEmitModule_ReturnNonZero_IgnoredToExit0(t *testing.T) {
+	sp := diag.Span{}
+
+	vRet := tir.ValueID(1)
+	mod := &tir.Module{
+		Functions: []*tir.Function{{
+			Name: "main",
+			Blocks: []*tir.Block{{
+				ID: 0,
+				Instrs: []tir.Instr{
+					&tir.ConstInt{Result: vRet, Value: 7, Ty: tir.TypeInt, S: sp},
+					&tir.Return{Value: &vRet, Ty: tir.TypeInt, S: sp},
+				},
+			}},
+		}},
+	}
+
+	src, err := EmitModule(mod)
+	if err != nil {
+		t.Fatalf("EmitModule error: %v", err)
+	}
+
+	if !strings.Contains(src, "os.Exit(0)") {
+		t.Fatalf("expected emitted source to contain os.Exit(0)\nsrc:\n%s", src)
+	}
+	if strings.Contains(src, "os.Exit(int(") {
+		t.Fatalf("expected emitted source not to contain os.Exit(int(...))\nsrc:\n%s", src)
+	}
+}
+
