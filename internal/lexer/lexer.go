@@ -41,7 +41,9 @@ func Lex(file, src string) ([]token.Token, error) {
 }
 
 func (l *Lexer) next() (token.Token, error) {
-	l.skipWhitespace()
+	if err := l.skipIgnored(); err != nil {
+		return token.Token{}, err
+	}
 
 	start := l.pos()
 	r, size := l.peekRune()
@@ -58,7 +60,7 @@ func (l *Lexer) next() (token.Token, error) {
 			if r2 == 0 {
 				return token.Token{}, l.errAt(start, "unterminated string literal")
 			}
-			if r2 == '\n' {
+			if r2 == '\n' || r2 == '\r' {
 				return token.Token{}, l.errAt(start, "unterminated string literal")
 			}
 			if r2 == '"' {
@@ -151,22 +153,60 @@ func (l *Lexer) next() (token.Token, error) {
 	return token.Token{}, l.errAt(start, fmt.Sprintf("unexpected character: %q", r))
 }
 
-func (l *Lexer) skipWhitespace() {
+func (l *Lexer) skipIgnored() error {
 	for {
+		// Whitespace.
 		r, size := l.peekRune()
-		if r == 0 {
-			return
+		if r != 0 {
+			switch r {
+			case ' ', '\t', '\n', '\r':
+				l.advance(size)
+				continue
+			}
 		}
-		switch r {
-		case ' ', '\t', '\r':
-			l.advance(size)
-		case '\n':
-			l.advance(size)
-			l.line++
-			l.col = 1
-		default:
-			return
+
+		// Line comment: // ... (to end of line, supports \n and \r\n).
+		if l.hasPrefix("//") {
+			l.advance(1)
+			l.advance(1)
+			for {
+				r2, s2 := l.peekRune()
+				if r2 == 0 {
+					return nil
+				}
+				if r2 == '\n' || r2 == '\r' {
+					l.advance(s2)
+					break
+				}
+				l.advance(s2)
+			}
+			continue
 		}
+
+		// Block comment: /* ... */ (no nesting, may span lines).
+		if l.hasPrefix("/*") {
+			start := l.pos()
+			l.advance(1)
+			l.advance(1)
+			for {
+				if l.off >= len(l.src) {
+					return l.errAt(start, "unterminated block comment")
+				}
+				if l.hasPrefix("*/") {
+					l.advance(1)
+					l.advance(1)
+					break
+				}
+				r2, s2 := l.peekRune()
+				if r2 == 0 {
+					return l.errAt(start, "unterminated block comment")
+				}
+				l.advance(s2)
+			}
+			continue
+		}
+
+		return nil
 	}
 }
 
@@ -186,11 +226,27 @@ func (l *Lexer) advance(size int) {
 	if size <= 0 {
 		return
 	}
+
+	// Normalize newline handling to support \n and \r\n (and lone \r).
+	if l.src[l.off] == '\r' {
+		if l.off+1 < len(l.src) && l.src[l.off+1] == '\n' {
+			l.off += 2
+		} else {
+			l.off++
+		}
+		l.line++
+		l.col = 1
+		return
+	}
+
 	r, _ := utf8.DecodeRuneInString(l.src[l.off:])
 	l.off += size
-	if r != '\n' {
-		l.col++
+	if r == '\n' {
+		l.line++
+		l.col = 1
+		return
 	}
+	l.col++
 }
 
 type position struct {
@@ -218,6 +274,13 @@ func (l *Lexer) span(start, end position) diag.Span {
 func (l *Lexer) errAt(start position, msg string) error {
 	sp := l.span(start, l.pos())
 	return fmt.Errorf("%s: %s", sp.String(), msg)
+}
+
+func (l *Lexer) hasPrefix(s string) bool {
+	if len(l.src)-l.off < len(s) {
+		return false
+	}
+	return l.src[l.off:l.off+len(s)] == s
 }
 
 func isPunct(r rune) bool {

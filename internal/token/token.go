@@ -11,7 +11,6 @@ const (
 	StringLit
 	Operator
 	Punct
-	Newline
 	EOF
 )
 
@@ -29,8 +28,6 @@ func (k Kind) String() string {
 		return "Operator"
 	case Punct:
 		return "Punct"
-	case Newline:
-		return "Newline"
 	case EOF:
 		return "EOF"
 	default:

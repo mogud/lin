@@ -51,3 +51,37 @@ func TestLex_MVPMainFunction(t *testing.T) {
 	}
 }
 
+func TestLex_SkipsLineAndBlockCommentsAndTracksCRLF(t *testing.T) {
+	src := "func main(): Int {\r\n" +
+		"  // comment\r\n" +
+		"  println(/*x*/\"Hello\") /* block\n comment */ return 0\r\n" +
+		"}\r\n"
+
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Ensure no comment delimiters leak as operator tokens.
+	for i := range toks {
+		if toks[i].Kind == token.Operator && (toks[i].Text == "//" || toks[i].Text == "/*" || toks[i].Text == "*/") {
+			t.Fatalf("comment delimiter leaked as operator token: %v", toks[i])
+		}
+	}
+
+	// Find println token and spot-check its position (line/col should reflect CRLF + comment line).
+	var idx = -1
+	for i := range toks {
+		if toks[i].Kind == token.Identifier && toks[i].Text == "println" {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		t.Fatalf("expected println identifier token")
+	}
+	if got := toks[idx].Span; got.StartLine != 3 || got.StartCol != 3 {
+		t.Fatalf("println span start mismatch: got %+v", got)
+	}
+}
+
