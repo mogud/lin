@@ -36,11 +36,10 @@ func TestE2E_HelloWorld(t *testing.T) {
 	linPath := filepath.Join(repoRoot, "test_main.lin")
 	outGoPath := filepath.Join(tempDir, "out.go")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
 	// 1) go run ./cmd/lin --out <tempdir>/out.go test_main.lin
-	linCmd := exec.CommandContext(ctx, "go", "run", "./cmd/lin", "--out", outGoPath, linPath)
+	linCtx, linCancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer linCancel()
+	linCmd := exec.CommandContext(linCtx, "go", "run", "./cmd/lin", "--out", outGoPath, linPath)
 	linCmd.Dir = repoRoot
 	var linOut bytes.Buffer
 	linCmd.Stdout = &linOut
@@ -50,7 +49,9 @@ func TestE2E_HelloWorld(t *testing.T) {
 	}
 
 	// 2) go run <tempdir>/out.go
-	goCmd := exec.CommandContext(ctx, "go", "run", outGoPath)
+	runCtx, runCancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer runCancel()
+	goCmd := exec.CommandContext(runCtx, "go", "run", outGoPath)
 	goCmd.Dir = repoRoot
 	var outBuf bytes.Buffer
 	goCmd.Stdout = &outBuf

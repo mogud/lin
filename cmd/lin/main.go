@@ -1,12 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os/exec"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -107,16 +108,14 @@ func run(stdout, stderr io.Writer, args []string) int {
 			}
 		}()
 
-		cmd := exec.Command("go", "run", writeTo)
+		// Safety: avoid hanging forever if user runs something blocking.
+		// Use CommandContext so timeout cleanly cancels the process tree.
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "go", "run", writeTo)
+		cmd.Dir = filepath.Dir(writeTo)
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
-
-		// Safety: avoid hanging forever if user runs something blocking.
-		// (E2E test also uses its own timeout via CommandContext.)
-		timer := time.AfterFunc(30*time.Second, func() {
-			_ = cmd.Process.Kill()
-		})
-		defer timer.Stop()
 
 		if err := cmd.Run(); err != nil {
 			_, _ = fmt.Fprintln(stderr, err.Error())
