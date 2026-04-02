@@ -58,6 +58,30 @@ func Analyze(m *lir.Module, opts Options) (*tir.Module, diag.Diags) {
 	return out, nil
 }
 
+func instrOperands(ins tir.Instr) []tir.ValueID {
+	switch i := ins.(type) {
+	case *tir.ConstInt:
+		return nil
+	case *tir.ConstString:
+		return nil
+	case *tir.BinOp:
+		return []tir.ValueID{i.Left, i.Right}
+	case *tir.Ref:
+		// MVP: Ref represents a symbolic value. It has no SSA operands; name resolution
+		// happens during analysis, before reaching TIR DCE.
+		return nil
+	case *tir.Call:
+		return i.Args
+	case *tir.Return:
+		if i.Value == nil {
+			return nil
+		}
+		return []tir.ValueID{*i.Value}
+	default:
+		return nil
+	}
+}
+
 // dceSingleBlock removes unused SSA value definitions (MVP: single function, single block).
 // It performs a backwards-reachability analysis from roots:
 // - Return.Value (if any)
@@ -99,12 +123,12 @@ func dceSingleBlock(fn *tir.Function) *tir.Function {
 	for _, ins := range b.Instrs {
 		switch i := ins.(type) {
 		case *tir.Return:
-			if i.Value != nil {
-				push(*i.Value)
+			for _, v := range instrOperands(i) {
+				push(v)
 			}
 		case *tir.Call:
-			for _, a := range i.Args {
-				push(a)
+			for _, v := range instrOperands(i) {
+				push(v)
 			}
 		}
 	}
@@ -119,14 +143,8 @@ func dceSingleBlock(fn *tir.Function) *tir.Function {
 		used[v] = true
 
 		ins := def[v]
-		switch i := ins.(type) {
-		case *tir.BinOp:
-			push(i.Left)
-			push(i.Right)
-		case *tir.Call:
-			for _, a := range i.Args {
-				push(a)
-			}
+		for _, op := range instrOperands(ins) {
+			push(op)
 		}
 	}
 

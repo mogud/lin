@@ -87,6 +87,67 @@ func TestSem_BracketCall_FoldsConstExpr(t *testing.T) {
 	}
 }
 
+func TestSem_BracketCall_FoldsLongerChain_AndCleansIntermediates(t *testing.T) {
+	// foo[(1+2)+3] -> arg const 6; no intermediate consts/binops remain.
+	s := sp()
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{{
+			ID: 0,
+			Instrs: []lir.Instr{
+				&lir.ConstInt{Result: 1, Value: 1, S: s},
+				&lir.ConstInt{Result: 2, Value: 2, S: s},
+				&lir.BinOp{Result: 3, Op: "+", Left: 1, Right: 2, S: s}, // 1+2
+				&lir.ConstInt{Result: 4, Value: 3, S: s},
+				&lir.BinOp{Result: 5, Op: "+", Left: 3, Right: 4, S: s}, // (1+2)+3
+				&lir.Call{Result: 6, Callee: "foo", Args: []lir.ValueID{5}, IsBracketCall: true, S: s},
+				&lir.ConstInt{Result: 7, Value: 0, S: s},
+				&lir.Return{Value: 7, S: s},
+			},
+		}},
+	}}}
+
+	out := mustAnalyze(t, m, Options{
+		DeclaredFuncs: map[string]FuncSig{
+			"foo": {Params: []tir.Type{tir.TypeInt}, Ret: tir.TypeVoid},
+		},
+	})
+
+	// No BinOp should survive.
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if _, ok := ins.(*tir.BinOp); ok {
+			t.Fatalf("expected no BinOp after DCE, got %T", ins)
+		}
+	}
+	// No ConstInt(1/2/3) should survive (only folded const + return const + etc).
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if ci, ok := ins.(*tir.ConstInt); ok && (ci.Value == 1 || ci.Value == 2 || ci.Value == 3) {
+			t.Fatalf("expected no leftover ConstInt(1/2/3) after DCE, got %d", ci.Value)
+		}
+	}
+
+	// Ensure foo arg is folded to 6.
+	var foo *tir.Call
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if c, ok := ins.(*tir.Call); ok && c.Callee == "foo" && c.IsBracketCall {
+			foo = c
+		}
+	}
+	if foo == nil || len(foo.Args) != 1 {
+		t.Fatalf("expected tir.Call foo with 1 arg")
+	}
+	arg := foo.Args[0]
+	var folded *tir.ConstInt
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if ci, ok := ins.(*tir.ConstInt); ok && ci.Result == arg {
+			folded = ci
+		}
+	}
+	if folded == nil || folded.Value != 6 {
+		t.Fatalf("expected folded const 6, got %#v", folded)
+	}
+}
+
 func TestSem_BracketCall_UndefinedIdent_IsError(t *testing.T) {
 	// foo[x] where x is undefined -> error (must not fallback).
 	s := sp()
@@ -226,6 +287,50 @@ func TestSem_DCE_KeepsCallEvenIfResultUnused(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected now() call to be kept even if result is unused")
+	}
+}
+
+func TestSem_DCE_DoesNotDropCallArgChain(t *testing.T) {
+	// Control: foo(now()) is not a bracket-call, so no folding. DCE must keep the now()
+	// call and the foo call, and must not drop the now() result since it is used as an arg.
+	s := sp()
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{{
+			ID: 0,
+			Instrs: []lir.Instr{
+				&lir.Call{Result: 1, Callee: "now", Args: nil, IsBracketCall: false, S: s},
+				&lir.Call{Result: 2, Callee: "foo", Args: []lir.ValueID{1}, IsBracketCall: false, S: s},
+				&lir.ConstInt{Result: 3, Value: 0, S: s},
+				&lir.Return{Value: 3, S: s},
+			},
+		}},
+	}}}
+
+	out := mustAnalyze(t, m, Options{
+		ExternFuncs: map[string]FuncSig{
+			"now": {Params: nil, Ret: tir.TypeInt},
+		},
+		DeclaredFuncs: map[string]FuncSig{
+			"foo": {Params: []tir.Type{tir.TypeInt}, Ret: tir.TypeVoid},
+		},
+	})
+
+	var nowCall *tir.Call
+	var fooCall *tir.Call
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if c, ok := ins.(*tir.Call); ok && c.Callee == "now" {
+			nowCall = c
+		}
+		if c, ok := ins.(*tir.Call); ok && c.Callee == "foo" && !c.IsBracketCall {
+			fooCall = c
+		}
+	}
+	if nowCall == nil || fooCall == nil {
+		t.Fatalf("expected both now() and foo(...) calls to be present")
+	}
+	if len(fooCall.Args) != 1 || fooCall.Args[0] != nowCall.Result {
+		t.Fatalf("expected foo arg to be now() result; got foo args=%v now=%v", fooCall.Args, nowCall.Result)
 	}
 }
 
