@@ -23,6 +23,9 @@ go.work.sum
 .vscode
 .vs
 
+# Git worktrees (project-local)
+.worktrees/
+
 # Lin
 .lin
 test_*.lin
