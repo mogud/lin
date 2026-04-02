@@ -74,25 +74,40 @@
 
 - `if cond { ... }` 无 `else` 时，视为 `else` 分支的结果类型为 `Unit`（等价隐式 `else { Unit }`）
 
-### 类型合并规则（含 Never）
+### 类型与控制流终止（Never）
+
+本阶段把以下构造视为**表达式**，其类型为 `Never`（执行到此处不会继续向后求值）：
+
+- `return <expr>`
+- `break` / `continue`（后续引入 loop 后生效；类型规则先锁定）
+
+### 类型合并规则（使用 meet：`^`，含 Never 与 Unit）
 
 设：
 - then 分支 block 的结果类型为 \(T_{then}\)
 - else 分支 block 的结果类型为 \(T_{else}\)（无 else 时 \(T_{else} = Unit\)）
 
-`if` 表达式结果类型 \(T_{if}\) 的规则：
+`if` 表达式结果类型定义为：
 
-1) **Never 传播**
-- 若 \(T_{then} = Never\) 且 \(T_{else} = Never\)，则 \(T_{if} = Never\)
-- 若仅一侧是 Never，则 \(T_{if}\) 由另一侧决定（Never 分支视为“不返回”）
+\[
+T_{if} = T_{then} \; ^ \; T_{else}
+\]
 
-2) **一般合并（交集/最小上界）**
+其中 `^` 表示类型的“交集/meet”（你给出的规则优先于其它推导）。
 
-对非 Never 情况，\(T_{if}\) 为 \(T_{then}\) 与 \(T_{else}\) 的“可统一类型”（本 spec 用“交集/可赋值共同类型”的语言描述，具体可实现为：两者必须相同，或存在明确的提升/转换规则）。
+#### `^` 的 MVP 规则（已确认）
 
-MVP 简化建议：
-- 第一阶段仅支持：两分支结果类型必须完全相同（或一侧 Never），否则报错。
-- 后续再加入更丰富的类型合并（例如可选类型/数值提升）。
+- `Never ^ Unit = Never`
+- 对任意 \(T\)（且 \(T \neq Never\)）：`T ^ Unit = Unit`（对称成立）
+- `Never ^ T = Never`（对任意 \(T\)）
+- `T ^ T = T`
+- 其它组合：MVP 先报错（后续再扩展更丰富的 meet/提升规则）
+
+#### 例子（作为规范测试用例）
+
+- `if c { 1 } else { 2 } : Int`
+- `if c { return 1 } else { 2 } : Never`（`Never ^ Int = Never`）
+- `if c { return 1 }`：else 缺省 `Unit`，因此 `Never ^ Unit = Never`
 
 ---
 
