@@ -287,3 +287,179 @@ func TestFunc_ReturnWithoutExpr_DoesNotPanic(t *testing.T) {
 	}
 }
 
+func TestIfElse_ParsesAsExpressionIncludingInCall(t *testing.T) {
+	src := `func main(): Int {
+  println(if true { "a" } else { "b" })
+  return 0
+}`
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := NewParser(toks, ParserOptions{})
+	prog := p.ParseProgram()
+	if len(p.Diags()) != 0 {
+		t.Fatalf("expected no diags, got:\n%s", p.Diags().Error())
+	}
+	if len(prog.Funcs) != 1 {
+		t.Fatalf("expected 1 func, got %d", len(prog.Funcs))
+	}
+	body := prog.Funcs[0].Body.Stmts
+	if len(body) < 2 {
+		t.Fatalf("expected at least 2 stmts, got %d", len(body))
+	}
+	es, ok := body[0].(*ExprStmt)
+	if !ok {
+		t.Fatalf("expected first stmt ExprStmt, got %T", body[0])
+	}
+	call, ok := es.Expr.(*CallExpr)
+	if !ok {
+		t.Fatalf("expected println call, got %T", es.Expr)
+	}
+	if len(call.Args) != 1 {
+		t.Fatalf("expected 1 arg, got %d", len(call.Args))
+	}
+	ifExpr, ok := call.Args[0].(*IfExpr)
+	if !ok {
+		t.Fatalf("expected IfExpr arg, got %T", call.Args[0])
+	}
+	bl, ok := ifExpr.Cond.(*BoolLitExpr)
+	if !ok || !bl.Value {
+		t.Fatalf("expected cond BoolLit(true), got %#v", ifExpr.Cond)
+	}
+	if len(ifExpr.Then.Stmts) != 1 {
+		t.Fatalf("expected 1 stmt in then, got %d", len(ifExpr.Then.Stmts))
+	}
+	thenEs := ifExpr.Then.Stmts[0].(*ExprStmt)
+	thenStr, ok := thenEs.Expr.(*StringLitExpr)
+	if !ok || thenStr.Value != "a" {
+		t.Fatalf("expected then last expr \"a\", got %#v", thenEs.Expr)
+	}
+	if ifExpr.Else == nil {
+		t.Fatalf("expected else block")
+	}
+	elseEs := ifExpr.Else.Stmts[0].(*ExprStmt)
+	elseStr, ok := elseEs.Expr.(*StringLitExpr)
+	if !ok || elseStr.Value != "b" {
+		t.Fatalf("expected else last expr \"b\", got %#v", elseEs.Expr)
+	}
+}
+
+func TestIfElse_BlockLastExprIsResult(t *testing.T) {
+	src := `func main(): Int {
+  return if true { 1; 2; 3 } else { 4 }
+}`
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := NewParser(toks, ParserOptions{})
+	prog := p.ParseProgram()
+	if len(p.Diags()) != 0 {
+		t.Fatalf("expected no diags, got:\n%s", p.Diags().Error())
+	}
+	ret := prog.Funcs[0].Body.Stmts[0].(*ReturnStmt)
+	ifExpr := ret.Value.(*IfExpr)
+	thenLast := ifExpr.Then.Stmts[len(ifExpr.Then.Stmts)-1].(*ExprStmt)
+	thenInt := thenLast.Expr.(*IntLitExpr)
+	if thenInt.Value != "3" {
+		t.Fatalf("expected then result 3, got %q", thenInt.Value)
+	}
+}
+
+func TestElseIf_Rejected(t *testing.T) {
+	src := `func main(): Int {
+  println(if true { "a" } else if false { "b" } else { "c" })
+  return 0
+}`
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := NewParser(toks, ParserOptions{})
+	_ = p.ParseProgram()
+	found := false
+	for _, d := range p.Diags() {
+		if d.Code == "ElseIfNotSupported" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected ElseIfNotSupported, got:\n%s", p.Diags().Error())
+	}
+}
+
+func TestIf_MissingThenBraces(t *testing.T) {
+	src := `func main(): Int {
+  if true println("a") else { println("b") }
+  return 0
+}`
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := NewParser(toks, ParserOptions{})
+	_ = p.ParseProgram()
+	found := false
+	for _, d := range p.Diags() {
+		if d.Code == "IfRequiresBraces" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected IfRequiresBraces, got:\n%s", p.Diags().Error())
+	}
+}
+
+func TestIf_MissingElseBraces(t *testing.T) {
+	src := `func main(): Int {
+  if true { println("a") } else println("b")
+  return 0
+}`
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := NewParser(toks, ParserOptions{})
+	_ = p.ParseProgram()
+	found := false
+	for _, d := range p.Diags() {
+		if d.Code == "ElseRequiresBraces" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected ElseRequiresBraces, got:\n%s", p.Diags().Error())
+	}
+}
+
+func TestIf_EmptyBlocksAreUnit(t *testing.T) {
+	src := `func main(): Int {
+  if true { } else { }
+  return 0
+}`
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := NewParser(toks, ParserOptions{})
+	prog := p.ParseProgram()
+	if len(p.Diags()) != 0 {
+		t.Fatalf("expected no diags, got:\n%s", p.Diags().Error())
+	}
+	es := prog.Funcs[0].Body.Stmts[0].(*ExprStmt)
+	ifExpr := es.Expr.(*IfExpr)
+	if len(ifExpr.Then.Stmts) != 0 {
+		t.Fatalf("expected empty then block (unit), got %d stmts", len(ifExpr.Then.Stmts))
+	}
+	if ifExpr.Else == nil {
+		t.Fatalf("expected else block")
+	}
+	if len(ifExpr.Else.Stmts) != 0 {
+		t.Fatalf("expected empty else block (unit), got %d stmts", len(ifExpr.Else.Stmts))
+	}
+}
+

@@ -15,13 +15,22 @@ type Function struct {
 	Blocks []*Block
 }
 
+// Block is a CFG node: phis are represented as block parameters (incoming values from Br).
 type Block struct {
 	ID     int
+	Params []ValueID // SSA names for incoming values (one per Br arg at matching index)
 	Instrs []Instr
+	Term   Terminator
 }
 
 type Instr interface {
 	instrNode()
+	Span() diag.Span
+}
+
+// Terminator ends a basic block.
+type Terminator interface {
+	termNode()
 	Span() diag.Span
 }
 
@@ -61,6 +70,40 @@ func (i *ConstString) Span() diag.Span {
 	return i.S
 }
 
+// ConstBool lowers boolean literals true/false (MVP).
+type ConstBool struct {
+	Result ValueID
+	Value  bool
+	S      diag.Span
+}
+
+func (*ConstBool) instrNode() {}
+func (i *ConstBool) Span() diag.Span {
+	return i.S
+}
+
+// ConstUnit is the SSA value for the unit type () (MVP).
+type ConstUnit struct {
+	Result ValueID
+	S      diag.Span
+}
+
+func (*ConstUnit) instrNode() {}
+func (i *ConstUnit) Span() diag.Span {
+	return i.S
+}
+
+// ConstNever is a zero-runtime token value with type Never (e.g. tests, unreachable arms).
+type ConstNever struct {
+	Result ValueID
+	S      diag.Span
+}
+
+func (*ConstNever) instrNode() {}
+func (i *ConstNever) Span() diag.Span {
+	return i.S
+}
+
 type BinOp struct {
 	Result ValueID
 	Op     string
@@ -87,13 +130,40 @@ func (i *Call) Span() diag.Span {
 	return i.S
 }
 
+// Br jumps to Target block, passing Args into that block's Params (by position).
+type Br struct {
+	Target int
+	Args   []ValueID
+	S      diag.Span
+}
+
+func (*Br) termNode() {}
+func (i *Br) Span() diag.Span {
+	return i.S
+}
+
+// CondBr branches on Cond (Bool SSA value).
+type CondBr struct {
+	Cond ValueID
+	Then int
+	Else int
+	// CondSpan is the source span of the condition expression (for diagnostics). If zero, use S.
+	CondSpan diag.Span
+	S        diag.Span
+}
+
+func (*CondBr) termNode() {}
+func (i *CondBr) Span() diag.Span {
+	return i.S
+}
+
+// Return terminates the function with Value.
 type Return struct {
 	Value ValueID
 	S     diag.Span
 }
 
-func (*Return) instrNode() {}
+func (*Return) termNode() {}
 func (i *Return) Span() diag.Span {
 	return i.S
 }
-

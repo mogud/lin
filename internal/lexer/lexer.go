@@ -16,6 +16,12 @@ type Lexer struct {
 	off  int // byte offset into src
 	line int // 1-based
 	col  int // 1-based (rune columns)
+
+	// Invariant: lastSig + hasLastSig record the most recent *significant* token emitted
+	// from Lex's loop — i.e. not StmtSep and not EOF. Used for newline continuation (spec B).
+	// StmtSep is never stored here; EOF is never stored here.
+	lastSig    token.Token
+	hasLastSig bool
 }
 
 func Lex(file, src string) ([]token.Token, error) {
@@ -33,6 +39,10 @@ func Lex(file, src string) ([]token.Token, error) {
 		if err != nil {
 			return nil, err
 		}
+		if tok.Kind != token.StmtSep && tok.Kind != token.EOF {
+			l.lastSig = tok
+			l.hasLastSig = true
+		}
 		out = append(out, tok)
 		if tok.Kind == token.EOF {
 			return out, nil
@@ -41,7 +51,8 @@ func Lex(file, src string) ([]token.Token, error) {
 }
 
 func (l *Lexer) next() (token.Token, error) {
-	if err := l.skipIgnored(); err != nil {
+	sawNl, err := l.skipIgnoredExceptNewline()
+	if err != nil {
 		return token.Token{}, err
 	}
 
@@ -49,6 +60,56 @@ func (l *Lexer) next() (token.Token, error) {
 	r, size := l.peekRune()
 	if r == 0 {
 		return token.Token{Kind: token.EOF, Span: l.span(start, l.pos())}, nil
+	}
+
+	// Newline: may insert statement separator unless continuation applies.
+	if r == '\n' || r == '\r' || sawNl {
+		// If we encountered newline(s) via a block comment, sawNl may be true even
+		// if the current rune isn't a newline. In that case we do not advance here.
+		if r == '\n' || r == '\r' {
+			for {
+				r2, s2 := l.peekRune()
+				if r2 != '\n' && r2 != '\r' {
+					break
+				}
+				l.advance(s2)
+			}
+		}
+
+		// Re-skip non-newline ignored content after consuming newline characters.
+		// This allows blank lines and comments on their own line to be handled.
+		for {
+			moreNl, err2 := l.skipIgnoredExceptNewline()
+			if err2 != nil {
+				return token.Token{}, err2
+			}
+			rr, _ := l.peekRune()
+			if rr == '\n' || rr == '\r' || moreNl {
+				// Consume actual newline characters; block-comment newlines (moreNl)
+				// simply mean "treat as newline boundary" without advancing here.
+				if rr == '\n' || rr == '\r' {
+					for {
+						r3, s3 := l.peekRune()
+						if r3 != '\n' && r3 != '\r' {
+							break
+						}
+						l.advance(s3)
+					}
+				}
+				continue
+			}
+			break
+		}
+
+		if l.shouldContinueAfterNewline() {
+			// Treat newline as whitespace.
+			return l.next()
+		}
+		// Suppress StmtSep at BOF: no significant token has been emitted yet.
+		if !l.hasLastSig {
+			return l.next()
+		}
+		return token.Token{Kind: token.StmtSep, Text: "", Span: l.span(start, l.pos())}, nil
 	}
 
 	// String literal.
@@ -153,34 +214,61 @@ func (l *Lexer) next() (token.Token, error) {
 	return token.Token{}, l.errAt(start, fmt.Sprintf("unexpected character: %q", r))
 }
 
-func (l *Lexer) skipIgnored() error {
+func (l *Lexer) shouldContinueAfterNewline() bool {
+	if !l.hasLastSig {
+		// No significant token yet: newline is whitespace (e.g. leading blank lines).
+		return true
+	}
+	ls := l.lastSig
+
+	// Keyword continuation (Spec B).
+	if ls.Kind == token.Keyword {
+		switch ls.Text {
+		case "if", "else", "for", "return", "func", "operator", "import", "package":
+			return true
+		}
+	}
+
+	// Any operator continues.
+	if ls.Kind == token.Operator {
+		return true
+	}
+
+	// Punctuation continuation: , . : and openers ( ( [ { ).
+	if ls.Kind == token.Punct {
+		switch ls.Text {
+		case ",", ".", ":", "(", "[", "{":
+			return true
+		}
+	}
+
+	return false
+}
+
+func (l *Lexer) skipIgnoredExceptNewline() (sawNewline bool, err error) {
 	for {
-		// Whitespace.
+		// Spaces/tabs only (newlines are handled in next()).
 		r, size := l.peekRune()
-		if r != 0 {
-			switch r {
-			case ' ', '\t', '\n', '\r':
-				l.advance(size)
-				continue
-			}
+		if r == ' ' || r == '\t' {
+			l.advance(size)
+			continue
 		}
 
-		// Line comment: // ... (to end of line, supports \n and \r\n).
+		// Line comment: // ... (to end of line). Do NOT consume newline.
 		if l.hasPrefix("//") {
 			l.advance(1)
 			l.advance(1)
 			for {
 				r2, s2 := l.peekRune()
 				if r2 == 0 {
-					return nil
+					return sawNewline, nil
 				}
 				if r2 == '\n' || r2 == '\r' {
-					l.advance(s2)
-					break
+					// Leave newline for the main loop.
+					return sawNewline, nil
 				}
 				l.advance(s2)
 			}
-			continue
 		}
 
 		// Block comment: /* ... */ (no nesting, may span lines).
@@ -190,7 +278,7 @@ func (l *Lexer) skipIgnored() error {
 			l.advance(1)
 			for {
 				if l.off >= len(l.src) {
-					return l.errAt(start, "unterminated block comment")
+					return sawNewline, l.errAt(start, "unterminated block comment")
 				}
 				if l.hasPrefix("*/") {
 					l.advance(1)
@@ -199,14 +287,17 @@ func (l *Lexer) skipIgnored() error {
 				}
 				r2, s2 := l.peekRune()
 				if r2 == 0 {
-					return l.errAt(start, "unterminated block comment")
+					return sawNewline, l.errAt(start, "unterminated block comment")
+				}
+				if r2 == '\n' || r2 == '\r' {
+					sawNewline = true
 				}
 				l.advance(s2)
 			}
 			continue
 		}
 
-		return nil
+		return sawNewline, nil
 	}
 }
 
@@ -311,7 +402,9 @@ func isOperatorChar(r rune) bool {
 
 func isKeyword(s string) bool {
 	switch s {
-	case "func", "return", "package", "import", "operator", "public", "private", "internal":
+	case "if", "else", "for",
+		"func", "return", "package", "import", "operator",
+		"public", "private", "internal":
 		return true
 	default:
 		return false

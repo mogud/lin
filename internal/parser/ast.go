@@ -155,3 +155,27 @@ func (e *InfixExpr) Span() diag.Span {
 	return e.S
 }
 
+// BoolLitExpr is the AST for boolean literals true/false (lexed as identifiers).
+type BoolLitExpr struct {
+	Value bool
+	S     diag.Span
+}
+
+func (*BoolLitExpr) exprNode() {}
+func (e *BoolLitExpr) Span() diag.Span {
+	return e.S
+}
+
+// IfExpr is `if cond { then }` or `if cond { then } else { els }` (no parens around cond).
+type IfExpr struct {
+	Cond Expr
+	Then Block
+	Else *Block // nil when there is no else branch
+	S    diag.Span
+}
+
+func (*IfExpr) exprNode() {}
+func (e *IfExpr) Span() diag.Span {
+	return e.S
+}
+

@@ -188,3 +188,79 @@ func TestEmitModule_DeadBinOp_DoesNotBreakGoRun(t *testing.T) {
 	}
 }
 
+func TestEmitModule_CFG_IfElse_PrintlnBranches(t *testing.T) {
+	sp := diag.Span{}
+
+	vCond := tir.ValueID(1)
+	vYes := tir.ValueID(2)
+	vNo := tir.ValueID(4)
+	vU1 := tir.ValueID(3)
+	vU2 := tir.ValueID(5)
+	vRet := tir.ValueID(7)
+	vJoin := tir.ValueID(6)
+
+	mod := &tir.Module{
+		Functions: []*tir.Function{{
+			Name: "main",
+			Blocks: []*tir.Block{
+				{
+					ID: 0,
+					Instrs: []tir.Instr{
+						&tir.ConstBool{Result: vCond, Value: true, Ty: tir.TypeBool, S: sp},
+						&tir.CondBr{Cond: vCond, Then: 1, Else: 2, S: sp},
+					},
+				},
+				{
+					ID: 1,
+					Instrs: []tir.Instr{
+						&tir.ConstString{Result: vYes, Value: "yes", Ty: tir.TypeString, S: sp},
+						&tir.Call{Result: 0, Callee: "println", Args: []tir.ValueID{vYes}, RetTy: tir.TypeVoid, S: sp},
+						&tir.ConstUnit{Result: vU1, Ty: tir.TypeUnit, S: sp},
+						&tir.Br{Target: 3, Args: []tir.ValueID{vU1}, S: sp},
+					},
+				},
+				{
+					ID: 2,
+					Instrs: []tir.Instr{
+						&tir.ConstString{Result: vNo, Value: "no", Ty: tir.TypeString, S: sp},
+						&tir.Call{Result: 0, Callee: "println", Args: []tir.ValueID{vNo}, RetTy: tir.TypeVoid, S: sp},
+						&tir.ConstUnit{Result: vU2, Ty: tir.TypeUnit, S: sp},
+						&tir.Br{Target: 3, Args: []tir.ValueID{vU2}, S: sp},
+					},
+				},
+				{
+					ID:     3,
+					Params: []tir.ValueID{vJoin},
+					Instrs: []tir.Instr{
+						&tir.ConstInt{Result: vRet, Value: 0, Ty: tir.TypeInt, S: sp},
+						&tir.Return{Value: &vRet, Ty: tir.TypeInt, S: sp},
+					},
+				},
+			},
+		}},
+	}
+
+	src, err := EmitModule(mod)
+	if err != nil {
+		t.Fatalf("EmitModule error: %v", err)
+	}
+
+	tmp := t.TempDir()
+	mainPath := filepath.Join(tmp, "main.go")
+	if err := os.WriteFile(mainPath, []byte(src), 0o600); err != nil {
+		t.Fatalf("write main.go: %v", err)
+	}
+
+	cmd := exec.Command("go", "run", mainPath)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("go run failed: %v\nstderr:\n%s\nsrc:\n%s", err, stderr.String(), src)
+	}
+
+	if !strings.Contains(stdout.String(), "yes") {
+		t.Fatalf("expected stdout to contain yes, got:\n%s\nstderr:\n%s\nsrc:\n%s", stdout.String(), stderr.String(), src)
+	}
+}
+

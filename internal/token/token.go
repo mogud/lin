@@ -11,6 +11,7 @@ const (
 	StringLit
 	Operator
 	Punct
+	StmtSep
 	EOF
 )
 
@@ -28,6 +29,8 @@ func (k Kind) String() string {
 		return "Operator"
 	case Punct:
 		return "Punct"
+	case StmtSep:
+		return "StmtSep"
 	case EOF:
 		return "EOF"
 	default:
