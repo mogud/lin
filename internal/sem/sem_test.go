@@ -43,6 +43,12 @@ func TestSem_BracketCall_FoldsConstExpr(t *testing.T) {
 		},
 	})
 
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if _, ok := ins.(*tir.BinOp); ok {
+			t.Fatalf("expected no BinOp after DCE, got %T", ins)
+		}
+	}
+
 	var call *tir.Call
 	for _, ins := range out.Functions[0].Blocks[0].Instrs {
 		if c, ok := ins.(*tir.Call); ok && c.Callee == "foo" && c.IsBracketCall {

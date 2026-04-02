@@ -52,9 +52,78 @@ func Analyze(m *lir.Module, opts Options) (*tir.Module, diag.Diags) {
 		if len(ds) != 0 {
 			return nil, ds
 		}
+		tf = dceSingleBlock(tf)
 		out.Functions = append(out.Functions, tf)
 	}
 	return out, nil
+}
+
+// dceSingleBlock removes unused SSA value definitions (MVP: single function, single block).
+// This is intentionally simple and best-effort: if a value's Result is never referenced
+// by any instruction (including Return), its defining instruction is dropped.
+func dceSingleBlock(fn *tir.Function) *tir.Function {
+	if fn == nil || len(fn.Blocks) != 1 {
+		return fn
+	}
+	b := fn.Blocks[0]
+	if b == nil {
+		return fn
+	}
+
+	used := map[tir.ValueID]bool{}
+	mark := func(v tir.ValueID) {
+		if v != 0 {
+			used[v] = true
+		}
+	}
+
+	for _, ins := range b.Instrs {
+		switch i := ins.(type) {
+		case *tir.BinOp:
+			mark(i.Left)
+			mark(i.Right)
+		case *tir.Call:
+			for _, a := range i.Args {
+				mark(a)
+			}
+		case *tir.Return:
+			if i.Value != nil {
+				mark(*i.Value)
+			}
+		}
+	}
+
+	var out []tir.Instr
+	for _, ins := range b.Instrs {
+		switch i := ins.(type) {
+		case *tir.ConstInt:
+			if used[i.Result] {
+				out = append(out, ins)
+			}
+		case *tir.ConstString:
+			if used[i.Result] {
+				out = append(out, ins)
+			}
+		case *tir.BinOp:
+			if used[i.Result] {
+				out = append(out, ins)
+			}
+		case *tir.Ref:
+			if used[i.Result] {
+				out = append(out, ins)
+			}
+		case *tir.Call:
+			// Calls may have side effects; keep them even if their result is unused.
+			out = append(out, ins)
+		case *tir.Return:
+			out = append(out, ins)
+		default:
+			// Keep unknown instructions to avoid altering semantics.
+			out = append(out, ins)
+		}
+	}
+	b.Instrs = out
+	return fn
 }
 
 type funcCtx struct {
