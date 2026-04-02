@@ -1,0 +1,16 @@
+version: 1
+features:
+  - id: if-expression
+    status: implemented
+    spec_refs:
+      - docs/superpowers/specs/2026-04-02-lin-if-cfg-design.md#if-作为表达式已确认
+    syntax_refs:
+      - syntax/lin.peg.md#if
+    impl_refs:
+      - internal/parser/parser.go::parseIfExpr
+      - internal/ir/lir/lower.go::lowerIfExpr
+      - internal/sem/sem.go::TerminatingIfExpr
+    tests_refs:
+      - internal/parser/parser_test.go::TestIfElse_ParsesAsExpressionIncludingInCall
+      - internal/sem/sem_test.go::TestSem_CondMustBeBool
+      - tests/e2e/e2e_test.go::TestE2E_IfElse_PrintlnBranch
