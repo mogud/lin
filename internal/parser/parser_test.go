@@ -56,6 +56,7 @@ func main(): Int { return 0 }
 
 func TestHeaderScan_ImportAfterFirstOperatorIsError(t *testing.T) {
 	src := `
+package hello
 import "a"
 operator infixl 65 "%%"
 import "b"
@@ -69,6 +70,36 @@ func main(): Int { return 0 }
 	}
 	if !strings.Contains(p.Diags().Error(), "ImportAfterOperator") {
 		t.Fatalf("expected ImportAfterOperator, got:\n%s", p.Diags().Error())
+	}
+}
+
+func TestHeaderScan_ImportBeforePackageIsError(t *testing.T) {
+	src := `import "x"
+package main
+func main(): Int { return 0 }`
+	toks, _ := lexer.Lex("test.lin", src)
+	p := NewParser(toks, ParserOptions{})
+	_ = p.ParseFile()
+	if len(p.Diags()) == 0 {
+		t.Fatalf("expected diagnostics")
+	}
+	if !strings.Contains(p.Diags().Error(), "ImportBeforePackage") {
+		t.Fatalf("expected ImportBeforePackage, got:\n%s", p.Diags().Error())
+	}
+}
+
+func TestHeaderScan_OperatorBeforePackageIsError(t *testing.T) {
+	src := `operator infixl 65 "%%"
+package main
+func main(): Int { return 0 }`
+	toks, _ := lexer.Lex("test.lin", src)
+	p := NewParser(toks, ParserOptions{})
+	_ = p.ParseFile()
+	if len(p.Diags()) == 0 {
+		t.Fatalf("expected diagnostics")
+	}
+	if !strings.Contains(p.Diags().Error(), "OperatorBeforePackage") {
+		t.Fatalf("expected OperatorBeforePackage, got:\n%s", p.Diags().Error())
 	}
 }
 
@@ -110,6 +141,7 @@ func TestHeaderScan_DoesNotConsumeVisibilityBeforeFunc(t *testing.T) {
 
 func TestHeaderScan_BuiltinOperatorCannotBeOverridden(t *testing.T) {
 	src := `
+package hello
 operator infixl 60 "+"
 func main(): Int { return 0 }
 `

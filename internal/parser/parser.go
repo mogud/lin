@@ -247,6 +247,11 @@ func (p *Parser) scanHeader(f *File) {
 				p.errorAt(tok, "HeaderAfterTopLevel", "import must appear before top-level declarations")
 				return
 			}
+			if !seenPackage {
+				p.errorAt(tok, "ImportBeforePackage", "import declarations must appear after the package declaration")
+				p.syncToSemiOrTopLevel()
+				continue
+			}
 			if seenOperator {
 				p.errorAt(tok, "ImportAfterOperator", "import declarations must appear before any operator declaration")
 				p.syncToSemiOrTopLevel()
@@ -266,6 +271,11 @@ func (p *Parser) scanHeader(f *File) {
 		if tok.Kind == token.Keyword && tok.Text == "operator" {
 			if headerEnded {
 				p.errorAt(tok, "OperatorAfterHeader", "operator declarations are only allowed in the header (before top-level declarations)")
+				p.syncToSemiOrTopLevel()
+				continue
+			}
+			if !seenPackage {
+				p.errorAt(tok, "OperatorBeforePackage", "operator declarations must appear after the package declaration")
 				p.syncToSemiOrTopLevel()
 				continue
 			}
