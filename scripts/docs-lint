@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="${DOCS_LINT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+SYNTAX_FILE="$ROOT/syntax/lin.peg.md"
+SPECS_DIR="$ROOT/docs/superpowers/specs"
+
+fail() {
+  echo "[docs-lint] $1" >&2
+  exit 1
+}
+
+if [[ ! -f "$SYNTAX_FILE" ]]; then
+  fail "missing required syntax file: syntax/lin.peg.md"
+fi
+
+if [[ ! -s "$SYNTAX_FILE" ]]; then
+  fail "syntax file is empty: syntax/lin.peg.md"
+fi
+
+if [[ ! -d "$SPECS_DIR" ]]; then
+  fail "missing specs directory: docs/superpowers/specs"
+fi
+
+shopt -s nullglob
+design_files=("$SPECS_DIR"/*design*.md)
+shopt -u nullglob
+
+if (( ${#design_files[@]} == 0 )); then
+  fail "no design document found under docs/superpowers/specs"
+fi
+
+non_empty_design_count=0
+for file in "${design_files[@]}"; do
+  if [[ -s "$file" ]]; then
+    ((non_empty_design_count += 1))
+  fi
+done
+
+if (( non_empty_design_count == 0 )); then
+  fail "all design docs are empty under docs/superpowers/specs"
+fi
+
+echo "[docs-lint] PASS"
