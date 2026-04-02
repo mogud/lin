@@ -93,6 +93,17 @@ func (i *ConstUnit) Span() diag.Span {
 	return i.S
 }
 
+// ConstNever is a zero-runtime token value with type Never (e.g. tests, unreachable arms).
+type ConstNever struct {
+	Result ValueID
+	S      diag.Span
+}
+
+func (*ConstNever) instrNode() {}
+func (i *ConstNever) Span() diag.Span {
+	return i.S
+}
+
 type BinOp struct {
 	Result ValueID
 	Op     string

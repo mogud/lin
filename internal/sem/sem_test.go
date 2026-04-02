@@ -6,6 +6,8 @@ import (
 	"lin/internal/diag"
 	"lin/internal/ir/lir"
 	"lin/internal/ir/tir"
+	"lin/internal/lexer"
+	"lin/internal/parser"
 )
 
 func sp() diag.Span { return diag.Span{File: "test.lin", StartLine: 1, StartCol: 1, EndLine: 1, EndCol: 1} }
@@ -58,7 +60,7 @@ func TestFindReturnTerm_MultipleReturns(t *testing.T) {
 	}
 }
 
-func TestSem_UnsupportedCFG_MultiBlockStillRejected(t *testing.T) {
+func TestSem_MultiBlock_BrToReturnOk(t *testing.T) {
 	s := sp()
 	m := &lir.Module{Functions: []*lir.Function{{
 		Name: "main",
@@ -67,9 +69,133 @@ func TestSem_UnsupportedCFG_MultiBlockStillRejected(t *testing.T) {
 			{ID: 1, Instrs: []lir.Instr{&lir.ConstInt{Result: 2, Value: 0, S: s}}, Term: &lir.Return{Value: 2, S: s}},
 		},
 	}}}
+	_ = mustAnalyze(t, m, Options{})
+}
+
+func TestSem_CondMustBeBool(t *testing.T) {
+	s := sp()
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{
+			{ID: 0, Instrs: []lir.Instr{&lir.ConstInt{Result: 1, Value: 42, S: s}}, Term: &lir.CondBr{Cond: 1, Then: 1, Else: 2, S: s}},
+			{ID: 1, Instrs: []lir.Instr{&lir.ConstInt{Result: 2, Value: 0, S: s}}, Term: &lir.Return{Value: 2, S: s}},
+			{ID: 2, Instrs: []lir.Instr{&lir.ConstInt{Result: 3, Value: 0, S: s}}, Term: &lir.Return{Value: 3, S: s}},
+		},
+	}}}
 	_, ds := Analyze(m, Options{})
-	if len(ds) != 1 || ds[0].Code != "SemUnsupportedCFG" {
-		t.Fatalf("expected SemUnsupportedCFG, got %#v", ds)
+	if len(ds) != 1 || ds[0].Code != "TypeMismatch" || ds[0].Message == "" {
+		t.Fatalf("expected TypeMismatch(cond not Bool), got %#v", ds)
+	}
+}
+
+func TestSem_IfWithoutElse_ExprIsUnit(t *testing.T) {
+	src := `func main(): Int {
+  if true { 1 }
+  return 0
+}`
+	toks, err := lexer.Lex("ifunit.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := parser.NewParser(toks, parser.ParserOptions{})
+	prog := p.ParseProgram()
+	if len(p.Diags()) != 0 {
+		t.Fatalf("parse: %s", p.Diags().Error())
+	}
+	lm, ds := lir.LowerProgram(prog)
+	if len(ds) != 0 {
+		t.Fatalf("lower: %s", ds.Error())
+	}
+	out := mustAnalyze(t, lm, Options{})
+	found := false
+	for _, b := range out.Functions[0].Blocks {
+		for _, ins := range b.Instrs {
+			if u, ok := ins.(*tir.ConstUnit); ok && u.Ty == tir.TypeUnit {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected tir.ConstUnit (Unit) from if without else")
+	}
+}
+
+func TestSem_MeetNeverInt_YieldsInt(t *testing.T) {
+	s := sp()
+	// join param 4 := meet(Never, Int) = Int
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{
+			{ID: 0, Instrs: []lir.Instr{&lir.ConstBool{Result: 1, Value: true, S: s}}, Term: &lir.CondBr{Cond: 1, Then: 1, Else: 2, S: s}},
+			{ID: 1, Instrs: []lir.Instr{&lir.ConstNever{Result: 2, S: s}}, Term: &lir.Br{Target: 3, Args: []lir.ValueID{2}, S: s}},
+			{ID: 2, Instrs: []lir.Instr{&lir.ConstInt{Result: 3, Value: 2, S: s}}, Term: &lir.Br{Target: 3, Args: []lir.ValueID{3}, S: s}},
+			{ID: 3, Params: []lir.ValueID{4}, Instrs: nil, Term: &lir.Return{Value: 4, S: s}},
+		},
+	}}}
+	out := mustAnalyze(t, m, Options{})
+	var ret *tir.Return
+	for _, b := range out.Functions[0].Blocks {
+		for _, ins := range b.Instrs {
+			if r, ok := ins.(*tir.Return); ok {
+				ret = r
+			}
+		}
+	}
+	if ret == nil || ret.Value == nil {
+		t.Fatalf("expected tir.Return in join block")
+	}
+	if ret.Ty != tir.TypeInt {
+		t.Fatalf("expected join/meet type Int, got %v", ret.Ty)
+	}
+	if TerminatingIfExpr(true, tir.TypeNever, tir.TypeInt) {
+		t.Fatalf("expected Terminating(if)=false for Never^Int arms")
+	}
+}
+
+func TestSem_MeetNeverNever_YieldsNever(t *testing.T) {
+	s := sp()
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{
+			{ID: 0, Instrs: []lir.Instr{&lir.ConstBool{Result: 1, Value: true, S: s}}, Term: &lir.CondBr{Cond: 1, Then: 1, Else: 2, S: s}},
+			{ID: 1, Instrs: []lir.Instr{&lir.ConstNever{Result: 2, S: s}}, Term: &lir.Br{Target: 3, Args: []lir.ValueID{2}, S: s}},
+			{ID: 2, Instrs: []lir.Instr{&lir.ConstNever{Result: 3, S: s}}, Term: &lir.Br{Target: 3, Args: []lir.ValueID{3}, S: s}},
+			{ID: 3, Params: []lir.ValueID{4}, Instrs: nil, Term: &lir.Return{Value: 4, S: s}},
+		},
+	}}}
+	out := mustAnalyze(t, m, Options{})
+	var ret *tir.Return
+	for _, b := range out.Functions[0].Blocks {
+		for _, ins := range b.Instrs {
+			if r, ok := ins.(*tir.Return); ok {
+				ret = r
+			}
+		}
+	}
+	if ret == nil || ret.Ty != tir.TypeNever {
+		t.Fatalf("expected Never join type, got %#v", ret)
+	}
+	if !TerminatingIfExpr(true, tir.TypeNever, tir.TypeNever) {
+		t.Fatalf("expected Terminating(if)=true when both arms are Never")
+	}
+}
+
+func TestSem_UnreachableAfterReturnValue(t *testing.T) {
+	s := sp()
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{{
+			ID: 0,
+			Instrs: []lir.Instr{
+				&lir.ConstInt{Result: 1, Value: 0, S: s},
+				&lir.ConstInt{Result: 2, Value: 1, S: s},
+			},
+			Term: &lir.Return{Value: 1, S: s},
+		}},
+	}}}
+	_, ds := Analyze(m, Options{})
+	if len(ds) != 1 || ds[0].Code != "SemUnreachableCode" {
+		t.Fatalf("expected SemUnreachableCode, got %#v", ds)
 	}
 }
 

@@ -13,6 +13,9 @@ const (
 	TypeInt
 	TypeString
 	TypeVoid
+	TypeBool
+	TypeUnit
+	TypeNever
 )
 
 type Module struct {
@@ -26,6 +29,7 @@ type Function struct {
 
 type Block struct {
 	ID     int
+	Params []ValueID
 	Instrs []Instr
 }
 
@@ -53,6 +57,34 @@ type ConstString struct {
 
 func (*ConstString) instrNode() {}
 func (i *ConstString) Span() diag.Span { return i.S }
+
+type ConstBool struct {
+	Result ValueID
+	Value  bool
+	Ty     Type
+	S      diag.Span
+}
+
+func (*ConstBool) instrNode() {}
+func (i *ConstBool) Span() diag.Span { return i.S }
+
+type ConstUnit struct {
+	Result ValueID
+	Ty     Type
+	S      diag.Span
+}
+
+func (*ConstUnit) instrNode() {}
+func (i *ConstUnit) Span() diag.Span { return i.S }
+
+type ConstNever struct {
+	Result ValueID
+	Ty     Type
+	S      diag.Span
+}
+
+func (*ConstNever) instrNode() {}
+func (i *ConstNever) Span() diag.Span { return i.S }
 
 type BinOp struct {
 	Result ValueID
@@ -97,3 +129,23 @@ type Return struct {
 func (*Return) instrNode() {}
 func (i *Return) Span() diag.Span { return i.S }
 
+// Br jumps to Target block, passing Args into that block's Params (by position).
+type Br struct {
+	Target int
+	Args   []ValueID
+	S      diag.Span
+}
+
+func (*Br) instrNode() {}
+func (i *Br) Span() diag.Span { return i.S }
+
+// CondBr branches on Cond (must be Bool).
+type CondBr struct {
+	Cond ValueID
+	Then int
+	Else int
+	S    diag.Span
+}
+
+func (*CondBr) instrNode() {}
+func (i *CondBr) Span() diag.Span { return i.S }
