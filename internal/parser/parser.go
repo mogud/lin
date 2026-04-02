@@ -65,6 +65,107 @@ func (p *Parser) ParseExpr() Expr {
 	return p.parseExpr(0)
 }
 
+// ParseProgram parses header + top-level declarations into a minimal AST.
+// MVP only requires: `func main(): Int { <expr-stmt>* return <expr> }`.
+func (p *Parser) ParseProgram() *Program {
+	h := p.ParseFile()
+	prog := &Program{Header: *h}
+
+	for {
+		t := p.peek()
+		if t.Kind == token.EOF {
+			return prog
+		}
+		if t.Kind == token.Punct && t.Text == ";" {
+			p.next()
+			continue
+		}
+
+		if t.Kind == token.Keyword && t.Text == "func" {
+			fd := p.parseFuncDecl()
+			if fd != nil {
+				prog.Funcs = append(prog.Funcs, *fd)
+			} else {
+				p.syncToSemiOrTopLevel()
+			}
+			continue
+		}
+
+		p.errorAt(t, "TopLevelExpected", "expected top-level declaration (func)")
+		p.syncToSemiOrTopLevel()
+	}
+}
+
+func (p *Parser) parseFuncDecl() *FuncDecl {
+	funcTok := p.next() // func
+	nameTok := p.next()
+	if nameTok.Kind != token.Identifier {
+		p.errorAt(nameTok, "FuncNameExpected", "expected function name identifier")
+		return nil
+	}
+
+	p.expectPunct("(")
+	p.expectPunct(")")
+
+	var retType string
+	if p.peekIsPunct(":") {
+		p.next()
+		tyTok := p.next()
+		if tyTok.Kind != token.Identifier && tyTok.Kind != token.Keyword {
+			p.errorAt(tyTok, "ReturnTypeExpected", "expected return type identifier")
+		} else {
+			retType = tyTok.Text
+		}
+	}
+
+	lbrace := p.expectPunct("{")
+	var stmts []Stmt
+	for {
+		t := p.peek()
+		if t.Kind == token.EOF {
+			p.errorAt(t, "BlockUnterminated", "expected '}' to close block")
+			break
+		}
+		if t.Kind == token.Punct && t.Text == "}" {
+			break
+		}
+		if t.Kind == token.Punct && t.Text == ";" {
+			p.next()
+			continue
+		}
+
+		if t.Kind == token.Keyword && t.Text == "return" {
+			rtok := p.next()
+			val := p.parseExpr(0)
+			stmts = append(stmts, &ReturnStmt{
+				Value: val,
+				S:     mergeSpan(rtok.Span, val.Span()),
+			})
+			p.maybeSemi()
+			continue
+		}
+
+		e := p.parseExpr(0)
+		if e == nil {
+			p.syncToSemiOrTopLevel()
+			continue
+		}
+		stmts = append(stmts, &ExprStmt{Expr: e, S: e.Span()})
+		p.maybeSemi()
+	}
+	rbrace := p.expectPunct("}")
+
+	return &FuncDecl{
+		Name:       nameTok.Text,
+		ReturnType: retType,
+		Body: Block{
+			Stmts: stmts,
+			S:     mergeSpan(lbrace.Span, rbrace.Span),
+		},
+		S: mergeSpan(funcTok.Span, rbrace.Span),
+	}
+}
+
 func (p *Parser) scanForLateOperator() {
 	for j := p.i; j < len(p.toks); j++ {
 		t := p.toks[j]

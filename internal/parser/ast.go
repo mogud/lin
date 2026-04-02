@@ -8,6 +8,50 @@ type File struct {
 	Operators   []OperatorDecl
 }
 
+// Program is a minimal AST root that includes top-level declarations.
+// For MVP we only need a single `func main(): Int { ... }`.
+type Program struct {
+	Header File
+	Funcs  []FuncDecl
+}
+
+type FuncDecl struct {
+	Name       string
+	ReturnType string
+	Body       Block
+	S          diag.Span
+}
+
+type Block struct {
+	Stmts []Stmt
+	S     diag.Span
+}
+
+type Stmt interface {
+	stmtNode()
+	Span() diag.Span
+}
+
+type ExprStmt struct {
+	Expr Expr
+	S    diag.Span
+}
+
+func (*ExprStmt) stmtNode() {}
+func (s *ExprStmt) Span() diag.Span {
+	return s.S
+}
+
+type ReturnStmt struct {
+	Value Expr
+	S     diag.Span
+}
+
+func (*ReturnStmt) stmtNode() {}
+func (s *ReturnStmt) Span() diag.Span {
+	return s.S
+}
+
 type Visibility uint8
 
 const (
