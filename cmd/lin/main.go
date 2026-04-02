@@ -136,9 +136,12 @@ func run(stdout, stderr io.Writer, args []string) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "go", "run", absOut)
-		if repoRoot, err := findRepoRootFromCWD(); err == nil {
-			cmd.Dir = repoRoot
+		repoRoot, err := findRepoRootFromCWD()
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err.Error())
+			return 1
 		}
+		cmd.Dir = repoRoot
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
 

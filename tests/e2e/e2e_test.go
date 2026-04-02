@@ -65,7 +65,7 @@ func TestE2E_HelloWorld(t *testing.T) {
 		t.Fatalf("expected stdout to contain %q, got: %q", "Hello, World!", outBuf.String())
 	}
 
-	t.Run("RelativeOutWithRunUsesAbsPath", func(t *testing.T) {
+	t.Run("AbsOutWithRunUsesRepoRootModuleContext", func(t *testing.T) {
 		workDir := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(workDir, "tmp"), 0o755); err != nil {
 			t.Fatalf("mkdir tmp: %v", err)
