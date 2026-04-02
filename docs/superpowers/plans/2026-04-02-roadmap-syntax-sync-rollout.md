@@ -357,8 +357,8 @@ git commit -m "chore(governance): finalize rollout checkpoints for sync gates"
 | 次序 | PR / 链接 | CI 结果（日期） | 备注 |
 |------|-----------|-----------------|------|
 | 第 1 次 | [#1](https://github.com/mogud/lin/pull/1) | 绿灯 / 2026-04-02 | 已合并 |
-| 第 2 次 | 待创建（ci-observe-2） | 待观察 / 2026-04-02 | 第二次观察 PR |
-| 第 3 次 | | 绿灯 / | |
+| 第 2 次 | [#2](https://github.com/mogud/lin/pull/2) | 绿灯 / 2026-04-02 | 已合并 |
+| 第 3 次 | 待创建（ci-observe-3） | 待观察 / 2026-04-02 | 第三次观察 PR |
 
 ### 切 required 时间点
 
