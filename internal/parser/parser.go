@@ -85,8 +85,13 @@ func (p *Parser) scanHeader(f *File) {
 		if tok.Kind == token.EOF {
 			return
 		}
-
-		vis := p.tryParseVisibility()
+		if tok.Kind == token.Keyword && (tok.Text == "public" || tok.Text == "internal" || tok.Text == "private") && !p.visibilityIsForHeaderDecl() {
+			// Header only allows package/import/operator. If we see a visibility keyword
+			// that isn't prefixing one of those, the header ends here, and we must not
+			// consume the visibility token.
+			return
+		}
+		vis := p.tryParseVisibilityForHeaderDecl()
 		tok = p.peek()
 
 		if tok.Kind == token.Keyword && tok.Text == "package" {
@@ -192,6 +197,7 @@ func (p *Parser) scanHeader(f *File) {
 				Prec:   prec,
 				Assoc:  pratt.AssocNone,
 				Fixity: pratt.FixityInfix,
+				Span:   txtTok.Span,
 			}
 			switch fixTok.Text {
 			case "infixl":
@@ -336,19 +342,40 @@ func (p *Parser) parseBracketCallSuffix(callee Expr) Expr {
 	}
 }
 
-func (p *Parser) tryParseVisibility() Visibility {
+func (p *Parser) visibilityIsForHeaderDecl() bool {
+	t := p.peek()
+	if t.Kind != token.Keyword {
+		return false
+	}
+	if t.Text != "public" && t.Text != "internal" && t.Text != "private" {
+		return false
+	}
+	t2 := p.peekN(1)
+	return t2.Kind == token.Keyword && (t2.Text == "package" || t2.Text == "import" || t2.Text == "operator")
+}
+
+func (p *Parser) tryParseVisibilityForHeaderDecl() Visibility {
 	t := p.peek()
 	if t.Kind != token.Keyword {
 		return VisDefault
 	}
 	switch t.Text {
 	case "public":
+		if !p.visibilityIsForHeaderDecl() {
+			return VisDefault
+		}
 		p.next()
 		return VisPublic
 	case "internal":
+		if !p.visibilityIsForHeaderDecl() {
+			return VisDefault
+		}
 		p.next()
 		return VisInternal
 	case "private":
+		if !p.visibilityIsForHeaderDecl() {
+			return VisDefault
+		}
 		p.next()
 		return VisPrivate
 	default:
@@ -400,6 +427,17 @@ func (p *Parser) peek() token.Token {
 		return token.Token{Kind: token.EOF}
 	}
 	return p.toks[p.i]
+}
+
+func (p *Parser) peekN(n int) token.Token {
+	idx := p.i + n
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(p.toks) {
+		return token.Token{Kind: token.EOF}
+	}
+	return p.toks[idx]
 }
 
 func (p *Parser) next() token.Token {

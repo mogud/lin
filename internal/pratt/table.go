@@ -25,6 +25,7 @@ type OperatorSpec struct {
 	Prec   int
 	Assoc  Assoc
 	Fixity Fixity
+	Span   diag.Span
 }
 
 type Table map[string]OperatorSpec
@@ -55,6 +56,7 @@ func MergeOperatorTables(builtins, importedPublic, localDecls Table) (Table, err
 				ds = append(ds, diag.Diag{
 					Code:    "OperatorConflict",
 					Message: fmt.Sprintf("operator %q defined multiple times (conflict from %s)", k, src),
+					Span:    v.Span,
 				})
 				continue
 			}

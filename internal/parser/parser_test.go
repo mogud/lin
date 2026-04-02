@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"lin/internal/diag"
 	"lin/internal/lexer"
 	"lin/internal/pratt"
 )
@@ -97,6 +98,16 @@ func TestHeaderScan_NoHeaderIsAllowed(t *testing.T) {
 	}
 }
 
+func TestHeaderScan_DoesNotConsumeVisibilityBeforeFunc(t *testing.T) {
+	src := `public func main(): Int { return 0 }`
+	toks, _ := lexer.Lex("test.lin", src)
+	p := NewParser(toks, ParserOptions{})
+	_ = p.ParseFile()
+	if got := p.peek(); got.Text != "public" {
+		t.Fatalf("expected parser to still be at 'public', got %v(%q)", got.Kind.String(), got.Text)
+	}
+}
+
 func TestHeaderScan_BuiltinOperatorCannotBeOverridden(t *testing.T) {
 	src := `
 operator infixl 60 "+"
@@ -116,7 +127,7 @@ func main(): Int { return 0 }
 func TestPratt_MergeOperatorTables_ConflictsAreErrors(t *testing.T) {
 	b := pratt.Builtins()
 	imported := pratt.Table{"%%": {Text: "%%", Prec: 65, Assoc: pratt.AssocLeft, Fixity: pratt.FixityInfix}}
-	local := pratt.Table{"%%": {Text: "%%", Prec: 66, Assoc: pratt.AssocLeft, Fixity: pratt.FixityInfix}}
+	local := pratt.Table{"%%": {Text: "%%", Prec: 66, Assoc: pratt.AssocLeft, Fixity: pratt.FixityInfix, Span: diag.Span{File: "test.lin", StartOffset: 1, EndOffset: 2, StartLine: 1, StartCol: 1, EndLine: 1, EndCol: 2}}}
 
 	_, err := pratt.MergeOperatorTables(b, imported, local)
 	if err == nil {
@@ -124,6 +135,13 @@ func TestPratt_MergeOperatorTables_ConflictsAreErrors(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "OperatorConflict") {
 		t.Fatalf("expected OperatorConflict, got: %v", err)
+	}
+	if ds, ok := err.(diag.Diags); ok {
+		if len(ds) == 0 || ds[0].Span.File == "" {
+			t.Fatalf("expected conflict diag to carry span, got: %#v", ds)
+		}
+	} else {
+		t.Fatalf("expected diag.Diags error, got %T", err)
 	}
 }
 
