@@ -17,9 +17,11 @@ type Lexer struct {
 	line int // 1-based
 	col  int // 1-based (rune columns)
 
-	// lastSig is the most recent non-ignored, non-StmtSep token emitted by the lexer.
-	// It's used to decide whether a newline should insert a StmtSep or act as whitespace.
-	lastSig *token.Token
+	// Invariant: lastSig + hasLastSig record the most recent *significant* token emitted
+	// from Lex's loop — i.e. not StmtSep and not EOF. Used for newline continuation (spec B).
+	// StmtSep is never stored here; EOF is never stored here.
+	lastSig    token.Token
+	hasLastSig bool
 }
 
 func Lex(file, src string) ([]token.Token, error) {
@@ -38,9 +40,8 @@ func Lex(file, src string) ([]token.Token, error) {
 			return nil, err
 		}
 		if tok.Kind != token.StmtSep && tok.Kind != token.EOF {
-			// Track last significant token for newline continuation decisions.
-			// Explicit ';' remains Punct with Text=";" and is considered significant.
-			l.lastSig = &tok
+			l.lastSig = tok
+			l.hasLastSig = true
 		}
 		out = append(out, tok)
 		if tok.Kind == token.EOF {
@@ -104,8 +105,8 @@ func (l *Lexer) next() (token.Token, error) {
 			// Treat newline as whitespace.
 			return l.next()
 		}
-		// Suppress separators at BOF (no significant token yet) and before EOF.
-		if l.lastSig == nil || (l.lastSig.Kind == token.EOF) {
+		// Suppress StmtSep at BOF: no significant token has been emitted yet.
+		if !l.hasLastSig {
 			return l.next()
 		}
 		return token.Token{Kind: token.StmtSep, Text: "", Span: l.span(start, l.pos())}, nil
@@ -214,10 +215,11 @@ func (l *Lexer) next() (token.Token, error) {
 }
 
 func (l *Lexer) shouldContinueAfterNewline() bool {
-	if l.lastSig == nil {
+	if !l.hasLastSig {
+		// No significant token yet: newline is whitespace (e.g. leading blank lines).
 		return true
 	}
-	ls := *l.lastSig
+	ls := l.lastSig
 
 	// Keyword continuation (Spec B).
 	if ls.Kind == token.Keyword {
