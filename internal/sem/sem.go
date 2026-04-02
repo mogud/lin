@@ -235,8 +235,10 @@ func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.
 			c.def[i.Result] = ins
 		case *lir.Call:
 			c.def[i.Result] = ins
-		case *lir.Return:
-			// no result
+		case *lir.ConstBool:
+			c.def[i.Result] = ins
+		case *lir.ConstUnit:
+			c.def[i.Result] = ins
 		default:
 			if ins == nil {
 				return nil, diag.Diags{{Code: "SemNilInstr", Message: "nil instruction"}}
@@ -336,15 +338,20 @@ func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.
 			})
 			c.valMap[i.Result] = tv
 			c.ty[tv] = sig.Ret
-		case *lir.Return:
-			v := i.Value
-			tv, ty, ds := c.requireValue(v, i.S)
-			if len(ds) != 0 {
-				return nil, ds
+		case *lir.ConstBool:
+			tv := c.newValue()
+			var n int64
+			if i.Value {
+				n = 1
 			}
-			c.emit(&tir.Return{Value: &tv, Ty: ty, S: i.S})
-			// MVP: ignore anything after return.
-			return c.fn, nil
+			c.emit(&tir.ConstInt{Result: tv, Value: n, Ty: tir.TypeInt, S: i.S})
+			c.valMap[i.Result] = tv
+			c.ty[tv] = tir.TypeInt
+		case *lir.ConstUnit:
+			tv := c.newValue()
+			c.emit(&tir.ConstInt{Result: tv, Value: 0, Ty: tir.TypeInt, S: i.S})
+			c.valMap[i.Result] = tv
+			c.ty[tv] = tir.TypeInt
 		default:
 			return nil, diag.Diags{{
 				Code:    "SemUnsupportedInstr",
@@ -354,7 +361,24 @@ func analyzeFunc(f *lir.Function, syms map[string]FuncSig) (*tir.Function, diag.
 		}
 	}
 
-	return c.fn, nil
+	switch rt := f.Blocks[0].Term.(type) {
+	case *lir.Return:
+		v := rt.Value
+		tv, ty, ds := c.requireValue(v, rt.S)
+		if len(ds) != 0 {
+			return nil, ds
+		}
+		c.emit(&tir.Return{Value: &tv, Ty: ty, S: rt.S})
+		return c.fn, nil
+	case nil:
+		return nil, diag.Diags{{Code: "SemMissingTerminator", Message: "missing block terminator"}}
+	default:
+		return nil, diag.Diags{{
+			Code:    "SemUnsupportedTerminator",
+			Message: fmt.Sprintf("unsupported LIR terminator %T", rt),
+			Span:    rt.Span(),
+		}}
+	}
 }
 
 func (c *funcCtx) newValue() tir.ValueID {

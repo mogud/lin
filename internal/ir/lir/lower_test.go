@@ -8,6 +8,15 @@ import (
 	"lin/internal/parser"
 )
 
+func findReturnTerm(fn *Function) *Return {
+	for _, b := range fn.Blocks {
+		if r, ok := b.Term.(*Return); ok {
+			return r
+		}
+	}
+	return nil
+}
+
 func TestLower_MVP_FromTestMainLin(t *testing.T) {
 	// Keep this test self-contained: do not depend on a checked-in fixture file
 	// (repo .gitignore ignores test_*.lin).
@@ -37,21 +46,19 @@ func TestLower_MVP_FromTestMainLin(t *testing.T) {
 	}
 
 	var calls int
-	var last Instr
 	for _, b := range m.Functions[0].Blocks {
 		for _, ins := range b.Instrs {
 			if _, ok := ins.(*Call); ok {
 				calls++
 			}
-			last = ins
 		}
 	}
 	if calls < 1 {
 		t.Fatalf("expected at least 1 Call instr")
 	}
-	ret, ok := last.(*Return)
-	if !ok {
-		t.Fatalf("expected last instr Return, got %T", last)
+	ret := findReturnTerm(m.Functions[0])
+	if ret == nil {
+		t.Fatalf("expected a Return terminator")
 	}
 	// MVP requirement: return value comes from ConstInt(0) (or equivalent).
 	if ret.Value == 0 {
@@ -189,3 +196,125 @@ func TestLower_UnsupportedStmt_HasSpanAndType(t *testing.T) {
 	}
 }
 
+// if / else: entry → then/else → join with one block param feeding return.
+func TestLower_IfElse_JoinBlockParam(t *testing.T) {
+	src := `func main(): Int {
+  return if true { 1 } else { 2 }
+}`
+	toks, err := lexer.Lex("if_else.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := parser.NewParser(toks, parser.ParserOptions{})
+	prog := p.ParseProgram()
+	if len(p.Diags()) != 0 {
+		t.Fatalf("parse diags:\n%s", p.Diags().Error())
+	}
+
+	m, ds := LowerProgram(prog)
+	if len(ds) != 0 {
+		t.Fatalf("lower diags:\n%s", ds.Error())
+	}
+	fn := m.Functions[0]
+	if len(fn.Blocks) != 4 {
+		t.Fatalf("expected 4 blocks (entry, then, else, join), got %d", len(fn.Blocks))
+	}
+
+	var entry, thenB, elseB, joinB *Block
+	for _, b := range fn.Blocks {
+		switch b.ID {
+		case 0:
+			entry = b
+		case 1:
+			thenB = b
+		case 2:
+			elseB = b
+		case 3:
+			joinB = b
+		}
+	}
+	if entry == nil || thenB == nil || elseB == nil || joinB == nil {
+		t.Fatalf("missing expected blocks: %#v", fn.Blocks)
+	}
+
+	if _, ok := entry.Term.(*CondBr); !ok {
+		t.Fatalf("expected entry.Term CondBr, got %T", entry.Term)
+	}
+
+	if len(joinB.Params) != 1 {
+		t.Fatalf("expected join to have 1 block param, got %v", joinB.Params)
+	}
+
+	tb, ok := thenB.Term.(*Br)
+	if !ok || tb.Target != joinB.ID || len(tb.Args) != 1 {
+		t.Fatalf("expected then to Br to join with 1 arg, got %#v", thenB.Term)
+	}
+	eb, ok := elseB.Term.(*Br)
+	if !ok || eb.Target != joinB.ID || len(eb.Args) != 1 {
+		t.Fatalf("expected else to Br to join with 1 arg, got %#v", elseB.Term)
+	}
+
+	ret := findReturnTerm(fn)
+	if ret == nil {
+		t.Fatalf("expected Return terminator")
+	}
+	if ret.Value != joinB.Params[0] {
+		t.Fatalf("expected return to use join param %v, got %v", joinB.Params[0], ret.Value)
+	}
+}
+
+// No else: implicit else and then both merge to join; join has no block param; Unit via ConstUnit.
+func TestLower_IfNoElse_JoinNoParam(t *testing.T) {
+	src := `func main(): Int {
+  if true { println("a") }
+  return 0
+}`
+	toks, err := lexer.Lex("if_no_else.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := parser.NewParser(toks, parser.ParserOptions{})
+	prog := p.ParseProgram()
+	if len(p.Diags()) != 0 {
+		t.Fatalf("parse diags:\n%s", p.Diags().Error())
+	}
+
+	m, ds := LowerProgram(prog)
+	if len(ds) != 0 {
+		t.Fatalf("lower diags:\n%s", ds.Error())
+	}
+	fn := m.Functions[0]
+	if len(fn.Blocks) != 4 {
+		t.Fatalf("expected 4 blocks, got %d", len(fn.Blocks))
+	}
+
+	joinB := fn.Blocks[3]
+	if len(joinB.Params) != 0 {
+		t.Fatalf("expected join with no block params, got %v", joinB.Params)
+	}
+
+	var sawUnit bool
+	for _, ins := range joinB.Instrs {
+		if _, ok := ins.(*ConstUnit); ok {
+			sawUnit = true
+		}
+	}
+	if !sawUnit {
+		t.Fatalf("expected ConstUnit in join for Unit if-result")
+	}
+
+	thenB := fn.Blocks[1]
+	elseB := fn.Blocks[2]
+	if _, ok := thenB.Term.(*Br); !ok {
+		t.Fatalf("expected then Term Br, got %T", thenB.Term)
+	}
+	if _, ok := elseB.Term.(*Br); !ok {
+		t.Fatalf("expected else Term Br, got %T", elseB.Term)
+	}
+	if tb := thenB.Term.(*Br); tb.Target != joinB.ID || len(tb.Args) != 0 {
+		t.Fatalf("expected then Br to join with no args, got %#v", tb)
+	}
+	if eb := elseB.Term.(*Br); eb.Target != joinB.ID || len(eb.Args) != 0 {
+		t.Fatalf("expected else Br to join with no args, got %#v", eb)
+	}
+}

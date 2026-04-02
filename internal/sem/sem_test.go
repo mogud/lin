@@ -32,8 +32,8 @@ func TestSem_BracketCall_FoldsConstExpr(t *testing.T) {
 				&lir.BinOp{Result: 3, Op: "+", Left: 1, Right: 2, S: s},
 				&lir.Call{Result: 4, Callee: "foo", Args: []lir.ValueID{3}, IsBracketCall: true, S: s},
 				&lir.ConstInt{Result: 5, Value: 0, S: s},
-				&lir.Return{Value: 5, S: s},
 			},
+			Term: &lir.Return{Value: 5, S: s},
 		}},
 	}}}
 
@@ -102,8 +102,8 @@ func TestSem_BracketCall_FoldsLongerChain_AndCleansIntermediates(t *testing.T) {
 				&lir.BinOp{Result: 5, Op: "+", Left: 3, Right: 4, S: s}, // (1+2)+3
 				&lir.Call{Result: 6, Callee: "foo", Args: []lir.ValueID{5}, IsBracketCall: true, S: s},
 				&lir.ConstInt{Result: 7, Value: 0, S: s},
-				&lir.Return{Value: 7, S: s},
 			},
+			Term: &lir.Return{Value: 7, S: s},
 		}},
 	}}}
 
@@ -159,8 +159,8 @@ func TestSem_BracketCall_UndefinedIdent_IsError(t *testing.T) {
 				&lir.Ref{Result: 1, Name: "x", S: s},
 				&lir.Call{Result: 2, Callee: "foo", Args: []lir.ValueID{1}, IsBracketCall: true, S: s},
 				&lir.ConstInt{Result: 3, Value: 0, S: s},
-				&lir.Return{Value: 3, S: s},
 			},
+			Term: &lir.Return{Value: 3, S: s},
 		}},
 	}}}
 
@@ -188,8 +188,8 @@ func TestSem_BracketCall_ExternNow_AllowsFallback(t *testing.T) {
 				&lir.Call{Result: 1, Callee: "now", Args: nil, IsBracketCall: false, S: s},
 				&lir.Call{Result: 2, Callee: "foo", Args: []lir.ValueID{1}, IsBracketCall: true, S: s},
 				&lir.ConstInt{Result: 3, Value: 0, S: s},
-				&lir.Return{Value: 3, S: s},
 			},
+			Term: &lir.Return{Value: 3, S: s},
 		}},
 	}}}
 
@@ -240,8 +240,8 @@ func TestSem_BracketCall_BarUndefined_MustError(t *testing.T) {
 				&lir.Call{Result: 1, Callee: "bar", Args: nil, IsBracketCall: false, S: s},
 				&lir.Call{Result: 2, Callee: "foo", Args: []lir.ValueID{1}, IsBracketCall: true, S: s},
 				&lir.ConstInt{Result: 3, Value: 0, S: s},
-				&lir.Return{Value: 3, S: s},
 			},
+			Term: &lir.Return{Value: 3, S: s},
 		}},
 	}}}
 
@@ -267,8 +267,8 @@ func TestSem_DCE_KeepsCallEvenIfResultUnused(t *testing.T) {
 			Instrs: []lir.Instr{
 				&lir.Call{Result: 1, Callee: "now", Args: nil, IsBracketCall: false, S: s},
 				&lir.ConstInt{Result: 2, Value: 0, S: s},
-				&lir.Return{Value: 2, S: s},
 			},
+			Term: &lir.Return{Value: 2, S: s},
 		}},
 	}}}
 
@@ -302,8 +302,8 @@ func TestSem_DCE_DoesNotDropCallArgChain(t *testing.T) {
 				&lir.Call{Result: 1, Callee: "now", Args: nil, IsBracketCall: false, S: s},
 				&lir.Call{Result: 2, Callee: "foo", Args: []lir.ValueID{1}, IsBracketCall: false, S: s},
 				&lir.ConstInt{Result: 3, Value: 0, S: s},
-				&lir.Return{Value: 3, S: s},
 			},
+			Term: &lir.Return{Value: 3, S: s},
 		}},
 	}}}
 
