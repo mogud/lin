@@ -88,3 +88,52 @@ func TestEmitModule_ReturnNonZero_IgnoredToExit0(t *testing.T) {
 	}
 }
 
+func TestEmitModule_DoesNotDropUsedDefs_GoRunCompiles(t *testing.T) {
+	sp := diag.Span{}
+
+	v1 := tir.ValueID(1)
+	v2 := tir.ValueID(2)
+	v3 := tir.ValueID(3)
+	vRet := tir.ValueID(4)
+
+	mod := &tir.Module{
+		Functions: []*tir.Function{{
+			Name: "main",
+			Blocks: []*tir.Block{{
+				ID: 0,
+				Instrs: []tir.Instr{
+					&tir.ConstInt{Result: v1, Value: 1, Ty: tir.TypeInt, S: sp},
+					&tir.ConstInt{Result: v2, Value: 2, Ty: tir.TypeInt, S: sp},
+					&tir.BinOp{Result: v3, Op: "+", Left: v1, Right: v2, Ty: tir.TypeInt, S: sp},
+					&tir.Call{Result: 0, Callee: "println", Args: []tir.ValueID{v3}, RetTy: tir.TypeVoid, S: sp},
+					&tir.ConstInt{Result: vRet, Value: 7, Ty: tir.TypeInt, S: sp},
+					&tir.Return{Value: &vRet, Ty: tir.TypeInt, S: sp},
+				},
+			}},
+		}},
+	}
+
+	src, err := EmitModule(mod)
+	if err != nil {
+		t.Fatalf("EmitModule error: %v", err)
+	}
+
+	tmp := t.TempDir()
+	mainPath := filepath.Join(tmp, "main.go")
+	if err := os.WriteFile(mainPath, []byte(src), 0o600); err != nil {
+		t.Fatalf("write main.go: %v", err)
+	}
+
+	cmd := exec.Command("go", "run", mainPath)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("go run failed: %v\nstderr:\n%s\nsrc:\n%s", err, stderr.String(), src)
+	}
+
+	if got := stdout.String(); !strings.Contains(got, "3") {
+		t.Fatalf("expected stdout to contain 3, got:\n%s\nstderr:\n%s\nsrc:\n%s", got, stderr.String(), src)
+	}
+}
+

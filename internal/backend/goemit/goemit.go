@@ -83,13 +83,14 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 
 	usedImports = map[string]bool{}
 	uses := map[tir.ValueID]int{}
-	constIntVal := map[tir.ValueID]int64{}
 
-	// Prepass: count SSA uses and record const-int values.
+	// Prepass: count SSA uses that affect emitted code.
+	//
+	// Plan constraint: `Return` always becomes `os.Exit(0)` in main, so Return.Value
+	// must NOT contribute to use counts; otherwise we'd emit dead defs and hit
+	// Go's "declared and not used" compile error.
 	for _, ins := range b0.Instrs {
 		switch i := ins.(type) {
-		case *tir.ConstInt:
-			constIntVal[i.Result] = i.Value
 		case *tir.BinOp:
 			uses[i.Left]++
 			uses[i.Right]++
@@ -97,22 +98,6 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 			for _, a := range i.Args {
 				uses[a]++
 			}
-		case *tir.Return:
-			if i.Value != nil {
-				uses[*i.Value]++
-			}
-		}
-	}
-
-	skipConst := map[tir.ValueID]bool{}
-	for _, ins := range b0.Instrs {
-		r, ok := ins.(*tir.Return)
-		if !ok || r.Value == nil || *r.Value == 0 {
-			continue
-		}
-		v := *r.Value
-		if uses[v] == 1 && constIntVal[v] == 0 {
-			skipConst[v] = true
 		}
 	}
 
@@ -120,13 +105,19 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 	for _, ins := range b0.Instrs {
 		switch i := ins.(type) {
 		case *tir.ConstInt:
-			if skipConst[i.Result] {
+			if i.Result == 0 || uses[i.Result] == 0 {
 				continue
 			}
 			fmt.Fprintf(&out, "\tv%d := int64(%d)\n", i.Result, i.Value)
 		case *tir.ConstString:
+			if i.Result == 0 || uses[i.Result] == 0 {
+				continue
+			}
 			fmt.Fprintf(&out, "\tv%d := %q\n", i.Result, i.Value)
 		case *tir.BinOp:
+			if i.Result == 0 || uses[i.Result] == 0 {
+				continue
+			}
 			switch i.Op {
 			case "+", "-", "*", "/":
 				fmt.Fprintf(&out, "\tv%d := v%d %s v%d\n", i.Result, i.Left, i.Op, i.Right)
@@ -149,7 +140,7 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 			}
 			callExpr := fmt.Sprintf("%s(%s)", i.Callee, strings.Join(args, ", "))
 
-			if i.RetTy != tir.TypeVoid && i.Result != 0 {
+			if i.RetTy != tir.TypeVoid && i.Result != 0 && uses[i.Result] != 0 {
 				fmt.Fprintf(&out, "\tv%d := %s\n", i.Result, callExpr)
 			} else {
 				fmt.Fprintf(&out, "\t%s\n", callExpr)
@@ -160,6 +151,9 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 			out.WriteString("\tos.Exit(0)\n")
 		case *tir.Ref:
 			// Sem MVP doesn't produce Refs, but keep a reasonable fallback.
+			if i.Result == 0 || uses[i.Result] == 0 {
+				continue
+			}
 			fmt.Fprintf(&out, "\tv%d := %s\n", i.Result, i.Name)
 		default:
 			if ins == nil {
