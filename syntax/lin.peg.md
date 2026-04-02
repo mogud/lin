@@ -71,8 +71,8 @@ lexer/解析职责（与实现解耦，避免职责矛盾）：
 
 可见性前缀（与 spec 对齐）：
 
-- MVP **只承诺** `operator` 支持 `public` / `internal` / `private` **前缀**
-- `package/import` 的可见性前缀在 MVP **不支持，预留（not required for MVP）**
+- MVP **语法上允许** `public` / `internal` / `private` 作为 `package` / `import` / `operator` 的前缀
+- MVP **语义上**可先只让可见性对 `operator` 生效；`package/import` 的可见性前缀可先“解析但忽略/预留”
 
 示例（允许）：
 
@@ -80,7 +80,7 @@ lexer/解析职责（与实现解耦，避免职责矛盾）：
   - `func main(): Int { ... }`
 - package + imports + operators + funcs：
   - `package hello`
-  - `import std.io`
+  - `import "std/io"`
   - `public operator infixl 60 "**"`
   - `func main(): Int { ... }`
 
@@ -103,10 +103,11 @@ Header      <- PackageDecl? ImportDecl* OperatorDecl*
 
 Visibility  <- 'public' / 'internal' / 'private'
 
-PackageDecl <- 'package' Sp Identifier Sp Semi?
-ImportDecl  <- 'import'  Sp ImportPath Sp Semi?
+PackageDecl <- Visibility? Sp 'package' Sp Identifier Sp Semi?
+ImportDecl  <- Visibility? Sp 'import'  Sp ImportPath Sp Semi?
 
-ImportPath  <- Identifier ('.' Identifier)*
+ImportPath  <- StringLiteral
+             # 未来可扩展：Identifier ('.' Identifier)* 等形式；MVP 先用字符串路径
 
 OperatorDecl <- Visibility? Sp 'operator' Sp OperatorSig Sp Semi?
 OperatorSig  <- OperatorFixity Sp IntLiteral Sp StringLiteral
