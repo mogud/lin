@@ -7,6 +7,17 @@ import (
 	"lin/internal/token"
 )
 
+func dropStmtSeps(toks []token.Token) []token.Token {
+	out := make([]token.Token, 0, len(toks))
+	for _, t := range toks {
+		if t.Kind == token.StmtSep {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 func TestLex_MVPMainFunction(t *testing.T) {
 	src := `func main(): Int { println("Hello") return 0 }`
 
@@ -14,6 +25,7 @@ func TestLex_MVPMainFunction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	toks = dropStmtSeps(toks)
 
 	want := []struct {
 		kind token.Kind
@@ -82,6 +94,96 @@ func TestLex_SkipsLineAndBlockCommentsAndTracksCRLF(t *testing.T) {
 	}
 	if got := toks[idx].Span; got.StartLine != 3 || got.StartCol != 3 {
 		t.Fatalf("println span start mismatch: got %+v", got)
+	}
+}
+
+func TestLex_NewlineInsertsStmtSepByDefault(t *testing.T) {
+	src := "println(1)\nprintln(2)\n"
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Expect a StmtSep between the two calls.
+	var sawSep bool
+	for i := 0; i+1 < len(toks); i++ {
+		if toks[i].Kind == token.Punct && toks[i].Text == ")" &&
+			toks[i+1].Kind == token.StmtSep {
+			sawSep = true
+			break
+		}
+	}
+	if !sawSep {
+		t.Fatalf("expected StmtSep inserted after first line, got tokens: %+v", toks)
+	}
+}
+
+func TestLex_ReturnContinuesAcrossNewline(t *testing.T) {
+	src := "return\n0\n"
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Must be: return 0 (no StmtSep between).
+	toks = dropStmtSeps(toks)
+	if len(toks) < 3 {
+		t.Fatalf("unexpected token count: %d", len(toks))
+	}
+	if toks[0].Kind != token.Keyword || toks[0].Text != "return" {
+		t.Fatalf("expected first token to be return, got %+v", toks[0])
+	}
+	if toks[1].Kind != token.IntLit || toks[1].Text != "0" {
+		t.Fatalf("expected second token to be 0, got %+v", toks[1])
+	}
+}
+
+func TestLex_CommentDoesNotBreakContinuation(t *testing.T) {
+	src := "return + //comment\n0\n"
+	toks, err := lexer.Lex("test.lin", src)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// There must be no StmtSep inserted between '+' and '0'.
+	for i := 0; i+2 < len(toks); i++ {
+		if toks[i].Kind == token.Operator && toks[i].Text == "+" {
+			if toks[i+1].Kind == token.StmtSep {
+				t.Fatalf("unexpected StmtSep after '+': %+v", toks[i+1])
+			}
+			break
+		}
+	}
+}
+
+func TestLex_KeywordContinuation_ElsePackageImport(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{"else_brace", "else\n{\n}\n"},
+		{"package_main", "package\nmain\n"},
+		{"import_string", "import\n\"std/io\"\n"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			toks, err := lexer.Lex("test.lin", tc.src)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			// Ensure no StmtSep immediately after the keyword.
+			for i := 0; i+1 < len(toks); i++ {
+				if toks[i].Kind == token.Keyword && (toks[i].Text == "else" || toks[i].Text == "package" || toks[i].Text == "import") {
+					if toks[i+1].Kind == token.StmtSep {
+						t.Fatalf("unexpected StmtSep after %q", toks[i].Text)
+					}
+					return
+				}
+			}
+			t.Fatalf("expected to find keyword token in: %+v", toks)
+		})
 	}
 }
 
