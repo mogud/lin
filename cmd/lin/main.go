@@ -108,16 +108,25 @@ func run(stdout, stderr io.Writer, args []string) int {
 			}
 		}()
 
+		absOut, err := filepath.Abs(writeTo)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+
 		// Safety: avoid hanging forever if user runs something blocking.
 		// Use CommandContext so timeout cleanly cancels the process tree.
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "go", "run", writeTo)
-		cmd.Dir = filepath.Dir(writeTo)
+		cmd := exec.CommandContext(ctx, "go", "run", absOut)
+		cmd.Dir = filepath.Dir(absOut)
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
 
 		if err := cmd.Run(); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				_, _ = fmt.Fprintln(stderr, "timed out")
+			}
 			_, _ = fmt.Fprintln(stderr, err.Error())
 			return 1
 		}
