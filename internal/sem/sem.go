@@ -59,8 +59,9 @@ func Analyze(m *lir.Module, opts Options) (*tir.Module, diag.Diags) {
 }
 
 // dceSingleBlock removes unused SSA value definitions (MVP: single function, single block).
-// This is intentionally simple and best-effort: if a value's Result is never referenced
-// by any instruction (including Return), its defining instruction is dropped.
+// It performs a backwards-reachability analysis from roots:
+// - Return.Value (if any)
+// - all Call args (calls are always kept for potential side effects)
 func dceSingleBlock(fn *tir.Function) *tir.Function {
 	if fn == nil || len(fn.Blocks) != 1 {
 		return fn
@@ -70,25 +71,61 @@ func dceSingleBlock(fn *tir.Function) *tir.Function {
 		return fn
 	}
 
-	used := map[tir.ValueID]bool{}
-	mark := func(v tir.ValueID) {
-		if v != 0 {
-			used[v] = true
+	def := map[tir.ValueID]tir.Instr{}
+	for _, ins := range b.Instrs {
+		switch i := ins.(type) {
+		case *tir.ConstInt:
+			def[i.Result] = ins
+		case *tir.ConstString:
+			def[i.Result] = ins
+		case *tir.BinOp:
+			def[i.Result] = ins
+		case *tir.Ref:
+			def[i.Result] = ins
+		case *tir.Call:
+			def[i.Result] = ins
 		}
 	}
 
+	used := map[tir.ValueID]bool{}
+	var work []tir.ValueID
+	push := func(v tir.ValueID) {
+		if v != 0 {
+			work = append(work, v)
+		}
+	}
+
+	// Roots
 	for _, ins := range b.Instrs {
 		switch i := ins.(type) {
-		case *tir.BinOp:
-			mark(i.Left)
-			mark(i.Right)
-		case *tir.Call:
-			for _, a := range i.Args {
-				mark(a)
-			}
 		case *tir.Return:
 			if i.Value != nil {
-				mark(*i.Value)
+				push(*i.Value)
+			}
+		case *tir.Call:
+			for _, a := range i.Args {
+				push(a)
+			}
+		}
+	}
+
+	// Propagate used -> operands via def map.
+	for len(work) != 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		if used[v] {
+			continue
+		}
+		used[v] = true
+
+		ins := def[v]
+		switch i := ins.(type) {
+		case *tir.BinOp:
+			push(i.Left)
+			push(i.Right)
+		case *tir.Call:
+			for _, a := range i.Args {
+				push(a)
 			}
 		}
 	}

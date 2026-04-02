@@ -44,6 +44,11 @@ func TestSem_BracketCall_FoldsConstExpr(t *testing.T) {
 	})
 
 	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if ci, ok := ins.(*tir.ConstInt); ok && (ci.Value == 1 || ci.Value == 2) {
+			t.Fatalf("expected no leftover ConstInt(1/2) after DCE, got %d", ci.Value)
+		}
+	}
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
 		if _, ok := ins.(*tir.BinOp); ok {
 			t.Fatalf("expected no BinOp after DCE, got %T", ins)
 		}
@@ -189,6 +194,38 @@ func TestSem_BracketCall_BarUndefined_MustError(t *testing.T) {
 	}
 	if ds[0].Code != "UndefinedSymbol" || ds[0].Message == "" {
 		t.Fatalf("expected UndefinedSymbol(bar), got %#v", ds[0])
+	}
+}
+
+func TestSem_DCE_KeepsCallEvenIfResultUnused(t *testing.T) {
+	s := sp()
+	m := &lir.Module{Functions: []*lir.Function{{
+		Name: "main",
+		Blocks: []*lir.Block{{
+			ID: 0,
+			Instrs: []lir.Instr{
+				&lir.Call{Result: 1, Callee: "now", Args: nil, IsBracketCall: false, S: s},
+				&lir.ConstInt{Result: 2, Value: 0, S: s},
+				&lir.Return{Value: 2, S: s},
+			},
+		}},
+	}}}
+
+	out := mustAnalyze(t, m, Options{
+		ExternFuncs: map[string]FuncSig{
+			"now": {Params: nil, Ret: tir.TypeInt},
+		},
+	})
+
+	found := false
+	for _, ins := range out.Functions[0].Blocks[0].Instrs {
+		if c, ok := ins.(*tir.Call); ok && c.Callee == "now" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected now() call to be kept even if result is unused")
 	}
 }
 
