@@ -356,7 +356,7 @@ git commit -m "chore(governance): finalize rollout checkpoints for sync gates"
 
 | 次序 | PR / 链接 | CI 结果（日期） | 备注 |
 |------|-----------|-----------------|------|
-| 第 1 次 | | 绿灯 / | |
+| 第 1 次 | 待创建（ci-observe-1） | 待观察 / 2026-04-02 | 初始观察 PR |
 | 第 2 次 | | 绿灯 / | |
 | 第 3 次 | | 绿灯 / | |
 
