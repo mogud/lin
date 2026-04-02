@@ -71,8 +71,8 @@ lexer/解析职责（与实现解耦，避免职责矛盾）：
 
 可见性前缀（与 spec 对齐）：
 
-- `public` / `internal` / `private` 允许作为 `package` / `import` / `operator` 的**前缀**
-- MVP **至少要求** `operator` 支持前缀；`package/import` 的可见性前缀在本文档中**预留（not required for MVP）**，实现可先不支持
+- MVP **只承诺** `operator` 支持 `public` / `internal` / `private` **前缀**
+- `package/import` 的可见性前缀在 MVP **不支持，预留（not required for MVP）**
 
 示例（允许）：
 
@@ -100,8 +100,6 @@ lexer/解析职责（与实现解耦，避免职责矛盾）：
 File        <- Spacing Header? TopLevelDecl* EOF
 
 Header      <- PackageDecl? ImportDecl* OperatorDecl*
-             / ImportDecl+ OperatorDecl*             # 无 package
-             / OperatorDecl+                         # 无 package/import
 
 Visibility  <- 'public' / 'internal' / 'private'
 
