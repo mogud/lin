@@ -1,0 +1,189 @@
+## lin 语法（MVP 最小 PEG 草案）
+
+本文件定义 Lin 语言在 MVP 阶段的**最小**语法/词法约定（偏 PEG 表达方式）。它不是最终实现代码，仅作为 parser/lexer 的约定与测试样例来源。
+
+## 范围与目标
+
+- **目标**：覆盖最小可运行结构：
+  - `package` / `import` / `operator` 头部（可选，但**顺序严格**）
+  - 最小函数定义 `func main(): Int { println("Hello, World!"); return 0 }`
+  - 调用 `()` 与索引 `[]`
+  - 表达式采用 Pratt（见 `syntax/pratt-table.md`），本 PEG 只负责结构与 token 形状
+- **非目标**：类型系统细节、完整语句集合、完整字面量/转义规范、错误恢复策略。
+
+## Tokens / Lexemes 约定（MVP）
+
+> 说明：PEG 里可用“终结符”表达这些 token，但实现上建议 lexer 先产出 token 流，parser 再按下述约定消费。
+
+### 空白与注释
+
+- **Whitespace**：`[ \\t\\r\\n]+`（除字符串内部）
+- **Line comment**：`//` 到行尾
+- **Block comment**：`/* ... */`（MVP 可选实现，若不实现则在文档中标注不支持）
+
+### 标识符（identifier）
+
+- **Identifier**：
+  - 形状：`[A-Za-z_][A-Za-z0-9_]*`
+  - 关键字保留：`package import operator func return`
+  - **类型名**在 MVP 中同样用 Identifier（例如 `Int`），语义层再区分。
+
+### 字面量（string / int）
+
+- **IntLiteral**：`0` 或 `[1-9][0-9]*`
+- **StringLiteral**（双引号）：
+  - 形状：`"` 之后是若干字符（MVP：不支持复杂转义也可，但至少支持 `\"` 与 `\\`）
+  - 文档约定：实现可先支持最小转义集合，其余报错。
+
+### 运算符 token（operator）
+
+MVP 里将运算符分成两类：
+
+- **内置运算符 token**：`+ - * /`（作为单独 token，lexer 可直接识别）
+- **用户运算符 token**：来自 `operator` 声明（见下文头部），其文本字段 `text` 可能是 1+ 个非字母数字的符号串（例如 `**`、`%%`）。实现建议 lexer 在读取 token 时：
+  - 先用“最长匹配”识别符号串（与内置运算符集合、已声明用户运算符集合合并）
+  - 产出统一的 `Operator(text)` token（内置亦同）
+
+#### “先声明/导入后使用”的校验约定（关键）
+
+- parser 在进入表达式解析（Pratt）前，必须已经建立**可用运算符集合**：
+  - **内置运算符**始终可用
+  - **用户运算符**仅在：
+    - 当前文件头部存在 `operator` 声明，或
+    - 通过 `import` 导入的模块导出了该运算符（可见性允许）
+  - 头部结束后不允许出现新的 `operator` 声明，因此“可用集合”在进入 body 后应保持不变
+- **规则**：在 Pratt 阶段遇到 `Operator(text)` token 时：
+  - 若 `text` 不在“可用集合”中：**报错（未声明/未导入运算符）**
+  - 若 `text` 属于内置运算符：其 binding power/结合性由内置表决定，且**不可被覆盖**（即使用户声明同名也应在头部解析时直接报错）
+
+## 头部（可选）与严格顺序约束
+
+文件结构（MVP）：
+
+- `package`（可选，至多 1 次，若存在必须在最前）
+- `import`（可选，0+ 次，紧随 package 之后）
+- `operator`（可选，0+ 次，必须在 package 与所有 import 之后）
+- 头部结束后进入“顶层声明区”（MVP：仅 `func`），此后**禁止**再出现 `operator`
+
+示例（允许）：
+
+- 仅函数：
+  - `func main(): Int { ... }`
+- package + imports + operators + funcs：
+  - `package hello`
+  - `import std.io`
+  - `operator infixl 60 "**" public`
+  - `func main(): Int { ... }`
+
+示例（禁止）：
+
+- `operator ...` 出现在任何 `func` 之后
+- `operator ...` 出现在 `import` 之前
+- 重复 `package`
+
+## PEG（结构产生式）
+
+> 说明：表达式细节交给 Pratt；因此这里把 `Expr` 当作一个非终结符占位，实际实现用 Pratt 解析 token 流得到 AST。
+
+### 顶层
+
+```
+File        <- Spacing Header? TopLevelDecl* EOF
+
+Header      <- PackageDecl? ImportDecl* OperatorDecl*
+             / ImportDecl+ OperatorDecl*             # 无 package
+             / OperatorDecl+                         # 无 package/import
+
+PackageDecl <- 'package' Sp Identifier Sp Semi?
+ImportDecl  <- 'import'  Sp ImportPath Sp Semi?
+
+ImportPath  <- Identifier ('.' Identifier)*
+
+OperatorDecl <- 'operator' Sp OperatorSig Sp Semi?
+
+TopLevelDecl <- FuncDecl
+```
+
+### 函数与块
+
+```
+FuncDecl    <- 'func' Sp Identifier Sp ParamList Sp? ReturnType? Sp Block
+
+ParamList   <- '(' Sp? (Param (Sp? ',' Sp? Param)*)? Sp? ')'
+Param       <- Identifier Sp? ':' Sp? TypeRef
+
+ReturnType  <- ':' Sp? TypeRef
+TypeRef     <- Identifier
+
+Block       <- '{' Sp? StmtList? Sp? '}'
+StmtList    <- Stmt (Sp? Semi Sp? Stmt)* Semi?
+```
+
+### 语句（MVP 最小）
+
+```
+Stmt        <- ReturnStmt
+             / ExprStmt
+
+ReturnStmt  <- 'return' (Sp Expr)?                # MVP: 允许 return; 或 return Expr;
+ExprStmt    <- Expr
+```
+
+### 表达式与后缀（调用与索引）
+
+Pratt 负责中缀/前缀等；但 MVP 明确需要 `()` 与 `[]` 后缀链：
+
+```
+Expr        <- PrattExpr
+
+PrattExpr   <- PostfixExpr                         # 占位：实现用 Pratt，且把 Postfix 视作 led/nud 组合
+
+PostfixExpr <- Primary (Sp? PostfixOp)*
+PostfixOp   <- CallSuffix / IndexSuffix
+
+CallSuffix  <- '(' Sp? (Expr (Sp? ',' Sp? Expr)*)? Sp? ')'
+IndexSuffix <- '[' Sp? Expr Sp? ']'
+
+Primary     <- IntLiteral
+             / StringLiteral
+             / Identifier
+             / '(' Sp? Expr Sp? ')'
+```
+
+### 词法辅助
+
+```
+Semi        <- ';'
+Sp          <- Spacing
+Spacing     <- (Whitespace / LineComment / BlockComment)*
+Whitespace  <- [ \\t\\r\\n]+
+LineComment <- '//' (!'\\n' .)* ('\\n' / EOF)
+BlockComment<- '/*' (!'*/' .)* '*/'
+
+Identifier  <- !Keyword [A-Za-z_][A-Za-z0-9_]*
+Keyword     <- 'package' / 'import' / 'operator' / 'func' / 'return'
+
+IntLiteral  <- '0' / [1-9][0-9]*
+StringLiteral <- '\"' (Escape / !'\"' .)* '\"'
+Escape      <- '\\\\' [\"\\\\]
+EOF         <- !.
+```
+
+## MVP 覆盖示例
+
+```
+func main(): Int {
+  println("Hello, World!");
+  return 0
+}
+```
+
+调用与索引链：
+
+```
+func main(): Int {
+  arr[0](1, 2)
+  return 0
+}
+```
+
