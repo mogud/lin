@@ -70,18 +70,33 @@
 
 其中 `<block>` 的**最后一个表达式**作为该 block 的结果值（Rust/Zig 风格）。
 
+#### 空/无结果表达式的 block
+
+- 若 block 为空（`{}`），或 block 中没有可作为“最后表达式”的表达式（例如只有分隔符/注释），则该 block 的结果值为 `Unit`。
+- 该规则同样适用于 `if` 分支 block 的结果值参与 `^` 合并。
+
 ### 无 else 的类型规则
 
 - `if cond { ... }` 无 `else` 时，视为 `else` 分支的结果类型为 `Unit`（等价隐式 `else { Unit }`）
 
+### 条件表达式 `cond` 的类型规则（MVP）
+
+- `cond` 必须为 `Bool` 类型。
+- MVP 不支持“truthy/falsy”隐式转换；非 `Bool` 条件一律报错并定位到 `cond` span。
+
+### `else if`（MVP）
+
+- 为保持“`else` 必须跟 `{}`”的 Go 风格约束，本阶段 **不支持** `else if ...` 语法糖。
+- 需要链式分支时，使用显式嵌套：`else { if ... { ... } else { ... } }`。
+
 ### 类型与控制流终止（Never）
 
-本阶段把以下构造视为**表达式**，其类型为 `Never`（执行到此处不会继续向后求值）：
+本阶段把以下构造视为**表达式**，其类型为 `Never`（当该表达式在运行时被求值时，控制流在该点终止/跳转，不会从该点“正常继续”）：
 
 - `return <expr>`
 - `break` / `continue`（后续引入 loop 后生效；类型规则先锁定）
 
-### 类型合并规则（使用 meet：`^`，含 Never 与 Unit）
+### 类型合并规则（值类型 meet：`^`，含 Never 与 Unit）
 
 设：
 - then 分支 block 的结果类型为 \(T_{then}\)
@@ -97,17 +112,39 @@ T_{if} = T_{then} \; ^ \; T_{else}
 
 #### `^` 的 MVP 规则（已确认）
 
-- `Never ^ Unit = Never`
+- `^` 是**交换且结合**的（commutative & associative）。
+- 对任意 \(T\)：`T ^ Never = T` 且 `Never ^ T = T`（`Never` 作为值类型的“底类型/空值域”，不约束结果值类型）
 - 对任意 \(T\)（且 \(T \neq Never\)）：`T ^ Unit = Unit`（对称成立）
-- `Never ^ T = Never`（对任意 \(T\)）
 - `T ^ T = T`
 - 其它组合：MVP 先报错（后续再扩展更丰富的 meet/提升规则）
 
 #### 例子（作为规范测试用例）
 
 - `if c { 1 } else { 2 } : Int`
-- `if c { return 1 } else { 2 } : Never`（`Never ^ Int = Never`）
-- `if c { return 1 }`：else 缺省 `Unit`，因此 `Never ^ Unit = Never`
+- `if c { return 1 } else { 2 } : Int`（`Int ^ Never = Int`）
+- `if c { return 1 }`：else 缺省 `Unit`，因此 `Unit ^ Never = Unit`
+- `if c { return 1 } else { return 2 } : Never`（`Never ^ Never = Never`）
+
+### 控制流效果：是否“必终止”（must-terminate）
+
+为避免把“某个分支终止”错误提升为“整个 if 表达式必终止”，本 spec 将**值类型**与**控制流效果**分离：
+
+- 以上 `^` 只决定 **`if` 表达式的值类型**
+- 另定义布尔属性 `Terminating`（必终止）：表示“执行到该表达式后一定不会继续执行其后续代码”（例如 `return`）
+
+MVP 规则：
+
+- 默认基例：除非某表达式被规则显式标注为 `Terminating = true`（例如 `return/break/continue`），否则其 `Terminating = false`。
+- `Terminating(return <expr>) = true`
+- `Terminating(break/continue) = true`
+- `Terminating(block)`（MVP）：block 按顺序求值。**任何 Terminating 表达式之后不允许再出现可达表达式**；若出现则报“不可达代码”(unreachable code) 错误。
+  - 因此在 “无不可达代码” 的前提下：`Terminating(block) = Terminating(lastExpr(block))`。
+- `Terminating(if cond { A } else { B }) = Terminating(A) && Terminating(B)`
+- `Terminating(if cond { A }) = Terminating(A) && false`（隐式 else 分支不终止）
+
+例子：
+- `if c { return 1 } else { 2 }`：值类型为 `Int`，但 `Terminating = false`
+- `if c { return 1 } else { return 2 }`：值类型为 `Never`，且 `Terminating = true`
 
 ---
 
@@ -163,5 +200,5 @@ MVP 建议：`join` 无参数，结果在 TIR 层用 `TypeVoid/Unit` 表示。
 
 ### 语义层
 - 无 else 的 `if` 结果类型为 Unit：在类型检查中可验证 `x = if ...` 时若 `x` 不是 Unit 则报错（除非你允许丢弃/隐式转换）。
-- Never 规则：一侧 Never 时，另一侧决定类型；两侧 Never 则整个 if 为 Never。
+- Never 规则：按 meet(`^`) 规则计算（`T ^ Never = T`），并单独计算 `Terminating`（两分支都必终止才必终止）。
 
