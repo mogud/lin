@@ -52,6 +52,17 @@ func (s *ReturnStmt) Span() diag.Span {
 	return s.S
 }
 
+// InvalidStmt is a placeholder statement node used for error recovery and tests.
+// The parser does not currently construct it in normal parsing.
+type InvalidStmt struct {
+	S diag.Span
+}
+
+func (*InvalidStmt) stmtNode() {}
+func (s *InvalidStmt) Span() diag.Span {
+	return s.S
+}
+
 type Visibility uint8
 
 const (

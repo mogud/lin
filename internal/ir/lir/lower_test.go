@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"testing"
 
+	"lin/internal/diag"
 	"lin/internal/lexer"
 	"lin/internal/parser"
 )
@@ -135,6 +136,60 @@ func TestLower_DiagCarriesSpanFile(t *testing.T) {
 	}
 	if ds[0].Span.File == "" {
 		t.Fatalf("expected lowering diag Span.File non-empty, got: %#v", ds[0])
+	}
+}
+
+func TestLower_ExprExpected_UsesReturnSpan(t *testing.T) {
+	src := `func main(): Int { return }`
+	toks, err := lexer.Lex("bad_return.lin", src)
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p := parser.NewParser(toks, parser.ParserOptions{})
+	prog := p.ParseProgram()
+	// Parse itself should report ExprExpected, but lowering must not lose location either.
+	if len(p.Diags()) == 0 {
+		t.Fatalf("expected parser diagnostics")
+	}
+
+	_, ds := LowerProgram(prog)
+	if len(ds) == 0 {
+		t.Fatalf("expected lowering diagnostics")
+	}
+	if ds[0].Code != "LowerExprExpected" {
+		t.Fatalf("expected LowerExprExpected, got %#v", ds[0])
+	}
+	if ds[0].Span.File == "" {
+		t.Fatalf("expected LowerExprExpected to carry Span.File, got %#v", ds[0])
+	}
+}
+
+func TestLower_UnsupportedStmt_HasSpanAndType(t *testing.T) {
+	prog := &parser.Program{
+		Funcs: []parser.FuncDecl{{
+			Name: "main",
+			S:    diag.Span{File: "bad_stmt.lin", StartOffset: 1, EndOffset: 2, StartLine: 1, StartCol: 1, EndLine: 1, EndCol: 2},
+			Body: parser.Block{
+				Stmts: []parser.Stmt{
+					&parser.InvalidStmt{S: diag.Span{File: "bad_stmt.lin", StartOffset: 3, EndOffset: 4, StartLine: 1, StartCol: 3, EndLine: 1, EndCol: 4}},
+				},
+			},
+		}},
+	}
+
+	_, ds := LowerProgram(prog)
+	if len(ds) == 0 {
+		t.Fatalf("expected lowering diagnostics")
+	}
+	if ds[0].Code != "LowerUnsupportedStmt" {
+		t.Fatalf("expected LowerUnsupportedStmt, got %#v", ds[0])
+	}
+	if ds[0].Span.File == "" {
+		t.Fatalf("expected LowerUnsupportedStmt to carry Span.File, got %#v", ds[0])
+	}
+	// Message must include the concrete type name.
+	if got := ds[0].Message; got == "" || got == "unsupported stmt" {
+		t.Fatalf("expected message to include concrete type, got %#v", ds[0])
 	}
 }
 

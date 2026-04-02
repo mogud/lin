@@ -1,6 +1,7 @@
 package lir
 
 import (
+	"fmt"
 	"strconv"
 
 	"lin/internal/diag"
@@ -11,6 +12,14 @@ type lowerCtx struct {
 	fn        *Function
 	cur       *Block
 	nextValue ValueID
+}
+
+func diagf(code string, sp diag.Span, format string, args ...any) diag.Diags {
+	return diag.Diags{{
+		Code:    code,
+		Message: fmt.Sprintf(format, args...),
+		Span:    sp,
+	}}
 }
 
 func LowerProgram(p *parser.Program) (*Module, diag.Diags) {
@@ -41,12 +50,12 @@ func lowerFunc(f *parser.FuncDecl) (*Function, diag.Diags) {
 	for _, s := range f.Body.Stmts {
 		switch st := s.(type) {
 		case *parser.ExprStmt:
-			_, ds := c.lowerExpr(st.Expr)
+			_, ds := c.lowerExprAt(st.Expr, st.S)
 			if len(ds) != 0 {
 				return nil, ds
 			}
 		case *parser.ReturnStmt:
-			v, ds := c.lowerExpr(st.Value)
+			v, ds := c.lowerExprAt(st.Value, st.S)
 			if len(ds) != 0 {
 				return nil, ds
 			}
@@ -54,10 +63,10 @@ func lowerFunc(f *parser.FuncDecl) (*Function, diag.Diags) {
 			// MVP: ignore any statements after return.
 			return fn, nil
 		default:
-			return nil, diag.Diags{{
-				Code:    "LowerUnsupportedStmt",
-				Message: "unsupported stmt",
-			}}
+			if s == nil {
+				return nil, diagf("LowerUnsupportedStmt", f.S, "unsupported stmt <nil>")
+			}
+			return nil, diagf("LowerUnsupportedStmt", s.Span(), "unsupported stmt %T", s)
 		}
 	}
 
@@ -124,6 +133,13 @@ func (c *lowerCtx) lowerExpr(e parser.Expr) (ValueID, diag.Diags) {
 			Span:    e.Span(),
 		}}
 	}
+}
+
+func (c *lowerCtx) lowerExprAt(e parser.Expr, at diag.Span) (ValueID, diag.Diags) {
+	if e == nil {
+		return 0, diagf("LowerExprExpected", at, "expected expression")
+	}
+	return c.lowerExpr(e)
 }
 
 func (c *lowerCtx) lowerCall(callee parser.Expr, args []parser.Expr, isBracket bool) (ValueID, diag.Diags) {
