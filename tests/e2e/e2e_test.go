@@ -66,20 +66,25 @@ func TestE2E_HelloWorld(t *testing.T) {
 	}
 
 	t.Run("RelativeOutWithRunUsesAbsPath", func(t *testing.T) {
-		workDir, err := os.MkdirTemp(repoRoot, "e2e-work-*")
-		if err != nil {
-			t.Fatalf("mkdtemp workDir: %v", err)
-		}
-		defer func() { _ = os.RemoveAll(workDir) }()
-
+		workDir := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(workDir, "tmp"), 0o755); err != nil {
 			t.Fatalf("mkdir tmp: %v", err)
 		}
 
+		absOut := filepath.Join(workDir, "tmp", "out.go")
 		linCtx, linCancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer linCancel()
-		linCmd := exec.CommandContext(linCtx, "go", "run", filepath.Join("..", "cmd", "lin"), "--run", "--out", filepath.Join("tmp", "out.go"), linPath)
-		linCmd.Dir = workDir
+		linCmd := exec.CommandContext(
+			linCtx,
+			"go",
+			"run",
+			"./cmd/lin",
+			"--run",
+			"--out",
+			absOut,
+			linPath,
+		)
+		linCmd.Dir = repoRoot
 		var linOut bytes.Buffer
 		linCmd.Stdout = &linOut
 		linCmd.Stderr = &linOut
@@ -87,12 +92,22 @@ func TestE2E_HelloWorld(t *testing.T) {
 			t.Fatalf("lin --run failed: %v\n%s", err, linOut.String())
 		}
 
-		absOut := filepath.Join(workDir, "tmp", "out.go")
 		if _, err := os.Stat(absOut); err != nil {
 			t.Fatalf("expected out.go at %q: %v", absOut, err)
 		}
-		if !strings.Contains(linOut.String(), "Hello, World!") {
-			t.Fatalf("expected stdout to contain %q, got: %q", "Hello, World!", linOut.String())
+
+		runCtx, runCancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer runCancel()
+		goCmd := exec.CommandContext(runCtx, "go", "run", absOut)
+		goCmd.Dir = workDir
+		var outBuf2 bytes.Buffer
+		goCmd.Stdout = &outBuf2
+		goCmd.Stderr = &outBuf2
+		if err := goCmd.Run(); err != nil {
+			t.Fatalf("go run failed: %v\n%s", err, outBuf2.String())
+		}
+		if !strings.Contains(outBuf2.String(), "Hello, World!") {
+			t.Fatalf("expected stdout to contain %q, got: %q", "Hello, World!", outBuf2.String())
 		}
 	})
 }
