@@ -5,12 +5,26 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os/exec"
 	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"lin/internal/backend/goemit"
+	"lin/internal/ir/lir"
+	"lin/internal/lexer"
+	"lin/internal/parser"
+	"lin/internal/sem"
 )
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: lin <file.lin>")
+	fmt.Fprintln(w, "usage: lin [--out <path>] [--run] <file.lin>")
 	fmt.Fprintln(w, "       lin -h")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "flags:")
+	fmt.Fprintln(w, "  --out <path>   write generated Go to path (default: stdout, unless --run)")
+	fmt.Fprintln(w, "  --run          compile to temp out.go and `go run` it (stdout/stderr passthrough)")
 }
 
 func run(stdout, stderr io.Writer, args []string) int {
@@ -19,6 +33,8 @@ func run(stdout, stderr io.Writer, args []string) int {
 
 	showHelp := fs.Bool("h", false, "show help")
 	fs.BoolVar(showHelp, "help", false, "show help")
+	outPath := fs.String("out", "", "write generated Go to <path>")
+	doRun := fs.Bool("run", false, "compile and run generated Go (via `go run`)")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -33,9 +49,107 @@ func run(stdout, stderr io.Writer, args []string) int {
 		return 2
 	}
 
-	_ = fs.Arg(0)
-	_, _ = fmt.Fprintln(stderr, errors.New("compiler not implemented").Error())
-	return 1
+	srcPath := fs.Arg(0)
+
+	srcBytes, err := os.ReadFile(srcPath)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+	src := string(srcBytes)
+
+	goSrc, err := compileToGo(srcPath, src)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err.Error())
+		return 1
+	}
+
+	// Default output behavior:
+	// - if --out is set: write there
+	// - else if --run: write temp out.go
+	// - else: stdout
+	writeTo := *outPath
+	var tempDir string
+	if writeTo == "" && *doRun {
+		td, err := os.MkdirTemp("", "lin-go-*")
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+		tempDir = td
+		writeTo = filepath.Join(tempDir, "out.go")
+	}
+
+	if writeTo != "" {
+		if err := os.MkdirAll(filepath.Dir(writeTo), 0o755); err != nil {
+			_, _ = fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+		if err := os.WriteFile(writeTo, []byte(goSrc), 0o600); err != nil {
+			_, _ = fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+	} else {
+		_, _ = io.WriteString(stdout, goSrc)
+		if !strings.HasSuffix(goSrc, "\n") {
+			_, _ = io.WriteString(stdout, "\n")
+		}
+	}
+
+	if *doRun {
+		if writeTo == "" {
+			_, _ = fmt.Fprintln(stderr, errors.New("internal: missing output path for --run").Error())
+			return 1
+		}
+		defer func() {
+			if tempDir != "" {
+				_ = os.RemoveAll(tempDir)
+			}
+		}()
+
+		cmd := exec.Command("go", "run", writeTo)
+		cmd.Stdout = stdout
+		cmd.Stderr = stderr
+
+		// Safety: avoid hanging forever if user runs something blocking.
+		// (E2E test also uses its own timeout via CommandContext.)
+		timer := time.AfterFunc(30*time.Second, func() {
+			_ = cmd.Process.Kill()
+		})
+		defer timer.Stop()
+
+		if err := cmd.Run(); err != nil {
+			_, _ = fmt.Fprintln(stderr, err.Error())
+			return 1
+		}
+	}
+
+	return 0
+}
+
+func compileToGo(filename, src string) (string, error) {
+	toks, err := lexer.Lex(filename, src)
+	if err != nil {
+		return "", err
+	}
+
+	p := parser.NewParser(toks, parser.ParserOptions{})
+	prog := p.ParseProgram()
+	if ds := p.Diags(); len(ds) != 0 {
+		return "", errors.New(ds.Error())
+	}
+
+	lm, ds := lir.LowerProgram(prog)
+	if len(ds) != 0 {
+		return "", errors.New(ds.Error())
+	}
+
+	tm, ds := sem.Analyze(lm, sem.Options{})
+	if len(ds) != 0 {
+		return "", errors.New(ds.Error())
+	}
+
+	return goemit.EmitModule(tm)
 }
 
 func main() {

@@ -2,11 +2,13 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func findRepoRoot(t *testing.T) string {
@@ -34,11 +36,11 @@ func TestE2E_HelloWorld(t *testing.T) {
 	linPath := filepath.Join(repoRoot, "test_main.lin")
 	outGoPath := filepath.Join(tempDir, "out.go")
 
-	// Skeleton only (Task 1). The end-to-end pipeline will be implemented later.
-	t.Skip("Task 1: e2e skeleton only; compiler/CLI not implemented yet")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
-	// 1) go run ./cmd/lin <path/to/test_main.lin>  (stdout is Go source)
-	linCmd := exec.Command("go", "run", "./cmd/lin", linPath)
+	// 1) go run ./cmd/lin --out <tempdir>/out.go test_main.lin
+	linCmd := exec.CommandContext(ctx, "go", "run", "./cmd/lin", "--out", outGoPath, linPath)
 	linCmd.Dir = repoRoot
 	var linOut bytes.Buffer
 	linCmd.Stdout = &linOut
@@ -46,12 +48,9 @@ func TestE2E_HelloWorld(t *testing.T) {
 	if err := linCmd.Run(); err != nil {
 		t.Fatalf("lin run failed: %v\n%s", err, linOut.String())
 	}
-	if err := os.WriteFile(outGoPath, linOut.Bytes(), 0o600); err != nil {
-		t.Fatalf("write out.go: %v", err)
-	}
 
 	// 2) go run <tempdir>/out.go
-	goCmd := exec.Command("go", "run", outGoPath)
+	goCmd := exec.CommandContext(ctx, "go", "run", outGoPath)
 	goCmd.Dir = repoRoot
 	var outBuf bytes.Buffer
 	goCmd.Stdout = &outBuf
