@@ -82,21 +82,77 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 	}
 
 	usedImports = map[string]bool{}
-	uses := map[tir.ValueID]int{}
 
-	// Prepass: count SSA uses that affect emitted code.
-	//
-	// Plan constraint: `Return` always becomes `os.Exit(0)` in main, so Return.Value
-	// must NOT contribute to use counts; otherwise we'd emit dead defs and hit
-	// Go's "declared and not used" compile error.
+	// Build definitions for values that can be emitted as SSA locals.
+	def := map[tir.ValueID]tir.Instr{}
 	for _, ins := range b0.Instrs {
 		switch i := ins.(type) {
+		case *tir.ConstInt:
+			if i.Result != 0 {
+				def[i.Result] = ins
+			}
+		case *tir.ConstString:
+			if i.Result != 0 {
+				def[i.Result] = ins
+			}
 		case *tir.BinOp:
-			uses[i.Left]++
-			uses[i.Right]++
+			if i.Result != 0 {
+				def[i.Result] = ins
+			}
+		case *tir.Ref:
+			if i.Result != 0 {
+				def[i.Result] = ins
+			}
+		case *tir.Call:
+			if i.Result != 0 && i.RetTy != tir.TypeVoid {
+				def[i.Result] = ins
+			}
+		}
+	}
+
+	// Live analysis (backward reachability) to decide which `vN := ...` defs to emit.
+	live := map[tir.ValueID]bool{}
+	var work []tir.ValueID
+	push := func(v tir.ValueID) {
+		if v == 0 || live[v] {
+			return
+		}
+		live[v] = true
+		work = append(work, v)
+	}
+
+	// Roots: args of side-effect calls we emit as statements.
+	for _, ins := range b0.Instrs {
+		c, ok := ins.(*tir.Call)
+		if !ok || c == nil {
+			continue
+		}
+		// MVP: println is side-effecting; other calls are conservatively treated
+		// as side-effecting when emitted as a statement (result not used).
+		isStmt := c.Callee == "println" || c.RetTy == tir.TypeVoid || c.Result == 0
+		if !isStmt {
+			continue
+		}
+		for _, a := range c.Args {
+			push(a)
+		}
+	}
+
+	// Propagate liveness through defs.
+	for len(work) != 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		ins, ok := def[v]
+		if !ok || ins == nil {
+			continue
+		}
+		switch i := ins.(type) {
+		case *tir.BinOp:
+			push(i.Left)
+			push(i.Right)
 		case *tir.Call:
 			for _, a := range i.Args {
-				uses[a]++
+				push(a)
 			}
 		}
 	}
@@ -105,17 +161,17 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 	for _, ins := range b0.Instrs {
 		switch i := ins.(type) {
 		case *tir.ConstInt:
-			if i.Result == 0 || uses[i.Result] == 0 {
+			if i.Result == 0 || !live[i.Result] {
 				continue
 			}
 			fmt.Fprintf(&out, "\tv%d := int64(%d)\n", i.Result, i.Value)
 		case *tir.ConstString:
-			if i.Result == 0 || uses[i.Result] == 0 {
+			if i.Result == 0 || !live[i.Result] {
 				continue
 			}
 			fmt.Fprintf(&out, "\tv%d := %q\n", i.Result, i.Value)
 		case *tir.BinOp:
-			if i.Result == 0 || uses[i.Result] == 0 {
+			if i.Result == 0 || !live[i.Result] {
 				continue
 			}
 			switch i.Op {
@@ -140,7 +196,7 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 			}
 			callExpr := fmt.Sprintf("%s(%s)", i.Callee, strings.Join(args, ", "))
 
-			if i.RetTy != tir.TypeVoid && i.Result != 0 && uses[i.Result] != 0 {
+			if i.RetTy != tir.TypeVoid && i.Result != 0 && live[i.Result] {
 				fmt.Fprintf(&out, "\tv%d := %s\n", i.Result, callExpr)
 			} else {
 				fmt.Fprintf(&out, "\t%s\n", callExpr)
@@ -151,7 +207,7 @@ func emitMainFromFunc(fn *tir.Function) (body string, usedImports map[string]boo
 			out.WriteString("\tos.Exit(0)\n")
 		case *tir.Ref:
 			// Sem MVP doesn't produce Refs, but keep a reasonable fallback.
-			if i.Result == 0 || uses[i.Result] == 0 {
+			if i.Result == 0 || !live[i.Result] {
 				continue
 			}
 			fmt.Fprintf(&out, "\tv%d := %s\n", i.Result, i.Name)
