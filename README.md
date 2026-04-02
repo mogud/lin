@@ -7,3 +7,4 @@
   - `go test ./...`
   - `bash scripts/feature-sync --strict --matrix docs/superpowers/feature-matrix.yaml`
   - `bash scripts/docs-lint`
+  - 或一键执行：`bash scripts/pre-merge-check`

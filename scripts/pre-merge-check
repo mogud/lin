@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "[pre-merge-check] Running go test..."
+go test ./...
+
+echo "[pre-merge-check] Running feature-sync..."
+bash scripts/feature-sync --strict --matrix docs/superpowers/feature-matrix.yaml
+
+echo "[pre-merge-check] Running docs-lint..."
+bash scripts/docs-lint
+
+echo "[pre-merge-check] PASS"
