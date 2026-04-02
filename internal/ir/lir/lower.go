@@ -194,7 +194,7 @@ func (c *lowerCtx) lowerIfExpr(ex *parser.IfExpr) (ValueID, diag.Diags) {
 		joinParam := c.newValue()
 		joinB := c.addBlock([]ValueID{joinParam})
 
-		c.emitTerm(&CondBr{Cond: condV, Then: thenB.ID, Else: elseB.ID, S: ex.S})
+		c.emitTerm(&CondBr{Cond: condV, Then: thenB.ID, Else: elseB.ID, CondSpan: ex.Cond.Span(), S: ex.S})
 
 		c.cur = thenB
 		vThen, ds := c.lowerBlockExprValue(ex.Then)
@@ -215,7 +215,7 @@ func (c *lowerCtx) lowerIfExpr(ex *parser.IfExpr) (ValueID, diag.Diags) {
 	}
 
 	joinB := c.addBlock(nil)
-	c.emitTerm(&CondBr{Cond: condV, Then: thenB.ID, Else: elseB.ID, S: ex.S})
+	c.emitTerm(&CondBr{Cond: condV, Then: thenB.ID, Else: elseB.ID, CondSpan: ex.Cond.Span(), S: ex.S})
 
 	c.cur = thenB
 	if ds := c.lowerBlockStmts(ex.Then); len(ds) != 0 {

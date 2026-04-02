@@ -147,7 +147,9 @@ type CondBr struct {
 	Cond ValueID
 	Then int
 	Else int
-	S    diag.Span
+	// CondSpan is the source span of the condition expression (for diagnostics). If zero, use S.
+	CondSpan diag.Span
+	S        diag.Span
 }
 
 func (*CondBr) termNode() {}

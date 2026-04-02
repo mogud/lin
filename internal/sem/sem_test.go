@@ -74,10 +74,12 @@ func TestSem_MultiBlock_BrToReturnOk(t *testing.T) {
 
 func TestSem_CondMustBeBool(t *testing.T) {
 	s := sp()
+	condSpan := diag.Span{File: "test.lin", StartLine: 9, StartCol: 7, EndLine: 9, EndCol: 8}
+	ifSpan := diag.Span{File: "test.lin", StartLine: 9, StartCol: 1, EndLine: 9, EndCol: 40}
 	m := &lir.Module{Functions: []*lir.Function{{
 		Name: "main",
 		Blocks: []*lir.Block{
-			{ID: 0, Instrs: []lir.Instr{&lir.ConstInt{Result: 1, Value: 42, S: s}}, Term: &lir.CondBr{Cond: 1, Then: 1, Else: 2, S: s}},
+			{ID: 0, Instrs: []lir.Instr{&lir.ConstInt{Result: 1, Value: 42, S: s}}, Term: &lir.CondBr{Cond: 1, Then: 1, Else: 2, CondSpan: condSpan, S: ifSpan}},
 			{ID: 1, Instrs: []lir.Instr{&lir.ConstInt{Result: 2, Value: 0, S: s}}, Term: &lir.Return{Value: 2, S: s}},
 			{ID: 2, Instrs: []lir.Instr{&lir.ConstInt{Result: 3, Value: 0, S: s}}, Term: &lir.Return{Value: 3, S: s}},
 		},
@@ -85,6 +87,9 @@ func TestSem_CondMustBeBool(t *testing.T) {
 	_, ds := Analyze(m, Options{})
 	if len(ds) != 1 || ds[0].Code != "TypeMismatch" || ds[0].Message == "" {
 		t.Fatalf("expected TypeMismatch(cond not Bool), got %#v", ds)
+	}
+	if ds[0].Span != condSpan {
+		t.Fatalf("expected diag span on cond, got %#v want %#v", ds[0].Span, condSpan)
 	}
 }
 

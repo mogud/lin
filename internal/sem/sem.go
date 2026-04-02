@@ -756,10 +756,14 @@ func (c *funcCtx) lowerLirTerminator(lb *lir.Block) diag.Diags {
 			return ds
 		}
 		if cty != tir.TypeBool {
+			at := t.S
+			if spanNonEmpty(t.CondSpan) {
+				at = t.CondSpan
+			}
 			return diag.Diags{{
 				Code:    "TypeMismatch",
 				Message: "condition must be Bool",
-				Span:    t.S,
+				Span:    at,
 			}}
 		}
 		c.emit(&tir.CondBr{Cond: cv, Then: t.Then, Else: t.Else, S: t.S})
@@ -777,6 +781,10 @@ func (c *funcCtx) newValue() tir.ValueID {
 
 func (c *funcCtx) emit(i tir.Instr) {
 	c.cur.Instrs = append(c.cur.Instrs, i)
+}
+
+func spanNonEmpty(s diag.Span) bool {
+	return s.File != "" || s.StartLine != 0 || s.StartCol != 0 || s.EndLine != 0 || s.EndCol != 0
 }
 
 func typeName(t tir.Type) string {
