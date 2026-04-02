@@ -1,0 +1,102 @@
+package parser
+
+import "lin/internal/diag"
+
+type File struct {
+	PackageName string
+	Imports     []ImportDecl
+	Operators   []OperatorDecl
+}
+
+type Visibility uint8
+
+const (
+	VisDefault Visibility = iota
+	VisPublic
+	VisInternal
+	VisPrivate
+)
+
+type ImportDecl struct {
+	Visibility Visibility
+	Path       string
+	Span       diag.Span
+}
+
+type OperatorDecl struct {
+	Visibility Visibility
+	Fixity     string
+	Prec       int
+	Text       string
+	Span       diag.Span
+}
+
+type Expr interface {
+	exprNode()
+	Span() diag.Span
+}
+
+type IntLitExpr struct {
+	Value string
+	S     diag.Span
+}
+
+func (*IntLitExpr) exprNode() {}
+func (e *IntLitExpr) Span() diag.Span {
+	return e.S
+}
+
+type StringLitExpr struct {
+	Value string
+	S     diag.Span
+}
+
+func (*StringLitExpr) exprNode() {}
+func (e *StringLitExpr) Span() diag.Span {
+	return e.S
+}
+
+type IdentExpr struct {
+	Name string
+	S    diag.Span
+}
+
+func (*IdentExpr) exprNode() {}
+func (e *IdentExpr) Span() diag.Span {
+	return e.S
+}
+
+type CallExpr struct {
+	Callee Expr
+	Args   []Expr
+	S      diag.Span
+}
+
+func (*CallExpr) exprNode() {}
+func (e *CallExpr) Span() diag.Span {
+	return e.S
+}
+
+type BracketCallExpr struct {
+	Callee Expr
+	Args   []Expr
+	S      diag.Span
+}
+
+func (*BracketCallExpr) exprNode() {}
+func (e *BracketCallExpr) Span() diag.Span {
+	return e.S
+}
+
+type InfixExpr struct {
+	Op    string
+	Left  Expr
+	Right Expr
+	S     diag.Span
+}
+
+func (*InfixExpr) exprNode() {}
+func (e *InfixExpr) Span() diag.Span {
+	return e.S
+}
+
