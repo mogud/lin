@@ -97,6 +97,27 @@
 - `impl_refs`
 - `tests_refs`
 
+#### 引用规范（feature-sync 的统一格式）
+
+为避免误报与不可重复实现，`*_refs` 必须使用统一格式：
+
+- 文档锚点：`path#anchor-id`（例如 `docs/.../x.md#if-expression`）
+- 代码符号：`path::symbol`（例如 `internal/parser/parser.go::parseIfExpr`）
+- 测试条目：`path::TestName`（例如 `internal/sem/sem_test.go::TestSem_CondMustBeBool`）
+
+`ci/feature-sync` 校验规则：
+
+1. **存在性**：`path` 必须存在
+2. **可定位性**：`#anchor-id`、`::symbol`、`::TestName` 必须在目标文件可匹配
+3. **唯一性**：每条引用在目标文件应唯一匹配（避免歧义）
+4. **完整性**：`status=implemented` 时，四类 refs（spec/syntax/impl/tests）均非空
+
+失败输出模板建议：
+
+- `[feature-sync] <id>: missing <ref-kind>`
+- `[feature-sync] <id>: unresolved ref <raw-ref>`
+- `[feature-sync] <id>: non-unique ref <raw-ref>`
+
 ### 2) 三类 required checks
 
 1. `ci/test-all`：运行 `go test ./...`
@@ -105,11 +126,24 @@
 
 以上三项全部设置为 GitHub required checks，任一失败则禁止合并。
 
+#### 落地顺序（避免“一步到位”导致主干冻结）
+
+1. 先新增并跑通三个 CI 工作流（不设 required）
+2. 连续 3 个 PR 绿灯后，再把三项设为 required checks
+3. 若误伤率高，允许临时切回 warning（最长 1 个双周），并记录回滚原因
+4. 回滚窗口结束后必须恢复 required
+
 ### 3) 阻塞边界（避免误伤）
 
 - `status=proposed`：允许仅文档，不触发强校验
 - `status=implemented`：触发强一致性校验
 - `status=deprecated`：允许下线实现，但必须保留历史追溯引用
+
+#### 状态流转规则（防治理空档）
+
+- `proposed -> implemented`：必须在同一 PR 同时满足四向引用完整 + 测试覆盖要求
+- `implemented -> deprecated`：必须附迁移说明，且保留历史引用
+- 禁止跨级状态跳转（如 `proposed -> deprecated`）
 
 ---
 
@@ -119,34 +153,60 @@
 
 - 建立 `feature-matrix.yaml` 并登记已实现能力（如 `if-expr`、`newline-continuation`、`cfg-join`）
 - 补齐 `syntax/lin.peg.md` 与现实现状差异（关键字、续行规则、`if/else`、布尔字面量等）
-- 上线 `ci/feature-sync`（先直接 required）
+- 交付物：
+  - `docs/superpowers/feature-matrix.yaml` 初版
+  - `scripts/feature-sync`（或等价脚本）
+  - 三项 CI 工作流草案（非 required）
+- 验收命令：
+  - `go test ./...`
+  - `scripts/feature-sync --strict`
+- 退出标准：
+  - `implemented` 条目 0 dangling refs
+  - 连续 3 个 PR 绿灯后再切 required
 
 ### 双周 3-4：A 主线（表达式面一致性）
 
 - 统一布尔字面量/关键字在 syntax 与 parser 中的定义
 - 扩展最小表达式能力（按已有 spec 逐项）
 - 同步补充 parser golden 与错误诊断用例
+- 交付物：表达式相关 spec/syntax 与 parser 测试更新
+- 验收命令：`go test ./internal/parser/... ./internal/sem/...`
+- 退出标准：新增/更新特性全部入 matrix 且通过 feature-sync
 
 ### 双周 5-6：A+B（控制流下一步）
 
 - 只选一个大构造推进（建议：最小 `for` 或 return/control-flow 规则加固）
 - 全链路闭环：spec -> syntax -> parser -> LIR/TIR -> goemit/e2e
+- 交付物：单一大构造的闭环实现与 e2e 用例
+- 验收命令：`go test ./...`
+- 退出标准：该构造状态变更为 `implemented` 且四向引用齐全
 
 ### 双周 7-8：B 主线（语义深度）
 
 - 强化名字解析/类型推断在 CFG 场景下的稳定性
 - 明确并覆盖 `[]` 的“回退 vs 报错”边界（与 pipeline spec 对齐）
+- 交付物：语义规则补充文档 + 负例测试集
+- 验收命令：`go test ./internal/sem/...`
+- 退出标准：关键语义诊断（至少 3 类）均有稳定测试
 
 ### 双周 9-10：A 主线（头部与运算符机制）
 
 - 强化 package/import/operator header scan 与 Pratt 表一致性
 - 覆盖冲突与可见性规则的语法/语义测试
+- 交付物：header scan 规则文档化 + parser/sem 覆盖
+- 验收命令：`go test ./internal/parser/... ./internal/sem/...`
+- 退出标准：冲突类错误均有正反两类样例
 
 ### 双周 11-12：整合与季度出口
 
 - 全量一致性回归（matrix 中全部 `implemented`）
 - 更新 README/贡献流程（如何安全修改语法特性）
 - 形成下季度候选主题清单
+- 交付物：季度回归报告 + README 流程章节
+- 验收命令：
+  - `go test ./...`
+  - `scripts/feature-sync --strict`
+- 退出标准：`implemented` 特性一致性检查 100% 通过
 
 ---
 
