@@ -118,3 +118,48 @@ func TestE2E_HelloWorld(t *testing.T) {
 	})
 }
 
+func TestE2E_IfElse_PrintlnBranch(t *testing.T) {
+	repoRoot := findRepoRoot(t)
+	tempDir := t.TempDir()
+
+	linPath := filepath.Join(tempDir, "main.lin")
+	if err := os.WriteFile(linPath, []byte(`func main(): Int {
+    if true {
+        println("yes")
+    } else {
+        println("no")
+    }
+    return 0
+}
+`), 0o644); err != nil {
+		t.Fatalf("write main.lin: %v", err)
+	}
+	outGoPath := filepath.Join(tempDir, "out.go")
+
+	linCtx, linCancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer linCancel()
+	linCmd := exec.CommandContext(linCtx, "go", "run", "./cmd/lin", "--out", outGoPath, linPath)
+	linCmd.Dir = repoRoot
+	var linOut bytes.Buffer
+	linCmd.Stdout = &linOut
+	linCmd.Stderr = &linOut
+	if err := linCmd.Run(); err != nil {
+		t.Fatalf("lin run failed: %v\n%s", err, linOut.String())
+	}
+
+	runCtx, runCancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer runCancel()
+	goCmd := exec.CommandContext(runCtx, "go", "run", outGoPath)
+	goCmd.Dir = repoRoot
+	var outBuf bytes.Buffer
+	goCmd.Stdout = &outBuf
+	goCmd.Stderr = &outBuf
+	if err := goCmd.Run(); err != nil {
+		t.Fatalf("go run failed: %v\n%s", err, outBuf.String())
+	}
+
+	if !strings.Contains(outBuf.String(), "yes") {
+		t.Fatalf("expected stdout to contain %q, got: %q", "yes", outBuf.String())
+	}
+}
+
