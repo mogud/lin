@@ -80,6 +80,10 @@ func (p *Parser) ParseProgram() *Program {
 			p.next()
 			continue
 		}
+		if t.Kind == token.StmtSep {
+			p.next()
+			continue
+		}
 
 		if t.Kind == token.Keyword && t.Text == "func" {
 			fd := p.parseFuncDecl()
@@ -119,8 +123,21 @@ func (p *Parser) parseFuncDecl() *FuncDecl {
 	}
 
 	lbrace := p.expectPunct("{")
+	body := p.parseBlockContents(lbrace)
+
+	return &FuncDecl{
+		Name:       nameTok.Text,
+		ReturnType: retType,
+		Body:       body,
+		S:          mergeSpan(funcTok.Span, body.S),
+	}
+}
+
+// parseBlockContents parses `{ <stmts> }` after the opening `{` token has been consumed.
+func (p *Parser) parseBlockContents(lbrace token.Token) Block {
 	var stmts []Stmt
 	for {
+		p.skipStmtSeparators()
 		t := p.peek()
 		if t.Kind == token.EOF {
 			p.errorAt(t, "BlockUnterminated", "expected '}' to close block")
@@ -128,10 +145,6 @@ func (p *Parser) parseFuncDecl() *FuncDecl {
 		}
 		if t.Kind == token.Punct && t.Text == "}" {
 			break
-		}
-		if t.Kind == token.Punct && t.Text == ";" {
-			p.next()
-			continue
 		}
 
 		if t.Kind == token.Keyword && t.Text == "return" {
@@ -143,7 +156,7 @@ func (p *Parser) parseFuncDecl() *FuncDecl {
 					Value: nil,
 					S:     rtok.Span,
 				})
-				p.maybeSemi()
+				p.skipStmtSeparators()
 				continue
 			}
 
@@ -154,14 +167,14 @@ func (p *Parser) parseFuncDecl() *FuncDecl {
 					Value: nil,
 					S:     rtok.Span,
 				})
-				p.maybeSemi()
+				p.skipStmtSeparators()
 				continue
 			}
 			stmts = append(stmts, &ReturnStmt{
 				Value: val,
 				S:     mergeSpan(rtok.Span, val.Span()),
 			})
-			p.maybeSemi()
+			p.skipStmtSeparators()
 			continue
 		}
 
@@ -171,18 +184,13 @@ func (p *Parser) parseFuncDecl() *FuncDecl {
 			continue
 		}
 		stmts = append(stmts, &ExprStmt{Expr: e, S: e.Span()})
-		p.maybeSemi()
+		p.skipStmtSeparators()
 	}
 	rbrace := p.expectPunct("}")
 
-	return &FuncDecl{
-		Name:       nameTok.Text,
-		ReturnType: retType,
-		Body: Block{
-			Stmts: stmts,
-			S:     mergeSpan(lbrace.Span, rbrace.Span),
-		},
-		S: mergeSpan(funcTok.Span, rbrace.Span),
+	return Block{
+		Stmts: stmts,
+		S:     mergeSpan(lbrace.Span, rbrace.Span),
 	}
 }
 
@@ -414,11 +422,21 @@ func (p *Parser) parseExpr(rbp int) Expr {
 
 func (p *Parser) nud(tok token.Token) Expr {
 	switch tok.Kind {
+	case token.Keyword:
+		if tok.Text == "if" {
+			return p.parseIfExpr(tok)
+		}
 	case token.IntLit:
 		return &IntLitExpr{Value: tok.Text, S: tok.Span}
 	case token.StringLit:
 		return &StringLitExpr{Value: tok.Text, S: tok.Span}
 	case token.Identifier:
+		if tok.Text == "true" {
+			return &BoolLitExpr{Value: true, S: tok.Span}
+		}
+		if tok.Text == "false" {
+			return &BoolLitExpr{Value: false, S: tok.Span}
+		}
 		return &IdentExpr{Name: tok.Text, S: tok.Span}
 	case token.Punct:
 		if tok.Text == "(" {
@@ -429,6 +447,58 @@ func (p *Parser) nud(tok token.Token) Expr {
 	}
 	p.errorAt(tok, "ExprExpected", fmt.Sprintf("expected expression, got %s(%q)", tok.Kind.String(), tok.Text))
 	return nil
+}
+
+func (p *Parser) parseIfExpr(ifTok token.Token) Expr {
+	cond := p.parseExpr(0)
+	if cond == nil {
+		return nil
+	}
+	if !p.peekIsPunct("{") {
+		p.errorAt(ifTok, "IfRequiresBraces", "`if` branch must be a block `{ ... }`")
+		return nil
+	}
+	lbrace := p.expectPunct("{")
+	thenBlk := p.parseBlockContents(lbrace)
+
+	p.skipStmtSeparators()
+	t := p.peek()
+	if t.Kind != token.Keyword || t.Text != "else" {
+		return &IfExpr{
+			Cond: cond,
+			Then: thenBlk,
+			Else: nil,
+			S:    mergeSpan(ifTok.Span, thenBlk.S),
+		}
+	}
+	elseTok := p.next()
+	p.skipStmtSeparators()
+	if p.peek().Kind == token.Keyword && p.peek().Text == "if" {
+		p.errorAt(elseTok, "ElseIfNotSupported", "`else if` is not supported; nest `if` inside `else { ... }`")
+		return &IfExpr{
+			Cond: cond,
+			Then: thenBlk,
+			Else: nil,
+			S:    mergeSpan(ifTok.Span, thenBlk.S),
+		}
+	}
+	if !p.peekIsPunct("{") {
+		p.errorAt(elseTok, "ElseRequiresBraces", "`else` branch must be a block `{ ... }`")
+		return &IfExpr{
+			Cond: cond,
+			Then: thenBlk,
+			Else: nil,
+			S:    mergeSpan(ifTok.Span, thenBlk.S),
+		}
+	}
+	lbrace2 := p.expectPunct("{")
+	elseBlk := p.parseBlockContents(lbrace2)
+	return &IfExpr{
+		Cond: cond,
+		Then: thenBlk,
+		Else: &elseBlk,
+		S:    mergeSpan(ifTok.Span, elseBlk.S),
+	}
 }
 
 func (p *Parser) parseCallSuffix(callee Expr) Expr {
@@ -515,8 +585,21 @@ func (p *Parser) tryParseVisibilityForHeaderDecl() Visibility {
 }
 
 func (p *Parser) maybeSemi() {
-	if p.peekIsPunct(";") {
-		p.next()
+	p.skipStmtSeparators()
+}
+
+func (p *Parser) skipStmtSeparators() {
+	for {
+		t := p.peek()
+		if t.Kind == token.Punct && t.Text == ";" {
+			p.next()
+			continue
+		}
+		if t.Kind == token.StmtSep {
+			p.next()
+			continue
+		}
+		break
 	}
 }
 
@@ -530,6 +613,10 @@ func (p *Parser) syncToSemiOrTopLevel() {
 			p.next()
 			return
 		}
+		if t.Kind == token.StmtSep {
+			p.next()
+			return
+		}
 		if t.Kind == token.Keyword && t.Text == "func" {
 			return
 		}
@@ -539,6 +626,9 @@ func (p *Parser) syncToSemiOrTopLevel() {
 
 func (p *Parser) isExprStop(t token.Token) bool {
 	if t.Kind == token.EOF {
+		return true
+	}
+	if t.Kind == token.StmtSep {
 		return true
 	}
 	if t.Kind == token.Punct {
