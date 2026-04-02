@@ -64,7 +64,8 @@ lexer/解析职责（与实现解耦，避免职责矛盾）：
 
 文件结构（MVP）：
 
-- `package`（可选，至多 1 次，若存在必须在最前）
+- 文件可以没有头部（直接从 `func` 开始）。
+- **一旦出现头部，则必须以 `package` 开始**（至多 1 次，且在最前）。
 - `import`（可选，0+ 次，紧随 package 之后）
 - `operator`（可选，0+ 次，必须在 package 与所有 import 之后）
 - 头部结束后进入“顶层声明区”（MVP：仅 `func`），此后**禁止**再出现 `operator`
@@ -99,7 +100,7 @@ lexer/解析职责（与实现解耦，避免职责矛盾）：
 ```
 File        <- Spacing Header? TopLevelDecl* EOF
 
-Header      <- PackageDecl? ImportDecl* OperatorDecl*
+Header      <- PackageDecl ImportDecl* OperatorDecl*
 
 Visibility  <- 'public' / 'internal' / 'private'
 
