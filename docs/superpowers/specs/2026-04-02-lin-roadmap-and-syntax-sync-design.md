@@ -121,7 +121,7 @@
 ### 2) 三类 required checks
 
 1. `ci/test-all`：运行 `go test ./...`
-2. `ci/feature-sync`：检查 `implemented` 特性的四向引用是否完整且可定位
+2. `ci/feature-sync`：执行 `scripts/feature-sync --strict`，检查 `implemented` 特性的四向引用是否完整且可定位
 3. `ci/docs-lint`：检查 spec/syntax 结构完整性与基础约束
 
 以上三项全部设置为 GitHub required checks，任一失败则禁止合并。
@@ -223,6 +223,6 @@
 1. 新增 `docs/superpowers/feature-matrix.yaml` 初版（仅录入已实现特性）
 2. 编写 `ci/feature-sync` 脚本（先检查字段完整与引用可达）
 3. 对 `syntax/lin.peg.md` 做一次与当前 `main` 的差异收敛
-4. 把三项检查接入 required checks
+4. 将三项检查接入 CI（先非 required）；待连续 3 个 PR 绿灯后再设为 required checks
 
 完成以上 4 步后，再进入第一轮双周执行。
