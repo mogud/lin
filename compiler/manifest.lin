@@ -1,0 +1,179 @@
+pub struct Manifest {
+	pub found: Bool,
+	pub name: String,
+	pub version: String,
+	pub entry: String,
+	pub deps: Map[String, String],
+}
+
+pub struct TargetContext {
+	pub entry: String,
+	pub projectDir: String,
+	pub manifest: Manifest,
+}
+
+func TrimSpaces(s: String) -> String {
+	var start = 0
+	for start < s.Len() {
+		let b = s.ByteAt(start)
+		if b == 32 || b == 9 || b == 13 || b == 10 {
+			start += 1
+		} else {
+			break
+		}
+	}
+	var end = s.Len()
+	for end > start {
+		let b = s.ByteAt(end - 1)
+		if b == 32 || b == 9 || b == 13 || b == 10 {
+			end -= 1
+		} else {
+			break
+		}
+	}
+	s.Slice(start, end)
+}
+
+func StripComment(line: String) -> String {
+	var inStr = false
+	var i = 0
+	for i < line.Len() {
+		let b = line.ByteAt(i)
+		if b == 34 {
+			inStr = !inStr
+		} else if b == 35 && !inStr {
+			return line.Slice(0, i)
+		}
+		i += 1
+	}
+	line
+}
+
+func UnquoteTomlString(raw: String) -> String {
+	let s = TrimSpaces(raw)
+	if s.Len() >= 2 && s.ByteAt(0) == 34 && s.ByteAt(s.Len() - 1) == 34 {
+		return s.Slice(1, s.Len() - 1)
+	}
+	s
+}
+
+func ExtractInlinePath(raw: String) -> String {
+	let s = TrimSpaces(raw)
+	if s.Len() >= 2 && s.ByteAt(0) == 123 && s.ByteAt(s.Len() - 1) == 125 {
+		let inner = TrimSpaces(s.Slice(1, s.Len() - 1))
+		var eq = -1
+		var i = 0
+		for i < inner.Len() {
+			if inner.ByteAt(i) == 61 {
+				eq = i
+				break
+			}
+			i += 1
+		}
+		if eq > 0 {
+			let k = TrimSpaces(inner.Slice(0, eq))
+			if k == "path" {
+				return UnquoteTomlString(inner.Slice(eq + 1, inner.Len()))
+			}
+		}
+		return ""
+	}
+	UnquoteTomlString(s)
+}
+
+pub func ParseManifest(src: String) -> Manifest {
+	let deps = NewMap[String, String]()
+	var name = ""
+	var version = "0.1.0"
+	var entry = "src"
+	var section = ""
+
+	var pos = 0
+	for pos < src.Len() {
+		var nl = pos
+		for nl < src.Len() && src.ByteAt(nl) != 10 {
+			nl += 1
+		}
+		let rawLine = src.Slice(pos, nl)
+		pos = nl + 1
+
+		let line = TrimSpaces(StripComment(rawLine))
+		if line.Len() == 0 { continue }
+
+		if line.ByteAt(0) == 91 && line.ByteAt(line.Len() - 1) == 93 {
+			section = TrimSpaces(line.Slice(1, line.Len() - 1))
+			continue
+		}
+
+		var eq = -1
+		var i = 0
+		for i < line.Len() {
+			if line.ByteAt(i) == 61 {
+				eq = i
+				break
+			}
+			i += 1
+		}
+		if eq <= 0 { continue }
+		let key = TrimSpaces(line.Slice(0, eq))
+		let val = TrimSpaces(line.Slice(eq + 1, line.Len()))
+
+		if section == "package" {
+			if key == "name" {
+				name = UnquoteTomlString(val)
+			} else if key == "version" {
+				version = UnquoteTomlString(val)
+			} else if key == "entry" {
+				entry = UnquoteTomlString(val)
+			}
+		} else if section == "dependencies" {
+			let depPath = ExtractInlinePath(val)
+			if depPath != "" {
+				deps.Set(key, depPath)
+			}
+		}
+	}
+
+	Manifest{
+		found: true,
+		name: name,
+		version: version,
+		entry: entry,
+		deps: deps,
+	}
+}
+
+pub func LoadManifest(dir: String) -> Manifest {
+	let path = if dir == "." || dir == "" { "lin.toml" } else { dir + "/lin.toml" }
+	let src = ReadFile(path)
+	if src.Len() == 0 {
+		return Manifest{
+			found: false,
+			name: "",
+			version: "",
+			entry: "",
+			deps: NewMap[String, String](),
+		}
+	}
+	ParseManifest(src)
+}
+
+pub func InitProject(dir: String, pkgName: String) -> Bool {
+	let name = if pkgName != "" { pkgName } else { "app" }
+	let rootPrefix = if dir == "." || dir == "" { "" } else { dir + "/" }
+	if dir != "." && dir != "" {
+		MkdirAll(dir)
+	}
+	MkdirAll(rootPrefix + "src")
+
+	let toml = "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nentry = \"src\"\n\n[dependencies]\n"
+	if !WriteFile(rootPrefix + "lin.toml", toml) { return false }
+
+	let mainLin = "pub func Greet(who: String) -> String {\n\t\"hello, \" + who\n}\n\npub func Main() -> I64 {\n\tPrintln(Greet(\"" + name + "\"))\n\t0\n}\n"
+	if !WriteFile(rootPrefix + "src/main.lin", mainLin) { return false }
+
+	let testLin = "@Test\nfunc TestGreet() {\n\tAssertEq(Greet(\"lin\"), \"hello, lin\")\n}\n"
+	if !WriteFile(rootPrefix + "src/main_test.lin", testLin) { return false }
+
+	true
+}

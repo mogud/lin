@@ -123,7 +123,37 @@ func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 	out
 }
 
+func JoinRel(base: String, rel: String) -> String {
+	if base == "" || base == "." { return rel }
+	base + "/" + rel
+}
+
+func ResolveTargetContext(target: String) -> TargetContext {
+	if target == "" {
+		let m = LoadManifest(".")
+		if m.found {
+			return TargetContext{ entry: m.entry, projectDir: ".", manifest: m }
+		}
+		return TargetContext{ entry: "", projectDir: ".", manifest: m }
+	}
+	if IsDir(target) {
+		let m = LoadManifest(target)
+		if m.found {
+			return TargetContext{ entry: JoinRel(target, m.entry), projectDir: target, manifest: m }
+		}
+		return TargetContext{ entry: target, projectDir: target, manifest: m }
+	}
+	let d = DirOfPath(target)
+	let m = LoadManifest(d)
+	TargetContext{ entry: target, projectDir: d, manifest: m }
+}
+
 func LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
+	let emptyDeps = NewMap[String, String]()
+	LoadAndParseEntryWithDeps(entry, ".", emptyDeps, includeTests)
+}
+
+func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[String, String], includeTests: Bool) -> List[FileNode] {
 	let paths = ResolveInputFiles(entry, includeTests)
 	if paths.Len() == 0 {
 		Println("error: no .lin files found in " + entry)
@@ -154,17 +184,31 @@ func LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
 						seenAliases.Add(alias)
 						let relDir = ImportRelDir(impPath)
 						let depFiles = NewList[String]()
-						let candDir = baseDir + "/" + relDir
-						let candFile = candDir + ".lin"
-						if IsDir(candDir) {
-							for f in ResolveInputFiles(candDir, false) {
-								depFiles.Push(f)
+						if deps.Has(impPath) {
+							let depRoot = JoinRel(projectDir, deps.GetOr(impPath, ""))
+							let depManifest = LoadManifest(depRoot)
+							let depTarget = if depManifest.found { JoinRel(depRoot, depManifest.entry) } else { depRoot }
+							if IsDir(depTarget) {
+								for f in ResolveInputFiles(depTarget, false) {
+									depFiles.Push(f)
+								}
+							} else if ReadFile(depTarget).Len() > 0 {
+								depFiles.Push(depTarget)
 							}
-						} else if ReadFile(candFile).Len() > 0 {
-							depFiles.Push(candFile)
-						} else if IsDir(relDir) {
-							for f in ResolveInputFiles(relDir, false) {
-								depFiles.Push(f)
+						}
+						if depFiles.Len() == 0 {
+							let candDir = baseDir + "/" + relDir
+							let candFile = candDir + ".lin"
+							if IsDir(candDir) {
+								for f in ResolveInputFiles(candDir, false) {
+									depFiles.Push(f)
+								}
+							} else if ReadFile(candFile).Len() > 0 {
+								depFiles.Push(candFile)
+							} else if IsDir(relDir) {
+								for f in ResolveInputFiles(relDir, false) {
+									depFiles.Push(f)
+								}
 							}
 						}
 						if depFiles.Len() == 0 {
@@ -195,10 +239,11 @@ func PrintUsage() {
 	Println("用法: lin <command> [args]")
 	Println("")
 	Println("命令:")
-	Println("  check    类型检查 Lin 源码")
-	Println("  build    编译 Lin 程序 (<file.lin | dir> [-o <out>])")
-	Println("  run      编译并运行 Lin 程序 (<file.lin | dir>)")
-	Println("  test     运行 Lin 测试 (<file.lin | dir> [-f <filter>])")
+	Println("  init     初始化新项目 (lin init [name])")
+	Println("  check    类型检查 Lin 源码 ([file.lin | dir])")
+	Println("  build    编译 Lin 程序 ([file.lin | dir] [-o <out>])")
+	Println("  run      编译并运行 Lin 程序 ([file.lin | dir])")
+	Println("  test     运行 Lin 测试 ([file.lin | dir] [-f <filter>])")
 	Println("  fmt      格式化 Lin 源码 ([-w] <file.lin>)")
 	Println("  gen      运行 Source Generator (<file.lin | dir> [-o <out.gen.lin>])")
 	Println("  emit-c   生成 C17 源码 (<file.lin | dir> -o <out.c>)")
@@ -218,6 +263,23 @@ pub func Main() -> I64 {
 	}
 	if cmd == "help" || cmd == "--help" || cmd == "-h" {
 		PrintUsage()
+		return 0
+	}
+	if cmd == "init" {
+		var dir = "."
+		var pkgName = "app"
+		if args.Len() >= 3 {
+			dir = args[2]
+			pkgName = args[2]
+		}
+		if args.Len() >= 4 {
+			pkgName = args[3]
+		}
+		if !InitProject(dir, pkgName) {
+			Println("lin init: 无法创建项目文件")
+			return 1
+		}
+		Println("initialized Lin project " + pkgName + " in " + dir)
 		return 0
 	}
 	if cmd == "fmt" {
@@ -293,11 +355,13 @@ pub func Main() -> I64 {
 		return 0
 	}
 	if cmd == "check" {
-		if args.Len() < 3 {
-			Println("用法: lin check <file.lin | dir>")
+		let rawTarget = if args.Len() >= 3 { args[2] } else { "" }
+		let ctx = ResolveTargetContext(rawTarget)
+		if ctx.entry == "" {
+			Println("用法: lin check [file.lin | dir]（或在含 lin.toml 的目录下直接运行）")
 			return 2
 		}
-		let files = LoadAndParseEntry(args[2], false)
+		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		let env = BuildTypeEnv(files)
 		env.CheckAll()
 		if env.errors.Len() > 0 {
@@ -350,24 +414,27 @@ pub func Main() -> I64 {
 				i += 1
 			}
 		}
-		if target == "" {
-			Println("用法: lin " + cmd + " <file.lin | dir> [-o <output>]")
+		let ctx = ResolveTargetContext(target)
+		if ctx.entry == "" {
+			Println("用法: lin " + cmd + " [file.lin | dir] [-o <output>]")
 			return 2
 		}
 		let rtDir = FindRuntimeDir(rtDirArg)
 		let isRun = cmd == "run"
 		if outExe == "" {
 			if isRun {
-				let baseDir = if IsDir(target) { target } else { DirOfPath(target) }
+				let baseDir = if IsDir(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
 				outExe = baseDir + PathSep() + ".lin_run_tmp" + ExeSuffix()
+			} else if ctx.manifest.found && ctx.manifest.name != "" {
+				outExe = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + ExeSuffix())
 			} else {
-				outExe = StripExt(target) + ExeSuffix()
+				outExe = StripExt(ctx.entry) + ExeSuffix()
 			}
 		}
 		let outDir = DirOfPath(outExe)
 		if outDir != "." { MkdirAll(outDir) }
 		let tmpC = outExe + ".c"
-		let files = LoadAndParseEntry(target, false)
+		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		let csrc = EmitCProgram(files)
 		if !WriteFile(tmpC, csrc) {
 			Println("error: failed to write " + tmpC)
@@ -402,15 +469,16 @@ pub func Main() -> I64 {
 				i += 1
 			}
 		}
-		if target == "" {
-			Println("用法: lin test <file.lin | dir> [-f <filter>]")
+		let ctx = ResolveTargetContext(target)
+		if ctx.entry == "" {
+			Println("用法: lin test [file.lin | dir] [-f <filter>]")
 			return 2
 		}
 		let rtDir = FindRuntimeDir(rtDirArg)
-		let baseDir = if IsDir(target) { target } else { DirOfPath(target) }
+		let baseDir = if IsDir(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
 		let outExe = baseDir + PathSep() + ".lin_test_tmp" + ExeSuffix()
 		let tmpC = outExe + ".c"
-		let files = LoadAndParseEntry(target, true)
+		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
 		let csrc = EmitCTestProgram(files, filter)
 		if !WriteFile(tmpC, csrc) {
 			Println("error: failed to write " + tmpC)
