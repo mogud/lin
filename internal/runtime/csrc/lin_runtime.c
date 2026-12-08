@@ -28,12 +28,13 @@ static const LinTypeDesc lin_raw_bytes_desc = {
     0,
     0,
     NULL,
+    NULL,
 };
 
 static const size_t lin_sb_ptrs[] = { offsetof(LinStringBuilder, data) };
-static const LinTypeDesc lin_sb_desc = { "StringBuilder", sizeof(LinStringBuilder), 1, lin_sb_ptrs };
+static const LinTypeDesc lin_sb_desc = { "StringBuilder", sizeof(LinStringBuilder), 1, lin_sb_ptrs, NULL };
 static const size_t lin_list_ptrs[] = { offsetof(LinList, data) };
-static const LinTypeDesc lin_list_desc = { "List", sizeof(LinList), 1, lin_list_ptrs };
+static const LinTypeDesc lin_list_desc = { "List", sizeof(LinList), 1, lin_list_ptrs, NULL };
 
 struct LinMap {
     uint8_t *states; // 0 = empty, 1 = occupied, 2 = tombstone
@@ -55,9 +56,23 @@ static const size_t lin_map_ptrs[] = {
     offsetof(LinMap, keys),
     offsetof(LinMap, vals),
 };
-static const LinTypeDesc lin_map_desc = { "Map", sizeof(LinMap), 3, lin_map_ptrs };
+static const LinTypeDesc lin_map_desc = { "Map", sizeof(LinMap), 3, lin_map_ptrs, NULL };
 
 static void lin_gc_mark_ptr(void *payload);
+
+void lin_gc_mark(void *payload) {
+    lin_gc_mark_ptr(payload);
+}
+
+void lin_gc_mark_str(LinString s) {
+    if (s.heap && s.data != NULL) {
+        lin_gc_mark_ptr((void *)s.data);
+    }
+}
+
+void lin_gc_trace_str(void *raw) {
+    lin_gc_mark_str(*(LinString *)raw);
+}
 
 static void lin_gc_mark_elem(const uint8_t *elem, LinElemKind kind, const LinTypeDesc *desc) {
     if (kind == LIN_ELEM_PTR) {
@@ -67,10 +82,12 @@ static void lin_gc_mark_elem(const uint8_t *elem, LinElemKind kind, const LinTyp
     } else if (kind == LIN_ELEM_STR) {
         LinString s;
         memcpy(&s, elem, sizeof(LinString));
-        if (s.heap && s.data != NULL) {
-            lin_gc_mark_ptr((void *)s.data);
-        }
+        lin_gc_mark_str(s);
     } else if (kind == LIN_ELEM_STRUCT && desc != NULL) {
+        if (desc->trace != NULL) {
+            desc->trace((void *)elem);
+            return;
+        }
         for (size_t i = 0; i < desc->ptr_count; i++) {
             void *child = NULL;
             memcpy(&child, elem + desc->ptr_offsets[i], sizeof(void *));
@@ -90,6 +107,9 @@ static void lin_gc_mark_ptr(void *payload) {
     hdr->marked = 1;
     if (hdr->desc == NULL) {
         return;
+    }
+    if (hdr->desc->trace != NULL) {
+        hdr->desc->trace(payload);
     }
     uint8_t *base = (uint8_t *)payload;
     for (size_t i = 0; i < hdr->desc->ptr_count; i++) {
@@ -126,6 +146,9 @@ static void lin_gc_mark_ptr(void *payload) {
 void lin_gc_collect(void) {
     // Mark from shadow stack frames.
     for (LinGcRootFrame *f = lin_gc_top_frame; f != NULL; f = f->prev) {
+        if (f->traced_fn != NULL && f->traced_addr != NULL) {
+            f->traced_fn(f->traced_addr);
+        }
         for (size_t i = 0; i < f->count; i++) {
             if (f->slots[i] != NULL) {
                 lin_gc_mark_ptr(*f->slots[i]);
@@ -718,7 +741,7 @@ struct LinMutex {
 #endif
 };
 
-static const LinTypeDesc lin_mutex_desc = { "Mutex", sizeof(LinMutex), 0, NULL };
+static const LinTypeDesc lin_mutex_desc = { "Mutex", sizeof(LinMutex), 0, NULL, NULL };
 
 LinMutex *lin_mutex_new(void) {
     LinMutex *m = (LinMutex *)lin_gc_alloc(&lin_mutex_desc);

@@ -6,17 +6,22 @@
 #include <stdint.h>
 #include <stdio.h>
 
+typedef void (*LinTraceFn)(void *payload);
+
 typedef struct LinTypeDesc {
     const char *name;
     size_t size;
     size_t ptr_count;
     const size_t *ptr_offsets;
+    LinTraceFn trace;
 } LinTypeDesc;
 
 typedef struct LinGcRootFrame {
     struct LinGcRootFrame *prev;
     size_t count;
     void ***slots;
+    void *traced_addr;
+    LinTraceFn traced_fn;
 } LinGcRootFrame;
 
 typedef struct LinString {
@@ -64,6 +69,17 @@ static inline void lin_gc_push_frame(LinGcRootFrame *frame, void ***slots, size_
     frame->prev = lin_gc_top_frame;
     frame->count = count;
     frame->slots = slots;
+    frame->traced_addr = NULL;
+    frame->traced_fn = NULL;
+    lin_gc_top_frame = frame;
+}
+
+static inline void lin_gc_push_traced(LinGcRootFrame *frame, void *addr, LinTraceFn fn) {
+    frame->prev = lin_gc_top_frame;
+    frame->count = 0;
+    frame->slots = NULL;
+    frame->traced_addr = addr;
+    frame->traced_fn = fn;
     lin_gc_top_frame = frame;
 }
 
@@ -71,6 +87,9 @@ static inline void lin_gc_pop_frame(LinGcRootFrame *frame) {
     lin_gc_top_frame = frame->prev;
 }
 
+void lin_gc_mark(void *payload);
+void lin_gc_mark_str(LinString s);
+void lin_gc_trace_str(void *raw);
 void *lin_gc_alloc(const LinTypeDesc *desc);
 void lin_gc_collect(void);
 void lin_gc_shutdown(void);

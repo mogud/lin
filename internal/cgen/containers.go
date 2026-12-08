@@ -14,30 +14,49 @@ func (g *emitter) emitRootForType(varExpr string, t sem.Type) {
 	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
 		g.emitRootPush(varExpr)
 	case *sem.BasicType:
-		if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
+		if v.Kind == sem.BasicString {
+			g.rootSeq++
+			id := g.rootSeq
+			g.linef("LinGcRootFrame _lin_rf_%d;", id)
+			g.linef("lin_gc_push_traced(&_lin_rf_%d, &%s, lin_gc_trace_str);", id, varExpr)
+		} else if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
 			g.emitRootPush(varExpr)
 		}
 	case *sem.DynType:
 		g.emitRootPush(varExpr + ".data")
 	case *sem.FuncType:
 		g.emitRootPush(varExpr + ".env")
+	case *sem.StructType:
+		g.rootSeq++
+		id := g.rootSeq
+		g.linef("LinGcRootFrame _lin_rf_%d;", id)
+		g.linef("lin_gc_push_traced(&_lin_rf_%d, &%s, lin_trace_S_%s);", id, varExpr, v.Name)
+	case *sem.EnumType:
+		g.rootSeq++
+		id := g.rootSeq
+		g.linef("LinGcRootFrame _lin_rf_%d;", id)
+		g.linef("lin_gc_push_traced(&_lin_rf_%d, &%s, lin_trace_E_%s);", id, varExpr, v.Name)
 	}
 }
 
-func gcElemKindExpr(t sem.Type) string {
+func gcElemKindAndDesc(t sem.Type) (string, string) {
 	switch v := t.(type) {
 	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
-		return "LIN_ELEM_PTR"
+		return "LIN_ELEM_PTR", "NULL"
 	case *sem.BasicType:
 		if v.Kind == sem.BasicString {
-			return "LIN_ELEM_STR"
+			return "LIN_ELEM_STR", "NULL"
 		}
 		if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
-			return "LIN_ELEM_PTR"
+			return "LIN_ELEM_PTR", "NULL"
 		}
-		return "LIN_ELEM_RAW"
+		return "LIN_ELEM_RAW", "NULL"
+	case *sem.StructType:
+		return "LIN_ELEM_STRUCT", "&lin_td_S_" + v.Name
+	case *sem.EnumType:
+		return "LIN_ELEM_STRUCT", "&lin_td_E_" + v.Name
 	default:
-		return "LIN_ELEM_RAW"
+		return "LIN_ELEM_RAW", "NULL"
 	}
 }
 
@@ -51,8 +70,8 @@ func (g *emitter) emitContainerHelpers() {
 	for _, k := range listKeys {
 		et := g.listTypes[k]
 		ct := cType(et)
-		ek := gcElemKindExpr(et)
-		g.linef("static LinList *lin_list_new_%s(int64_t cap) { return lin_list_new_traced(sizeof(%s), cap, %s, NULL); }", k, ct, ek)
+		ek, ed := gcElemKindAndDesc(et)
+		g.linef("static LinList *lin_list_new_%s(int64_t cap) { return lin_list_new_traced(sizeof(%s), cap, %s, %s); }", k, ct, ek, ed)
 		g.linef("static void lin_list_push_%s(LinList *l, %s val) {", k, ct)
 		g.indent++
 		g.line("lin_list_ensure(l, l->len + 1);")
@@ -77,7 +96,7 @@ func (g *emitter) emitContainerHelpers() {
 		g.linef("return &((%s *)s.data)[idx];", ct)
 		g.indent--
 		g.line("}")
-		g.linef("static LinList *lin_list_from_%s(const %s *items, int64_t count) {", k, ct)
+		g.linef("static LinList *lin_list_from_%s(%s *items, int64_t count) {", k, ct)
 		g.indent++
 		g.linef("LinList *l = lin_list_new_%s(count > 4 ? count : 4);", k)
 		g.line("for (int64_t i = 0; i < count; i++) {")
@@ -102,10 +121,10 @@ func (g *emitter) emitContainerHelpers() {
 		mt := g.mapTypes[k]
 		kct := cType(mt.Key)
 		vct := cType(mt.Val)
-		kk := gcElemKindExpr(mt.Key)
-		vk := gcElemKindExpr(mt.Val)
+		kk, _ := gcElemKindAndDesc(mt.Key)
+		vk, vd := gcElemKindAndDesc(mt.Val)
 		hashFn, eqFn := mapHashEqFns(mt.Key)
-		g.linef("static LinMap *lin_map_new_%s(void) { return lin_map_new_traced(sizeof(%s), sizeof(%s), %s, %s, %s, %s, NULL); }", k, kct, vct, hashFn, eqFn, kk, vk)
+		g.linef("static LinMap *lin_map_new_%s(void) { return lin_map_new_traced(sizeof(%s), sizeof(%s), %s, %s, %s, %s, %s); }", k, kct, vct, hashFn, eqFn, kk, vk, vd)
 		g.linef("static void lin_map_set_%s(LinMap *m, %s key, %s val) { lin_map_set(m, &key, &val); }", k, kct, vct)
 		g.linef("static %s lin_map_get_or_%s(LinMap *m, %s key, %s def) { %s out = def; lin_map_get(m, &key, &out); return out; }", vct, k, kct, vct, vct)
 		g.linef("static bool lin_map_has_%s(LinMap *m, %s key) { return lin_map_has(m, &key); }", k, kct)

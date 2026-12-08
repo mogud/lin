@@ -50,7 +50,7 @@
 
 目标：用 Lin 编写 Lin 编译器，完成自举闭环。
 
-- [ ] 用 Lin 实现前端（Lexer / Parser / AST）
+- [x] 用 Lin 实现前端（Lexer / Parser / AST）
 - [ ] 用 Lin 实现语义分析与单层 Typed IR
 - [ ] 用 Lin 实现 C17 后端与 CLI
 - [ ] Stage 1 编译 Stage 2，并通过全套端到端 `.lin` 语料等价性验收

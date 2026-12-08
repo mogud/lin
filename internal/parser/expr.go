@@ -520,8 +520,8 @@ func (p *parser) parseBracketSuffix(base ast.Expr) ast.Expr {
 			return p.parseStructLiteral(named, base.Span())
 		}
 	}
-	// If `[T, U].Variant` is a generic enum/type member access.
-	if p.genericMemberAccessAhead() {
+	// If `TypeName[T, U].Variant` is a generic enum/type member access.
+	if ident, ok := base.(*ast.IdentExpr); ok && len(ident.Name) > 0 && ident.Name[0] >= 'A' && ident.Name[0] <= 'Z' && p.genericMemberAccessAhead() {
 		p.next() // [
 		var typeArgs []ast.TypeExpr
 		for !p.peekIsPunct("]") && !p.atEOF() {

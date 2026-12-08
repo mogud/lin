@@ -550,11 +550,11 @@ func (l *lowerer) lowerBlockStmts(b *ast.BlockExpr, returnTail bool) []Stmt {
 		l.lowerStmt(s, &out)
 	}
 	if b.Tail != nil {
-		val := l.lowerExpr(b.Tail, &out)
 		if returnTail {
+			val := l.lowerExpr(b.Tail, &out)
 			out = append(out, &ReturnStmt{Value: val})
 		} else {
-			out = append(out, &ExprStmt{Expr: val})
+			l.lowerStmt(&ast.ExprStmt{Expr: b.Tail}, &out)
 		}
 	}
 	return out
@@ -755,6 +755,10 @@ func (l *lowerer) lowerExprInner(e ast.Expr, out *[]Stmt) Expr {
 		*out = append(*out, &BlockStmt{Stmts: body})
 		return &VarRef{Name: tmp, T: t}
 	case *ast.IfExpr:
+		if t == sem.TypUnit {
+			l.lowerIfStmt(v, out)
+			return &IntLit{Value: "0", T: sem.TypUnit}
+		}
 		tmp := l.nextTemp()
 		*out = append(*out, &VarDeclStmt{Name: tmp, Type: t})
 		l.lowerIfValue(v, tmp, out)

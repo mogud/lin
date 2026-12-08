@@ -256,7 +256,8 @@ func (g *emitter) emitProgram() string {
 		g.emitTraitDef(tr)
 	}
 
-	// 3. Emit GC type descriptors & typed allocation helpers.
+	// 3. Emit exact GC tracers, type descriptors & typed allocation helpers.
+	g.emitAllTracersAndDescs()
 	g.emitTypeDescsAndAllocators()
 
 	// 4. Emit structural equality & DebugString helpers for structs and enums, plus container helpers.
@@ -318,19 +319,14 @@ func (g *emitter) emitTypeDescsAndAllocators() {
 	for _, k := range keys {
 		t := g.allocTypes[k]
 		ct := cType(t)
-		offsets := collectPointerOffsets(t, "")
-		if len(offsets) > 0 {
-			g.linef("static const size_t lin_ptrs_%s[] = {", k)
-			g.indent++
-			for _, off := range offsets {
-				g.linef("offsetof(%s, %s),", ct, off)
-			}
-			g.indent--
-			g.line("};")
-			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), %d, lin_ptrs_%s };", k, t.String(), ct, len(offsets), k)
-		} else {
-			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), 0, NULL };", k, t.String(), ct)
+		traceFn := "NULL"
+		switch v := t.(type) {
+		case *sem.StructType:
+			traceFn = "lin_trace_S_" + v.Name
+		case *sem.EnumType:
+			traceFn = "lin_trace_E_" + v.Name
 		}
+		g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), 0, NULL, %s };", k, t.String(), ct, traceFn)
 		g.linef("static %s *lin_alloc_%s(%s val) {", ct, k, ct)
 		g.indent++
 		g.linef("%s *p = (%s *)lin_gc_alloc(&lin_desc_%s);", ct, ct, k)
@@ -339,6 +335,74 @@ func (g *emitter) emitTypeDescsAndAllocators() {
 		g.indent--
 		g.line("}")
 		g.line("")
+	}
+}
+
+func (g *emitter) emitAllTracersAndDescs() {
+	for _, st := range g.prog.Structs {
+		g.linef("static void lin_trace_S_%s(void *raw);", st.Name)
+	}
+	for _, en := range g.prog.Enums {
+		g.linef("static void lin_trace_E_%s(void *raw);", en.Name)
+	}
+	for _, st := range g.prog.Structs {
+		g.linef("static void lin_trace_S_%s(void *raw) {", st.Name)
+		g.indent++
+		g.linef("lin_T_%s *v = (lin_T_%s *)raw;", st.Name, st.Name)
+		g.line("(void)v;")
+		for _, f := range st.Fields {
+			g.emitTraceField(f.Type, "v->f_"+f.Name)
+		}
+		g.indent--
+		g.line("}")
+		g.linef("static const LinTypeDesc lin_td_S_%s = { %q, sizeof(lin_T_%s), 0, NULL, lin_trace_S_%s };", st.Name, st.Name, st.Name, st.Name)
+	}
+	for _, en := range g.prog.Enums {
+		g.linef("static void lin_trace_E_%s(void *raw) {", en.Name)
+		g.indent++
+		g.linef("lin_E_%s *v = (lin_E_%s *)raw;", en.Name, en.Name)
+		g.line("switch (v->tag) {")
+		for _, variant := range en.Variants {
+			if len(variant.Fields) == 0 {
+				continue
+			}
+			g.linef("case %d:", variant.Tag)
+			g.indent++
+			for i, ft := range variant.Fields {
+				g.emitTraceField(ft, fmt.Sprintf("v->payload.v_%s.f_%d", variant.Name, i))
+			}
+			g.line("break;")
+			g.indent--
+		}
+		g.line("default: break;")
+		g.line("}")
+		g.indent--
+		g.line("}")
+		g.linef("static const LinTypeDesc lin_td_E_%s = { %q, sizeof(lin_E_%s), 0, NULL, lin_trace_E_%s };", en.Name, en.Name, en.Name, en.Name)
+	}
+	if len(g.prog.Structs) > 0 || len(g.prog.Enums) > 0 {
+		g.line("")
+	}
+}
+
+func (g *emitter) emitTraceField(t sem.Type, expr string) {
+	switch v := t.(type) {
+	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
+		g.linef("lin_gc_mark((void *)(%s));", expr)
+	case *sem.BasicType:
+		if v.Kind == sem.BasicString {
+			g.linef("lin_gc_mark_str(%s);", expr)
+		} else if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
+			g.linef("lin_gc_mark((void *)(%s));", expr)
+		}
+	case *sem.DynType:
+		g.linef("lin_gc_mark((%s).data);", expr)
+	case *sem.FuncType:
+		g.linef("lin_gc_mark((%s).env);", expr)
+	case *sem.StructType:
+		g.linef("lin_trace_S_%s(&(%s));", v.Name, expr)
+	case *sem.EnumType:
+		g.linef("lin_trace_E_%s(&(%s));", v.Name, expr)
 	}
 }
 
@@ -406,10 +470,10 @@ func (g *emitter) emitClosureEnvAndProto(cl *ir.ClosureDecl) {
 		}
 		if len(ptrOffs) > 0 {
 			g.linef("static const size_t lin_ptrs_%s[] = { %s };", cl.EnvName, strings.Join(ptrOffs, ", "))
-			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), %d, lin_ptrs_%s };",
+			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), %d, lin_ptrs_%s, NULL };",
 				cl.EnvName, cl.EnvName, cl.EnvName, len(ptrOffs), cl.EnvName)
 		} else {
-			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), 0, NULL };",
+			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), 0, NULL, NULL };",
 				cl.EnvName, cl.EnvName, cl.EnvName)
 		}
 		g.linef("static %s *lin_alloc_%s(%s val) {", cl.EnvName, cl.EnvName, cl.EnvName)
@@ -666,8 +730,9 @@ func (g *emitter) emitFunc(fn *ir.Func) {
 	g.line("(void)_lin_entry_frame;")
 
 	// Register GC-managed pointer/container parameters as GC roots.
+	// Skip `self` pointer receivers since `var self` may point to a caller stack struct (already rooted by caller).
 	for _, p := range fn.Params {
-		if !p.IsVar {
+		if !p.IsVar && p.Name != "self" {
 			g.emitRootForType("v_"+p.Name, p.Type)
 		}
 	}
@@ -750,8 +815,10 @@ func (g *emitter) emitStmts(stmts []ir.Stmt, deferFlags map[*ir.DeferStmt]string
 				g.line("return;")
 			}
 		case *ir.BreakStmt:
+			g.line("lin_gc_top_frame = _lin_loop_frame;")
 			g.line("break;")
 		case *ir.ContinueStmt:
+			g.line("lin_gc_top_frame = _lin_loop_frame;")
 			g.line("continue;")
 		case *ir.DeferStmt:
 			g.linef("%s = true;", deferFlags[st])
@@ -788,9 +855,10 @@ func (g *emitter) emitStmts(stmts []ir.Stmt, deferFlags map[*ir.DeferStmt]string
 				g.linef("while (%s) {", g.emitExpr(st.Cond))
 			}
 			g.indent++
-			g.line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
+			g.line("LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;")
+			g.line("(void)_lin_loop_frame;")
 			g.emitStmts(st.Body, deferFlags)
-			g.line("lin_gc_top_frame = _lin_blk_frame;")
+			g.line("lin_gc_top_frame = _lin_loop_frame;")
 			g.indent--
 			g.line("}")
 		case *ir.ForRangeStmt:
@@ -803,9 +871,10 @@ func (g *emitter) emitStmts(stmts []ir.Stmt, deferFlags map[*ir.DeferStmt]string
 				ct, st.VarName, g.emitExpr(st.Start), st.VarName, g.emitExpr(st.End),
 				st.VarName, cmp, st.VarName, st.VarName)
 			g.indent++
-			g.line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
+			g.line("LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;")
+			g.line("(void)_lin_loop_frame;")
 			g.emitStmts(st.Body, deferFlags)
-			g.line("lin_gc_top_frame = _lin_blk_frame;")
+			g.line("lin_gc_top_frame = _lin_loop_frame;")
 			g.indent--
 			g.line("}")
 		case *ir.ForEachStmt:
@@ -825,9 +894,10 @@ func (g *emitter) emitStmts(stmts []ir.Stmt, deferFlags map[*ir.DeferStmt]string
 				g.indent++
 				g.linef("%s v_%s = ((%s *)%s.data)[%s];", elemCT, st.VarName, elemCT, itVar, idxVar)
 			}
-			g.line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
+			g.line("LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;")
+			g.line("(void)_lin_loop_frame;")
 			g.emitStmts(st.Body, deferFlags)
-			g.line("lin_gc_top_frame = _lin_blk_frame;")
+			g.line("lin_gc_top_frame = _lin_loop_frame;")
 			g.indent--
 			g.line("}")
 			g.indent--

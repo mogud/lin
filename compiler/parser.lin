@@ -1,0 +1,1005 @@
+package main
+
+struct Parser {
+	tokens: List[Token],
+	pos: I64,
+	errors: List[String],
+	suppressStructLit: Bool,
+}
+
+func DummyType() -> *TypeNode {
+	&TypeNode.Named("Unit", NewList[*TypeNode]())
+}
+
+func DummyExpr() -> *ExprNode {
+	&ExprNode.IntLit("0")
+}
+
+func BinaryPrec(tok: Token) -> I64 {
+	if tok.kind != TOK_OP {
+		return -1
+	}
+	let op = tok.text
+	if op == "||" { return 10 }
+	if op == "&&" { return 20 }
+	if op == "==" || op == "!=" { return 30 }
+	if op == "<" || op == "<=" || op == ">" || op == ">=" { return 40 }
+	if op == ".." || op == "..=" { return 45 }
+	if op == "|" { return 50 }
+	if op == "^" { return 60 }
+	if op == "&" { return 70 }
+	if op == "<<" || op == ">>" { return 80 }
+	if op == "+" || op == "-" { return 90 }
+	if op == "*" || op == "/" || op == "%" { return 100 }
+	-1
+}
+
+func IsAssignOpText(tok: Token) -> Bool {
+	if tok.kind != TOK_OP {
+		return false
+	}
+	let op = tok.text
+	op == "=" || op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%="
+}
+
+impl Parser {
+	func Peek(self) -> Token {
+		if self.pos >= self.tokens.Len() {
+			return Token{ kind: TOK_EOF, text: "", val: "", line: 0 }
+		}
+		self.tokens[self.pos]
+	}
+
+	func PeekN(self, delta: I64) -> Token {
+		let idx = self.pos + delta
+		if idx < 0 || idx >= self.tokens.Len() {
+			return Token{ kind: TOK_EOF, text: "", val: "", line: 0 }
+		}
+		self.tokens[idx]
+	}
+
+	func Next(var self) -> Token {
+		let t = self.Peek()
+		if self.pos < self.tokens.Len() {
+			self.pos += 1
+		}
+		t
+	}
+
+	func AtEOF(self) -> Bool {
+		self.Peek().kind == TOK_EOF
+	}
+
+	func SkipSeps(var self) {
+		for self.Peek().kind == TOK_SEP {
+			self.Next()
+		}
+	}
+
+	func IsKw(self, kw: String) -> Bool {
+		let t = self.Peek()
+		t.kind == TOK_KW && t.text == kw
+	}
+
+	func IsIdent(self, name: String) -> Bool {
+		let t = self.Peek()
+		t.kind == TOK_IDENT && t.text == name
+	}
+
+	func IsPunct(self, s: String) -> Bool {
+		let t = self.Peek()
+		t.kind == TOK_PUNCT && t.text == s
+	}
+
+	func IsOp(self, s: String) -> Bool {
+		let t = self.Peek()
+		t.kind == TOK_OP && t.text == s
+	}
+
+	func MatchPunct(var self, s: String) -> Bool {
+		if self.IsPunct(s) {
+			self.Next()
+			return true
+		}
+		false
+	}
+
+	func MatchOp(var self, s: String) -> Bool {
+		if self.IsOp(s) {
+			self.Next()
+			return true
+		}
+		false
+	}
+
+	func Error(var self, msg: String) {
+		let t = self.Peek()
+		self.errors.Push("line " + I64ToString(t.line) + ": " + msg + " (got '" + t.text + "')")
+	}
+
+	func ExpectIdent(var self, msg: String) -> String {
+		if self.Peek().kind == TOK_IDENT {
+			return self.Next().text
+		}
+		self.Error(msg)
+		""
+	}
+
+	func ExpectPunct(var self, s: String, msg: String) {
+		if self.IsPunct(s) {
+			self.Next()
+			return
+		}
+		self.Error(msg)
+	}
+
+	func ExpectOp(var self, s: String, msg: String) {
+		if self.IsOp(s) {
+			self.Next()
+			return
+		}
+		self.Error(msg)
+	}
+
+	func ParseFile(var self) -> FileNode {
+		var pkg = ""
+		let decls = NewList[*DeclNode]()
+		self.SkipSeps()
+		if self.IsKw("package") {
+			self.Next()
+			pkg = self.ExpectIdent("expected package name")
+			self.SkipSeps()
+		}
+		for !self.AtEOF() && self.errors.Len() < 5 {
+			let before = self.pos
+			let d = self.ParseDecl()
+			decls.Push(d)
+			self.SkipSeps()
+			if self.pos == before {
+				self.Next()
+			}
+		}
+		FileNode{ pkg: pkg, decls: decls }
+	}
+
+	func ParseAttrs(var self) -> List[String] {
+		let attrs = NewList[String]()
+		for self.IsPunct("@") {
+			self.Next()
+			let name = self.ExpectIdent("expected attr name")
+			if self.MatchPunct("(") {
+				for !self.IsPunct(")") && !self.AtEOF() {
+					self.ParseExpr(0)
+					if !self.MatchPunct(",") {
+						break
+					}
+				}
+				self.ExpectPunct(")", "expected ')'")
+			}
+			attrs.Push(name)
+			self.SkipSeps()
+		}
+		attrs
+	}
+
+	func ParseDecl(var self) -> *DeclNode {
+		let attrs = self.ParseAttrs()
+		var isPub = false
+		if self.IsKw("pub") {
+			self.Next()
+			isPub = true
+		}
+		if self.IsKw("import") {
+			return self.ParseImport()
+		}
+		if self.IsKw("const") {
+			return self.ParseConst(isPub)
+		}
+		if self.IsKw("struct") {
+			return self.ParseStruct(attrs, isPub)
+		}
+		if self.IsKw("enum") {
+			return self.ParseEnum(attrs, isPub)
+		}
+		if self.IsKw("trait") {
+			return self.ParseTrait(isPub)
+		}
+		if self.IsKw("impl") {
+			return self.ParseImpl()
+		}
+		if self.IsKw("func") {
+			let fn = self.ParseFunc(attrs, isPub, true)
+			return &DeclNode.Func(fn)
+		}
+		self.Error("expected top-level declaration")
+		self.Next()
+		&DeclNode.Import("", "")
+	}
+
+	func ParseImport(var self) -> *DeclNode {
+		self.Next() // import
+		let sb = NewStringBuilder()
+		sb.Append(self.ExpectIdent("expected import path"))
+		for self.MatchOp(".") {
+			sb.Append(".")
+			sb.Append(self.ExpectIdent("expected import segment"))
+		}
+		var alias = ""
+		if self.IsIdent("as") {
+			self.Next()
+			alias = self.ExpectIdent("expected import alias")
+		}
+		&DeclNode.Import(sb.Build(), alias)
+	}
+
+	func ParseConst(var self, isPub: Bool) -> *DeclNode {
+		self.Next() // const
+		let name = self.ExpectIdent("expected const name")
+		var hasType = false
+		var typ = DummyType()
+		if self.MatchPunct(":") {
+			hasType = true
+			typ = self.ParseType()
+		}
+		self.ExpectOp("=", "expected '=' in const")
+		let val = self.ParseExpr(0)
+		&DeclNode.Const(isPub, name, hasType, typ, val)
+	}
+
+	func ParseTypeParams(var self) -> List[String] {
+		let params = NewList[String]()
+		if !self.MatchPunct("[") {
+			return params
+		}
+		for !self.IsPunct("]") && !self.AtEOF() {
+			self.SkipSeps()
+			if self.IsPunct("]") {
+				break
+			}
+			let name = self.ExpectIdent("expected type param")
+			if self.MatchPunct(":") {
+				for {
+					self.ParseType()
+					if !self.MatchOp("+") {
+						break
+					}
+				}
+			}
+			params.Push(name)
+			if !self.MatchPunct(",") {
+				break
+			}
+		}
+		self.ExpectPunct("]", "expected ']'")
+		params
+	}
+
+	func SkipWhereClause(var self) {
+		if !self.IsIdent("where") {
+			return
+		}
+		self.Next()
+		for !self.IsPunct("{") && self.Peek().kind != TOK_SEP && !self.AtEOF() {
+			self.Next()
+		}
+	}
+
+	func ParseStruct(var self, attrs: List[String], isPub: Bool) -> *DeclNode {
+		self.Next() // struct
+		let name = self.ExpectIdent("expected struct name")
+		let tps = self.ParseTypeParams()
+		self.SkipWhereClause()
+		self.ExpectPunct("{", "expected '{'")
+		let fields = NewList[FieldDeclNode]()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			self.ParseAttrs()
+			var fPub = false
+			if self.IsKw("pub") {
+				self.Next()
+				fPub = true
+			}
+			let fName = self.ExpectIdent("expected field name")
+			self.ExpectPunct(":", "expected ':'")
+			let fType = self.ParseType()
+			fields.Push(FieldDeclNode{ pubFlag: fPub, name: fName, typ: fType })
+			self.MatchPunct(",")
+			self.SkipSeps()
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&DeclNode.Struct(attrs, isPub, name, tps, fields)
+	}
+
+	func ParseEnum(var self, attrs: List[String], isPub: Bool) -> *DeclNode {
+		self.Next() // enum
+		let name = self.ExpectIdent("expected enum name")
+		let tps = self.ParseTypeParams()
+		self.SkipWhereClause()
+		self.ExpectPunct("{", "expected '{'")
+		let variants = NewList[VariantDeclNode]()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			self.ParseAttrs()
+			let vName = self.ExpectIdent("expected variant name")
+			let vFields = NewList[*TypeNode]()
+			if self.MatchPunct("(") {
+				for !self.IsPunct(")") && !self.AtEOF() {
+					self.SkipSeps()
+					if self.IsPunct(")") {
+						break
+					}
+					vFields.Push(self.ParseType())
+					if !self.MatchPunct(",") {
+						break
+					}
+				}
+				self.ExpectPunct(")", "expected ')'")
+			}
+			variants.Push(VariantDeclNode{ name: vName, fields: vFields })
+			self.MatchPunct(",")
+			self.SkipSeps()
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&DeclNode.Enum(attrs, isPub, name, tps, variants)
+	}
+
+	func ParseTrait(var self, isPub: Bool) -> *DeclNode {
+		self.Next() // trait
+		let name = self.ExpectIdent("expected trait name")
+		self.ParseTypeParams()
+		self.SkipWhereClause()
+		self.ExpectPunct("{", "expected '{'")
+		let methods = NewList[FuncDeclNode]()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			let mAttrs = self.ParseAttrs()
+			var mPub = false
+			if self.IsKw("pub") {
+				self.Next()
+				mPub = true
+			}
+			methods.Push(self.ParseFunc(mAttrs, mPub, false))
+			self.SkipSeps()
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&DeclNode.Trait(isPub, name, methods)
+	}
+
+	func ParseImpl(var self) -> *DeclNode {
+		self.Next() // impl
+		let tps = self.ParseTypeParams()
+		let first = self.ExpectIdent("expected impl target or trait")
+		self.ParseTypeParams()
+		var hasTrait = false
+		var traitName = ""
+		var targetName = first
+		if self.IsKw("for") {
+			self.Next()
+			hasTrait = true
+			traitName = first
+			targetName = self.ExpectIdent("expected impl target")
+			self.ParseTypeParams()
+		}
+		self.SkipWhereClause()
+		self.ExpectPunct("{", "expected '{'")
+		let methods = NewList[FuncDeclNode]()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			let mAttrs = self.ParseAttrs()
+			var mPub = false
+			if self.IsKw("pub") {
+				self.Next()
+				mPub = true
+			}
+			methods.Push(self.ParseFunc(mAttrs, mPub, true))
+			self.SkipSeps()
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&DeclNode.Impl(tps, hasTrait, traitName, targetName, methods)
+	}
+
+	func ParseFunc(var self, attrs: List[String], isPub: Bool, requireBody: Bool) -> FuncDeclNode {
+		self.Next() // func
+		let name = self.ExpectIdent("expected func name")
+		let tps = self.ParseTypeParams()
+		let params = self.ParseParams(true)
+		var hasRet = false
+		var retType = DummyType()
+		if self.MatchOp("->") {
+			hasRet = true
+			retType = self.ParseType()
+		}
+		self.SkipWhereClause()
+		var hasBody = false
+		var body = DummyExpr()
+		if self.IsPunct("{") {
+			hasBody = true
+			body = self.ParseBlock()
+		} else if requireBody {
+			self.Error("expected function body '{'")
+		}
+		FuncDeclNode{
+			attrs: attrs,
+			pubFlag: isPub,
+			name: name,
+			typeParams: tps,
+			params: params,
+			hasRet: hasRet,
+			retType: retType,
+			hasBody: hasBody,
+			body: body,
+		}
+	}
+
+	func ParseParams(var self, requireTypes: Bool) -> List[ParamNode] {
+		self.ExpectPunct("(", "expected '('")
+		let params = NewList[ParamNode]()
+		for !self.IsPunct(")") && !self.AtEOF() {
+			self.SkipSeps()
+			if self.IsPunct(")") {
+				break
+			}
+			var isVar = false
+			if self.IsKw("var") {
+				self.Next()
+				isVar = true
+			}
+			if self.IsKw("self") {
+				self.Next()
+				params.Push(ParamNode{ name: "self", hasType: false, typ: DummyType(), isVar: isVar, isSelf: true })
+			} else {
+				let pName = self.ExpectIdent("expected param name")
+				var hasT = false
+				var pType = DummyType()
+				if self.MatchPunct(":") {
+					hasT = true
+					pType = self.ParseType()
+				} else if requireTypes {
+					self.Error("expected ':' after param " + pName)
+				}
+				params.Push(ParamNode{ name: pName, hasType: hasT, typ: pType, isVar: isVar, isSelf: false })
+			}
+			if !self.MatchPunct(",") {
+				break
+			}
+		}
+		self.ExpectPunct(")", "expected ')'")
+		params
+	}
+
+	func ParseType(var self) -> *TypeNode {
+		var base = DummyType()
+		if self.MatchOp("*") {
+			base = &TypeNode.Ptr(self.ParseType())
+		} else if self.IsIdent("dyn") {
+			self.Next()
+			base = &TypeNode.Dyn(self.ExpectIdent("expected trait name"))
+		} else if self.MatchPunct("(") {
+			let ps = NewList[*TypeNode]()
+			for !self.IsPunct(")") && !self.AtEOF() {
+				ps.Push(self.ParseType())
+				if !self.MatchPunct(",") {
+					break
+				}
+			}
+			self.ExpectPunct(")", "expected ')'")
+			self.ExpectOp("->", "expected '->'")
+			let ret = self.ParseType()
+			base = &TypeNode.Func(ps, ret)
+		} else {
+			let name = self.ExpectIdent("expected type name")
+			let args = NewList[*TypeNode]()
+			if self.MatchPunct("[") {
+				for !self.IsPunct("]") && !self.AtEOF() {
+					args.Push(self.ParseType())
+					if !self.MatchPunct(",") {
+						break
+					}
+				}
+				self.ExpectPunct("]", "expected ']'")
+			}
+			base = &TypeNode.Named(name, args)
+		}
+		for self.MatchOp("?") {
+			base = &TypeNode.Optional(base)
+		}
+		base
+	}
+
+	func ParseBlock(var self) -> *ExprNode {
+		self.ExpectPunct("{", "expected '{'")
+		let stmts = NewList[*StmtNode]()
+		var hasTail = false
+		var tail = DummyExpr()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() && self.errors.Len() < 5 {
+			let before = self.pos
+			let st = self.ParseStmt()
+			let hadSemi = self.Peek().kind == TOK_SEP && self.Peek().text == ";"
+			self.SkipSeps()
+			if self.IsPunct("}") && !hadSemi {
+				let isExpr = match *st {
+					StmtNode.Expr(e) => {
+						hasTail = true
+						tail = e
+						true
+					},
+					_ => false,
+				}
+				if isExpr {
+					break
+				}
+			}
+			stmts.Push(st)
+			if self.pos == before {
+				self.Next()
+			}
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&ExprNode.Block(stmts, hasTail, tail)
+	}
+
+	func ParseStmt(var self) -> *StmtNode {
+		if self.IsKw("let") || self.IsKw("var") {
+			let isVar = self.Next().text == "var"
+			let name = self.ExpectIdent("expected binding name")
+			var hasType = false
+			var typ = DummyType()
+			if self.MatchPunct(":") {
+				hasType = true
+				typ = self.ParseType()
+			}
+			self.ExpectOp("=", "expected '='")
+			let val = self.ParseExpr(0)
+			return &StmtNode.Binding(isVar, name, hasType, typ, val)
+		}
+		if self.IsKw("return") {
+			self.Next()
+			if self.Peek().kind == TOK_SEP || self.IsPunct("}") || self.AtEOF() {
+				return &StmtNode.Return(false, DummyExpr())
+			}
+			return &StmtNode.Return(true, self.ParseExpr(0))
+		}
+		if self.IsKw("break") {
+			self.Next()
+			return &StmtNode.Break
+		}
+		if self.IsKw("continue") {
+			self.Next()
+			return &StmtNode.Continue
+		}
+		if self.IsKw("defer") {
+			self.Next()
+			return &StmtNode.Defer(self.ParseExpr(0))
+		}
+		let expr = self.ParseExpr(0)
+		if IsAssignOpText(self.Peek()) {
+			let op = self.Next().text
+			let rhs = self.ParseExpr(0)
+			return &StmtNode.Assign(op, expr, rhs)
+		}
+		&StmtNode.Expr(expr)
+	}
+
+	func ParseExprNoStruct(var self) -> *ExprNode {
+		let prev = self.suppressStructLit
+		self.suppressStructLit = true
+		let e = self.ParseExpr(0)
+		self.suppressStructLit = prev
+		e
+	}
+
+	func ParseExpr(var self, minPrec: I64) -> *ExprNode {
+		var left = self.ParsePrefix()
+		for {
+			if self.MatchOp(".") {
+				let field = self.ExpectIdent("expected field name")
+				left = &ExprNode.Field(left, field)
+				continue
+			}
+			if self.IsPunct("(") {
+				left = self.ParseCallSuffix(left, NewList[*TypeNode]())
+				continue
+			}
+			if self.IsPunct("[") {
+				left = self.ParseBracketSuffix(left)
+				continue
+			}
+			if self.IsIdent("as") && minPrec <= 105 {
+				self.Next()
+				let typ = self.ParseType()
+				left = &ExprNode.Cast(left, typ)
+				continue
+			}
+			if !self.suppressStructLit && self.IsPunct("{") {
+				let isIdentBase = match *left {
+					ExprNode.Ident(nm) => nm,
+					_ => "",
+				}
+				if isIdentBase != "" && self.LooksLikeStructLit() {
+					left = self.ParseStructLit(isIdentBase, NewList[*TypeNode]())
+					continue
+				}
+			}
+			let prec = BinaryPrec(self.Peek())
+			if prec < 0 || prec < minPrec {
+				break
+			}
+			let op = self.Next().text
+			let right = self.ParseExpr(prec + 1)
+			left = &ExprNode.Binary(op, left, right)
+		}
+		left
+	}
+
+	func ParsePrefix(var self) -> *ExprNode {
+		// Lambda: `=> expr`, `x => expr`, `(params) => expr`
+		if self.MatchOp("=>") {
+			return &ExprNode.Lambda(NewList[ParamNode](), self.ParseExpr(0))
+		}
+		if self.Peek().kind == TOK_IDENT && self.PeekN(1).kind == TOK_OP && self.PeekN(1).text == "=>" {
+			let pName = self.Next().text
+			self.Next() // =>
+			let ps = NewList[ParamNode]()
+			ps.Push(ParamNode{ name: pName, hasType: false, typ: DummyType(), isVar: false, isSelf: false })
+			return &ExprNode.Lambda(ps, self.ParseExpr(0))
+		}
+		if self.IsPunct("(") && self.ParenLambdaAhead() {
+			let ps = self.ParseParams(false)
+			self.ExpectOp("=>", "expected '=>'")
+			return &ExprNode.Lambda(ps, self.ParseExpr(0))
+		}
+
+		let t = self.Peek()
+		if t.kind == TOK_INT {
+			self.Next()
+			return &ExprNode.IntLit(t.val)
+		}
+		if t.kind == TOK_FLOAT {
+			self.Next()
+			return &ExprNode.FloatLit(t.val)
+		}
+		if t.kind == TOK_STR {
+			self.Next()
+			return &ExprNode.StrLit(t.val)
+		}
+		if t.kind == TOK_CHAR {
+			self.Next()
+			return &ExprNode.CharLit(t.val)
+		}
+		if t.kind == TOK_BOOL {
+			self.Next()
+			return &ExprNode.BoolLit(t.val == "true")
+		}
+		if t.kind == TOK_IDENT {
+			self.Next()
+			return &ExprNode.Ident(t.text)
+		}
+		if t.kind == TOK_KW {
+			if t.text == "self" {
+				self.Next()
+				return &ExprNode.Ident("self")
+			}
+			if t.text == "if" {
+				return self.ParseIf()
+			}
+			if t.text == "for" {
+				return self.ParseFor()
+			}
+			if t.text == "match" {
+				return self.ParseMatch()
+			}
+		}
+		if t.kind == TOK_PUNCT {
+			if t.text == "(" {
+				self.Next()
+				let inner = self.ParseExpr(0)
+				self.ExpectPunct(")", "expected ')'")
+				return inner
+			}
+			if t.text == "[" {
+				return self.ParseListLit()
+			}
+			if t.text == "{" {
+				return self.ParseBlock()
+			}
+		}
+		if t.kind == TOK_OP {
+			if t.text == "-" || t.text == "!" || t.text == "~" || t.text == "&" || t.text == "*" {
+				let op = self.Next().text
+				return &ExprNode.Unary(op, self.ParseExpr(100))
+			}
+		}
+		self.Error("expected expression")
+		self.Next()
+		DummyExpr()
+	}
+
+	func ParseIf(var self) -> *ExprNode {
+		self.Next() // if
+		let cond = self.ParseExprNoStruct()
+		let thenBlk = self.ParseBlock()
+		var hasElse = false
+		var elseExpr = DummyExpr()
+		if self.IsKw("else") {
+			self.Next()
+			hasElse = true
+			if self.IsKw("if") {
+				elseExpr = self.ParseIf()
+			} else {
+				elseExpr = self.ParseBlock()
+			}
+		}
+		&ExprNode.If(cond, thenBlk, hasElse, elseExpr)
+	}
+
+	func ParseFor(var self) -> *ExprNode {
+		self.Next() // for
+		var varName = ""
+		var hasIter = false
+		var iterExpr = DummyExpr()
+		var hasCond = false
+		var condExpr = DummyExpr()
+		if !self.IsPunct("{") {
+			if self.Peek().kind == TOK_IDENT && self.PeekN(1).kind == TOK_KW && self.PeekN(1).text == "in" {
+				varName = self.Next().text
+				self.Next() // in
+				hasIter = true
+				iterExpr = self.ParseExprNoStruct()
+			} else {
+				hasCond = true
+				condExpr = self.ParseExprNoStruct()
+			}
+		}
+		let body = self.ParseBlock()
+		&ExprNode.For(varName, hasIter, iterExpr, hasCond, condExpr, body)
+	}
+
+	func ParseMatch(var self) -> *ExprNode {
+		self.Next() // match
+		let scrut = self.ParseExprNoStruct()
+		self.ExpectPunct("{", "expected '{'")
+		let arms = NewList[MatchArmNode]()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			let pat = self.ParsePattern()
+			self.ExpectOp("=>", "expected '=>'")
+			let body = self.ParseExpr(0)
+			arms.Push(MatchArmNode{ pat: pat, body: body })
+			self.MatchPunct(",")
+			self.SkipSeps()
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&ExprNode.Match(scrut, arms)
+	}
+
+	func ParsePattern(var self) -> *PatternNode {
+		let t = self.Peek()
+		if t.kind == TOK_INT || t.kind == TOK_STR || t.kind == TOK_BOOL || t.kind == TOK_CHAR {
+			return &PatternNode.Lit(self.ParsePrefix())
+		}
+		if t.kind == TOK_OP && t.text == "-" {
+			return &PatternNode.Lit(self.ParsePrefix())
+		}
+		if t.kind == TOK_IDENT {
+			if t.text == "_" {
+				self.Next()
+				return &PatternNode.Wildcard
+			}
+			let first = self.Next().text
+			if self.MatchOp(".") {
+				let vName = self.ExpectIdent("expected variant name")
+				let args = NewList[*PatternNode]()
+				if self.MatchPunct("(") {
+					for !self.IsPunct(")") && !self.AtEOF() {
+						args.Push(self.ParsePattern())
+						if !self.MatchPunct(",") {
+							break
+						}
+					}
+					self.ExpectPunct(")", "expected ')'")
+				}
+				return &PatternNode.Variant(first, vName, args)
+			}
+			return &PatternNode.Ident(first)
+		}
+		self.Error("expected pattern")
+		self.Next()
+		&PatternNode.Wildcard
+	}
+
+	func ParseListLit(var self) -> *ExprNode {
+		self.Next() // [
+		let elems = NewList[*ExprNode]()
+		for !self.IsPunct("]") && !self.AtEOF() {
+			self.SkipSeps()
+			if self.IsPunct("]") {
+				break
+			}
+			elems.Push(self.ParseExpr(0))
+			if !self.MatchPunct(",") {
+				break
+			}
+		}
+		self.ExpectPunct("]", "expected ']'")
+		&ExprNode.ListLit(elems)
+	}
+
+	func ParseStructLit(var self, name: String, targs: List[*TypeNode]) -> *ExprNode {
+		self.ExpectPunct("{", "expected '{'")
+		let fields = NewList[FieldInitNode]()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			let fName = self.ExpectIdent("expected field name")
+			self.ExpectPunct(":", "expected ':'")
+			let fVal = self.ParseExpr(0)
+			fields.Push(FieldInitNode{ name: fName, value: fVal })
+			self.MatchPunct(",")
+			self.SkipSeps()
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&ExprNode.StructLit(name, targs, fields)
+	}
+
+	func ParseCallSuffix(var self, callee: *ExprNode, targs: List[*TypeNode]) -> *ExprNode {
+		self.ExpectPunct("(", "expected '('")
+		let args = NewList[*ExprNode]()
+		for !self.IsPunct(")") && !self.AtEOF() {
+			self.SkipSeps()
+			if self.IsPunct(")") {
+				break
+			}
+			args.Push(self.ParseExpr(0))
+			if !self.MatchPunct(",") {
+				break
+			}
+		}
+		self.ExpectPunct(")", "expected ')'")
+		&ExprNode.Call(callee, targs, args)
+	}
+
+	func ParseBracketSuffix(var self, base: *ExprNode) -> *ExprNode {
+		let baseName = match *base {
+			ExprNode.Ident(nm) => nm,
+			_ => "",
+		}
+		let isUpperBase = baseName.Len() > 0 && baseName.ByteAt(0) >= 65 && baseName.ByteAt(0) <= 90
+		let endIdx = self.FindMatching(0, "[", "]")
+		if endIdx > 0 {
+			let after = self.PeekN(endIdx + 1)
+			if isUpperBase && after.kind == TOK_OP && after.text == "." {
+				self.Next() // [
+				let targs = NewList[*TypeNode]()
+				for !self.IsPunct("]") && !self.AtEOF() {
+					targs.Push(self.ParseType())
+					if !self.MatchPunct(",") {
+						break
+					}
+				}
+				self.ExpectPunct("]", "expected ']'")
+				return &ExprNode.GenericRef(base, targs)
+			}
+			if after.kind == TOK_PUNCT && after.text == "(" {
+				self.Next() // [
+				let targs = NewList[*TypeNode]()
+				for !self.IsPunct("]") && !self.AtEOF() {
+					targs.Push(self.ParseType())
+					if !self.MatchPunct(",") {
+						break
+					}
+				}
+				self.ExpectPunct("]", "expected ']'")
+				return self.ParseCallSuffix(base, targs)
+			}
+		}
+
+		self.Next() // [
+		if self.IsOp("..") || self.IsOp("..=") {
+			let inc = self.Next().text == "..="
+			var hasEnd = false
+			var endExpr = DummyExpr()
+			if !self.IsPunct("]") {
+				hasEnd = true
+				endExpr = self.ParseExpr(0)
+			}
+			self.ExpectPunct("]", "expected ']'")
+			return &ExprNode.Slice(base, false, DummyExpr(), hasEnd, endExpr, inc)
+		}
+		let first = self.ParseExpr(46)
+		if self.IsOp("..") || self.IsOp("..=") {
+			let inc = self.Next().text == "..="
+			var hasEnd = false
+			var endExpr = DummyExpr()
+			if !self.IsPunct("]") {
+				hasEnd = true
+				endExpr = self.ParseExpr(0)
+			}
+			self.ExpectPunct("]", "expected ']'")
+			return &ExprNode.Slice(base, true, first, hasEnd, endExpr, inc)
+		}
+		self.ExpectPunct("]", "expected ']'")
+		&ExprNode.Index(base, first)
+	}
+
+	func FindMatching(self, offset: I64, open: String, close: String) -> I64 {
+		let first = self.PeekN(offset)
+		if first.kind != TOK_PUNCT || first.text != open {
+			return -1
+		}
+		var depth = 0
+		var i = offset
+		for self.pos + i < self.tokens.Len() {
+			let t = self.PeekN(i)
+			if t.kind == TOK_EOF {
+				return -1
+			}
+			if t.kind == TOK_PUNCT {
+				if t.text == open {
+					depth += 1
+				} else if t.text == close {
+					depth -= 1
+					if depth == 0 {
+						return i
+					}
+				}
+			}
+			i += 1
+		}
+		-1
+	}
+
+	func ParenLambdaAhead(self) -> Bool {
+		let endIdx = self.FindMatching(0, "(", ")")
+		if endIdx < 0 {
+			return false
+		}
+		let next = self.PeekN(endIdx + 1)
+		next.kind == TOK_OP && next.text == "=>"
+	}
+
+	func LooksLikeStructLit(self) -> Bool {
+		var i = 1
+		for self.PeekN(i).kind == TOK_SEP {
+			i += 1
+		}
+		let t = self.PeekN(i)
+		if t.kind == TOK_PUNCT && t.text == "}" {
+			return true
+		}
+		t.kind == TOK_IDENT && self.PeekN(i + 1).kind == TOK_PUNCT && self.PeekN(i + 1).text == ":"
+	}
+}
+
+pub struct ParseResult {
+	pub file: FileNode,
+	pub errors: List[String],
+}
+
+pub func ParseSource(src: String) -> ParseResult {
+	let lexed = LexSource(src)
+	var p = Parser{
+		tokens: lexed.tokens,
+		pos: 0,
+		errors: lexed.errors,
+		suppressStructLit: false,
+	}
+	let f = p.ParseFile()
+	ParseResult{ file: f, errors: p.errors }
+}
+
+@Test
+func TestSelfParseFrontend() {
+	let files = ["compiler/token.lin", "compiler/lexer.lin", "compiler/ast.lin", "compiler/parser.lin"]
+	var totalDecls = 0
+	for path in files {
+		let src = ReadFile(path)
+		Assert(src.Len() > 0, "failed to read " + path)
+		let res = ParseSource(src)
+		if res.errors.Len() > 0 {
+			Println(path + ": " + res.errors[0])
+		}
+		Assert(res.errors.Len() == 0, "parse errors in " + path)
+		totalDecls += res.file.decls.Len()
+	}
+	Assert(totalDecls >= 25, "expected at least 25 top-level declarations across compiler frontend")
+}
