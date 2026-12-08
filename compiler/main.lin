@@ -286,11 +286,11 @@ pub func Main() -> I64 {
 		}
 		let files = LoadAndParseEntry(args[2], false)
 		let env = BuildTypeEnv(files)
+		env.CheckAll()
 		if env.errors.Len() > 0 {
 			for e in env.errors { Println(e) }
 			return 1
 		}
-		let _ = EmitCProgram(files)
 		return 0
 	}
 	if cmd == "emit-c" {

@@ -67,6 +67,7 @@ pub struct TypeEnv {
 	pub importedConsts: Map[String, String],
 	pub importedFuncs: Map[String, *FuncMeta],
 	pub moduleFuncs: Map[String, *FuncMeta],
+	pub moduleAliases: Set[String],
 	pub privateImported: Set[String],
 	pub curModAlias: String,
 	pub errors: List[String],
@@ -461,6 +462,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		importedConsts: NewMap[String, String](),
 		importedFuncs: NewMap[String, *FuncMeta](),
 		moduleFuncs: NewMap[String, *FuncMeta](),
+		moduleAliases: NewSet[String](),
 		privateImported: NewSet[String](),
 		curModAlias: "",
 		errors: NewList[String](),
@@ -468,6 +470,9 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 
 	// Pass 1: collect structs, enums, traits, consts
 	for f in files {
+		if f.modAlias != "" {
+			env.moduleAliases.Add(f.modAlias)
+		}
 		for d in f.decls {
 			match *d {
 				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
@@ -1313,4 +1318,293 @@ impl TypeEnv {
 		}
 		self.EnsureFuncInst(name, resArgs)
 	}
+
+	pub func HasStructField(self, structName: String, fieldName: String) -> Bool {
+		if !self.structs.Has(structName) { return false }
+		let sm = self.structs.GetOr(structName, DummyStructMeta())
+		for f in sm.fields {
+			if f.name == fieldName { return true }
+		}
+		false
+	}
+
+	pub func TypesCompatible(self, expected: String, actual: String) -> Bool {
+		if expected == "" || actual == "" || expected == actual { return true }
+		if IsIntType(expected) && actual == "I64" { return true }
+		if expected == "F32" && actual == "F64" { return true }
+		if IsDynType(expected) {
+			let tr = DynTraitName(expected)
+			for ti in self.traitImpls {
+				if ti.traitName == tr && ti.targetName == actual { return true }
+			}
+			return false
+		}
+		if IsFuncType(expected) && IsFuncType(actual) {
+			return FuncParamTypes(expected).Len() == FuncParamTypes(actual).Len()
+		}
+		false
+	}
+
+	pub func CheckAll(var self) {
+		var i = 0
+		for i < self.funcOrder.Len() {
+			let fm = self.funcOrder[i]
+			i += 1
+			if !fm.decl.hasBody { continue }
+			self.curModAlias = fm.modAlias
+			let locals = NewMap[String, String]()
+			let mutLocals = NewSet[String]()
+			var pi = 0
+			for pi < fm.decl.params.Len() {
+				let p = fm.decl.params[pi]
+				locals.Set(p.name, fm.paramTypes[pi])
+				if p.isVar { mutLocals.Add(p.name) }
+				pi += 1
+			}
+			self.CheckBlock(fm.decl.body, locals, mutLocals, fm.retType, fm.retType != "Unit")
+		}
+		self.curModAlias = ""
+	}
+
+	func CheckBlock(self, blk: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, checkTailRet: Bool) {
+		match *blk {
+			ExprNode.Block(stmts, hasTail, tail) => {
+				for st in stmts {
+					self.CheckStmt(st, locals, mutLocals, curRet)
+				}
+				if hasTail {
+					self.CheckExpr(tail, locals, mutLocals, curRet)
+					if checkTailRet && curRet != "Unit" {
+						let tt = self.ResolveTypeStr(self.InferExpr(tail, locals))
+						if !self.TypesCompatible(curRet, tt) {
+							self.errors.Push("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
+						}
+					}
+				}
+			},
+			_ => self.CheckExpr(blk, locals, mutLocals, curRet),
+		}
+	}
+
+	func CheckStmt(self, s: *StmtNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+		match *s {
+			StmtNode.Binding(isVar, name, hasType, typ, val) => {
+				self.CheckExpr(val, locals, mutLocals, curRet)
+				let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
+				var bt = vt
+				if hasType {
+					bt = self.ResolveTypeStr(TypeNodeToStr(typ))
+					if !self.TypesCompatible(bt, vt) {
+						self.errors.Push("error[SEM010]: 变量 \"" + name + "\" 类型不匹配：期望 " + bt + "，实际 " + vt)
+					}
+				}
+				if name != "_" {
+					locals.Set(name, bt)
+					if isVar { mutLocals.Add(name) }
+				}
+			},
+			StmtNode.Assign(op, l, r) => {
+				self.CheckExpr(l, locals, mutLocals, curRet)
+				self.CheckExpr(r, locals, mutLocals, curRet)
+				match *l {
+					ExprNode.Ident(nm) => {
+						if locals.Has(nm) && !mutLocals.Has(nm) {
+							self.errors.Push("error[SEM016]: 不能对不可变绑定 \"" + nm + "\" 赋值")
+						}
+					},
+					_ => {},
+				}
+			},
+			StmtNode.Return(hasVal, val) => {
+				if hasVal {
+					self.CheckExpr(val, locals, mutLocals, curRet)
+					if curRet != "Unit" {
+						let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
+						if !self.TypesCompatible(curRet, vt) {
+							self.errors.Push("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
+						}
+					}
+				}
+			},
+			StmtNode.Defer(e) => self.CheckExpr(e, locals, mutLocals, curRet),
+			StmtNode.Expr(e) => self.CheckExpr(e, locals, mutLocals, curRet),
+			_ => {},
+		}
+	}
+
+	func CheckExpr(self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+		match *e {
+			ExprNode.Ident(name) => {
+				if name == "_" { return }
+				if locals.Has(name) || self.consts.Has(name) || self.funcs.Has(name) || self.genericFuncs.Has(name) { return }
+				if self.enums.Has(name) || self.genericEnums.Has(name) || self.structs.Has(name) || self.genericStructs.Has(name) { return }
+				if self.moduleAliases.Has(name) || IsBuiltinFuncName(name) { return }
+				if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) { return }
+				self.errors.Push("error[SEM015]: 未定义的标识符 \"" + name + "\"")
+			},
+			ExprNode.Unary(op, sub) => self.CheckExpr(sub, locals, mutLocals, curRet),
+			ExprNode.Binary(op, l, r) => {
+				self.CheckExpr(l, locals, mutLocals, curRet)
+				self.CheckExpr(r, locals, mutLocals, curRet)
+			},
+			ExprNode.Cast(sub, typ) => self.CheckExpr(sub, locals, mutLocals, curRet),
+			ExprNode.Field(base, fld) => {
+				let baseIdent = match *base {
+					ExprNode.Ident(nm) => nm,
+					_ => "",
+				}
+				if baseIdent != "" && !locals.Has(baseIdent) {
+					if self.enums.Has(baseIdent) { return }
+					let qkey = baseIdent + "." + fld
+					if self.importedConsts.Has(qkey) || self.importedFuncs.Has(qkey) { return }
+					if self.privateImported.Has(qkey) {
+						self.errors.Push("error[SEM031]: 无法访问非公开符号 " + qkey)
+						return
+					}
+				}
+				if self.TryResolveGenericEnumRef(base) != "" { return }
+				self.CheckExpr(base, locals, mutLocals, curRet)
+				let bt = StripPtr(self.ResolveTypeStr(self.InferExpr(base, locals)))
+				if self.structs.Has(bt) && !self.HasStructField(bt, fld) {
+					let fm = self.LookupMethod(bt, fld)
+					if fm.name == "" {
+						self.errors.Push("error[SEM019]: struct \"" + bt + "\" 没有字段 \"" + fld + "\"")
+					}
+				}
+			},
+			ExprNode.Index(base, idx) => {
+				self.CheckExpr(base, locals, mutLocals, curRet)
+				self.CheckExpr(idx, locals, mutLocals, curRet)
+			},
+			ExprNode.Slice(base, hs, s, he, en, inc) => {
+				self.CheckExpr(base, locals, mutLocals, curRet)
+				if hs { self.CheckExpr(s, locals, mutLocals, curRet) }
+				if he { self.CheckExpr(en, locals, mutLocals, curRet) }
+			},
+			ExprNode.StructLit(name, targs, fields) => {
+				for fi in fields {
+					self.CheckExpr(fi.value, locals, mutLocals, curRet)
+				}
+			},
+			ExprNode.ListLit(elems) => {
+				for el in elems {
+					self.CheckExpr(el, locals, mutLocals, curRet)
+				}
+			},
+			ExprNode.Call(callee, targs, args) => {
+				for a in args {
+					self.CheckExpr(a, locals, mutLocals, curRet)
+				}
+				match *callee {
+					ExprNode.Ident(name) => {
+						if IsBuiltinFuncName(name) || locals.Has(name) { return }
+						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
+							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
+							if args.Len() != fm.paramTypes.Len() {
+								self.errors.Push("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+							}
+							return
+						}
+						if self.funcs.Has(name) {
+							let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
+							if args.Len() != fm.paramTypes.Len() {
+								self.errors.Push("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+							}
+							return
+						}
+						if self.genericFuncs.Has(name) { return }
+						self.errors.Push("error[SEM015]: 未定义的函数 \"" + name + "\"")
+					},
+					ExprNode.Field(base, mname) => {
+						let baseIdent = match *base {
+							ExprNode.Ident(nm) => nm,
+							_ => "",
+						}
+						if baseIdent != "" && !locals.Has(baseIdent) {
+							if self.enums.Has(baseIdent) { return }
+							let qkey = baseIdent + "." + mname
+							if self.importedFuncs.Has(qkey) {
+								let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
+								if args.Len() != fm.paramTypes.Len() {
+									self.errors.Push("error[SEM026]: 函数 \"" + qkey + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+								}
+								return
+							}
+							if self.privateImported.Has(qkey) {
+								self.errors.Push("error[SEM031]: 无法访问非公开符号 " + qkey)
+								return
+							}
+						}
+						if self.TryResolveGenericEnumRef(base) != "" { return }
+						self.CheckExpr(base, locals, mutLocals, curRet)
+					},
+					_ => self.CheckExpr(callee, locals, mutLocals, curRet),
+				}
+			},
+			ExprNode.Block(stmts, hasTail, tail) => {
+				self.CheckBlock(e, locals, mutLocals, curRet, false)
+			},
+			ExprNode.If(cond, tb, he, eb) => {
+				self.CheckExpr(cond, locals, mutLocals, curRet)
+				let ct = self.InferExpr(cond, locals)
+				if ct != "Bool" {
+					self.errors.Push("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
+				}
+				self.CheckBlock(tb, locals, mutLocals, curRet, false)
+				if he {
+					self.CheckBlock(eb, locals, mutLocals, curRet, false)
+				}
+			},
+			ExprNode.For(vname, hi, ie, hc, ce, body) => {
+				if hi {
+					self.CheckExpr(ie, locals, mutLocals, curRet)
+					let it = self.InferExpr(ie, locals)
+					var et = "I64"
+					if IsListType(it) {
+						et = ListElemType(it)
+					} else if IsSliceType(it) {
+						et = SliceElemType(it)
+					}
+					if vname != "" && vname != "_" { locals.Set(vname, et) }
+				}
+				if hc {
+					self.CheckExpr(ce, locals, mutLocals, curRet)
+					let ct = self.InferExpr(ce, locals)
+					if ct != "Bool" {
+						self.errors.Push("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
+					}
+				}
+				self.CheckBlock(body, locals, mutLocals, curRet, false)
+			},
+			ExprNode.Match(scrut, arms) => {
+				self.CheckExpr(scrut, locals, mutLocals, curRet)
+				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
+				for arm in arms {
+					self.BindPatternLocals(arm.pat, st, locals)
+					self.CheckExpr(arm.body, locals, mutLocals, curRet)
+				}
+			},
+			ExprNode.Lambda(ps, body) => {
+				for p in ps {
+					let pt = if p.hasType { self.ResolveTypeStr(TypeNodeToStr(p.typ)) } else { "I64" }
+					locals.Set(p.name, pt)
+				}
+				self.CheckExpr(body, locals, mutLocals, "Unit")
+			},
+			_ => {},
+		}
+	}
+}
+
+func IsIntType(t: String) -> Bool {
+	t == "I8" || t == "I16" || t == "I32" || t == "I64" || t == "U8" || t == "U16" || t == "U32" || t == "U64"
+}
+
+func IsBuiltinFuncName(name: String) -> Bool {
+	if name == "Println" || name == "Print" || name == "Assert" || name == "AssertEq" || name == "AssertNe" || name == "Fail" { return true }
+	if name == "NewList" || name == "NewMap" || name == "NewSet" || name == "NewChannel" || name == "NewMutex" || name == "NewStringBuilder" { return true }
+	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
+	if name == "Args" || name == "Env" || name == "ReadFile" || name == "WriteFile" || name == "IsDir" || name == "ListDir" || name == "MkdirAll" || name == "RemoveFile" { return true }
+	if name == "RunCmd" || name == "GcCollect" || name == "Exit" { return true }
+	false
 }

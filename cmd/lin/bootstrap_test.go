@@ -323,4 +323,33 @@ func TestStage2SerializeGen() {
 	if strings.TrimSpace(stdOut) != "a/b.lin" {
 		t.Fatalf("Stage 2 import std.path output = %q, want a/b.lin", stdOut)
 	}
+
+	// Verify Stage 2 semantic diagnostics (SEM010/011/012/015/016/019/026)
+	diagCases := []struct {
+		name string
+		src  string
+		code string
+	}{
+		{"undef_ident", "func Main() { Println(noSuchVar) }\n", "SEM015"},
+		{"undef_func", "func Main() { NoSuchFunc(1) }\n", "SEM015"},
+		{"immutable_let", "func Main() { let x = 1\n x = 2 }\n", "SEM016"},
+		{"binding_type", "func Main() { let x: String = 42 }\n", "SEM010"},
+		{"return_type", "func Foo() -> String { 42 }\nfunc Main() {}\n", "SEM011"},
+		{"non_bool_if", "func Main() { if 123 { Println(1) } }\n", "SEM012"},
+		{"unknown_field", "struct Pt { x: I64 }\nfunc Main() { let p = Pt{ x: 1 }\n Println(p.z) }\n", "SEM019"},
+		{"arg_count", "func Add(a: I64, b: I64) -> I64 { a + b }\nfunc Main() { Println(Add(1)) }\n", "SEM026"},
+	}
+	for _, dc := range diagCases {
+		p := filepath.Join(tmpDir, "diag_"+dc.name+".lin")
+		if err := os.WriteFile(p, []byte(dc.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c := exec.Command(stage2, "check", p)
+		c.Dir = repoRoot
+		c.Env = append(os.Environ(), "LIN_RUNTIME_DIR="+runtimeDir)
+		outBytes, err := c.CombinedOutput()
+		if err == nil || !strings.Contains(string(outBytes), dc.code) {
+			t.Fatalf("Stage 2 diag %s: expected %s, err=%v out=%q", dc.name, dc.code, err, string(outBytes))
+		}
+	}
 }

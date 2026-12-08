@@ -1963,6 +1963,13 @@ pub func EmitCTestProgram(files: List[FileNode], filter: String) -> String {
 
 func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, filter: String) -> String {
 	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	if env.errors.Len() > 0 {
+		for err in env.errors {
+			Println(err)
+		}
+		Exit(1)
+	}
 	var em = CEmitter{
 		env: env,
 		sb: NewStringBuilder(),
