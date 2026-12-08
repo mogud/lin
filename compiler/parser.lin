@@ -151,7 +151,7 @@ impl Parser {
 				self.Next()
 			}
 		}
-		FileNode{ decls: decls }
+		FileNode{ modAlias: "", decls: decls }
 	}
 
 	func ParseAttrs(var self) -> List[String] {

@@ -39,6 +39,8 @@ func TestSelfHostingBootstrapFixedPoint(t *testing.T) {
 		filepath.Join(compilerDir, "parser.lin"),
 		filepath.Join(compilerDir, "sem.lin"),
 		filepath.Join(compilerDir, "cgen.lin"),
+		filepath.Join(compilerDir, "gen.lin"),
+		filepath.Join(compilerDir, "fmt.lin"),
 		filepath.Join(compilerDir, "main.lin"),
 	}
 
@@ -245,6 +247,25 @@ func TestStage2GenericsAndDynTrait() {
 	AssertEq(d.Greet(), "woof:rex")
 	AssertEq(CallGreeter(Dog{ name: "max" }), "woof:max")
 }
+
+@Serialize
+struct Meta {
+	ver: I64,
+}
+
+@Serialize
+struct User {
+	name: String,
+	age: I64,
+	active: Bool,
+	meta: Meta,
+}
+
+@Test
+func TestStage2SerializeGen() {
+	let u = User{ name: "lin", age: 3, active: true, meta: Meta{ ver: 2 } }
+	AssertEq(u.ToJson(), "{\"name\":\"lin\",\"age\":3,\"active\":true,\"meta\":{\"ver\":2}}")
+}
 `
 	parityPath := filepath.Join(tmpDir, "parity_test.lin")
 	if err := os.WriteFile(parityPath, []byte(paritySrc), 0o644); err != nil {
@@ -252,9 +273,49 @@ func TestStage2GenericsAndDynTrait() {
 	}
 	parityExe := filepath.Join(tmpDir, "parity_test"+ext)
 	parityOut := runStage(stage2, "test", parityExe, runtimeDir, parityPath)
-	for _, want := range []string{"PASS TestStage2ClosuresAndDefer", "PASS TestStage2Concurrency", "PASS TestStage2GenericsAndDynTrait", "3 passed"} {
+	for _, want := range []string{"PASS TestStage2ClosuresAndDefer", "PASS TestStage2Concurrency", "PASS TestStage2GenericsAndDynTrait", "PASS TestStage2SerializeGen", "4 passed"} {
 		if !bytes.Contains([]byte(parityOut), []byte(want)) {
 			t.Fatalf("Stage 2 parity test missing %q:\n%s", want, parityOut)
 		}
+	}
+
+	// Verify Stage 2 `fmt` subcommand
+	fmtPath := filepath.Join(tmpDir, "unfmt.lin")
+	if err := os.WriteFile(fmtPath, []byte("func Add(a: I64, b: I64) -> I64 {\nlet x = a + b\nreturn x\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fmtOut := runStage(stage2, "fmt", fmtPath)
+	if !strings.Contains(fmtOut, "\tlet x = a + b\n\treturn x\n") {
+		t.Fatalf("Stage 2 fmt unexpected output:\n%s", fmtOut)
+	}
+
+	// Verify Stage 2 multi-module `import` + `pub` visibility
+	modDir := filepath.Join(tmpDir, "modproj")
+	if err := os.MkdirAll(modDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mathMod := "pub const Scale: I64 = 10\npub func Double(x: I64) -> I64 { x * 2 }\nfunc secret() -> I64 { 99 }\n"
+	mainMod := "import math as m\nfunc Main() { Println(m.Double(m.Scale)) }\n"
+	badMod := "import math\nfunc Main() { Println(math.secret()) }\n"
+	if err := os.WriteFile(filepath.Join(modDir, "math.lin"), []byte(mathMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mainModPath := filepath.Join(modDir, "main.lin")
+	badModPath := filepath.Join(modDir, "bad.lin")
+	if err := os.WriteFile(mainModPath, []byte(mainMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(badModPath, []byte(badMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	modExe := filepath.Join(modDir, "modapp"+ext)
+	modOut := runStage(stage2, "run", modExe, runtimeDir, mainModPath)
+	if strings.TrimSpace(modOut) != "20" {
+		t.Fatalf("Stage 2 multi-module run output = %q, want 20", modOut)
+	}
+	badCmd := exec.Command(stage2, "check", badModPath)
+	badOutBytes, badErr := badCmd.CombinedOutput()
+	if badErr == nil || !strings.Contains(string(badOutBytes), "SEM031") {
+		t.Fatalf("Stage 2 expected SEM031 visibility error, err=%v out=%q", badErr, string(badOutBytes))
 	}
 }

@@ -1,5 +1,52 @@
+func DirOfPath(p: String) -> String {
+	var lastSep = -1
+	var i = 0
+	for i < p.Len() {
+		let b = p.ByteAt(i)
+		if b == 47 || b == 92 {
+			lastSep = i
+		}
+		i += 1
+	}
+	if lastSep < 0 { return "." }
+	p.Slice(0, lastSep)
+}
+
+func ImportRelPath(impPath: String) -> String {
+	let sb = NewStringBuilder()
+	var i = 0
+	for i < impPath.Len() {
+		let b = impPath.ByteAt(i)
+		if b == 46 {
+			sb.Append("/")
+		} else {
+			sb.Append(impPath.Slice(i, i + 1))
+		}
+		i += 1
+	}
+	sb.Build() + ".lin"
+}
+
+func DefaultImportAlias(impPath: String) -> String {
+	var lastDot = -1
+	var i = 0
+	for i < impPath.Len() {
+		if impPath.ByteAt(i) == 46 {
+			lastDot = i
+		}
+		i += 1
+	}
+	if lastDot < 0 { return impPath }
+	impPath.Slice(lastDot + 1, impPath.Len())
+}
+
 func LoadAndParseFiles(paths: Slice[String]) -> List[FileNode] {
 	let out = NewList[FileNode]()
+	let seenAliases = NewSet[String]()
+	var baseDir = "."
+	if paths.Len() > 0 {
+		baseDir = DirOfPath(paths[0])
+	}
 	for path in paths {
 		let src = ReadFile(path)
 		if src.Len() == 0 {
@@ -14,17 +61,98 @@ func LoadAndParseFiles(paths: Slice[String]) -> List[FileNode] {
 			Exit(1)
 		}
 		out.Push(res.file)
+		for d in res.file.decls {
+			match *d {
+				DeclNode.Import(impPath, aliasRaw) => {
+					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
+					if !seenAliases.Has(alias) {
+						seenAliases.Add(alias)
+						let depPath = baseDir + "/" + ImportRelPath(impPath)
+						let depSrc = ReadFile(depPath)
+						if depSrc.Len() == 0 {
+							Println("PKG001: 无法加载导入模块 " + depPath)
+							Exit(1)
+						}
+						let depRes = ParseSource(depSrc)
+						if depRes.errors.Len() > 0 {
+							for err in depRes.errors {
+								Println(depPath + ": " + err)
+							}
+							Exit(1)
+						}
+						out.Push(FileNode{ modAlias: alias, decls: depRes.file.decls })
+					}
+				},
+				_ => {},
+			}
+		}
 	}
-	out
+	ApplySourceGenerators(out)
 }
 
 pub func Main() -> I64 {
 	let args = Args()
 	if args.Len() < 3 {
-		Println("usage: lin-stage1 <emit-c|build|check> ...")
+		Println("usage: lin-stage1 <check|emit-c|build|run|test|fmt|gen> ...")
 		return 2
 	}
 	let cmd = args[1]
+	if cmd == "fmt" {
+		var writeBack = false
+		var target = ""
+		var i = 2
+		for i < args.Len() {
+			if args[i] == "-w" {
+				writeBack = true
+			} else {
+				target = args[i]
+			}
+			i += 1
+		}
+		if target == "" {
+			Println("usage: lin-stage1 fmt [-w] <file.lin>")
+			return 2
+		}
+		let src = ReadFile(target)
+		let formatted = FormatSource(src)
+		if writeBack {
+			if !WriteFile(target, formatted) {
+				Println("lin fmt: 无法写入 " + target)
+				return 1
+			}
+			return 0
+		}
+		Print(formatted)
+		return 0
+	}
+	if cmd == "gen" {
+		if args.Len() < 4 {
+			Println("usage: lin-stage1 gen <out.gen.lin> <file1.lin> ...")
+			return 2
+		}
+		let outFile = args[2]
+		let rawFiles = NewList[FileNode]()
+		for p in args[3..] {
+			let src = ReadFile(p)
+			let res = ParseSource(src)
+			if res.errors.Len() > 0 {
+				for e in res.errors { Println(p + ": " + e) }
+				return 1
+			}
+			rawFiles.Push(res.file)
+		}
+		let genSrc = GenerateSerializeSource(rawFiles)
+		if genSrc == "" {
+			Println("no files generated")
+			return 0
+		}
+		if !WriteFile(outFile, genSrc) {
+			Println("lin gen: 无法写入 " + outFile)
+			return 1
+		}
+		Println("generated " + outFile)
+		return 0
+	}
 	if cmd == "check" {
 		let files = LoadAndParseFiles(args[2..])
 		let env = BuildTypeEnv(files)
@@ -34,6 +162,8 @@ pub func Main() -> I64 {
 			}
 			return 1
 		}
+		// Run C emission check to validate cross-module visibility inside bodies
+		let _ = EmitCProgram(files)
 		return 0
 	}
 	if cmd == "emit-c" {

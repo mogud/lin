@@ -99,5 +99,6 @@ pub enum DeclNode {
 }
 
 pub struct FileNode {
+	pub modAlias: String,
 	pub decls: List[*DeclNode],
 }

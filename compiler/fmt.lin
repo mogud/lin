@@ -1,0 +1,375 @@
+struct LinFormatter {
+	sb: StringBuilder,
+	indent: I64,
+}
+
+impl LinFormatter {
+	func WriteIndent(var self) {
+		var i = 0
+		for i < self.indent {
+			self.sb.Append("\t")
+			i += 1
+		}
+	}
+
+	func Line(var self, s: String) {
+		if s == "" {
+			self.sb.Append("\n")
+			return
+		}
+		self.WriteIndent()
+		self.sb.Append(s)
+		self.sb.Append("\n")
+	}
+
+	func FormatFile(var self, f: FileNode) -> String {
+		var i = 0
+		for i < f.decls.Len() {
+			if i > 0 { self.Line("") }
+			self.FormatDecl(f.decls[i])
+			i += 1
+		}
+		self.sb.Build()
+	}
+
+	func FormatType(self, t: *TypeNode) -> String {
+		match *t {
+			TypeNode.Named(name, args) => {
+				if args.Len() == 0 { return name }
+				let sb = NewStringBuilder()
+				sb.Append(name + "[")
+				var i = 0
+				for i < args.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatType(args[i]))
+					i += 1
+				}
+				sb.Append("]")
+				sb.Build()
+			},
+			TypeNode.Ptr(el) => "*" + self.FormatType(el),
+			TypeNode.Optional(el) => self.FormatType(el) + "?",
+			TypeNode.Dyn(tr) => "dyn " + tr,
+			TypeNode.Func(ps, ret) => {
+				let sb = NewStringBuilder()
+				sb.Append("func(")
+				var i = 0
+				for i < ps.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatType(ps[i]))
+					i += 1
+				}
+				sb.Append(") -> ")
+				sb.Append(self.FormatType(ret))
+				sb.Build()
+			},
+		}
+	}
+
+	func FormatTypeParams(self, tps: List[String]) -> String {
+		if tps.Len() == 0 { return "" }
+		let sb = NewStringBuilder()
+		sb.Append("[")
+		var i = 0
+		for i < tps.Len() {
+			if i > 0 { sb.Append(", ") }
+			sb.Append(tps[i])
+			i += 1
+		}
+		sb.Append("]")
+		sb.Build()
+	}
+
+	func FormatDecl(var self, d: *DeclNode) {
+		match *d {
+			DeclNode.Import(path, alias) => {
+				if alias != "" {
+					self.Line("import " + path + " as " + alias)
+				} else {
+					self.Line("import " + path)
+				}
+			},
+			DeclNode.Const(isPub, name, hasType, typ, val) => {
+				let pfx = if isPub { "pub const " } else { "const " }
+				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
+				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
+			},
+			DeclNode.Struct(attrs, isPub, name, tps, fields) => {
+				for a in attrs { self.Line("@" + a) }
+				let pfx = if isPub { "pub struct " } else { "struct " }
+				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
+				self.indent += 1
+				for fld in fields {
+					let fp = if fld.pubFlag { "pub " } else { "" }
+					self.Line(fp + fld.name + ": " + self.FormatType(fld.typ) + ",")
+				}
+				self.indent -= 1
+				self.Line("}")
+			},
+			DeclNode.Enum(attrs, isPub, name, tps, variants) => {
+				for a in attrs { self.Line("@" + a) }
+				let pfx = if isPub { "pub enum " } else { "enum " }
+				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
+				self.indent += 1
+				for v in variants {
+					if v.fields.Len() == 0 {
+						self.Line(v.name + ",")
+					} else {
+						let sb = NewStringBuilder()
+						sb.Append(v.name + "(")
+						var i = 0
+						for i < v.fields.Len() {
+							if i > 0 { sb.Append(", ") }
+							sb.Append(self.FormatType(v.fields[i]))
+							i += 1
+						}
+						sb.Append("),")
+						self.Line(sb.Build())
+					}
+				}
+				self.indent -= 1
+				self.Line("}")
+			},
+			DeclNode.Trait(isPub, name, methods) => {
+				let pfx = if isPub { "pub trait " } else { "trait " }
+				self.Line(pfx + name + " {")
+				self.indent += 1
+				for m in methods {
+					self.FormatFunc(m)
+				}
+				self.indent -= 1
+				self.Line("}")
+			},
+			DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
+				let head = if hasTrait {
+					"impl" + self.FormatTypeParams(tps) + " " + traitName + " for " + targetName + " {"
+				} else {
+					"impl" + self.FormatTypeParams(tps) + " " + targetName + " {"
+				}
+				self.Line(head)
+				self.indent += 1
+				var i = 0
+				for i < methods.Len() {
+					if i > 0 { self.Line("") }
+					self.FormatFunc(methods[i])
+					i += 1
+				}
+				self.indent -= 1
+				self.Line("}")
+			},
+			DeclNode.Func(fn) => self.FormatFunc(fn),
+		}
+	}
+
+	func FormatParams(self, ps: List[ParamNode]) -> String {
+		let sb = NewStringBuilder()
+		sb.Append("(")
+		var i = 0
+		for i < ps.Len() {
+			if i > 0 { sb.Append(", ") }
+			let p = ps[i]
+			if p.isSelf {
+				if p.isVar { sb.Append("var self") } else { sb.Append("self") }
+			} else {
+				if p.isVar { sb.Append("var ") }
+				sb.Append(p.name)
+				if p.hasType {
+					sb.Append(": " + self.FormatType(p.typ))
+				}
+			}
+			i += 1
+		}
+		sb.Append(")")
+		sb.Build()
+	}
+
+	func FormatFunc(var self, fn: FuncDeclNode) {
+		for a in fn.attrs { self.Line("@" + a) }
+		let pfx = if fn.pubFlag { "pub func " } else { "func " }
+		let retStr = if fn.hasRet { " -> " + self.FormatType(fn.retType) } else { "" }
+		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatParams(fn.params) + retStr
+		if !fn.hasBody {
+			self.Line(sig)
+			return
+		}
+		self.Line(sig + " {")
+		self.indent += 1
+		self.FormatBlockBody(fn.body)
+		self.indent -= 1
+		self.Line("}")
+	}
+
+	func FormatBlockBody(var self, blk: *ExprNode) {
+		match *blk {
+			ExprNode.Block(stmts, hasTail, tail) => {
+				for st in stmts {
+					self.FormatStmt(st)
+				}
+				if hasTail {
+					self.FormatExprStmt(tail)
+				}
+			},
+			_ => self.FormatExprStmt(blk),
+		}
+	}
+
+	func FormatStmt(var self, s: *StmtNode) {
+		match *s {
+			StmtNode.Binding(isVar, name, hasType, typ, val) => {
+				let kw = if isVar { "var " } else { "let " }
+				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
+				self.Line(kw + name + ts + " = " + self.FormatExpr(val))
+			},
+			StmtNode.Assign(op, l, r) => self.Line(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r)),
+			StmtNode.Return(hasVal, val) => {
+				if hasVal {
+					self.Line("return " + self.FormatExpr(val))
+				} else {
+					self.Line("return")
+				}
+			},
+			StmtNode.Break => self.Line("break"),
+			StmtNode.Continue => self.Line("continue"),
+			StmtNode.Defer(e) => self.Line("defer " + self.FormatExpr(e)),
+			StmtNode.Expr(e) => self.FormatExprStmt(e),
+		}
+	}
+
+	func FormatExprStmt(var self, e: *ExprNode) {
+		match *e {
+			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
+				self.Line("if " + self.FormatExpr(cond) + " {")
+				self.indent += 1
+				self.FormatBlockBody(thenBlk)
+				self.indent -= 1
+				if hasElse {
+					self.Line("} else {")
+					self.indent += 1
+					self.FormatBlockBody(elseBlk)
+					self.indent -= 1
+				}
+				self.Line("}")
+			},
+			ExprNode.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
+				if hasIter {
+					self.Line("for " + vname + " in " + self.FormatExpr(iterExpr) + " {")
+				} else if hasCond {
+					self.Line("for " + self.FormatExpr(condExpr) + " {")
+				} else {
+					self.Line("for {")
+				}
+				self.indent += 1
+				self.FormatBlockBody(body)
+				self.indent -= 1
+				self.Line("}")
+			},
+			_ => self.Line(self.FormatExpr(e)),
+		}
+	}
+
+	func FormatExpr(self, e: *ExprNode) -> String {
+		match *e {
+			ExprNode.IntLit(v) => v,
+			ExprNode.FloatLit(v) => v,
+			ExprNode.StrLit(v) => QuoteCString(v),
+			ExprNode.CharLit(v) => "'" + v + "'",
+			ExprNode.BoolLit(v) => if v { "true" } else { "false" },
+			ExprNode.Ident(name) => name,
+			ExprNode.Unary(op, sub) => op + self.FormatExpr(sub),
+			ExprNode.Binary(op, l, r) => self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r),
+			ExprNode.Cast(sub, typ) => self.FormatExpr(sub) + " as " + self.FormatType(typ),
+			ExprNode.Field(base, fld) => self.FormatExpr(base) + "." + fld,
+			ExprNode.GenericRef(base, targs) => {
+				let sb = NewStringBuilder()
+				sb.Append(self.FormatExpr(base) + "[")
+				var i = 0
+				for i < targs.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatType(targs[i]))
+					i += 1
+				}
+				sb.Append("]")
+				sb.Build()
+			},
+			ExprNode.Index(base, idx) => self.FormatExpr(base) + "[" + self.FormatExpr(idx) + "]",
+			ExprNode.Slice(base, hs, s, he, en, inc) => {
+				let ss = if hs { self.FormatExpr(s) } else { "" }
+				let op = if inc { "..=" } else { ".." }
+				let es = if he { self.FormatExpr(en) } else { "" }
+				self.FormatExpr(base) + "[" + ss + op + es + "]"
+			},
+			ExprNode.Call(callee, targs, args) => {
+				let sb = NewStringBuilder()
+				sb.Append(self.FormatExpr(callee))
+				if targs.Len() > 0 {
+					sb.Append("[")
+					var ti = 0
+					for ti < targs.Len() {
+						if ti > 0 { sb.Append(", ") }
+						sb.Append(self.FormatType(targs[ti]))
+						ti += 1
+					}
+					sb.Append("]")
+				}
+				sb.Append("(")
+				var i = 0
+				for i < args.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatExpr(args[i]))
+					i += 1
+				}
+				sb.Append(")")
+				sb.Build()
+			},
+			ExprNode.StructLit(name, targs, fields) => {
+				let sb = NewStringBuilder()
+				sb.Append(name)
+				if targs.Len() > 0 {
+					sb.Append("[")
+					var ti = 0
+					for ti < targs.Len() {
+						if ti > 0 { sb.Append(", ") }
+						sb.Append(self.FormatType(targs[ti]))
+						ti += 1
+					}
+					sb.Append("]")
+				}
+				sb.Append("{ ")
+				var i = 0
+				for i < fields.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(fields[i].name + ": " + self.FormatExpr(fields[i].value))
+					i += 1
+				}
+				sb.Append(" }")
+				sb.Build()
+			},
+			ExprNode.ListLit(elems) => {
+				let sb = NewStringBuilder()
+				sb.Append("[")
+				var i = 0
+				for i < elems.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatExpr(elems[i]))
+					i += 1
+				}
+				sb.Append("]")
+				sb.Build()
+			},
+			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body),
+			_ => "",
+		}
+	}
+}
+
+pub func FormatSource(src: String) -> String {
+	let res = ParseSource(src)
+	if res.errors.Len() > 0 {
+		for e in res.errors {
+			Println("lin fmt: " + e)
+		}
+		Exit(1)
+	}
+	var fm = LinFormatter{ sb: NewStringBuilder(), indent: 0 }
+	fm.FormatFile(res.file)
+}

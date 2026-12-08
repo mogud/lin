@@ -1227,6 +1227,16 @@ impl CEmitter {
 					let vi = self.env.VariantIndex(baseIdent, fld)
 					return "((lin_E_" + baseIdent + "){ .tag = " + I64ToString(vi) + " })"
 				}
+				if baseIdent != "" && !locals.Has(baseIdent) {
+					let qkey = baseIdent + "." + fld
+					if self.env.importedConsts.Has(qkey) {
+						return "lin_c_mod_" + baseIdent + "_" + fld
+					}
+					if self.env.privateImported.Has(qkey) {
+						self.env.errors.Push("SEM031: 无法访问非公开符号 " + qkey)
+						return "0"
+					}
+				}
 				let genEnum = self.env.TryResolveGenericEnumRef(base)
 				if genEnum != "" {
 					let vi = self.env.VariantIndex(genEnum, fld)
@@ -1798,6 +1808,26 @@ impl CEmitter {
 					sb.Append(" } })")
 					return sb.Build()
 				}
+				if baseIdent != "" && !locals.Has(baseIdent) {
+					let qkey = baseIdent + "." + mname
+					if self.env.importedFuncs.Has(qkey) {
+						let fm = self.env.importedFuncs.GetOr(qkey, self.env.LookupMethod("", ""))
+						let sb = NewStringBuilder()
+						sb.Append(fm.mangled + "(")
+						var ai = 0
+						for ai < args.Len() {
+							if ai > 0 { sb.Append(", ") }
+							sb.Append(self.EmitExpr(args[ai], locals))
+							ai += 1
+						}
+						sb.Append(")")
+						return sb.Build()
+					}
+					if self.env.privateImported.Has(qkey) {
+						self.env.errors.Push("SEM031: 无法访问非公开符号 " + qkey)
+						return "0"
+					}
+				}
 				let rt = self.env.InferExpr(base, locals)
 				let rv = self.EmitExpr(base, locals)
 				if IsDynType(rt) {
@@ -1950,5 +1980,12 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, filter: String)
 		testMode: testMode,
 		testFilter: filter,
 	}
-	em.EmitProgram()
+	let out = em.EmitProgram()
+	if env.errors.Len() > 0 {
+		for err in env.errors {
+			Println(err)
+		}
+		Exit(1)
+	}
+	out
 }

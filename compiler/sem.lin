@@ -63,6 +63,9 @@ pub struct TypeEnv {
 	pub funcs: Map[String, *FuncMeta],
 	pub funcOrder: List[*FuncMeta],
 	pub genericFuncs: Map[String, FuncDeclNode],
+	pub importedConsts: Map[String, String],
+	pub importedFuncs: Map[String, *FuncMeta],
+	pub privateImported: Set[String],
 	pub errors: List[String],
 }
 
@@ -452,6 +455,9 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		funcs: NewMap[String, *FuncMeta](),
 		funcOrder: NewList[*FuncMeta](),
 		genericFuncs: NewMap[String, FuncDeclNode](),
+		importedConsts: NewMap[String, String](),
+		importedFuncs: NewMap[String, *FuncMeta](),
+		privateImported: NewSet[String](),
 		errors: NewList[String](),
 	}
 
@@ -513,8 +519,18 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					} else {
 						ct = env.InferExpr(val, NewMap[String, String]())
 					}
-					env.consts.Set(name, ct)
-					env.constOrder.Push(ConstMeta{ name: name, typ: ct, value: val })
+					if f.modAlias != "" {
+						let qkey = f.modAlias + "." + name
+						if isPub {
+							env.importedConsts.Set(qkey, ct)
+							env.constOrder.Push(ConstMeta{ name: "mod_" + f.modAlias + "_" + name, typ: ct, value: val })
+						} else {
+							env.privateImported.Add(qkey)
+						}
+					} else {
+						env.consts.Set(name, ct)
+						env.constOrder.Push(ConstMeta{ name: name, typ: ct, value: val })
+					}
 				},
 				_ => {},
 			}
@@ -526,7 +542,16 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		for d in f.decls {
 			match *d {
 				DeclNode.Func(fn) => {
-					if fn.typeParams.Len() > 0 {
+					if f.modAlias != "" {
+						let qkey = f.modAlias + "." + fn.name
+						if fn.pubFlag {
+							let fm = env.MakeFuncMetaSubst("", fn, NewMap[String, String](), "lin_fn_mod_" + f.modAlias + "_" + fn.name)
+							env.importedFuncs.Set(qkey, fm)
+							env.funcOrder.Push(fm)
+						} else {
+							env.privateImported.Add(qkey)
+						}
+					} else if fn.typeParams.Len() > 0 {
 						env.genericFuncs.Set(fn.name, fn)
 					} else {
 						let fm = env.MakeFuncMetaSubst("", fn, NewMap[String, String](), "")
@@ -931,6 +956,16 @@ impl TypeEnv {
 				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
 					return baseIdent
 				}
+				if baseIdent != "" && !locals.Has(baseIdent) {
+					let qkey = baseIdent + "." + fld
+					if self.importedConsts.Has(qkey) {
+						return self.importedConsts.GetOr(qkey, "I64")
+					}
+					if self.privateImported.Has(qkey) {
+						self.errors.Push("SEM031: 无法访问非公开符号 " + qkey)
+						return "I64"
+					}
+				}
 				let genEnum = self.TryResolveGenericEnumRef(base)
 				if genEnum != "" {
 					return genEnum
@@ -1139,6 +1174,17 @@ impl TypeEnv {
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
 					return baseIdent
+				}
+				if baseIdent != "" && !locals.Has(baseIdent) {
+					let qkey = baseIdent + "." + mname
+					if self.importedFuncs.Has(qkey) {
+						let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
+						return fm.retType
+					}
+					if self.privateImported.Has(qkey) {
+						self.errors.Push("SEM031: 无法访问非公开符号 " + qkey)
+						return "Unit"
+					}
 				}
 				let genEnum = self.TryResolveGenericEnumRef(base)
 				if genEnum != "" {
