@@ -15,14 +15,14 @@ Lin 是一门**编译快、心智简洁、易于自举的应用级语言**。详
 
 ## 日常命令
 
-统一使用根目录 [justfile](justfile) 作为开发入口：
+统一使用根目录 [justfile](justfile) 作为开发入口（仅需 C17 编译器，零 Go 依赖）：
 
 ```bash
-just check   # go vet + go test（日常唯一必跑门禁）
-just build   # 构建 lin CLI
-just test    # 运行单元测试与端到端 .lin 语料测试
-just vet     # 静态检查
-just fmt     # 格式化 Go 代码
+just check        # 全套原生 Lin 测试 + C17 种子自举不动点校验（日常唯一必跑门禁）
+just build        # 从 bootstrap/lin.c 种子构建 .lin/bin/lin.exe
+just test         # 运行 compiler、std/* 与 tests 原生测试
+just bootstrap    # 校验 stage1.c == stage2.c 字节不动点
+just update-seed  # 仅在编译器自身使用新语法或里程碑时刷新 bootstrap/lin.c
 ```
 
 ## 文档纪律

@@ -5,6 +5,16 @@ func PathSep() -> String {
 	"/"
 }
 
+func ExeSuffix() -> String {
+	if Env("OS") == "Windows_NT" { return ".exe" }
+	""
+}
+
+func CcFlags() -> String {
+	if Env("OS") == "Windows_NT" { return "-std=c17 -O1" }
+	"-std=c17 -O1 -pthread"
+}
+
 func ToExecPath(p: String) -> String {
 	if Env("OS") != "Windows_NT" { return p }
 	let sb = NewStringBuilder()
@@ -78,14 +88,17 @@ func FindRuntimeDir(explicitDir: String) -> String {
 	if explicitDir != "" { return explicitDir }
 	let envDir = Env("LIN_RUNTIME_DIR")
 	if envDir != "" && IsDir(envDir) { return envDir }
+	if IsDir("runtime") { return "runtime" }
 	if IsDir("internal/runtime/csrc") { return "internal/runtime/csrc" }
 	let args = Args()
 	if args.Len() > 0 {
 		let exeDir = DirOfPath(args[0])
-		let cand1 = exeDir + "/runtime/csrc"
+		let cand1 = exeDir + "/runtime"
 		if IsDir(cand1) { return cand1 }
-		let cand2 = exeDir + "/../../internal/runtime/csrc"
+		let cand2 = exeDir + "/../../runtime"
 		if IsDir(cand2) { return cand2 }
+		let cand3 = exeDir + "/../../internal/runtime/csrc"
+		if IsDir(cand3) { return cand3 }
 	}
 	Println("error: cannot locate C17 runtime directory (set LIN_RUNTIME_DIR or pass --runtime <dir>)")
 	Exit(1)
@@ -346,9 +359,9 @@ pub func Main() -> I64 {
 		if outExe == "" {
 			if isRun {
 				let baseDir = if IsDir(target) { target } else { DirOfPath(target) }
-				outExe = baseDir + PathSep() + ".lin_run_tmp.exe"
+				outExe = baseDir + PathSep() + ".lin_run_tmp" + ExeSuffix()
 			} else {
-				outExe = StripExt(target) + ".exe"
+				outExe = StripExt(target) + ExeSuffix()
 			}
 		}
 		let outDir = DirOfPath(outExe)
@@ -360,7 +373,7 @@ pub func Main() -> I64 {
 			Println("error: failed to write " + tmpC)
 			return 1
 		}
-		let ccCmd = "gcc -std=c17 -O1 " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
 		let rc = RunCmd(ccCmd)
 		RemoveFile(tmpC)
 		if rc != 0 { return rc }
@@ -395,7 +408,7 @@ pub func Main() -> I64 {
 		}
 		let rtDir = FindRuntimeDir(rtDirArg)
 		let baseDir = if IsDir(target) { target } else { DirOfPath(target) }
-		let outExe = baseDir + PathSep() + ".lin_test_tmp.exe"
+		let outExe = baseDir + PathSep() + ".lin_test_tmp" + ExeSuffix()
 		let tmpC = outExe + ".c"
 		let files = LoadAndParseEntry(target, true)
 		let csrc = EmitCTestProgram(files, filter)
@@ -403,7 +416,7 @@ pub func Main() -> I64 {
 			Println("error: failed to write " + tmpC)
 			return 1
 		}
-		let ccCmd = "gcc -std=c17 -O1 " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
 		let rc = RunCmd(ccCmd)
 		RemoveFile(tmpC)
 		if rc != 0 { return rc }

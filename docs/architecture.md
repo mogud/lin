@@ -1,51 +1,41 @@
 # Lin 编译器架构
 
-目标：全编译器核心控制在 **2~3 万行 Go**，架构扁平、阶段边界清晰、编译速度达秒级。
+Lin 编译器现已**完全自举**（约 5,000 行纯 Lin 代码），采用单后端 C17 + 极简精确 Mark-Sweep GC 运行时，仓库通过单文件 C17 种子 `bootstrap/lin.c` 实现零外部工具链自举。
 
-## 五阶段管线
+## 编译管线
 
 ```text
-  .lin 源码
+  .lin 源码（目录即模块）
      │
      ▼
-  1. Lexer & Parser  (internal/lexer, internal/parser, internal/ast)
-     │  纯词法与语法分析，生成扁平 AST，无语义依赖
+  1. Lexer & Parser  (compiler/token.lin, compiler/lexer.lin, compiler/ast.lin, compiler/parser.lin)
+     │  纯词法与递归下降/Pratt 解析，生成扁平 AST
      ▼
-  2. Sem             (internal/sem)
-     │  名称解析 + 声明处单次类型检查 + 极简 const 折叠
-     │  输出：已定型语义模型（同时供 Source Generator 只读消费）
+  2. Source Gen      (compiler/gen.lin)
+     │  只读消费声明 AST（如 @Serialize），产出标准 .lin 源码并入管线
      ▼
-  3. Typed IR        (internal/ir)
-     │  唯一一层极简带类型中间表示（展开 match/defer/闭包/泛型调用）
+  3. Sem & Check     (compiler/sem.lin)
+     │  符号收集、类型推导、泛型单态化、Trait/dyn Trait 解析与语义诊断（CheckAll）
      ▼
-  4. C17 Codegen     (internal/cgen)
-     │  生成可读、零 UB 的标准 C17 源码 + 静态 TypeInfo 表
+  4. C17 Codegen     (compiler/cgen.lin)
+     │  生成可读、零 UB 的标准 C17 源码（含精确 GC 追踪器、闭包环境、虚表、测试入口）
      ▼
-  5. Runtime & CC    (internal/runtime)
-        链接极简自研 Mark-Sweep GC Runtime（纯 C，零外部依赖）并调用系统 C 编译器产出可执行文件
+  5. Runtime & CC    (runtime/lin_runtime.h, runtime/lin_runtime.c)
+        链接自研极简 Mark-Sweep GC + 并发运行时（Task / Channel[T] / Mutex[T]），调用系统 C17 编译器产出可执行文件
 ```
 
-## 包职责边界
+## 目录与模块职责
 
-| 包路径 | 职责 | 明确不做 |
-| --- | --- | --- |
-| `cmd/lin` | CLI 入口（`check`/`build`/`run`/`test`/`fmt`/`gen`） | 不写编译业务逻辑 |
-| `internal/source` / `internal/diag` | 源码位置与结构化诊断输出 | 无语法/语义耦合 |
-| `internal/lexer` / `internal/token` | 词法切分 | 不做上下文语义猜测 |
-| `internal/ast` / `internal/parser` | 语法树与递归下降/Pratt 解析 | 不做符号查找与类型推导 |
-| `internal/sem` | 符号表、Trait/泛型单次类型检查、只读语义视图 | 不做 CTFE 解释、不做借用来源证明 |
-| `internal/ir` | 单层 Typed IR（CFG/语句/显式闭包与 `defer` 降低） | 不再拆 HIR/TIR/LIR 多层与多套 schema |
-| `internal/cgen` | C17 代码生成与 `TypeInfo` 元数据生成 | 不包含类型推导逻辑 |
-| `internal/runtime` | 嵌入式极简 Mark-Sweep GC 与基础运行时（C 源码） | 不引入重型 VM 或多后端 ABI |
-| `internal/fmt` | Lin 源码格式化 | 不依赖语义检查 |
+| 路径 | 职责 |
+| --- | --- |
+| `compiler/` | 纯 Lin 自举编译器源码（`token`、`lexer`、`ast`、`parser`、`sem`、`cgen`、`gen`、`fmt`、`main`） |
+| `runtime/` | 嵌入式极简 Mark-Sweep GC 与并发/OS 运行时（纯 C17，零外部依赖） |
+| `bootstrap/lin.c` | 受版本控制的自举引导种子（仅在编译器自身使用新语法或里程碑时用 `just update-seed` 刷新） |
+| `std/` | 纯 Lin 标准库模块（目录即模块：`std/path/`、`std/fs/`、`std/json/`） |
+| `tests/` | 端到端核心语言回归测试套件（由 `lin test tests` 驱动） |
 
-## 自研极简 Mark-Sweep GC 设计概要（M1 起步）
+## 自研极简 Mark-Sweep GC 设计概要
 
-- **分配头**：所有堆对象（`*T`、闭包环境、容器底层缓冲、`String` 数据、装箱 `dyn Trait`）带统一紧凑对象头（`next` 链表指针、`mark` 标记位、指向静态 `TypeDesc` 指针偏移表的指针）。
-- **根追踪**：采用显式轻量影子栈（Shadow Stack / `lin_gc_root` 帧链表）注册活跃指针根，配合全局根表——零平台汇编依赖、严格符合标准 C17、Windows/Linux/macOS 行为 100% 一致，且无保守扫描误留内存问题。
-- **回收策略**：分配计数/字节数达到阈值时触发 Stop-the-World Mark-Sweep，标记后清扫未标记对象并动态调整下次阈值；先保证简单正确，自举后再按需演进分代或增量回收。
-
-## Source Generator 插件边界（M4）
-
-- 插件作为独立进程或标准接口消费 `internal/sem` 导出的**只读结构化语义模型**（JSON/API）。
-- 插件只产生新的 `.lin` 源码文件（放入构建缓存目录），主编译器随后将其与用户源码一同通过标准五阶段编译，保持核心管线完全纯净。
+- **分配头**：所有堆对象（`*T`、闭包环境、容器底层缓冲、`String` 数据、装箱 `dyn Trait`、`Channel[T]`、`Mutex[T]`、`Task`）带统一紧凑对象头（`next` 链表指针、`mark` 标记位、静态 `LinTypeDesc` 描述符）。
+- **精确根追踪**：采用 `_Thread_local` 轻量影子栈（`LinGcRootFrame` 帧链表）注册活跃指针根，配合多参数调用与表达式临时根自动落盘（`SpillGC`），零平台汇编依赖、严格符合标准 C17。
+- **并发协调**：全局分配锁保护堆链表（Windows `SRWLOCK` / POSIX `pthread_mutex_t`），后台 `Task` 活跃期间延迟自动 Sweep，避免多线程竞态与误回收。
