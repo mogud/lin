@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M5 — 自举（Stage 1 → Stage 2）**
+当前阶段：**M5 已完成自举闭环（Stage 1 → Stage 2 → Stage 3 字节级不动点通过）**
 
 ## M1：最小可运行闭环
 
@@ -51,7 +51,7 @@
 目标：用 Lin 编写 Lin 编译器，完成自举闭环。
 
 - [x] 用 Lin 实现前端（Lexer / Parser / AST）
-- [ ] 用 Lin 实现语义分析与单层 Typed IR
-- [ ] 用 Lin 实现 C17 后端与 CLI
-- [ ] Stage 1 编译 Stage 2，并通过全套端到端 `.lin` 语料等价性验收
+- [x] 用 Lin 实现语义分析与单层 Typed IR
+- [x] 用 Lin 实现 C17 后端与 CLI
+- [x] Stage 1 编译 Stage 2，并通过全套端到端 `.lin` 语料等价性验收
 - [ ] *(自举后可选)* 评估并按需从 `archive/internal/backend/nativecode` 接回原生后端

@@ -1,0 +1,132 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
+	"testing"
+)
+
+func TestSelfHostingBootstrapFixedPoint(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compilerDir := filepath.Join(repoRoot, "compiler")
+	runtimeDir := filepath.Join(repoRoot, "internal", "runtime", "csrc")
+	tmpDir := t.TempDir()
+	gccTmp := filepath.Join(tmpDir, "tmp")
+	if err := os.MkdirAll(gccTmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ext := ""
+	if goruntime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	stage1 := filepath.Join(tmpDir, "lin-stage1"+ext)
+	stage2 := filepath.Join(tmpDir, "lin-stage2"+ext)
+	stage2C := filepath.Join(tmpDir, "stage2.c")
+	stage3C := filepath.Join(tmpDir, "stage3.c")
+
+	srcFiles := []string{
+		filepath.Join(compilerDir, "token.lin"),
+		filepath.Join(compilerDir, "lexer.lin"),
+		filepath.Join(compilerDir, "ast.lin"),
+		filepath.Join(compilerDir, "parser.lin"),
+		filepath.Join(compilerDir, "sem.lin"),
+		filepath.Join(compilerDir, "cgen.lin"),
+		filepath.Join(compilerDir, "main.lin"),
+	}
+
+	// Stage 0 (Go) -> Stage 1 (Lin)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"build", compilerDir, "-o", stage1}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Stage 0 -> Stage 1 failed (code=%d): %s", code, stderr.String())
+	}
+
+	runStage := func(exe string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(exe, args...)
+		cmd.Env = append(os.Environ(), "TMP="+gccTmp, "TEMP="+gccTmp)
+		var out, errBuf bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errBuf
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%s %v failed: %v\nstdout: %s\nstderr: %s", exe, args, err, out.String(), errBuf.String())
+		}
+		return strings.ReplaceAll(out.String(), "\r\n", "\n")
+	}
+
+	// Stage 1 -> Stage 2 (emit C + build native Stage 2)
+	runStage(stage1, append([]string{"emit-c", stage2C}, srcFiles...)...)
+	runStage(stage1, append([]string{"build", stage2, runtimeDir}, srcFiles...)...)
+
+	// Stage 2 -> Stage 3 (emit C)
+	runStage(stage2, append([]string{"emit-c", stage3C}, srcFiles...)...)
+
+	// Verify byte-for-byte fixed point: stage2.c == stage3.c
+	b2, err := os.ReadFile(stage2C)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b3, err := os.ReadFile(stage3C)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b2, b3) {
+		t.Fatalf("bootstrap fixed-point mismatch: stage2.c (%d bytes) != stage3.c (%d bytes)", len(b2), len(b3))
+	}
+
+	// Verify Stage 2 compiles and runs a golden Lin program identically to Stage 0
+	goldenSrc := `package main
+
+enum Expr {
+	Num(I64),
+	Add(*Expr, *Expr),
+}
+
+impl Expr {
+	func Eval(self) -> I64 {
+		match self {
+			Expr.Num(n) => n,
+			Expr.Add(a, b) => a.Eval() + b.Eval(),
+		}
+	}
+}
+
+func Main() {
+	let tree = Expr.Add(&Expr.Num(19), &Expr.Num(23))
+	let m = NewMap[String, I64]()
+	m.Set("ans", tree.Eval())
+	let sb = NewStringBuilder()
+	sb.Append("stage2=")
+	sb.AppendI64(m.GetOr("ans", 0))
+	Println(sb.Build())
+}
+`
+	goldenPath := filepath.Join(tmpDir, "golden.lin")
+	if err := os.WriteFile(goldenPath, []byte(goldenSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run with Stage 0 (Go)
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"run", goldenPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Stage 0 golden run failed: %s", stderr.String())
+	}
+	stage0Out := stdout.String()
+
+	// Build & run with Stage 2 (Lin compiled by Lin)
+	goldenExe := filepath.Join(tmpDir, "golden"+ext)
+	runStage(stage2, "build", goldenExe, runtimeDir, goldenPath)
+	stage2Out := runStage(goldenExe)
+
+	if stage0Out != "stage2=42\n" || stage2Out != stage0Out {
+		t.Fatalf("golden output mismatch: stage0=%q stage2=%q", stage0Out, stage2Out)
+	}
+}

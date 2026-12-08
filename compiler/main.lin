@@ -1,0 +1,75 @@
+package main
+
+func LoadAndParseFiles(paths: Slice[String]) -> List[FileNode] {
+	let out = NewList[FileNode]()
+	for path in paths {
+		let src = ReadFile(path)
+		if src.Len() == 0 {
+			Println("error: empty or unreadable file " + path)
+			Exit(1)
+		}
+		let res = ParseSource(src)
+		if res.errors.Len() > 0 {
+			for err in res.errors {
+				Println(path + ": " + err)
+			}
+			Exit(1)
+		}
+		out.Push(res.file)
+	}
+	out
+}
+
+pub func Main() -> I64 {
+	let args = Args()
+	if args.Len() < 3 {
+		Println("usage: lin-stage1 <emit-c|build|check> ...")
+		return 2
+	}
+	let cmd = args[1]
+	if cmd == "check" {
+		let files = LoadAndParseFiles(args[2..])
+		let env = BuildTypeEnv(files)
+		if env.errors.Len() > 0 {
+			for e in env.errors {
+				Println(e)
+			}
+			return 1
+		}
+		return 0
+	}
+	if cmd == "emit-c" {
+		if args.Len() < 4 {
+			Println("usage: lin-stage1 emit-c <out.c> <file1.lin> ...")
+			return 2
+		}
+		let outC = args[2]
+		let files = LoadAndParseFiles(args[3..])
+		let csrc = EmitCProgram(files)
+		if !WriteFile(outC, csrc) {
+			Println("error: failed to write " + outC)
+			return 1
+		}
+		return 0
+	}
+	if cmd == "build" {
+		if args.Len() < 5 {
+			Println("usage: lin-stage1 build <out.exe> <runtimeDir> <file1.lin> ...")
+			return 2
+		}
+		let outExe = args[2]
+		let rtDir = args[3]
+		let tmpC = outExe + ".c"
+		let files = LoadAndParseFiles(args[4..])
+		let csrc = EmitCProgram(files)
+		if !WriteFile(tmpC, csrc) {
+			Println("error: failed to write " + tmpC)
+			return 1
+		}
+		let ccCmd = "gcc -std=c17 -O1 " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+		let rc = RunCmd(ccCmd)
+		return rc
+	}
+	Println("unknown command: " + cmd)
+	2
+}

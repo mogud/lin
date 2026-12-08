@@ -1,0 +1,551 @@
+package main
+
+pub struct StructMeta {
+	pub name: String,
+	pub fields: List[FieldDeclNode],
+	pub methods: Map[String, *FuncMeta],
+}
+
+pub struct EnumMeta {
+	pub name: String,
+	pub variants: List[VariantDeclNode],
+	pub methods: Map[String, *FuncMeta],
+}
+
+pub struct FuncMeta {
+	pub name: String,
+	pub receiver: String,
+	pub mangled: String,
+	pub decl: FuncDeclNode,
+	pub paramTypes: List[String],
+	pub paramIsVar: List[Bool],
+	pub retType: String,
+}
+
+pub struct ConstMeta {
+	pub name: String,
+	pub typ: String,
+	pub value: *ExprNode,
+}
+
+pub struct TypeEnv {
+	pub structs: Map[String, *StructMeta],
+	pub structOrder: List[String],
+	pub enums: Map[String, *EnumMeta],
+	pub enumOrder: List[String],
+	pub consts: Map[String, String],
+	pub constOrder: List[ConstMeta],
+	pub funcs: Map[String, *FuncMeta],
+	pub funcOrder: List[*FuncMeta],
+	pub errors: List[String],
+}
+
+pub func TypeNodeToStr(tn: *TypeNode) -> String {
+	match *tn {
+		TypeNode.Named(name, args) => {
+			if args.Len() == 0 {
+				return name
+			}
+			let sb = NewStringBuilder()
+			sb.Append(name)
+			sb.Append("[")
+			var i = 0
+			for i < args.Len() {
+				if i > 0 {
+					sb.Append(",")
+				}
+				sb.Append(TypeNodeToStr(args[i]))
+				i += 1
+			}
+			sb.Append("]")
+			sb.Build()
+		},
+		TypeNode.Ptr(elem) => "*" + TypeNodeToStr(elem),
+		TypeNode.Optional(elem) => "Option[" + TypeNodeToStr(elem) + "]",
+		TypeNode.Dyn(tr) => "dyn " + tr,
+		TypeNode.Func(ps, ret) => "Func",
+	}
+}
+
+pub func StripPtr(t: String) -> String {
+	if t.StartsWith("*") {
+		return t.Slice(1, t.Len())
+	}
+	t
+}
+
+pub func IsPtrType(t: String) -> Bool {
+	t.StartsWith("*")
+}
+
+pub func IsListType(t: String) -> Bool {
+	t.StartsWith("List[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func ListElemType(t: String) -> String {
+	t.Slice(5, t.Len() - 1)
+}
+
+pub func IsSliceType(t: String) -> Bool {
+	t.StartsWith("Slice[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func SliceElemType(t: String) -> String {
+	t.Slice(6, t.Len() - 1)
+}
+
+pub func IsMapType(t: String) -> Bool {
+	t.StartsWith("Map[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func MapKeyType(t: String) -> String {
+	let inner = t.Slice(4, t.Len() - 1)
+	var depth = 0
+	var i = 0
+	for i < inner.Len() {
+		let b = inner.ByteAt(i)
+		if b == 91 { depth += 1 }
+		if b == 93 { depth -= 1 }
+		if b == 44 && depth == 0 {
+			return inner.Slice(0, i)
+		}
+		i += 1
+	}
+	"String"
+}
+
+pub func MapValType(t: String) -> String {
+	let inner = t.Slice(4, t.Len() - 1)
+	var depth = 0
+	var i = 0
+	for i < inner.Len() {
+		let b = inner.ByteAt(i)
+		if b == 91 { depth += 1 }
+		if b == 93 { depth -= 1 }
+		if b == 44 && depth == 0 {
+			return inner.Slice(i + 1, inner.Len())
+		}
+		i += 1
+	}
+	"I64"
+}
+
+pub func IsSetType(t: String) -> Bool {
+	t.StartsWith("Set[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func SetElemType(t: String) -> String {
+	t.Slice(4, t.Len() - 1)
+}
+
+pub func TypeKeyStr(t: String) -> String {
+	if IsPtrType(t) {
+		return "P_" + TypeKeyStr(StripPtr(t))
+	}
+	if IsListType(t) {
+		return "List_" + TypeKeyStr(ListElemType(t))
+	}
+	if IsSliceType(t) {
+		return "Slice_" + TypeKeyStr(SliceElemType(t))
+	}
+	if IsMapType(t) {
+		return "Map_" + TypeKeyStr(MapKeyType(t)) + "_" + TypeKeyStr(MapValType(t))
+	}
+	if IsSetType(t) {
+		return "Set_" + TypeKeyStr(SetElemType(t))
+	}
+	t
+}
+
+pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
+	let env = &TypeEnv{
+		structs: NewMap[String, *StructMeta](),
+		structOrder: NewList[String](),
+		enums: NewMap[String, *EnumMeta](),
+		enumOrder: NewList[String](),
+		consts: NewMap[String, String](),
+		constOrder: NewList[ConstMeta](),
+		funcs: NewMap[String, *FuncMeta](),
+		funcOrder: NewList[*FuncMeta](),
+		errors: NewList[String](),
+	}
+
+	// Pass 1: collect structs, enums, consts
+	for f in files {
+		for d in f.decls {
+			match *d {
+				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
+					let sm = &StructMeta{
+						name: name,
+						fields: fields,
+						methods: NewMap[String, *FuncMeta](),
+					}
+					env.structs.Set(name, sm)
+					env.structOrder.Push(name)
+				},
+				DeclNode.Enum(attrs, isPub, name, tps, variants) => {
+					let em = &EnumMeta{
+						name: name,
+						variants: variants,
+						methods: NewMap[String, *FuncMeta](),
+					}
+					env.enums.Set(name, em)
+					env.enumOrder.Push(name)
+				},
+				DeclNode.Const(isPub, name, hasType, typ, val) => {
+					var ct = "I64"
+					if hasType {
+						ct = TypeNodeToStr(typ)
+					} else {
+						ct = env.InferExpr(val, NewMap[String, String]())
+					}
+					env.consts.Set(name, ct)
+					env.constOrder.Push(ConstMeta{ name: name, typ: ct, value: val })
+				},
+				_ => {},
+			}
+		}
+	}
+
+	// Pass 2: collect funcs and impl methods
+	for f in files {
+		for d in f.decls {
+			match *d {
+				DeclNode.Func(fn) => {
+					let fm = env.MakeFuncMeta("", fn)
+					env.funcs.Set(fn.name, fm)
+					env.funcOrder.Push(fm)
+				},
+				DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
+					if !hasTrait {
+						for m in methods {
+							let fm = env.MakeFuncMeta(targetName, m)
+							if env.structs.Has(targetName) {
+								let sm = env.structs.GetOr(targetName, &StructMeta{ name: "", fields: NewList[FieldDeclNode](), methods: NewMap[String, *FuncMeta]() })
+								sm.methods.Set(m.name, fm)
+							} else if env.enums.Has(targetName) {
+								let em = env.enums.GetOr(targetName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
+								em.methods.Set(m.name, fm)
+							}
+							env.funcOrder.Push(fm)
+						}
+					}
+				},
+				_ => {},
+			}
+		}
+	}
+
+	env
+}
+
+impl TypeEnv {
+	func MakeFuncMeta(self, recv: String, fn: FuncDeclNode) -> *FuncMeta {
+		let pTypes = NewList[String]()
+		let pVars = NewList[Bool]()
+		for p in fn.params {
+			if p.isSelf {
+				if p.isVar {
+					pTypes.Push("*" + recv)
+				} else {
+					pTypes.Push(recv)
+				}
+				pVars.Push(false)
+			} else {
+				pTypes.Push(TypeNodeToStr(p.typ))
+				pVars.Push(p.isVar)
+			}
+		}
+		var ret = "Unit"
+		if fn.hasRet {
+			ret = TypeNodeToStr(fn.retType)
+		}
+		var mangled = "lin_fn_" + fn.name
+		if recv != "" {
+			mangled = "lin_m_" + recv + "_" + fn.name
+		}
+		&FuncMeta{
+			name: fn.name,
+			receiver: recv,
+			mangled: mangled,
+			decl: fn,
+			paramTypes: pTypes,
+			paramIsVar: pVars,
+			retType: ret,
+		}
+	}
+
+	pub func LookupField(self, structName: String, fieldName: String) -> String {
+		if !self.structs.Has(structName) {
+			return "I64"
+		}
+		let sm = self.structs.GetOr(structName, &StructMeta{ name: "", fields: NewList[FieldDeclNode](), methods: NewMap[String, *FuncMeta]() })
+		for f in sm.fields {
+			if f.name == fieldName {
+				return TypeNodeToStr(f.typ)
+			}
+		}
+		"I64"
+	}
+
+	pub func LookupMethod(self, typeName: String, methodName: String) -> *FuncMeta {
+		let dummy = &FuncMeta{
+			name: "",
+			receiver: "",
+			mangled: "",
+			decl: FuncDeclNode{
+				attrs: NewList[String](),
+				pubFlag: false,
+				name: "",
+				typeParams: NewList[String](),
+				params: NewList[ParamNode](),
+				hasRet: false,
+				retType: DummyType(),
+				hasBody: false,
+				body: DummyExpr(),
+			},
+			paramTypes: NewList[String](),
+			paramIsVar: NewList[Bool](),
+			retType: "Unit",
+		}
+		if self.structs.Has(typeName) {
+			let sm = self.structs.GetOr(typeName, &StructMeta{ name: "", fields: NewList[FieldDeclNode](), methods: NewMap[String, *FuncMeta]() })
+			if sm.methods.Has(methodName) {
+				return sm.methods.GetOr(methodName, dummy)
+			}
+		}
+		if self.enums.Has(typeName) {
+			let em = self.enums.GetOr(typeName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
+			if em.methods.Has(methodName) {
+				return em.methods.GetOr(methodName, dummy)
+			}
+		}
+		dummy
+	}
+
+	pub func VariantIndex(self, enumName: String, varName: String) -> I64 {
+		if !self.enums.Has(enumName) {
+			return -1
+		}
+		let em = self.enums.GetOr(enumName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
+		var i = 0
+		for i < em.variants.Len() {
+			if em.variants[i].name == varName {
+				return i
+			}
+			i += 1
+		}
+		-1
+	}
+
+	pub func VariantFieldType(self, enumName: String, varIdx: I64, fieldIdx: I64) -> String {
+		if !self.enums.Has(enumName) {
+			return "I64"
+		}
+		let em = self.enums.GetOr(enumName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
+		if varIdx < 0 || varIdx >= em.variants.Len() {
+			return "I64"
+		}
+		let v = em.variants[varIdx]
+		if fieldIdx < 0 || fieldIdx >= v.fields.Len() {
+			return "I64"
+		}
+		TypeNodeToStr(v.fields[fieldIdx])
+	}
+
+	pub func InferExpr(self, e: *ExprNode, locals: Map[String, String]) -> String {
+		match *e {
+			ExprNode.IntLit(v) => "I64",
+			ExprNode.FloatLit(v) => "F64",
+			ExprNode.StrLit(v) => "String",
+			ExprNode.CharLit(v) => "Char",
+			ExprNode.BoolLit(v) => "Bool",
+			ExprNode.Ident(name) => {
+				if locals.Has(name) {
+					return locals.GetOr(name, "I64")
+				}
+				if self.consts.Has(name) {
+					return self.consts.GetOr(name, "I64")
+				}
+				"I64"
+			},
+			ExprNode.Unary(op, sub) => {
+				let st = self.InferExpr(sub, locals)
+				if op == "&" { return "*" + st }
+				if op == "*" { return StripPtr(st) }
+				if op == "!" { return "Bool" }
+				st
+			},
+			ExprNode.Binary(op, l, r) => {
+				if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||" {
+					return "Bool"
+				}
+				self.InferExpr(l, locals)
+			},
+			ExprNode.Cast(sub, typ) => TypeNodeToStr(typ),
+			ExprNode.Field(base, fld) => {
+				let baseIdent = match *base {
+					ExprNode.Ident(nm) => nm,
+					_ => "",
+				}
+				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
+					return baseIdent
+				}
+				let bt = StripPtr(self.InferExpr(base, locals))
+				self.LookupField(bt, fld)
+			},
+			ExprNode.Index(base, idx) => {
+				let bt = self.InferExpr(base, locals)
+				if IsListType(bt) { return ListElemType(bt) }
+				if IsSliceType(bt) { return SliceElemType(bt) }
+				"I64"
+			},
+			ExprNode.Slice(base, hs, s, he, en, inc) => {
+				let bt = self.InferExpr(base, locals)
+				if IsListType(bt) { return "Slice[" + ListElemType(bt) + "]" }
+				bt
+			},
+			ExprNode.StructLit(name, targs, fields) => name,
+			ExprNode.ListLit(elems) => {
+				if elems.Len() == 0 {
+					return "List[I64]"
+				}
+				"List[" + self.InferExpr(elems[0], locals) + "]"
+			},
+			ExprNode.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals),
+			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
+				if !hasElse { return "Unit" }
+				self.InferExpr(thenBlk, locals)
+			},
+			ExprNode.Block(stmts, hasTail, tail) => {
+				if !hasTail { return "Unit" }
+				for st in stmts {
+					match *st {
+						StmtNode.Binding(isVar, bname, hasType, btyp, bval) => {
+							if hasType {
+								locals.Set(bname, TypeNodeToStr(btyp))
+							} else {
+								locals.Set(bname, self.InferExpr(bval, locals))
+							}
+						},
+						_ => {},
+					}
+				}
+				self.InferExpr(tail, locals)
+			},
+			ExprNode.Match(scrut, arms) => {
+				if arms.Len() == 0 { return "Unit" }
+				let scrutType = self.InferExpr(scrut, locals)
+				let armLocals = NewMap[String, String]()
+				let arm = arms[0]
+				self.BindPatternLocals(arm.pat, scrutType, armLocals)
+				// Fall back to outer locals via helper
+				let bt = self.InferExprWithExtra(arm.body, locals, armLocals)
+				bt
+			},
+			_ => "Unit",
+		}
+	}
+
+	func InferExprWithExtra(self, e: *ExprNode, outer: Map[String, String], extra: Map[String, String]) -> String {
+		match *e {
+			ExprNode.Ident(nm) => {
+				if extra.Has(nm) {
+					return extra.GetOr(nm, "I64")
+				}
+				self.InferExpr(e, outer)
+			},
+			_ => self.InferExpr(e, outer),
+		}
+	}
+
+	pub func BindPatternLocals(self, pat: *PatternNode, expected: String, locals: Map[String, String]) {
+		match *pat {
+			PatternNode.Ident(nm) => locals.Set(nm, expected),
+			PatternNode.Variant(enName, varName, args) => {
+				let vi = self.VariantIndex(enName, varName)
+				var i = 0
+				for i < args.Len() {
+					let ft = self.VariantFieldType(enName, vi, i)
+					self.BindPatternLocals(args[i], ft, locals)
+					i += 1
+				}
+			},
+			_ => {},
+		}
+	}
+
+	func InferCall(self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
+		match *callee {
+			ExprNode.Ident(name) => {
+				if name == "NewList" && targs.Len() == 1 {
+					return "List[" + TypeNodeToStr(targs[0]) + "]"
+				}
+				if name == "NewMap" && targs.Len() == 2 {
+					return "Map[" + TypeNodeToStr(targs[0]) + "," + TypeNodeToStr(targs[1]) + "]"
+				}
+				if name == "NewSet" && targs.Len() == 1 {
+					return "Set[" + TypeNodeToStr(targs[0]) + "]"
+				}
+				if name == "NewStringBuilder" { return "StringBuilder" }
+				if name == "NewMutex" { return "Mutex" }
+				if name == "I64ToString" || name == "ReadFile" || name == "Env" { return "String" }
+				if name == "WriteFile" { return "Bool" }
+				if name == "RunCmd" { return "I64" }
+				if name == "Args" { return "List[String]" }
+				if name == "Println" || name == "Print" || name == "Assert" || name == "Exit" || name == "GcCollect" { return "Unit" }
+				if self.funcs.Has(name) {
+					let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
+					return fm.retType
+				}
+				"I64"
+			},
+			ExprNode.Field(base, mname) => {
+				let baseIdent = match *base {
+					ExprNode.Ident(nm) => nm,
+					_ => "",
+				}
+				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
+					return baseIdent
+				}
+				let rt = self.InferExpr(base, locals)
+				if rt == "String" {
+					if mname == "Len" || mname == "ByteAt" { return "I64" }
+					if mname == "Slice" { return "String" }
+					if mname == "Contains" || mname == "StartsWith" { return "Bool" }
+				}
+				if rt == "StringBuilder" {
+					if mname == "Build" { return "String" }
+					if mname == "Len" { return "I64" }
+					return "Unit"
+				}
+				if IsListType(rt) {
+					if mname == "Len" { return "I64" }
+					if mname == "Pop" { return ListElemType(rt) }
+					return "Unit"
+				}
+				if IsSliceType(rt) {
+					if mname == "Len" { return "I64" }
+				}
+				if IsMapType(rt) {
+					if mname == "Len" { return "I64" }
+					if mname == "Has" || mname == "Delete" { return "Bool" }
+					if mname == "GetOr" { return MapValType(rt) }
+					return "Unit"
+				}
+				if IsSetType(rt) {
+					if mname == "Len" { return "I64" }
+					if mname == "Has" || mname == "Delete" { return "Bool" }
+					return "Unit"
+				}
+				let target = StripPtr(rt)
+				let fm = self.LookupMethod(target, mname)
+				if fm.name != "" {
+					return fm.retType
+				}
+				"Unit"
+			},
+			_ => "Unit",
+		}
+	}
+}
