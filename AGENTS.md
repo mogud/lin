@@ -4,8 +4,6 @@
 
 Lin 是一门**编译快、心智简洁、易于自举的应用级语言**。详细规范见 [docs/spec.md](docs/spec.md)，阶段目标见 [docs/roadmap.md](docs/roadmap.md)，编译器架构见 [docs/architecture.md](docs/architecture.md)。
 
-`archive/` 目录保存旧原型作为只读参考库，不参与新版构建、测试与文档门禁，禁止修改 `archive/` 中的历史文件。
-
 ### 硬红线（禁止引入核心编译器）
 
 - 禁止将泛型做成通用 CTFE indexer；禁止引入 `Type` 一等值、HKT、DT 或全功能 CTFE 解释器。

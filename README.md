@@ -18,5 +18,3 @@ just build        # 构建 .lin/bin/lin.exe
 just test         # 运行 compiler / std/* / tests 原生测试
 just bootstrap    # 验证 stage1.c == stage2.c 字节级不动点
 ```
-
-> 历史原型归档于只读目录 `archive/`，仅作参考与外围资产移植来源。

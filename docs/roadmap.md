@@ -8,7 +8,7 @@
 
 目标：跑通 `Lexer → Parser → Sem → Typed IR → C17 + Mark-Sweep GC`，能够编译并执行真实 `.lin` 程序。
 
-- [x] 移植并精简 `lexer` / `token` / `source` / `diag`（从 `archive/` 精选复用）
+- [x] 实现精简 `lexer` / `token` / `source` / `diag`
 - [x] 移植并精简 `ast` / `parser`（按 `docs/spec.md` 删去旧借用/CTFE/多轨持有语法，保留 `@Attr`、`*T`、`defer`、lambda）
 - [x] 实现基础 `sem`（符号解析 + 基础类型检查：标量、函数、控制流、`struct`、`*T`、`var`、`defer`、结构 `==`）
 - [x] 实现单层 `ir`（极简 Typed IR）
@@ -24,7 +24,7 @@
 - [x] 声明式 `[T]` 泛型（泛型类型、泛型函数、泛型方法；声明处单次检查）
 - [x] 闭包自动捕获与 trailing lambda
 - [x] 多文件包、`import`、`package` 可见性与模块成员
-- [x] `lin fmt`（复用并精简 `archive/` formatter）与 `lin test`（`@Test` 发现与运行）
+- [x] `lin fmt` 与 `lin test`（`@Test` 发现与运行）
 
 ## M3：实用标准库与运行时元数据
 
@@ -54,4 +54,4 @@
 - [x] 用 Lin 实现语义分析与单层 Typed IR
 - [x] 用 Lin 实现 C17 后端与 CLI
 - [x] Stage 1 编译 Stage 2，并通过全套端到端 `.lin` 语料等价性验收
-- [ ] *(自举后可选)* 评估并按需从 `archive/internal/backend/nativecode` 接回原生后端
+- [ ] *(自举后可选)* 评估原生后端与 LSP 支持
