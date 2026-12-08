@@ -11,7 +11,9 @@ import (
 	"lin/internal/ast"
 	"lin/internal/cgen"
 	linfmt "lin/internal/fmt"
+	"lin/internal/gen"
 	"lin/internal/ir"
+	"lin/internal/parser"
 	"lin/internal/pkgload"
 	"lin/internal/sem"
 	"lin/internal/source"
@@ -46,8 +48,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "test":
 		return cmdTest(args[1:], stdout, stderr)
 	case "gen":
-		fmt.Fprintf(stderr, "lin gen: 尚未实现（见 docs/roadmap.md M4）\n")
-		return 1
+		return cmdGen(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "lin: 未知子命令 %q\n", args[0])
 		printUsage(stderr)
@@ -65,12 +66,81 @@ func compileFront(path string, stderr io.Writer) (*sem.Program, *ir.Program, boo
 		fmt.Fprintln(stderr, ldiags.Error())
 		return nil, nil, false
 	}
+	// Run Source Generators against read-only declaration model and merge generated .lin files.
+	model := sem.ExportDeclModel(loaded)
+	genFiles, err := gen.Run(model, gen.DefaultGenerators())
+	if err != nil {
+		fmt.Fprintf(stderr, "lin gen: %v\n", err)
+		return nil, nil, false
+	}
+	for _, gf := range genFiles {
+		parsed, pdiags := parser.ParseFile(source.NewFile(gf.Name, gf.Source))
+		if pdiags.HasErrors() {
+			fmt.Fprintf(stderr, "lin gen (%s): %s\n", gf.Name, pdiags.Error())
+			return nil, nil, false
+		}
+		loaded.Files = append(loaded.Files, parsed)
+	}
 	checked, sdiags := sem.CheckPackage(loaded)
 	if sdiags.HasErrors() {
 		fmt.Fprintln(stderr, sdiags.Error())
 		return nil, nil, false
 	}
 	return checked, ir.Lower(checked), true
+}
+
+func cmdGen(args []string, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
+		fmt.Fprintln(stderr, "用法: lin gen <file.lin | dir> [-o <outDir>] [--plugin <cmd>]")
+		return 2
+	}
+	input := args[0]
+	outDir := ""
+	generators := gen.DefaultGenerators()
+	for i := 1; i < len(args); i++ {
+		if args[i] == "-o" && i+1 < len(args) {
+			outDir = args[i+1]
+			i++
+		} else if args[i] == "--plugin" && i+1 < len(args) {
+			generators = append(generators, gen.ExecGenerator{Command: args[i+1]})
+			i++
+		}
+	}
+	loaded, ldiags, err := pkgload.LoadEntry(input)
+	if err != nil {
+		fmt.Fprintf(stderr, "lin gen: 无法加载 %s: %v\n", input, err)
+		return 1
+	}
+	if ldiags.HasErrors() {
+		fmt.Fprintln(stderr, ldiags.Error())
+		return 1
+	}
+	if outDir == "" {
+		outDir = filepath.Join(loaded.Dir, ".lin", "gen")
+	}
+	model := sem.ExportDeclModel(loaded)
+	files, err := gen.Run(model, generators)
+	if err != nil {
+		fmt.Fprintf(stderr, "lin gen: %v\n", err)
+		return 1
+	}
+	if len(files) == 0 {
+		fmt.Fprintln(stdout, "no files generated")
+		return 0
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		fmt.Fprintf(stderr, "lin gen: 无法创建输出目录 %s: %v\n", outDir, err)
+		return 1
+	}
+	for _, gf := range files {
+		dst := filepath.Join(outDir, gf.Name)
+		if err := os.WriteFile(dst, []byte(gf.Source), 0o644); err != nil {
+			fmt.Fprintf(stderr, "lin gen: 无法写入 %s: %v\n", dst, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "generated %s\n", dst)
+	}
+	return 0
 }
 
 func cmdCheck(args []string, stderr io.Writer) int {

@@ -113,6 +113,56 @@ func TestLinFmtAndLinTest(t *testing.T) {
 	}
 }
 
+func TestSourceGeneratorSerializeE2E(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "main.lin")
+	src := `package app
+
+@Serialize
+struct Meta {
+	ver: I64,
+}
+
+@Serialize
+struct User {
+	name: String,
+	age: I64,
+	active: Bool,
+	meta: Meta,
+}
+
+func Main() {
+	let u = User{ name: "lin", age: 3, active: true, meta: Meta{ ver: 2 } }
+	Println(u.ToJson())
+}
+`
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Test `lin gen -o <dir>` emits readable .gen.lin source on disk.
+	genDir := filepath.Join(dir, "generated")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"gen", path, "-o", genDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("gen failed: code=%d stderr=%q", code, stderr.String())
+	}
+	genFile := filepath.Join(genDir, "app_serialize.gen.lin")
+	if _, err := os.Stat(genFile); err != nil {
+		t.Fatalf("expected generated file %s: %v", genFile, err)
+	}
+
+	// 2. Test `lin run` automatically compiles with generated ToJson() and produces exact JSON.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"run", path}, &stdout, &stderr); code != 0 {
+		t.Fatalf("run failed: code=%d stderr=%q", code, stderr.String())
+	}
+	want := "{\"name\":\"lin\",\"age\":3,\"active\":true,\"meta\":{\"ver\":2}}\n"
+	if stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+}
+
 func TestRunVersionAndHelp(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"version"}, &stdout, &stderr); code != 0 {
