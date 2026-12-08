@@ -13,6 +13,7 @@
 #include <dirent.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <time.h>
 #endif
 
 typedef struct LinGcHeader {
@@ -1036,6 +1037,45 @@ bool lin_os_remove(LinString path) {
     int rc = remove(cpath);
     free(cpath);
     return rc == 0;
+}
+
+int64_t lin_os_now_nanos(void) {
+#ifdef _WIN32
+    static LARGE_INTEGER freq = {0};
+    if (freq.QuadPart == 0) {
+        QueryPerformanceFrequency(&freq);
+    }
+    LARGE_INTEGER cnt;
+    QueryPerformanceCounter(&cnt);
+    return (int64_t)((double)cnt.QuadPart * 1000000000.0 / (double)freq.QuadPart);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+#endif
+}
+
+void lin_bench_run(const char *name, void (*fn)(void)) {
+    // Warmup
+    fn();
+    int64_t iters = 1;
+    int64_t elapsed = 0;
+    const int64_t target_ns = 100000000LL; // 100ms
+    const int64_t max_iters = 10000000LL;
+    for (;;) {
+        int64_t start = lin_os_now_nanos();
+        for (int64_t i = 0; i < iters; i++) {
+            fn();
+        }
+        elapsed = lin_os_now_nanos() - start;
+        if (elapsed >= target_ns || iters >= max_iters) {
+            break;
+        }
+        iters *= 2;
+    }
+    int64_t ns_per_op = iters > 0 ? (elapsed / iters) : 0;
+    printf("BENCH %-32s %10lld ops %10lld ns/op\n", name, (long long)iters, (long long)ns_per_op);
+    fflush(stdout);
 }
 
 int64_t lin_os_run_cmd(LinString cmd) {

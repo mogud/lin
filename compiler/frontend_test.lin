@@ -35,3 +35,9 @@ func TestSemAndCodegenSmoke() {
 	let csrc = EmitCProgram(files)
 	Assert(csrc.Contains("lin_fn_Main"), "generated C should contain lin_fn_Main")
 }
+
+@Bench
+func BenchLexAndParse() {
+	let src = "struct Point { x: I64, y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
+	let _ = ParseSource(src)
+}

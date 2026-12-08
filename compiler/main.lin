@@ -244,6 +244,7 @@ func PrintUsage() {
 	Println("  build    编译 Lin 程序 ([file.lin | dir] [-o <out>])")
 	Println("  run      编译并运行 Lin 程序 ([file.lin | dir])")
 	Println("  test     运行 Lin 测试 ([file.lin | dir] [-f <filter>])")
+	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [-f <filter>])")
 	Println("  fmt      格式化 Lin 源码 ([-w] <file.lin>)")
 	Println("  gen      运行 Source Generator (<file.lin | dir> [-o <out.gen.lin>])")
 	Println("  emit-c   生成 C17 源码 (<file.lin | dir> -o <out.c>)")
@@ -452,7 +453,8 @@ pub func Main() -> I64 {
 		RemoveFile(outExe)
 		return runRc
 	}
-	if cmd == "test" {
+	if cmd == "test" || cmd == "bench" {
+		let isBench = cmd == "bench"
 		var target = ""
 		var filter = ""
 		var rtDirArg = ""
@@ -471,20 +473,25 @@ pub func Main() -> I64 {
 		}
 		let ctx = ResolveTargetContext(target)
 		if ctx.entry == "" {
-			Println("用法: lin test [file.lin | dir] [-f <filter>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [-f <filter>]")
 			return 2
 		}
 		let rtDir = FindRuntimeDir(rtDirArg)
 		let baseDir = if IsDir(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
-		let outExe = baseDir + PathSep() + ".lin_test_tmp" + ExeSuffix()
+		let outExe = baseDir + PathSep() + (if isBench { ".lin_bench_tmp" } else { ".lin_test_tmp" }) + ExeSuffix()
 		let tmpC = outExe + ".c"
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
-		let csrc = EmitCTestProgram(files, filter)
+		let csrc = if isBench { EmitCBenchProgram(files, filter) } else { EmitCTestProgram(files, filter) }
 		if !WriteFile(tmpC, csrc) {
 			Println("error: failed to write " + tmpC)
 			return 1
 		}
-		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+		let optFlags = if isBench {
+			if Env("OS") == "Windows_NT" { "-std=c17 -O2" } else { "-std=c17 -O2 -pthread" }
+		} else {
+			CcFlags()
+		}
+		let ccCmd = "gcc " + optFlags + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
 		let rc = RunCmd(ccCmd)
 		RemoveFile(tmpC)
 		if rc != 0 { return rc }

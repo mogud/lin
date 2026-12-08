@@ -24,3 +24,10 @@ func TestJsonWhitespaceAndNull() {
 	let v = Parse("  [ null , false , \"hi\" ] ")
 	AssertEq(Stringify(v), "[null,false,\"hi\"]")
 }
+
+@Bench
+func BenchJsonParseAndStringify() {
+	let raw = "{\"name\":\"lin\",\"ver\":2,\"ok\":true,\"nums\":[-1,0,42],\"meta\":{\"note\":\"a\\nb\"}}"
+	let v = Parse(raw)
+	let _ = Stringify(v)
+}

@@ -146,6 +146,7 @@ bool lin_os_is_dir(LinString path);
 LinList *lin_os_list_dir(LinString dir);
 bool lin_os_mkdir_all(LinString dir);
 bool lin_os_remove(LinString path);
+int64_t lin_os_now_nanos(void);
 int64_t lin_os_run_cmd(LinString cmd);
 void lin_os_exit(int64_t code);
 
@@ -183,5 +184,6 @@ void lin_assert_ne_bool(bool actual, bool expected);
 void lin_assert_ne_str(LinString actual, LinString expected);
 void lin_test_run(const char *name, void (*fn)(void));
 void lin_test_summary(void);
+void lin_bench_run(const char *name, void (*fn)(void));
 
 #endif

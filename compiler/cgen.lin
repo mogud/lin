@@ -26,6 +26,7 @@ struct CEmitter {
 	curDefers: List[*ExprNode],
 	curTypeSubst: Map[String, String],
 	testMode: Bool,
+	benchMode: Bool,
 	testFilter: String,
 }
 
@@ -443,6 +444,7 @@ impl CEmitter {
 			let fm = self.env.funcOrder[fi]
 			fi += 1
 			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
+			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
 			if fm.decl.hasBody {
 				self.EmitFunc(fm)
 			}
@@ -722,6 +724,7 @@ impl CEmitter {
 		// 9. Forward declare functions
 		for fm in self.env.funcOrder {
 			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
+			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
 			self.Line("static " + self.FuncHeader(fm) + ";")
 		}
 		self.Line("")
@@ -787,7 +790,22 @@ impl CEmitter {
 		self.Line("int main(int argc, char **argv) {")
 		self.indent += 1
 		self.Line("lin_set_args(argc, argv);")
-		if self.testMode {
+		if self.benchMode {
+			var benchCount = 0
+			for fm in self.env.funcOrder {
+				if HasAttrName(fm.decl.attrs, "Bench") && fm.receiver == "" && fm.decl.params.Len() == 0 {
+					if self.testFilter == "" || fm.name.Contains(self.testFilter) {
+						self.Line("lin_bench_run(" + QuoteCString(fm.name) + ", " + fm.mangled + ");")
+						benchCount += 1
+					}
+				}
+			}
+			if benchCount == 0 {
+				self.Line("lin_print_str(lin_str_lit(\"0 benchmarks found\", 18), true);")
+			}
+			self.Line("lin_gc_shutdown();")
+			self.Line("return 0;")
+		} else if self.testMode {
 			var testCount = 0
 			for fm in self.env.funcOrder {
 				if HasAttrName(fm.decl.attrs, "Test") && fm.receiver == "" && fm.decl.params.Len() == 0 {
@@ -1729,6 +1747,7 @@ impl CEmitter {
 				if name == "MkdirAll" { return "lin_os_mkdir_all(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "RemoveFile" { return "lin_os_remove(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "RunCmd" { return "lin_os_run_cmd(" + self.EmitExpr(args[0], locals) + ")" }
+				if name == "NowNanos" { return "lin_os_now_nanos()" }
 				if name == "GcCollect" { return "lin_gc_collect()" }
 				if name == "Exit" { return "lin_os_exit(" + self.EmitExpr(args[0], locals) + ")" }
 
@@ -1954,14 +1973,18 @@ func HasAttrName(attrs: List[String], name: String) -> Bool {
 }
 
 pub func EmitCProgram(files: List[FileNode]) -> String {
-	EmitCProgramWithMode(files, false, "")
+	EmitCProgramWithMode(files, false, false, "")
 }
 
 pub func EmitCTestProgram(files: List[FileNode], filter: String) -> String {
-	EmitCProgramWithMode(files, true, filter)
+	EmitCProgramWithMode(files, true, false, filter)
 }
 
-func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, filter: String) -> String {
+pub func EmitCBenchProgram(files: List[FileNode], filter: String) -> String {
+	EmitCProgramWithMode(files, false, true, filter)
+}
+
+func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String) -> String {
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
 	if env.errors.Len() > 0 {
@@ -1998,6 +2021,7 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, filter: String)
 		curDefers: NewList[*ExprNode](),
 		curTypeSubst: NewMap[String, String](),
 		testMode: testMode,
+		benchMode: benchMode,
 		testFilter: filter,
 	}
 	let out = em.EmitProgram()

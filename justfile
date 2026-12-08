@@ -38,6 +38,16 @@ test: build
     ./.lin/bin/lin test std/json
     ./.lin/bin/lin test tests
 
+# 运行基准测试（@Bench，使用 -O2）
+[windows]
+bench: build
+    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe bench compiler; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe bench std/json; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+[unix]
+bench: build
+    ./.lin/bin/lin bench compiler
+    ./.lin/bin/lin bench std/json
+
 # 运行指定 .lin 文件或目录
 [windows]
 run target: build

@@ -205,3 +205,16 @@ func TestStdPathImport() {
 	AssertEq(path.Join("std", "path/path.lin"), "std/path/path.lin")
 	AssertEq(path.Stem("compiler/main.lin"), "main")
 }
+
+@Test
+func TestNowNanosMonotonic() {
+	let t0 = NowNanos()
+	Assert(t0 > 0)
+	var acc = 0
+	for i in 0..1000 {
+		acc += i
+	}
+	let t1 = NowNanos()
+	Assert(t1 >= t0)
+	AssertEq(acc, 499500)
+}
