@@ -28,10 +28,10 @@ Lin 编译器现已**完全自举**（约 5,000 行纯 Lin 代码），采用单
 
 | 路径 | 职责 |
 | --- | --- |
-| `compiler/` | 纯 Lin 自举编译器源码（`token`、`lexer`、`ast`、`parser`、`sem`、`cgen`、`gen`、`fmt`、`main`） |
+| `compiler/` | 纯 Lin 自举编译器源码（`token`、`lexer`、`ast`、`parser`、`sem`、`cgen`、`gen`、`fmt`、`manifest`、`main`） |
 | `runtime/` | 嵌入式极简 Mark-Sweep GC 与并发/OS 运行时（纯 C17，零外部依赖） |
 | `bootstrap/lin.c` | 受版本控制的自举引导种子（仅在编译器自身使用新语法或里程碑时用 `just update-seed` 刷新） |
-| `std/` | 纯 Lin 标准库模块（目录即模块：`std/path/`、`std/fs/`、`std/json/`） |
+| `std/` | 纯 Lin 标准库模块（目录即模块：`std/path/`、`std/fs/`、`std/json/`、`std/testing/`） |
 | `tests/` | 端到端核心语言回归测试套件（由 `lin test tests` 驱动） |
 
 ## 自研极简 Mark-Sweep GC 设计概要
