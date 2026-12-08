@@ -9,7 +9,7 @@
 目标：跑通 `Lexer → Parser → Sem → Typed IR → C17 + Mark-Sweep GC`，能够编译并执行真实 `.lin` 程序。
 
 - [x] 移植并精简 `lexer` / `token` / `source` / `diag`（从 `archive/` 精选复用）
-- [ ] 移植并精简 `ast` / `parser`（按 `docs/spec.md` 删去旧借用/CTFE/多轨持有语法，保留 `@Attr`、`*T`、`defer`、lambda）
+- [x] 移植并精简 `ast` / `parser`（按 `docs/spec.md` 删去旧借用/CTFE/多轨持有语法，保留 `@Attr`、`*T`、`defer`、lambda）
 - [ ] 实现基础 `sem`（符号解析 + 基础类型检查：标量、函数、控制流、`struct`、`*T`、`var`、`defer`、结构 `==`）
 - [ ] 实现单层 `ir`（极简 Typed IR）
 - [ ] 实现 `cgen`（C17 代码生成）与极简自研 Mark-Sweep GC Runtime
