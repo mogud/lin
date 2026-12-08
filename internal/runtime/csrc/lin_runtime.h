@@ -52,5 +52,6 @@ void lin_print_f64(double v, bool nl);
 void lin_print_bool(bool v, bool nl);
 void lin_print_char(uint32_t v, bool nl);
 void lin_print_str(LinString s, bool nl);
+void lin_assert(bool cond, LinString msg);
 
 #endif

@@ -15,8 +15,9 @@ func Emit(prog *ir.Program) string {
 	g := &emitter{
 		prog:       prog,
 		allocTypes: map[string]sem.Type{},
+		funcTypes:  map[string]*sem.FuncType{},
 	}
-	g.collectAllocTypes()
+	g.collectTypes()
 	return g.emitProgram()
 }
 
@@ -25,6 +26,7 @@ type emitter struct {
 	b          strings.Builder
 	indent     int
 	allocTypes map[string]sem.Type
+	funcTypes  map[string]*sem.FuncType
 	curFunc    *ir.Func
 	defers     []deferEntry
 	deferSeq   int
@@ -36,9 +38,45 @@ type deferEntry struct {
 	expr ir.Expr
 }
 
-func (g *emitter) collectAllocTypes() {
+func (g *emitter) collectTypes() {
+	for _, st := range g.prog.Structs {
+		for _, f := range st.Fields {
+			g.registerFuncType(f.Type)
+		}
+	}
+	for _, en := range g.prog.Enums {
+		for _, v := range en.Variants {
+			for _, ft := range v.Fields {
+				g.registerFuncType(ft)
+			}
+		}
+	}
 	for _, fn := range g.prog.Funcs {
+		g.registerFuncType(fn.Return)
+		for _, p := range fn.Params {
+			g.registerFuncType(p.Type)
+		}
 		g.scanStmts(fn.Body)
+	}
+	for _, cl := range g.prog.Closures {
+		g.registerFuncType(cl.FuncType)
+		g.scanStmts(cl.Body)
+	}
+}
+
+func (g *emitter) registerFuncType(t sem.Type) {
+	switch v := t.(type) {
+	case *sem.FuncType:
+		key := sem.TypeKey(v)
+		if _, exists := g.funcTypes[key]; !exists {
+			g.funcTypes[key] = v
+			for _, p := range v.Params {
+				g.registerFuncType(p)
+			}
+			g.registerFuncType(v.Return)
+		}
+	case *sem.PointerType:
+		g.registerFuncType(v.Elem)
 	}
 }
 
@@ -101,6 +139,33 @@ func (g *emitter) scanExpr(e ir.Expr) {
 		}
 	case *ir.BuiltinCall:
 		g.scanExpr(v.Arg)
+	case *ir.EnumConstruct:
+		for _, a := range v.Args {
+			g.scanExpr(a)
+		}
+	case *ir.EnumTag:
+		g.scanExpr(v.Value)
+	case *ir.EnumField:
+		g.scanExpr(v.Value)
+	case *ir.DynBox:
+		key := typeKey(v.Impl.Target)
+		g.allocTypes[key] = v.Impl.Target
+		g.scanExpr(v.Value)
+	case *ir.DynCall:
+		g.scanExpr(v.Receiver)
+		for _, a := range v.Args {
+			g.scanExpr(a)
+		}
+	case *ir.ClosureMake:
+		g.registerFuncType(v.T)
+		for _, a := range v.CaptureExprs {
+			g.scanExpr(a)
+		}
+	case *ir.ClosureCall:
+		g.scanExpr(v.Callee)
+		for _, a := range v.Args {
+			g.scanExpr(a)
+		}
 	}
 }
 
@@ -108,15 +173,23 @@ func (g *emitter) emitProgram() string {
 	g.line("#include \"lin_runtime.h\"")
 	g.line("")
 
-	// 1. Forward-declare all structs.
+	// 1. Forward-declare all structs and enums.
 	for _, st := range g.prog.Structs {
 		g.linef("typedef struct lin_T_%s lin_T_%s;", st.Name, st.Name)
 	}
-	if len(g.prog.Structs) > 0 {
+	for _, en := range g.prog.Enums {
+		g.linef("typedef struct lin_E_%s lin_E_%s;", en.Name, en.Name)
+	}
+	for _, tr := range g.prog.Traits {
+		g.linef("typedef struct lin_VT_%s lin_VT_%s;", tr.Name, tr.Name)
+		g.linef("typedef struct lin_D_%s lin_D_%s;", tr.Name, tr.Name)
+	}
+	g.emitFuncTypeDefs()
+	if len(g.prog.Structs) > 0 || len(g.prog.Enums) > 0 || len(g.prog.Traits) > 0 {
 		g.line("")
 	}
 
-	// 2. Define structs.
+	// 2. Define structs and enums.
 	for _, st := range g.prog.Structs {
 		g.linef("struct lin_T_%s {", st.Name)
 		g.indent++
@@ -131,13 +204,22 @@ func (g *emitter) emitProgram() string {
 		g.line("};")
 		g.line("")
 	}
+	for _, en := range g.prog.Enums {
+		g.emitEnumDef(en)
+	}
+	for _, tr := range g.prog.Traits {
+		g.emitTraitDef(tr)
+	}
 
 	// 3. Emit GC type descriptors & typed allocation helpers.
 	g.emitTypeDescsAndAllocators()
 
-	// 4. Emit structural equality helpers for structs.
+	// 4. Emit structural equality helpers for structs and enums.
 	for _, st := range g.prog.Structs {
 		g.emitStructEq(st)
+	}
+	for _, en := range g.prog.Enums {
+		g.emitEnumEq(en)
 	}
 
 	// 5. Emit constants.
@@ -148,15 +230,26 @@ func (g *emitter) emitProgram() string {
 		g.line("")
 	}
 
-	// 6. Forward-declare all functions.
+	// 6. Forward-declare all functions and closures.
 	for _, fn := range g.prog.Funcs {
 		g.linef("static %s;", g.funcHeader(fn))
 	}
-	if len(g.prog.Funcs) > 0 {
+	for _, cl := range g.prog.Closures {
+		g.emitClosureEnvAndProto(cl)
+	}
+	if len(g.prog.Funcs) > 0 || len(g.prog.Closures) > 0 {
 		g.line("")
 	}
 
-	// 7. Emit function bodies.
+	// 6b. Emit trait vtables & boxing helpers (after function prototypes).
+	for _, impl := range g.prog.TraitImpls {
+		g.emitTraitImplVTable(impl)
+	}
+
+	// 7. Emit function and closure bodies.
+	for _, cl := range g.prog.Closures {
+		g.emitClosureBody(cl)
+	}
 	for _, fn := range g.prog.Funcs {
 		g.emitFunc(fn)
 	}
@@ -227,6 +320,253 @@ func collectPointerOffsets(t sem.Type, prefix string) []string {
 	}
 }
 
+func (g *emitter) emitFuncTypeDefs() {
+	keys := make([]string, 0, len(g.funcTypes))
+	for k := range g.funcTypes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		ft := g.funcTypes[k]
+		params := []string{"void *"}
+		for _, p := range ft.Params {
+			params = append(params, cType(p))
+		}
+		g.linef("typedef struct lin_F_%s { void *env; %s (*fn)(%s); } lin_F_%s;",
+			k, cType(ft.Return), strings.Join(params, ", "), k)
+	}
+}
+
+func (g *emitter) emitClosureEnvAndProto(cl *ir.ClosureDecl) {
+	if cl.EnvName != "" {
+		g.linef("typedef struct %s {", cl.EnvName)
+		g.indent++
+		for _, cap := range cl.Captures {
+			g.linef("%s f_%s;", cType(cap.Type), cap.Name)
+		}
+		g.indent--
+		g.linef("} %s;", cl.EnvName)
+		var ptrOffs []string
+		for _, cap := range cl.Captures {
+			if _, isPtr := cap.Type.(*sem.PointerType); isPtr {
+				ptrOffs = append(ptrOffs, fmt.Sprintf("offsetof(%s, f_%s)", cl.EnvName, cap.Name))
+			} else if _, isFn := cap.Type.(*sem.FuncType); isFn {
+				ptrOffs = append(ptrOffs, fmt.Sprintf("offsetof(%s, f_%s.env)", cl.EnvName, cap.Name))
+			} else if _, isDyn := cap.Type.(*sem.DynType); isDyn {
+				ptrOffs = append(ptrOffs, fmt.Sprintf("offsetof(%s, f_%s.data)", cl.EnvName, cap.Name))
+			}
+		}
+		if len(ptrOffs) > 0 {
+			g.linef("static const size_t lin_ptrs_%s[] = { %s };", cl.EnvName, strings.Join(ptrOffs, ", "))
+			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), %d, lin_ptrs_%s };",
+				cl.EnvName, cl.EnvName, cl.EnvName, len(ptrOffs), cl.EnvName)
+		} else {
+			g.linef("static const LinTypeDesc lin_desc_%s = { %q, sizeof(%s), 0, NULL };",
+				cl.EnvName, cl.EnvName, cl.EnvName)
+		}
+		g.linef("static %s *lin_alloc_%s(%s val) {", cl.EnvName, cl.EnvName, cl.EnvName)
+		g.indent++
+		g.linef("%s *p = (%s *)lin_gc_alloc(&lin_desc_%s);", cl.EnvName, cl.EnvName, cl.EnvName)
+		g.line("*p = val;")
+		g.line("return p;")
+		g.indent--
+		g.line("}")
+	}
+	g.linef("static %s;", g.closureHeader(cl))
+}
+
+func (g *emitter) closureHeader(cl *ir.ClosureDecl) string {
+	params := []string{"void *_lin_env_raw"}
+	for _, p := range cl.Params {
+		params = append(params, fmt.Sprintf("%s v_%s", cType(p.Type), p.Name))
+	}
+	return fmt.Sprintf("%s %s(%s)", cType(cl.Return), cl.FnName, strings.Join(params, ", "))
+}
+
+func (g *emitter) emitClosureBody(cl *ir.ClosureDecl) {
+	fn := &ir.Func{
+		Name:        cl.FnName,
+		MangledName: cl.FnName,
+		Params:      cl.Params,
+		Return:      cl.Return,
+		Body:        cl.Body,
+	}
+	g.curFunc = fn
+	g.defers = nil
+	g.deferSeq = 0
+	g.rootSeq = 0
+
+	deferFlags := map[*ir.DeferStmt]string{}
+	g.collectDefers(cl.Body, deferFlags)
+
+	g.linef("static %s {", g.closureHeader(cl))
+	g.indent++
+	g.line("LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;")
+	g.line("(void)_lin_entry_frame;")
+	if cl.EnvName != "" {
+		g.linef("%s *v__lin_env_typed = (%s *)_lin_env_raw;", cl.EnvName, cl.EnvName)
+		g.emitRootPush("v__lin_env_typed")
+	} else {
+		g.line("(void)_lin_env_raw;")
+	}
+	for _, d := range g.defers {
+		g.linef("bool %s = false;", d.flag)
+	}
+	g.emitStmts(cl.Body, deferFlags)
+	if cl.Return == sem.TypUnit {
+		g.emitRunDefers()
+		g.line("lin_gc_top_frame = _lin_entry_frame;")
+	}
+	g.indent--
+	g.line("}")
+	g.line("")
+	g.curFunc = nil
+}
+
+func (g *emitter) emitTraitDef(tr *sem.TraitType) {
+	g.linef("struct lin_VT_%s {", tr.Name)
+	g.indent++
+	if len(tr.Methods) == 0 {
+		g.line("uint8_t _empty;")
+	} else {
+		for _, m := range tr.Methods {
+			params := []string{"void *"}
+			for i := 1; i < len(m.Params); i++ {
+				pt := cType(m.Params[i].Type)
+				if m.Params[i].IsVar {
+					pt += " *"
+				}
+				params = append(params, pt)
+			}
+			g.linef("%s (*m_%s)(%s);", cType(m.Return), m.Name, strings.Join(params, ", "))
+		}
+	}
+	g.indent--
+	g.line("};")
+	g.linef("struct lin_D_%s {", tr.Name)
+	g.indent++
+	g.line("void *data;")
+	g.linef("const lin_VT_%s *vtable;", tr.Name)
+	g.indent--
+	g.line("};")
+	g.line("")
+}
+
+func (g *emitter) emitTraitImplVTable(impl *sem.TraitImpl) {
+	tKey := typeKey(impl.Target)
+	ct := cType(impl.Target)
+	for _, req := range impl.Trait.Methods {
+		sig := impl.Methods[req.Name]
+		if sig == nil {
+			continue
+		}
+		thunkName := fmt.Sprintf("lin_thunk_%s_%s_%s", impl.Trait.Name, tKey, req.Name)
+		params := []string{"void *_raw"}
+		callArgs := []string{}
+		if sig.Params[0].IsVar {
+			callArgs = append(callArgs, fmt.Sprintf("(%s *)_raw", ct))
+		} else {
+			callArgs = append(callArgs, fmt.Sprintf("*(%s *)_raw", ct))
+		}
+		for i := 1; i < len(sig.Params); i++ {
+			pt := cType(sig.Params[i].Type)
+			if sig.Params[i].IsVar {
+				params = append(params, fmt.Sprintf("%s *v_%s", pt, sig.Params[i].Name))
+			} else {
+				params = append(params, fmt.Sprintf("%s v_%s", pt, sig.Params[i].Name))
+			}
+			callArgs = append(callArgs, "v_"+sig.Params[i].Name)
+		}
+		g.linef("static %s %s(%s) {", cType(sig.Return), thunkName, strings.Join(params, ", "))
+		g.indent++
+		if sig.Return == sem.TypUnit {
+			g.linef("%s(%s);", ir.MangleFunc(sig), strings.Join(callArgs, ", "))
+		} else {
+			g.linef("return %s(%s);", ir.MangleFunc(sig), strings.Join(callArgs, ", "))
+		}
+		g.indent--
+		g.line("}")
+	}
+	g.linef("static const lin_VT_%s lin_vt_%s_%s = {", impl.Trait.Name, impl.Trait.Name, tKey)
+	g.indent++
+	for _, req := range impl.Trait.Methods {
+		g.linef(".m_%s = lin_thunk_%s_%s_%s,", req.Name, impl.Trait.Name, tKey, req.Name)
+	}
+	g.indent--
+	g.line("};")
+	if _, ok := g.allocTypes[tKey]; ok {
+		g.linef("static lin_D_%s lin_box_%s_%s(%s val) {", impl.Trait.Name, impl.Trait.Name, tKey, ct)
+		g.indent++
+		g.linef("%s *p = lin_alloc_%s(val);", ct, tKey)
+		g.linef("return (lin_D_%s){ .data = (void *)p, .vtable = &lin_vt_%s_%s };", impl.Trait.Name, impl.Trait.Name, tKey)
+		g.indent--
+		g.line("}")
+	}
+	g.line("")
+}
+
+func (g *emitter) emitEnumDef(en *sem.EnumType) {
+	g.linef("struct lin_E_%s {", en.Name)
+	g.indent++
+	g.line("int32_t tag;")
+	hasPayload := false
+	for _, v := range en.Variants {
+		if len(v.Fields) > 0 {
+			hasPayload = true
+			break
+		}
+	}
+	if hasPayload {
+		g.line("union {")
+		g.indent++
+		for _, v := range en.Variants {
+			if len(v.Fields) == 0 {
+				continue
+			}
+			g.line("struct {")
+			g.indent++
+			for i, ft := range v.Fields {
+				g.linef("%s f_%d;", cType(ft), i)
+			}
+			g.indent--
+			g.linef("} v_%s;", v.Name)
+		}
+		g.indent--
+		g.line("} payload;")
+	}
+	g.indent--
+	g.line("};")
+	g.line("")
+}
+
+func (g *emitter) emitEnumEq(en *sem.EnumType) {
+	g.linef("static bool lin_eq_E_%s(lin_E_%s a, lin_E_%s b) {", en.Name, en.Name, en.Name)
+	g.indent++
+	g.line("if (a.tag != b.tag) { return false; }")
+	g.line("switch (a.tag) {")
+	for _, v := range en.Variants {
+		g.linef("case %d:", v.Tag)
+		g.indent++
+		if len(v.Fields) == 0 {
+			g.line("return true;")
+		} else {
+			var checks []string
+			for i, ft := range v.Fields {
+				aExpr := fmt.Sprintf("a.payload.v_%s.f_%d", v.Name, i)
+				bExpr := fmt.Sprintf("b.payload.v_%s.f_%d", v.Name, i)
+				checks = append(checks, emitEqExpr(ft, aExpr, bExpr))
+			}
+			g.linef("return %s;", strings.Join(checks, " && "))
+		}
+		g.indent--
+	}
+	g.line("default: return false;")
+	g.line("}")
+	g.indent--
+	g.line("}")
+	g.line("")
+}
+
 func (g *emitter) emitStructEq(st *sem.StructType) {
 	g.linef("static bool lin_eq_%s(lin_T_%s a, lin_T_%s b) {", st.Name, st.Name, st.Name)
 	g.indent++
@@ -277,10 +617,14 @@ func (g *emitter) emitFunc(fn *ir.Func) {
 	g.line("LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;")
 	g.line("(void)_lin_entry_frame;")
 
-	// Register pointer parameters as GC roots.
+	// Register pointer and dyn parameters as GC roots.
 	for _, p := range fn.Params {
 		if _, isPtr := p.Type.(*sem.PointerType); isPtr && !p.IsVar {
 			g.emitRootPush("v_" + p.Name)
+		} else if _, isDyn := p.Type.(*sem.DynType); isDyn && !p.IsVar {
+			g.emitRootPush("v_" + p.Name + ".data")
+		} else if _, isFn := p.Type.(*sem.FuncType); isFn && !p.IsVar {
+			g.emitRootPush("v_" + p.Name + ".env")
 		}
 	}
 
@@ -349,6 +693,10 @@ func (g *emitter) emitStmts(stmts []ir.Stmt, deferFlags map[*ir.DeferStmt]string
 			}
 			if _, isPtr := st.Type.(*sem.PointerType); isPtr {
 				g.emitRootPush("v_" + st.Name)
+			} else if _, isDyn := st.Type.(*sem.DynType); isDyn {
+				g.emitRootPush("v_" + st.Name + ".data")
+			} else if _, isFn := st.Type.(*sem.FuncType); isFn {
+				g.emitRootPush("v_" + st.Name + ".env")
 			}
 		case *ir.AssignStmt:
 			g.linef("%s %s %s;", g.emitExpr(st.Left), st.Op, g.emitExpr(st.Right))
@@ -496,7 +844,57 @@ func (g *emitter) emitExpr(e ir.Expr) string {
 			parts = append(parts, as)
 		}
 		return fmt.Sprintf("%s(%s)", v.Target, strings.Join(parts, ", "))
+	case *ir.EnumConstruct:
+		variant := v.Enum.Variants[v.Variant]
+		if len(v.Args) == 0 {
+			return fmt.Sprintf("((lin_E_%s){ .tag = %d })", v.Enum.Name, variant.Tag)
+		}
+		parts := make([]string, 0, len(v.Args))
+		for i, a := range v.Args {
+			parts = append(parts, fmt.Sprintf(".f_%d = %s", i, g.emitExpr(a)))
+		}
+		return fmt.Sprintf("((lin_E_%s){ .tag = %d, .payload.v_%s = { %s } })",
+			v.Enum.Name, variant.Tag, variant.Name, strings.Join(parts, ", "))
+	case *ir.EnumTag:
+		return fmt.Sprintf("((%s).tag)", g.emitExpr(v.Value))
+	case *ir.EnumField:
+		variant := v.Enum.Variants[v.Variant]
+		return fmt.Sprintf("((%s).payload.v_%s.f_%d)", g.emitExpr(v.Value), variant.Name, v.Index)
+	case *ir.DynBox:
+		return fmt.Sprintf("lin_box_%s_%s(%s)", v.Impl.Trait.Name, typeKey(v.Impl.Target), g.emitExpr(v.Value))
+	case *ir.DynCall:
+		recv := g.emitExpr(v.Receiver)
+		parts := []string{"(" + recv + ").data"}
+		for i, a := range v.Args {
+			as := g.emitExpr(a)
+			if i < len(v.VarFlags) && v.VarFlags[i] {
+				as = "&(" + as + ")"
+			}
+			parts = append(parts, as)
+		}
+		return fmt.Sprintf("(%s).vtable->m_%s(%s)", recv, v.Method, strings.Join(parts, ", "))
+	case *ir.ClosureMake:
+		ftName := "lin_F_" + sem.TypeKey(v.T)
+		if v.Decl.EnvName == "" {
+			return fmt.Sprintf("((%s){ .env = NULL, .fn = %s })", ftName, v.Decl.FnName)
+		}
+		parts := make([]string, len(v.CaptureExprs))
+		for i, ce := range v.CaptureExprs {
+			parts[i] = fmt.Sprintf(".f_%s = %s", v.Decl.Captures[i].Name, g.emitExpr(ce))
+		}
+		return fmt.Sprintf("((%s){ .env = (void *)lin_alloc_%s((%s){ %s }), .fn = %s })",
+			ftName, v.Decl.EnvName, v.Decl.EnvName, strings.Join(parts, ", "), v.Decl.FnName)
+	case *ir.ClosureCall:
+		callee := g.emitExpr(v.Callee)
+		parts := []string{"(" + callee + ").env"}
+		for _, a := range v.Args {
+			parts = append(parts, g.emitExpr(a))
+		}
+		return fmt.Sprintf("(%s).fn(%s)", callee, strings.Join(parts, ", "))
 	case *ir.BuiltinCall:
+		if v.Name == "Assert" {
+			return fmt.Sprintf("lin_assert(%s, %s)", g.emitExpr(v.Arg), g.emitExpr(v.Arg2))
+		}
 		nl := "false"
 		if v.Name == "Println" {
 			nl = "true"
@@ -534,6 +932,8 @@ func emitEqExpr(t sem.Type, a, b string) string {
 		return fmt.Sprintf("((%s) == (%s))", a, b)
 	case *sem.StructType:
 		return fmt.Sprintf("lin_eq_%s(%s, %s)", v.Name, a, b)
+	case *sem.EnumType:
+		return fmt.Sprintf("lin_eq_E_%s(%s, %s)", v.Name, a, b)
 	default:
 		return fmt.Sprintf("((%s) == (%s))", a, b)
 	}
@@ -602,6 +1002,12 @@ func cType(t sem.Type) string {
 		return cType(v.Elem) + " *"
 	case *sem.StructType:
 		return "lin_T_" + v.Name
+	case *sem.EnumType:
+		return "lin_E_" + v.Name
+	case *sem.DynType:
+		return "lin_D_" + v.Trait.Name
+	case *sem.FuncType:
+		return "lin_F_" + sem.TypeKey(v)
 	}
 	return "int64_t"
 }
@@ -614,6 +1020,10 @@ func typeKey(t sem.Type) string {
 		return "P_" + typeKey(v.Elem)
 	case *sem.StructType:
 		return "S_" + v.Name
+	case *sem.EnumType:
+		return "E_" + v.Name
+	case *sem.DynType:
+		return "D_" + v.Trait.Name
 	default:
 		return "Unknown"
 	}

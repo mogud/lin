@@ -211,10 +211,8 @@ func (p *parser) parseExpr(minPrec int) ast.Expr {
 func (p *parser) parsePrefix() ast.Expr {
 	// Lambda forms checked before ordinary expressions:
 	//   => expr
-	//   with(a, b) => expr
 	//   x => expr
-	//   x with(a, b) => expr
-	//   (params) [with(a, b)] => expr
+	//   (params) => expr
 	if p.peekIsOp("=>") {
 		arrow := p.next()
 		body := p.parseExpr(0)
@@ -224,47 +222,27 @@ func (p *parser) parsePrefix() ast.Expr {
 		}
 		return &ast.LambdaExpr{Body: body, S: arrow.Span.Merge(end)}
 	}
-	if p.peekIsIdent("with") && p.withCapturesAhead(0) {
-		start := p.peek().Span
-		captures := p.parseWithCaptures()
-		p.expectOp("=>", "lambda 捕获列表后期望 '=>'")
-		body := p.parseExpr(0)
-		end := start
-		if body != nil {
-			end = body.Span()
-		}
-		return &ast.LambdaExpr{Captures: captures, Body: body, S: start.Merge(end)}
-	}
-	if p.peek().Kind == token.Ident && (p.peekN(1).Kind == token.Operator && p.peekN(1).Text == "=>" ||
-		(p.peekN(1).Kind == token.Ident && p.peekN(1).Text == "with" && p.withCapturesAhead(1))) {
+	if p.peek().Kind == token.Ident && p.peekN(1).Kind == token.Operator && p.peekN(1).Text == "=>" {
 		name := p.next()
 		param := ast.Param{Name: name.Text, S: name.Span}
-		var captures []ast.LambdaCapture
-		if p.peekIsIdent("with") {
-			captures = p.parseWithCaptures()
-		}
-		p.expectOp("=>", "lambda 参数后期望 '=>'")
+		p.next() // =>
 		body := p.parseExpr(0)
 		end := name.Span
 		if body != nil {
 			end = body.Span()
 		}
-		return &ast.LambdaExpr{Params: []ast.Param{param}, Captures: captures, Body: body, S: name.Span.Merge(end)}
+		return &ast.LambdaExpr{Params: []ast.Param{param}, Body: body, S: name.Span.Merge(end)}
 	}
 	if p.peekIsPunct("(") && p.parenthesizedLambdaAhead() {
 		start := p.peek().Span
 		params := p.parseParamList(false)
-		var captures []ast.LambdaCapture
-		if p.peekIsIdent("with") {
-			captures = p.parseWithCaptures()
-		}
 		p.expectOp("=>", "lambda 参数列表后期望 '=>'")
 		body := p.parseExpr(0)
 		end := start
 		if body != nil {
 			end = body.Span()
 		}
-		return &ast.LambdaExpr{Params: params, Captures: captures, Body: body, S: start.Merge(end)}
+		return &ast.LambdaExpr{Params: params, Body: body, S: start.Merge(end)}
 	}
 
 	tok := p.peek()
@@ -524,6 +502,24 @@ func (p *parser) parseCallSuffix(callee ast.Expr, typeArgs []ast.TypeExpr) *ast.
 }
 
 func (p *parser) parseBracketSuffix(base ast.Expr) ast.Expr {
+	// If `[T, U]{ ... }` is a generic struct literal.
+	if !p.suppressStructLiteral && p.genericStructLitAhead() {
+		if named := exprAsNamedType(base); named != nil {
+			p.next() // [
+			for !p.peekIsPunct("]") && !p.atEOF() {
+				t := p.parseType()
+				if t != nil {
+					named.TypeArgs = append(named.TypeArgs, t)
+				}
+				if !p.matchPunct(",") {
+					break
+				}
+			}
+			rb := p.expectPunct("]", "期望 ']'")
+			named.S = named.S.Merge(rb.Span)
+			return p.parseStructLiteral(named, base.Span())
+		}
+	}
 	// If `[T, U](...)` is followed immediately by `(`, parse as explicit generic call.
 	if p.genericCallArgsAhead() {
 		p.next() // [
@@ -574,27 +570,16 @@ func (p *parser) parseTrailingLambda() *ast.LambdaExpr {
 	p.skipSeps()
 
 	var params []ast.Param
-	var captures []ast.LambdaCapture
 
 	switch {
 	case p.peekIsOp("=>"):
 		p.next()
-	case p.peekIsIdent("with") && p.withCapturesAhead(0):
-		captures = p.parseWithCaptures()
-		p.expectOp("=>", "期望 '=>'")
-	case p.peek().Kind == token.Ident && (p.peekN(1).Kind == token.Operator && p.peekN(1).Text == "=>" ||
-		(p.peekN(1).Kind == token.Ident && p.peekN(1).Text == "with" && p.withCapturesAhead(1))):
+	case p.peek().Kind == token.Ident && p.peekN(1).Kind == token.Operator && p.peekN(1).Text == "=>":
 		name := p.next()
 		params = []ast.Param{{Name: name.Text, S: name.Span}}
-		if p.peekIsIdent("with") {
-			captures = p.parseWithCaptures()
-		}
-		p.expectOp("=>", "期望 '=>'")
+		p.next() // =>
 	case p.peekIsPunct("(") && p.parenthesizedLambdaAhead():
 		params = p.parseParamList(false)
-		if p.peekIsIdent("with") {
-			captures = p.parseWithCaptures()
-		}
 		p.expectOp("=>", "期望 '=>'")
 	}
 
@@ -622,60 +607,10 @@ func (p *parser) parseTrailingLambda() *ast.LambdaExpr {
 	body := &ast.BlockExpr{Stmts: stmts, Tail: tail, S: lb.Span.Merge(rb.Span)}
 	return &ast.LambdaExpr{
 		Params:   params,
-		Captures: captures,
 		Body:     body,
 		Trailing: true,
 		S:        body.S,
 	}
-}
-
-func (p *parser) parseWithCaptures() []ast.LambdaCapture {
-	p.next() // with
-	p.expectPunct("(", "with 捕获列表期望 '('")
-	var captures []ast.LambdaCapture
-	for !p.peekIsPunct(")") && !p.atEOF() {
-		p.skipSeps()
-		if p.peekIsPunct(")") {
-			break
-		}
-		name := p.expectIdent("期望捕获变量名")
-		end := name.Span
-		var val ast.Expr
-		if p.matchOp("=") {
-			val = p.parseExpr(0)
-			if val != nil {
-				end = val.Span()
-			}
-		}
-		captures = append(captures, ast.LambdaCapture{
-			Name:  name.Text,
-			Value: val,
-			S:     name.Span.Merge(end),
-		})
-		if !p.matchPunct(",") {
-			break
-		}
-	}
-	if len(captures) == 0 {
-		p.errorAt(p.peek(), "PARSE013", "with() 捕获列表不能为空")
-	}
-	p.expectPunct(")", "with 捕获列表期望 ')'")
-	return captures
-}
-
-func (p *parser) withCapturesAhead(offset int) bool {
-	if p.peekN(offset).Kind != token.Ident || p.peekN(offset).Text != "with" {
-		return false
-	}
-	if p.peekN(offset+1).Kind != token.Punct || p.peekN(offset+1).Text != "(" {
-		return false
-	}
-	end, ok := p.findMatching(offset+1, "(", ")")
-	if !ok {
-		return false
-	}
-	next := p.peekN(end + 1)
-	return next.Kind == token.Operator && next.Text == "=>"
 }
 
 func (p *parser) parenthesizedLambdaAhead() bool {
@@ -684,10 +619,7 @@ func (p *parser) parenthesizedLambdaAhead() bool {
 		return false
 	}
 	next := p.peekN(end + 1)
-	if next.Kind == token.Operator && next.Text == "=>" {
-		return true
-	}
-	return p.withCapturesAhead(end + 1)
+	return next.Kind == token.Operator && next.Text == "=>"
 }
 
 func (p *parser) genericCallArgsAhead() bool {
@@ -697,6 +629,26 @@ func (p *parser) genericCallArgsAhead() bool {
 	}
 	next := p.peekN(end + 1)
 	return next.Kind == token.Punct && next.Text == "("
+}
+
+func (p *parser) genericStructLitAhead() bool {
+	end, ok := p.findMatching(0, "[", "]")
+	if !ok {
+		return false
+	}
+	next := p.peekN(end + 1)
+	if next.Kind != token.Punct || next.Text != "{" {
+		return false
+	}
+	i := end + 2
+	for p.peekN(i).Kind == token.StmtSep {
+		i++
+	}
+	t := p.peekN(i)
+	if t.Kind == token.Punct && t.Text == "}" {
+		return true
+	}
+	return t.Kind == token.Ident && p.peekN(i+1).Kind == token.Punct && p.peekN(i+1).Text == ":"
 }
 
 func (p *parser) findMatching(offset int, open, close string) (int, bool) {

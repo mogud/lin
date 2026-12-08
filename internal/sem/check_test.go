@@ -108,6 +108,16 @@ func TestCheckDiagnostics(t *testing.T) {
 			src:  "func F() -> I64 { let x = 1\n return *x }",
 			code: "SEM017",
 		},
+		{
+			name: "non-exhaustive enum match",
+			src:  "enum Color { Red, Green, Blue }\n func F(c: Color) -> I64 { return match c { Color.Red => 1, Color.Green => 2 } }",
+			code: "SEM027",
+		},
+		{
+			name: "generic trait constraint not satisfied",
+			src:  "trait Show { func Format(self) -> String }\n func Render[T: Show](x: T) -> String { return x.Format() }\n func F() { Render(42) }",
+			code: "SEM029",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

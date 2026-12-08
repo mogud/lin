@@ -39,11 +39,11 @@
 
 ## 4. 表达式、Lambda 与注解
 
-- **基础控制流**：`if` / `else`、`for`、`match`、`return`、`break`、`continue`、`defer`、`Option[T]`、`Result[T, E]`、匿名结构。
+- **基础控制流**：`if` / `else`、`for`、`match`、`return`、`break`、`continue`、`defer`、`Option[T]`、`Result[T, E]`、匿名结构；函数体与块表达式支持末尾表达式隐式返回（零开销，等价于 `return`）。
 - **Lambda 与闭包**：
-  - 支持 `=> expr`、`x => expr`、`(x: I64, y: I64) => expr`、`x with(a, b) => expr` 以及调用末尾的 trailing lambda（`items.Map { x => x + 1 }`）。
+  - 支持 `=> expr`、`x => expr`、`(x: I64, y: I64) => expr` 以及调用末尾的 trailing lambda（`items.Map { x => x + 1 }`）。
   - 非 trailing 位置统一使用箭头形式（`x => { ... }`），不提供冗余块 lambda 双轨语法。
-  - 闭包由 GC 托管环境，不再区分 `once` / `share` / `move` / `escape` 捕获修饰。
+  - 闭包由 GC 托管环境并自动按词法作用域捕获外层变量，无需显式 `with(...)` 捕获列表，也不再区分 `once` / `share` / `move` / `escape` 捕获修饰。
 - **注解（Attributes）**：统一使用 `@Attr` / `@Attr(args...)` 语法（如 `@Test`、`@Serialize`、`@Inline`），供编译器与 Source Generator 插件消费。
 - **编译期常量**：仅支持极简纯值 `const` 折叠（标量、字符串字面量与纯算术/逻辑表达式）。
 

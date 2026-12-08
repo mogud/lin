@@ -84,15 +84,13 @@ pub func Main() -> I64 {
 	}
 }
 
-func TestParseLambdasWithCapturesAndTrailing(t *testing.T) {
+func TestParseLambdasAndTrailing(t *testing.T) {
 	src := `
 func Demo(offset: I64, items: List[I64]) {
 	let f1 = => 42
 	let f2 = x => x + 1
-	let f3 = with(offset) => offset + 1
-	let f4 = x with(offset) => x + offset
-	let f5 = (x: I64, y: I64) with(offset, next = offset + 1) => x + y + next
-	let mapped = items.Map { x with(offset) => x + offset }
+	let f3 = (x: I64, y: I64) => x + y + offset
+	let mapped = items.Map { x => x + offset }
 	let plain = items.Each { Print(1) }
 	let call = with(1)
 }
@@ -102,24 +100,19 @@ func Demo(offset: I64, items: List[I64]) {
 		t.Fatalf("unexpected diagnostics:\n%s", diags.Error())
 	}
 	fn := file.Decls[0].(*ast.FuncDecl)
-	if len(fn.Body.Stmts) != 8 {
-		t.Fatalf("stmts = %d, want 8", len(fn.Body.Stmts))
+	if len(fn.Body.Stmts) != 6 {
+		t.Fatalf("stmts = %d, want 6", len(fn.Body.Stmts))
 	}
 
-	// Verify f4: single-param unparenthesized lambda with capture
-	f4 := fn.Body.Stmts[3].(*ast.BindingStmt).Value.(*ast.LambdaExpr)
-	if len(f4.Params) != 1 || f4.Params[0].Name != "x" || len(f4.Captures) != 1 || f4.Captures[0].Name != "offset" {
-		t.Fatalf("f4 = %#v", f4)
+	f2 := fn.Body.Stmts[1].(*ast.BindingStmt).Value.(*ast.LambdaExpr)
+	if len(f2.Params) != 1 || f2.Params[0].Name != "x" {
+		t.Fatalf("f2 = %#v", f2)
 	}
-
-	// Verify f5: parenthesized params + capture with initializer
-	f5 := fn.Body.Stmts[4].(*ast.BindingStmt).Value.(*ast.LambdaExpr)
-	if len(f5.Params) != 2 || len(f5.Captures) != 2 || f5.Captures[1].Value == nil {
-		t.Fatalf("f5 = %#v", f5)
+	f3 := fn.Body.Stmts[2].(*ast.BindingStmt).Value.(*ast.LambdaExpr)
+	if len(f3.Params) != 2 {
+		t.Fatalf("f3 = %#v", f3)
 	}
-
-	// Verify `with(1)` without `=>` parses as ordinary CallExpr
-	call := fn.Body.Stmts[7].(*ast.BindingStmt).Value
+	call := fn.Body.Stmts[5].(*ast.BindingStmt).Value
 	if _, ok := call.(*ast.CallExpr); !ok {
 		t.Fatalf("with(1) parsed as %T, want *ast.CallExpr", call)
 	}

@@ -2,6 +2,7 @@ package ir
 
 import (
 	"fmt"
+	"strings"
 
 	"lin/internal/ast"
 	"lin/internal/sem"
@@ -9,9 +10,29 @@ import (
 
 // Program is the single-layer typed IR consumed by cgen.
 type Program struct {
-	Structs []*sem.StructType
-	Consts  []*ConstDecl
-	Funcs   []*Func
+	Structs    []*sem.StructType
+	Enums      []*sem.EnumType
+	Traits     []*sem.TraitType
+	TraitImpls []*sem.TraitImpl
+	Consts     []*ConstDecl
+	Funcs      []*Func
+	Closures   []*ClosureDecl
+}
+
+type ClosureCapture struct {
+	Name string
+	Type sem.Type
+}
+
+type ClosureDecl struct {
+	ID       int
+	FnName   string
+	EnvName  string // Empty if no captures
+	Captures []ClosureCapture
+	Params   []Param
+	Return   sem.Type
+	Body     []Stmt
+	FuncType *sem.FuncType
 }
 
 type ConstDecl struct {
@@ -235,9 +256,76 @@ type Call struct {
 func (e *Call) Type() sem.Type { return e.T }
 func (*Call) irExpr()          {}
 
+type EnumConstruct struct {
+	Enum    *sem.EnumType
+	Variant int
+	Args    []Expr
+}
+
+func (e *EnumConstruct) Type() sem.Type { return e.Enum }
+func (*EnumConstruct) irExpr()          {}
+
+type EnumTag struct {
+	Value Expr
+}
+
+func (*EnumTag) Type() sem.Type { return sem.TypI32 }
+func (*EnumTag) irExpr()        {}
+
+type EnumField struct {
+	Value   Expr
+	Enum    *sem.EnumType
+	Variant int
+	Index   int
+	T       sem.Type
+}
+
+func (e *EnumField) Type() sem.Type { return e.T }
+func (*EnumField) irExpr()          {}
+
+type DynBox struct {
+	Value Expr
+	Impl  *sem.TraitImpl
+	T     *sem.DynType
+}
+
+func (e *DynBox) Type() sem.Type { return e.T }
+func (*DynBox) irExpr()          {}
+
+type DynCall struct {
+	Receiver Expr
+	Trait    *sem.TraitType
+	Method   string
+	Args     []Expr
+	VarFlags []bool
+	T        sem.Type
+}
+
+func (e *DynCall) Type() sem.Type { return e.T }
+func (*DynCall) irExpr()          {}
+
+type ClosureMake struct {
+	Decl         *ClosureDecl
+	CaptureExprs []Expr
+	T            *sem.FuncType
+}
+
+func (e *ClosureMake) Type() sem.Type { return e.T }
+func (*ClosureMake) irExpr()          {}
+
+type ClosureCall struct {
+	Callee Expr
+	Args   []Expr
+	T      sem.Type
+}
+
+func (e *ClosureCall) Type() sem.Type { return e.T }
+func (*ClosureCall) irExpr()          {}
+
 type BuiltinCall struct {
-	Name string // "Print" or "Println"
+	Name string // "Print", "Println", or "Assert"
 	Arg  Expr
+	Arg2 Expr // Used by Assert(cond, msg)
 }
 
 func (*BuiltinCall) Type() sem.Type { return sem.TypUnit }
@@ -249,7 +337,18 @@ func (*BuiltinCall) irExpr()        {}
 func Lower(prog *sem.Program) *Program {
 	l := &lowerer{sem: prog}
 	out := &Program{
-		Structs: prog.StructOrder,
+		Traits:     prog.TraitOrder,
+		TraitImpls: prog.TraitImpls,
+	}
+	for _, st := range prog.StructOrder {
+		if len(st.TypeParams) == 0 {
+			out.Structs = append(out.Structs, st)
+		}
+	}
+	for _, en := range prog.EnumOrder {
+		if len(en.TypeParams) == 0 {
+			out.Enums = append(out.Enums, en)
+		}
 	}
 	for _, decl := range prog.File.Decls {
 		if cd, ok := decl.(*ast.ConstDecl); ok {
@@ -263,18 +362,34 @@ func Lower(prog *sem.Program) *Program {
 		}
 	}
 	for _, sig := range prog.FuncOrder {
-		if sig.Decl.Body == nil {
+		if sig.Decl.Body == nil || len(sig.TypeParams) > 0 {
 			continue
 		}
-		out.Funcs = append(out.Funcs, l.lowerFunc(sig))
+		out.Funcs = append(out.Funcs, l.lowerFunc(sig, nil, MangleFunc(sig)))
 	}
+	for _, inst := range prog.FuncInsts {
+		if inst.Sig.Decl.Body == nil {
+			continue
+		}
+		env := map[*sem.TypeParamType]sem.Type{}
+		for i, tp := range inst.Sig.TypeParams {
+			if i < len(inst.TypeArgs) {
+				env[tp] = inst.TypeArgs[i]
+			}
+		}
+		out.Funcs = append(out.Funcs, l.lowerFunc(inst.Sig, env, MangleFuncInst(inst)))
+	}
+	out.Closures = l.closures
 	return out
 }
 
 type lowerer struct {
-	sem     *sem.Program
-	tmpSeq  int
-	varParams map[string]bool
+	sem        *sem.Program
+	tmpSeq     int
+	closureSeq int
+	closures   []*ClosureDecl
+	varParams  map[string]bool
+	typeEnv    map[*sem.TypeParamType]sem.Type
 }
 
 func (l *lowerer) nextTemp() string {
@@ -282,34 +397,94 @@ func (l *lowerer) nextTemp() string {
 	return fmt.Sprintf("_lin_t%d", l.tmpSeq)
 }
 
+func (l *lowerer) subst(t sem.Type) sem.Type {
+	if t == nil || len(l.typeEnv) == 0 {
+		return t
+	}
+	switch v := t.(type) {
+	case *sem.TypeParamType:
+		if rep, ok := l.typeEnv[v]; ok {
+			return rep
+		}
+		return v
+	case *sem.PointerType:
+		return &sem.PointerType{Elem: l.subst(v.Elem)}
+	case *sem.StructType:
+		if v.Origin != nil && len(v.TypeArgs) > 0 {
+			key := instKey(v.Origin.Name, l.substSlice(v.TypeArgs))
+			if inst, ok := l.sem.InstStructs[key]; ok {
+				return inst
+			}
+		}
+		return v
+	case *sem.EnumType:
+		if v.Origin != nil && len(v.TypeArgs) > 0 {
+			key := instKey(v.Origin.Name, l.substSlice(v.TypeArgs))
+			if inst, ok := l.sem.InstEnums[key]; ok {
+				return inst
+			}
+		}
+		return v
+	default:
+		return t
+	}
+}
+
+func (l *lowerer) substSlice(ts []sem.Type) []sem.Type {
+	out := make([]sem.Type, len(ts))
+	for i, t := range ts {
+		out[i] = l.subst(t)
+	}
+	return out
+}
+
+func instKey(base string, args []sem.Type) string {
+	if len(args) == 0 {
+		return base
+	}
+	parts := make([]string, len(args))
+	for i, a := range args {
+		parts[i] = sem.TypeKey(a)
+	}
+	return base + "__" + strings.Join(parts, "_")
+}
+
+func MangleFuncInst(inst *sem.FuncInst) string {
+	return "lin_g_" + inst.Key
+}
+
 func MangleFunc(sig *sem.FuncSig) string {
+	if sig.Trait != nil && sig.Receiver != nil {
+		return fmt.Sprintf("lin_tm_%s_%s_%s", sig.Trait.Name, sig.Receiver.String(), sig.Name)
+	}
 	if sig.Receiver != nil {
-		return fmt.Sprintf("lin_m_%s_%s", sig.Receiver.Name, sig.Name)
+		return fmt.Sprintf("lin_m_%s_%s", sig.Receiver.String(), sig.Name)
 	}
 	return fmt.Sprintf("lin_fn_%s", sig.Name)
 }
 
-func (l *lowerer) lowerFunc(sig *sem.FuncSig) *Func {
+func (l *lowerer) lowerFunc(sig *sem.FuncSig, env map[*sem.TypeParamType]sem.Type, mangled string) *Func {
 	l.varParams = map[string]bool{}
+	l.typeEnv = env
+	retType := l.subst(sig.Return)
 	fn := &Func{
 		Name:        sig.Name,
-		MangledName: MangleFunc(sig),
-		Return:      sig.Return,
+		MangledName: mangled,
+		Return:      retType,
 	}
 	for _, p := range sig.Params {
-		// Note: `var self` already has Type `*StructType` in sem, so it is passed directly as pointer,
-		// whereas non-self `var x: T` has Type `T` and is passed as C `T*`.
 		passByCPtr := p.IsVar && !p.IsSelf
 		if passByCPtr {
 			l.varParams[p.Name] = true
 		}
 		fn.Params = append(fn.Params, Param{
 			Name:  p.Name,
-			Type:  p.Type,
+			Type:  l.subst(p.Type),
 			IsVar: passByCPtr,
 		})
 	}
-	fn.Body = l.lowerBlockStmts(sig.Decl.Body, sig.Return != sem.TypUnit)
+	fn.Body = l.lowerBlockStmts(sig.Decl.Body, retType != sem.TypUnit)
+	l.typeEnv = nil
 	return fn
 }
 
@@ -364,6 +539,9 @@ func (l *lowerer) lowerStmt(s ast.Stmt, out *[]Stmt) {
 		case *ast.ForExpr:
 			l.lowerForStmt(e, out)
 			return
+		case *ast.MatchExpr:
+			l.lowerMatch(e, "", out)
+			return
 		case *ast.BlockExpr:
 			*out = append(*out, &BlockStmt{Stmts: l.lowerBlockStmts(e, false)})
 			return
@@ -414,7 +592,15 @@ func (l *lowerer) lowerForStmt(e *ast.ForExpr, out *[]Stmt) {
 }
 
 func (l *lowerer) lowerExpr(e ast.Expr, out *[]Stmt) Expr {
-	t := l.sem.ExprTypes[e]
+	res := l.lowerExprInner(e, out)
+	if impl, ok := l.sem.DynBoxes[e]; ok {
+		return &DynBox{Value: res, Impl: impl, T: &sem.DynType{Trait: impl.Trait}}
+	}
+	return res
+}
+
+func (l *lowerer) lowerExprInner(e ast.Expr, out *[]Stmt) Expr {
+	t := l.subst(l.sem.ExprTypes[e])
 	switch v := e.(type) {
 	case *ast.IntLitExpr:
 		return &IntLit{Value: v.Value, T: t}
@@ -444,6 +630,15 @@ func (l *lowerer) lowerExpr(e ast.Expr, out *[]Stmt) Expr {
 	case *ast.CastExpr:
 		return &Cast{Expr: l.lowerExpr(v.Expr, out), T: t}
 	case *ast.FieldExpr:
+		if ref, ok := l.sem.EnumVariants[v]; ok {
+			return &EnumConstruct{Enum: ref.Enum, Variant: ref.Variant}
+		}
+		// Imported package constant access
+		if ident, ok := v.Base.(*ast.IdentExpr); ok {
+			if b, ok := l.sem.IdentBindings[ident]; ok && b.IsConst {
+				return &VarRef{Name: b.Name, T: t, IsConst: true}
+			}
+		}
 		base := l.lowerExpr(v.Base, out)
 		_, viaPtr := base.Type().(*sem.PointerType)
 		return &FieldAccess{Base: base, Field: v.Field, ViaPtr: viaPtr, T: t}
@@ -472,6 +667,17 @@ func (l *lowerer) lowerExpr(e ast.Expr, out *[]Stmt) Expr {
 		*out = append(*out, &VarDeclStmt{Name: tmp, Type: t})
 		l.lowerIfValue(v, tmp, out)
 		return &VarRef{Name: tmp, T: t}
+	case *ast.MatchExpr:
+		if t == sem.TypUnit {
+			l.lowerMatch(v, "", out)
+			return &IntLit{Value: "0", T: sem.TypUnit}
+		}
+		tmp := l.nextTemp()
+		*out = append(*out, &VarDeclStmt{Name: tmp, Type: t})
+		l.lowerMatch(v, tmp, out)
+		return &VarRef{Name: tmp, T: t}
+	case *ast.LambdaExpr:
+		return l.lowerLambda(v, out)
 	default:
 		return &IntLit{Value: "0", T: sem.TypI64}
 	}
@@ -508,12 +714,255 @@ func (l *lowerer) lowerIfValue(e *ast.IfExpr, target string, out *[]Stmt) {
 	*out = append(*out, &IfStmt{Cond: cond, Then: thenStmts, Else: elseStmts})
 }
 
+func (l *lowerer) lowerMatch(m *ast.MatchExpr, target string, out *[]Stmt) {
+	val := l.lowerExpr(m.Value, out)
+	scrutName := l.nextTemp()
+	*out = append(*out, &VarDeclStmt{Name: scrutName, Type: val.Type(), Value: val})
+	scrut := &VarRef{Name: scrutName, T: val.Type()}
+
+	// Build nested if-else chain from last arm backwards.
+	var chain []Stmt
+	for i := len(m.Arms) - 1; i >= 0; i-- {
+		arm := m.Arms[i]
+		cond, bindings := l.lowerPattern(arm.Pattern, scrut)
+		var armStmts []Stmt
+		armStmts = append(armStmts, bindings...)
+		if target != "" {
+			bodyVal := l.lowerExpr(arm.Body, &armStmts)
+			armStmts = append(armStmts, &AssignStmt{
+				Op:    "=",
+				Left:  &VarRef{Name: target, T: bodyVal.Type()},
+				Right: bodyVal,
+			})
+		} else {
+			if blk, ok := arm.Body.(*ast.BlockExpr); ok {
+				armStmts = append(armStmts, l.lowerBlockStmts(blk, false)...)
+			} else {
+				bodyVal := l.lowerExpr(arm.Body, &armStmts)
+				armStmts = append(armStmts, &ExprStmt{Expr: bodyVal})
+			}
+		}
+		if cond == nil {
+			chain = []Stmt{&BlockStmt{Stmts: armStmts}}
+		} else {
+			chain = []Stmt{&IfStmt{Cond: cond, Then: armStmts, Else: chain}}
+		}
+	}
+	*out = append(*out, chain...)
+}
+
+func (l *lowerer) lowerPattern(pat ast.Pattern, val Expr) (Expr, []Stmt) {
+	switch p := pat.(type) {
+	case *ast.WildcardPattern:
+		return nil, nil
+	case *ast.IdentPattern:
+		return nil, []Stmt{&VarDeclStmt{Name: p.Name, Type: val.Type(), Value: val}}
+	case *ast.LiteralPattern:
+		var pre []Stmt
+		lit := l.lowerExpr(p.Expr, &pre)
+		return &Binary{Op: "==", Left: val, Right: lit, T: sem.TypBool}, pre
+	case *ast.VariantPattern:
+		ref := l.sem.EnumVariants[p]
+		var cond Expr = &Binary{
+			Op:    "==",
+			Left:  &EnumTag{Value: val},
+			Right: &IntLit{Value: fmt.Sprintf("%d", ref.Variant), T: sem.TypI32},
+			T:     sem.TypBool,
+		}
+		var binds []Stmt
+		variant := ref.Enum.Variants[ref.Variant]
+		for i, sub := range p.Args {
+			fieldExpr := &EnumField{
+				Value:   val,
+				Enum:    ref.Enum,
+				Variant: ref.Variant,
+				Index:   i,
+				T:       variant.Fields[i],
+			}
+			subCond, subBinds := l.lowerPattern(sub, fieldExpr)
+			if subCond != nil {
+				cond = &Binary{Op: "&&", Left: cond, Right: subCond, T: sem.TypBool}
+			}
+			binds = append(binds, subBinds...)
+		}
+		return cond, binds
+	default:
+		return nil, nil
+	}
+}
+
+func (l *lowerer) lowerLambda(lam *ast.LambdaExpr, out *[]Stmt) Expr {
+	info := l.sem.Lambdas[lam]
+	l.closureSeq++
+	id := l.closureSeq
+
+	ft := l.subst(info.FuncType).(*sem.FuncType)
+	var capExprs []Expr
+	var capFields []ClosureCapture
+	for _, cap := range info.Captures {
+		ct := l.subst(cap.Type)
+		capFields = append(capFields, ClosureCapture{Name: cap.Name, Type: ct})
+		if cap.Init != nil {
+			capExprs = append(capExprs, l.lowerExpr(cap.Init, out))
+		} else {
+			capExprs = append(capExprs, &VarRef{
+				Name:  cap.Name,
+				T:     ct,
+				IsVar: l.varParams[cap.Name],
+			})
+		}
+	}
+
+	var envName string
+	if len(capFields) > 0 {
+		envName = fmt.Sprintf("lin_Env_%d", id)
+	}
+	decl := &ClosureDecl{
+		ID:       id,
+		FnName:   fmt.Sprintf("lin_cl_%d", id),
+		EnvName:  envName,
+		Captures: capFields,
+		Return:   ft.Return,
+		FuncType: ft,
+	}
+	for i, p := range info.Params {
+		decl.Params = append(decl.Params, Param{
+			Name:  p.Name,
+			Type:  ft.Params[i],
+			IsVar: p.IsVar,
+		})
+	}
+
+	// Lower lambda body in isolated varParams map.
+	prevVarParams := l.varParams
+	l.varParams = map[string]bool{}
+	var bodyStmts []Stmt
+	// Unpack captures from `_env` into local variables at start of closure function.
+	if envName != "" {
+		for _, cf := range capFields {
+			bodyStmts = append(bodyStmts, &VarDeclStmt{
+				Name:  cf.Name,
+				Type:  cf.Type,
+				Value: &FieldAccess{Base: &VarRef{Name: "_lin_env_typed", T: &sem.PointerType{Elem: sem.TypInvalid}}, Field: cf.Name, ViaPtr: true, T: cf.Type},
+			})
+		}
+	}
+	if blk, ok := lam.Body.(*ast.BlockExpr); ok {
+		bodyStmts = append(bodyStmts, l.lowerBlockStmts(blk, ft.Return != sem.TypUnit)...)
+	} else {
+		val := l.lowerExpr(lam.Body, &bodyStmts)
+		if ft.Return != sem.TypUnit {
+			bodyStmts = append(bodyStmts, &ReturnStmt{Value: val})
+		} else {
+			bodyStmts = append(bodyStmts, &ExprStmt{Expr: val})
+		}
+	}
+	l.varParams = prevVarParams
+
+	decl.Body = bodyStmts
+	l.closures = append(l.closures, decl)
+	return &ClosureMake{Decl: decl, CaptureExprs: capExprs, T: ft}
+}
+
 func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
+	if ft, ok := l.sem.ClosureCalls[call]; ok {
+		callee := l.lowerExpr(call.Callee, out)
+		args := make([]Expr, 0, len(call.Args))
+		for _, a := range call.Args {
+			args = append(args, l.lowerExpr(a, out))
+		}
+		return &ClosureCall{
+			Callee: callee,
+			Args:   args,
+			T:      l.subst(ft.Return),
+		}
+	}
+	if ref, ok := l.sem.EnumVariants[call]; ok {
+		args := make([]Expr, 0, len(call.Args))
+		for _, a := range call.Args {
+			args = append(args, l.lowerExpr(a, out))
+		}
+		return &EnumConstruct{Enum: ref.Enum, Variant: ref.Variant, Args: args}
+	}
 	if builtin, ok := l.sem.BuiltinCalls[call]; ok {
 		arg := l.lowerExpr(call.Args[0], out)
-		return &BuiltinCall{Name: builtin, Arg: arg}
+		var arg2 Expr
+		if len(call.Args) > 1 {
+			arg2 = l.lowerExpr(call.Args[1], out)
+		}
+		return &BuiltinCall{Name: builtin, Arg: arg, Arg2: arg2}
+	}
+	if genericTrait, ok := l.sem.GenericTraitCalls[call]; ok {
+		field := call.Callee.(*ast.FieldExpr)
+		recv := l.lowerExpr(field.Base, out)
+		concreteRecv := recv.Type()
+		if ptr, isPtr := concreteRecv.(*sem.PointerType); isPtr {
+			concreteRecv = ptr.Elem
+		}
+		var targetSig *sem.FuncSig
+		for _, impl := range l.sem.TraitImpls {
+			if impl.Trait == genericTrait.Trait && sem.Equal(impl.Target, concreteRecv) {
+				targetSig = impl.Methods[genericTrait.Method.Name]
+				break
+			}
+		}
+		args := []Expr{recv}
+		varFlags := []bool{false}
+		if targetSig != nil && targetSig.Params[0].IsVar {
+			_, isPtr := recv.Type().(*sem.PointerType)
+			varFlags[0] = !isPtr
+		} else if _, isPtr := recv.Type().(*sem.PointerType); isPtr {
+			args[0] = &Unary{Op: "*", Operand: recv, T: concreteRecv}
+		}
+		for i, a := range call.Args {
+			args = append(args, l.lowerExpr(a, out))
+			varFlags = append(varFlags, genericTrait.Method.Params[i+1].IsVar)
+		}
+		mangled := ""
+		if targetSig != nil {
+			mangled = MangleFunc(targetSig)
+		}
+		return &Call{
+			Target:   mangled,
+			Args:     args,
+			VarFlags: varFlags,
+			T:        l.subst(genericTrait.Method.Return),
+		}
+	}
+	if dynInfo, ok := l.sem.DynCalls[call]; ok {
+		field := call.Callee.(*ast.FieldExpr)
+		recv := l.lowerExpr(field.Base, out)
+		args := make([]Expr, 0, len(call.Args))
+		varFlags := make([]bool, 0, len(call.Args))
+		for i, a := range call.Args {
+			args = append(args, l.lowerExpr(a, out))
+			varFlags = append(varFlags, dynInfo.Method.Params[i+1].IsVar)
+		}
+		return &DynCall{
+			Receiver: recv,
+			Trait:    dynInfo.Trait,
+			Method:   dynInfo.Method.Name,
+			Args:     args,
+			VarFlags: varFlags,
+			T:        dynInfo.Method.Return,
+		}
 	}
 	if sig, ok := l.sem.MethodCalls[call]; ok {
+		if sig.Receiver == nil {
+			// Qualified imported package function call: alias.Func(args...)
+			args := make([]Expr, 0, len(call.Args))
+			varFlags := make([]bool, 0, len(call.Args))
+			for i, a := range call.Args {
+				args = append(args, l.lowerExpr(a, out))
+				varFlags = append(varFlags, sig.Params[i].IsVar)
+			}
+			return &Call{
+				Target:   MangleFunc(sig),
+				Args:     args,
+				VarFlags: varFlags,
+				T:        l.subst(l.sem.ExprTypes[call]),
+			}
+		}
 		field := call.Callee.(*ast.FieldExpr)
 		recv := l.lowerExpr(field.Base, out)
 		var args []Expr
@@ -526,7 +975,7 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 		} else {
 			// value `self` expects `Struct` in C.
 			if recvIsPtr {
-				recv = &Unary{Op: "*", Operand: recv, T: sig.Receiver}
+				recv = &Unary{Op: "*", Operand: recv, T: l.subst(sig.Receiver)}
 			}
 			args = append(args, recv)
 			varFlags = append(varFlags, false)
@@ -535,11 +984,29 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 			args = append(args, l.lowerExpr(a, out))
 			varFlags = append(varFlags, sig.Params[i+1].IsVar)
 		}
+		targetName := MangleFunc(sig)
+		if inst, isGen := l.sem.GenericCalls[call]; isGen {
+			targetName = MangleFuncInst(inst)
+		}
 		return &Call{
-			Target:   MangleFunc(sig),
+			Target:   targetName,
 			Args:     args,
 			VarFlags: varFlags,
-			T:        sig.Return,
+			T:        l.subst(l.sem.ExprTypes[call]),
+		}
+	}
+	if inst, isGen := l.sem.GenericCalls[call]; isGen {
+		args := make([]Expr, 0, len(call.Args))
+		varFlags := make([]bool, 0, len(call.Args))
+		for i, a := range call.Args {
+			args = append(args, l.lowerExpr(a, out))
+			varFlags = append(varFlags, inst.Sig.Params[i].IsVar)
+		}
+		return &Call{
+			Target:   MangleFuncInst(inst),
+			Args:     args,
+			VarFlags: varFlags,
+			T:        l.subst(l.sem.ExprTypes[call]),
 		}
 	}
 	ident := call.Callee.(*ast.IdentExpr)

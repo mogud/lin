@@ -94,7 +94,6 @@ var reservedKeywords = map[string]struct{}{
 
 var contextualKeywords = map[string]struct{}{
 	"where": {},
-	"with":  {},
 	"dyn":   {},
 	"as":    {},
 }

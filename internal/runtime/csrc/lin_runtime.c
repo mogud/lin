@@ -186,3 +186,14 @@ void lin_print_str(LinString s, bool nl) {
         fputc('\n', stdout);
     }
 }
+
+void lin_assert(bool cond, LinString msg) {
+    if (!cond) {
+        fprintf(stderr, "ASSERTION FAILED: ");
+        if (msg.len > 0 && msg.data != NULL) {
+            fwrite(msg.data, 1, (size_t)msg.len, stderr);
+        }
+        fputc('\n', stderr);
+        exit(1);
+    }
+}

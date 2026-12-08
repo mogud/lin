@@ -138,3 +138,179 @@ func Main() {
 		t.Fatalf("stdout = %q, want %q", stdout, want)
 	}
 }
+
+func TestE2EEnumADTAndExhaustiveMatch(t *testing.T) {
+	src := `
+enum Expr {
+	Lit(I64),
+	Add(*Expr, *Expr),
+	Neg(*Expr),
+}
+
+impl Expr {
+	func Eval(self) -> I64 {
+		return match self {
+			Expr.Lit(n) => n,
+			Expr.Add(a, b) => a.Eval() + b.Eval(),
+			Expr.Neg(x) => -x.Eval(),
+		}
+	}
+}
+
+func Main() {
+	let tree = Expr.Add(&Expr.Lit(40), &Expr.Neg(&Expr.Lit(-2)))
+	Println(tree.Eval())
+	Println(Expr.Lit(7) == Expr.Lit(7))
+	Println(Expr.Lit(7) == Expr.Lit(8))
+}
+`
+	stdout, code := compileAndRun(t, src)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	want := "42\ntrue\nfalse\n"
+	if stdout != want {
+		t.Fatalf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestE2ETraitImplAndDynDispatch(t *testing.T) {
+	src := `
+trait Greeter {
+	func Greet(self) -> String
+}
+
+struct Person {
+	name: String,
+}
+
+struct Bot {
+	id: I64,
+}
+
+impl Greeter for Person {
+	func Greet(self) -> String {
+		return "hi " + self.name
+	}
+}
+
+impl Greeter for Bot {
+	func Greet(self) -> String {
+		return "beep"
+	}
+}
+
+func Announce(g: dyn Greeter) {
+	Println(g.Greet())
+}
+
+func Main() {
+	let p = Person{ name: "lin" }
+	let b = Bot{ id: 7 }
+	Println(p.Greet())
+	Announce(p)
+	Announce(b)
+}
+`
+	stdout, code := compileAndRun(t, src)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	want := "hi lin\nhi lin\nbeep\n"
+	if stdout != want {
+		t.Fatalf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestE2EDeclarativeGenericsSinglePass(t *testing.T) {
+	src := `
+trait Show {
+	func Format(self) -> String
+}
+
+struct Box[T] {
+	val: T,
+}
+
+impl[T] Box[T] {
+	func Get(self) -> T {
+		return self.val
+	}
+}
+
+struct Tag {
+	label: String,
+}
+
+impl Show for Tag {
+	func Format(self) -> String {
+		return self.label
+	}
+}
+
+func Identity[T](x: T) -> T {
+	return x
+}
+
+func Render[T: Show](item: T) -> String {
+	return item.Format()
+}
+
+func Main() {
+	let b = Box[I64]{ val: 99 }
+	Println(b.Get())
+	Println(Identity(42))
+	Println(Identity[String]("ok"))
+	let tag = Tag{ label: "generic-trait" }
+	Println(Render(tag))
+}
+`
+	stdout, code := compileAndRun(t, src)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	want := "99\n42\nok\ngeneric-trait\n"
+	if stdout != want {
+		t.Fatalf("stdout = %q, want %q", stdout, want)
+	}
+}
+
+func TestE2EClosuresTrailingLambdaAndImplicitReturn(t *testing.T) {
+	src := `
+func Apply(x: I64, f: (I64) -> I64) -> I64 {
+	f(x)
+}
+
+func MakeAdder(base: I64) -> (I64) -> I64 {
+	x => x + base
+}
+
+func Clamp(x: I64) -> I64 {
+	if x < 0 { 0 } else { x }
+}
+
+func Main() {
+	let offset = 10
+	let r1 = Apply(5, x => x * 2)
+	let r2 = Apply(5) { x => x + offset }
+	let add7 = MakeAdder(7)
+	let r3 = add7(35)
+	let k = offset + 2
+	let r4 = Apply(3, x => x * k)
+	Println(r1)
+	Println(r2)
+	Println(r3)
+	Println(r4)
+	Println(Clamp(-5))
+	Println(Clamp(8))
+}
+`
+	stdout, code := compileAndRun(t, src)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	want := "10\n15\n42\n36\n0\n8\n"
+	if stdout != want {
+		t.Fatalf("stdout = %q, want %q", stdout, want)
+	}
+}

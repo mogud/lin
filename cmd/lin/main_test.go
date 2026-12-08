@@ -31,6 +31,88 @@ func TestRunCheckAndExecuteLinFile(t *testing.T) {
 	}
 }
 
+func TestMultiFilePackageImportAndVisibility(t *testing.T) {
+	dir := t.TempDir()
+	mathPath := filepath.Join(dir, "math.lin")
+	mathSrc := `package math
+
+pub const Scale: I64 = 10
+
+pub func Double(x: I64) -> I64 {
+	return x * 2
+}
+
+func secret() -> I64 {
+	return 99
+}
+`
+	mainPath := filepath.Join(dir, "main.lin")
+	mainSrc := `package main
+
+import math as m
+
+func Main() {
+	Println(m.Double(m.Scale))
+}
+`
+	if err := os.WriteFile(mathPath, []byte(mathSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"run", mainPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("multi-file run failed: code=%d stderr=%q", code, stderr.String())
+	}
+	if stdout.String() != "20\n" {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), "20\n")
+	}
+
+	// Non-pub access must fail with SEM031
+	badPath := filepath.Join(dir, "bad.lin")
+	badSrc := "import math\nfunc Main() { Println(math.secret()) }\n"
+	if err := os.WriteFile(badPath, []byte(badSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"check", badPath}, &stdout, &stderr); code == 0 {
+		t.Fatalf("expected visibility error, got exit 0")
+	}
+	if !strings.Contains(stderr.String(), "SEM031") {
+		t.Fatalf("expected SEM031, got %q", stderr.String())
+	}
+}
+
+func TestLinFmtAndLinTest(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sample.lin")
+	src := "package demo\n@Test\nfunc TestMath() {\nAssert(2 + 2 == 4, \"math works\")\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"fmt", path}, &stdout, &stderr); code != 0 {
+		t.Fatalf("fmt failed: code=%d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "\tAssert(2 + 2 == 4, \"math works\")") {
+		t.Fatalf("unexpected formatted output:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"test", path}, &stdout, &stderr); code != 0 {
+		t.Fatalf("test failed: code=%d stderr=%q", code, stderr.String())
+	}
+	want := "PASS TestMath\n1 passed\n"
+	if stdout.String() != want {
+		t.Fatalf("test stdout = %q, want %q", stdout.String(), want)
+	}
+}
+
 func TestRunVersionAndHelp(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"version"}, &stdout, &stderr); code != 0 {

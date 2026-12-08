@@ -8,9 +8,11 @@ import (
 	goruntime "runtime"
 	"strings"
 
+	"lin/internal/ast"
 	"lin/internal/cgen"
+	linfmt "lin/internal/fmt"
 	"lin/internal/ir"
-	"lin/internal/parser"
+	"lin/internal/pkgload"
 	"lin/internal/sem"
 	"lin/internal/source"
 )
@@ -39,8 +41,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdBuild(args[1:], stdout, stderr)
 	case "run":
 		return cmdRun(args[1:], stdout, stderr)
-	case "test", "fmt", "gen":
-		fmt.Fprintf(stderr, "lin %s: 尚未实现（见 docs/roadmap.md）\n", args[0])
+	case "fmt":
+		return cmdFmt(args[1:], stdout, stderr)
+	case "test":
+		return cmdTest(args[1:], stdout, stderr)
+	case "gen":
+		fmt.Fprintf(stderr, "lin gen: 尚未实现（见 docs/roadmap.md M4）\n")
 		return 1
 	default:
 		fmt.Fprintf(stderr, "lin: 未知子命令 %q\n", args[0])
@@ -49,31 +55,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func compileFront(path string, stderr io.Writer) (*ir.Program, bool) {
-	file, err := source.ReadFile(path)
+func compileFront(path string, stderr io.Writer) (*sem.Program, *ir.Program, bool) {
+	loaded, ldiags, err := pkgload.LoadEntry(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "lin: 无法读取 %s: %v\n", path, err)
-		return nil, false
+		fmt.Fprintf(stderr, "lin: 无法加载 %s: %v\n", path, err)
+		return nil, nil, false
 	}
-	parsed, pdiags := parser.ParseFile(file)
-	if pdiags.HasErrors() {
-		fmt.Fprintln(stderr, pdiags.Error())
-		return nil, false
+	if ldiags.HasErrors() {
+		fmt.Fprintln(stderr, ldiags.Error())
+		return nil, nil, false
 	}
-	checked, sdiags := sem.Check(parsed)
+	checked, sdiags := sem.CheckPackage(loaded)
 	if sdiags.HasErrors() {
 		fmt.Fprintln(stderr, sdiags.Error())
-		return nil, false
+		return nil, nil, false
 	}
-	return ir.Lower(checked), true
+	return checked, ir.Lower(checked), true
 }
 
 func cmdCheck(args []string, stderr io.Writer) int {
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "用法: lin check <file.lin>")
+		fmt.Fprintln(stderr, "用法: lin check <file.lin | dir>")
 		return 2
 	}
-	if _, ok := compileFront(args[0], stderr); !ok {
+	if _, _, ok := compileFront(args[0], stderr); !ok {
 		return 1
 	}
 	return 0
@@ -81,7 +86,7 @@ func cmdCheck(args []string, stderr io.Writer) int {
 
 func cmdBuild(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		fmt.Fprintln(stderr, "用法: lin build <file.lin> [-o <output>]")
+		fmt.Fprintln(stderr, "用法: lin build <file.lin | dir> [-o <output>]")
 		return 2
 	}
 	input := args[0]
@@ -95,7 +100,7 @@ func cmdBuild(args []string, stdout, stderr io.Writer) int {
 			i++
 		}
 	}
-	prog, ok := compileFront(input, stderr)
+	_, prog, ok := compileFront(input, stderr)
 	if !ok {
 		return 1
 	}
@@ -109,10 +114,10 @@ func cmdBuild(args []string, stdout, stderr io.Writer) int {
 
 func cmdRun(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "用法: lin run <file.lin>")
+		fmt.Fprintln(stderr, "用法: lin run <file.lin | dir>")
 		return 2
 	}
-	prog, ok := compileFront(args[0], stderr)
+	_, prog, ok := compileFront(args[0], stderr)
 	if !ok {
 		return 1
 	}
@@ -123,6 +128,110 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprint(stdout, out)
 	return code
+}
+
+func cmdFmt(args []string, stdout, stderr io.Writer) int {
+	writeBack := false
+	var target string
+	for _, a := range args {
+		if a == "-w" {
+			writeBack = true
+		} else {
+			target = a
+		}
+	}
+	if target == "" {
+		fmt.Fprintln(stderr, "用法: lin fmt [-w] <file.lin>")
+		return 2
+	}
+	file, err := source.ReadFile(target)
+	if err != nil {
+		fmt.Fprintf(stderr, "lin fmt: 无法读取 %s: %v\n", target, err)
+		return 1
+	}
+	formatted, diags := linfmt.Format(file)
+	if diags.HasErrors() {
+		fmt.Fprintln(stderr, diags.Error())
+		return 1
+	}
+	if writeBack {
+		if err := os.WriteFile(target, []byte(formatted), 0o644); err != nil {
+			fmt.Fprintf(stderr, "lin fmt: 无法写入 %s: %v\n", target, err)
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprint(stdout, formatted)
+	return 0
+}
+
+func cmdTest(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "用法: lin test <file.lin | dir>")
+		return 2
+	}
+	checked, lowered, ok := compileFront(args[0], stderr)
+	if !ok {
+		return 1
+	}
+
+	var testFuncs []*sem.FuncSig
+	for _, sig := range checked.FuncOrder {
+		if sig.Receiver != nil || len(sig.Params) != 0 {
+			continue
+		}
+		if hasAttr(sig.Decl.Attrs, "Test") {
+			testFuncs = append(testFuncs, sig)
+		}
+	}
+	if len(testFuncs) == 0 {
+		fmt.Fprintln(stdout, "0 tests found")
+		return 0
+	}
+
+	// Replace/append synthetic Main() that runs every @Test function.
+	var filtered []*ir.Func
+	for _, fn := range lowered.Funcs {
+		if fn.Name != "Main" && fn.Name != "main" {
+			filtered = append(filtered, fn)
+		}
+	}
+	var body []ir.Stmt
+	for _, tf := range testFuncs {
+		body = append(body,
+			&ir.ExprStmt{Expr: &ir.Call{Target: ir.MangleFunc(tf), T: sem.TypUnit}},
+			&ir.ExprStmt{Expr: &ir.BuiltinCall{Name: "Println", Arg: &ir.StringLit{Value: "PASS " + tf.Name}}},
+		)
+	}
+	body = append(body, &ir.ExprStmt{
+		Expr: &ir.BuiltinCall{
+			Name: "Println",
+			Arg:  &ir.StringLit{Value: fmt.Sprintf("%d passed", len(testFuncs))},
+		},
+	})
+	lowered.Funcs = append(filtered, &ir.Func{
+		Name:        "Main",
+		MangledName: "lin_fn_Main",
+		Return:      sem.TypUnit,
+		Body:        body,
+	})
+
+	out, code, err := cgen.Run(lowered)
+	if err != nil {
+		fmt.Fprintf(stderr, "lin test: %v\n", err)
+		return 1
+	}
+	fmt.Fprint(stdout, out)
+	return code
+}
+
+func hasAttr(attrs []*ast.Attribute, name string) bool {
+	for _, a := range attrs {
+		if a.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func printUsage(w io.Writer) {

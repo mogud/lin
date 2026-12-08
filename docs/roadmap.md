@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M2 — 现代类型系统与泛型**
+当前阶段：**M3 — 实用标准库与运行时元数据**
 
 ## M1：最小可运行闭环
 
@@ -19,12 +19,12 @@
 
 目标：完整支持应用级核心类型特性与多文件包组织，并保持声明处单次泛型检查。
 
-- [ ] `enum`（ADT）与穷尽 `match` 模式匹配
-- [ ] `trait`、`impl`、`where` 约束与 `dyn Trait` 动态分派
-- [ ] 声明式 `[T]` 泛型（泛型类型、泛型函数、泛型方法；声明处单次检查）
-- [ ] 闭包捕获、`with(...)` 与 trailing lambda
-- [ ] 多文件包、`import`、`package` 可见性与模块成员
-- [ ] `lin fmt`（复用并精简 `archive/` formatter）与 `lin test`（`@Test` 发现与运行）
+- [x] `enum`（ADT）与穷尽 `match` 模式匹配
+- [x] `trait`、`impl`、`where` 约束与 `dyn Trait` 动态分派
+- [x] 声明式 `[T]` 泛型（泛型类型、泛型函数、泛型方法；声明处单次检查）
+- [x] 闭包自动捕获与 trailing lambda
+- [x] 多文件包、`import`、`package` 可见性与模块成员
+- [x] `lin fmt`（复用并精简 `archive/` formatter）与 `lin test`（`@Test` 发现与运行）
 
 ## M3：实用标准库与运行时元数据
 

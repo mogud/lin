@@ -91,12 +91,25 @@ type FieldInfo struct {
 	Pub  bool
 }
 
-// StructType represents a named value struct.
+// TypeParamType represents a declared generic type parameter `T` during single-pass checking.
+type TypeParamType struct {
+	Name        string
+	Index       int
+	Constraints []*TraitType
+}
+
+func (t *TypeParamType) String() string { return t.Name }
+func (*TypeParamType) typeMarker()      {}
+
+// StructType represents a named value struct (or a concrete instantiation of a generic struct).
 type StructType struct {
-	Name    string
-	Fields  []FieldInfo
-	Methods map[string]*FuncSig
-	Decl    *ast.StructDecl
+	Name       string
+	TypeParams []*TypeParamType
+	Origin     *StructType // Non-nil when instantiated from a generic struct
+	TypeArgs   []Type
+	Fields     []FieldInfo
+	Methods    map[string]*FuncSig
+	Decl       *ast.StructDecl
 }
 
 func (t *StructType) String() string { return t.Name }
@@ -119,13 +132,87 @@ type ParamInfo struct {
 	IsSelf bool
 }
 
+// VariantInfo describes one resolved variant of an EnumType.
+type VariantInfo struct {
+	Name   string
+	Tag    int
+	Fields []Type
+}
+
+// EnumType represents a tagged union ADT (or a concrete instantiation of a generic enum).
+type EnumType struct {
+	Name       string
+	TypeParams []*TypeParamType
+	Origin     *EnumType // Non-nil when instantiated from a generic enum
+	TypeArgs   []Type
+	Variants   []VariantInfo
+	Methods    map[string]*FuncSig
+	Decl       *ast.EnumDecl
+}
+
+func (t *EnumType) String() string { return t.Name }
+func (*EnumType) typeMarker()      {}
+
+func (t *EnumType) VariantIndex(name string) int {
+	for i, v := range t.Variants {
+		if v.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// TraitType represents a declared trait interface.
+type TraitType struct {
+	Name      string
+	Methods   []*FuncSig
+	MethodMap map[string]*FuncSig
+	Decl      *ast.TraitDecl
+}
+
+func (t *TraitType) String() string { return t.Name }
+func (*TraitType) typeMarker()      {}
+
+// DynType represents a dynamically dispatched trait object `dyn Trait`.
+type DynType struct {
+	Trait *TraitType
+}
+
+func (t *DynType) String() string { return "dyn " + t.Trait.Name }
+func (*DynType) typeMarker()      {}
+
+// FuncType represents a first-class function/closure type `(T1, T2) -> R`.
+type FuncType struct {
+	Params []Type
+	Return Type
+}
+
+func (t *FuncType) String() string {
+	parts := make([]string, len(t.Params))
+	for i, p := range t.Params {
+		parts[i] = p.String()
+	}
+	return fmt.Sprintf("(%s) -> %s", strings.Join(parts, ", "), t.Return.String())
+}
+func (*FuncType) typeMarker() {}
+
+// TraitImpl records `impl Trait for Target`.
+type TraitImpl struct {
+	Trait   *TraitType
+	Target  Type
+	Methods map[string]*FuncSig
+	Decl    *ast.ImplDecl
+}
+
 // FuncSig describes a resolved function or method signature.
 type FuncSig struct {
-	Name     string
-	Receiver *StructType // Non-nil for methods inside `impl Struct { ... }`
-	Params   []ParamInfo
-	Return   Type
-	Decl     *ast.FuncDecl
+	Name       string
+	TypeParams []*TypeParamType
+	Receiver   Type       // *StructType, *EnumType, or *TraitType
+	Trait      *TraitType // Non-nil for methods inside `impl Trait for Target`
+	Params     []ParamInfo
+	Return     Type
+	Decl       *ast.FuncDecl
 }
 
 func (f *FuncSig) String() string {
@@ -161,6 +248,29 @@ func Equal(a, b Type) bool {
 	case *StructType:
 		y, ok := b.(*StructType)
 		return ok && x == y
+	case *EnumType:
+		y, ok := b.(*EnumType)
+		return ok && x == y
+	case *TraitType:
+		y, ok := b.(*TraitType)
+		return ok && x == y
+	case *DynType:
+		y, ok := b.(*DynType)
+		return ok && x.Trait == y.Trait
+	case *TypeParamType:
+		y, ok := b.(*TypeParamType)
+		return ok && x == y
+	case *FuncType:
+		y, ok := b.(*FuncType)
+		if !ok || len(x.Params) != len(y.Params) || !Equal(x.Return, y.Return) {
+			return false
+		}
+		for i := range x.Params {
+			if !Equal(x.Params[i], y.Params[i]) {
+				return false
+			}
+		}
+		return true
 	default:
 		return false
 	}
@@ -205,6 +315,15 @@ func isComparableVisited(t Type, seen map[*StructType]bool) bool {
 		for _, f := range v.Fields {
 			if !isComparableVisited(f.Type, seen) {
 				return false
+			}
+		}
+		return true
+	case *EnumType:
+		for _, variant := range v.Variants {
+			for _, ft := range variant.Fields {
+				if !isComparableVisited(ft, seen) {
+					return false
+				}
 			}
 		}
 		return true

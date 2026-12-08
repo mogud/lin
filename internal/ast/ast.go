@@ -497,15 +497,8 @@ type MatchExpr struct {
 func (e *MatchExpr) Span() diag.Span { return e.S }
 func (*MatchExpr) exprNode()         {}
 
-type LambdaCapture struct {
-	Name  string
-	Value Expr // Optional initializer: with(x = expr)
-	S     diag.Span
-}
-
 type LambdaExpr struct {
 	Params   []Param
-	Captures []LambdaCapture
 	Body     Expr
 	Trailing bool
 	S        diag.Span
