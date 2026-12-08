@@ -50,9 +50,9 @@ pub func Main() -> I64 {
 		}
 		return 0
 	}
-	if cmd == "build" {
+	if cmd == "build" || cmd == "run" {
 		if args.Len() < 5 {
-			Println("usage: lin-stage1 build <out.exe> <runtimeDir> <file1.lin> ...")
+			Println("usage: lin-stage1 " + cmd + " <out.exe> <runtimeDir> <file1.lin> ...")
 			return 2
 		}
 		let outExe = args[2]
@@ -66,7 +66,43 @@ pub func Main() -> I64 {
 		}
 		let ccCmd = "gcc -std=c17 -O1 " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
 		let rc = RunCmd(ccCmd)
-		return rc
+		if rc != 0 || cmd == "build" {
+			return rc
+		}
+		return RunCmd(outExe)
+	}
+	if cmd == "test" {
+		if args.Len() < 5 {
+			Println("usage: lin-stage1 test <out.exe> <runtimeDir> [--filter <substr>] <file1.lin> ...")
+			return 2
+		}
+		let outExe = args[2]
+		let rtDir = args[3]
+		var filter = ""
+		let filePaths = NewList[String]()
+		var i = 4
+		for i < args.Len() {
+			if (args[i] == "-f" || args[i] == "--filter") && i + 1 < args.Len() {
+				filter = args[i + 1]
+				i += 2
+			} else {
+				filePaths.Push(args[i])
+				i += 1
+			}
+		}
+		let tmpC = outExe + ".c"
+		let files = LoadAndParseFiles(filePaths[0..])
+		let csrc = EmitCTestProgram(files, filter)
+		if !WriteFile(tmpC, csrc) {
+			Println("error: failed to write " + tmpC)
+			return 1
+		}
+		let ccCmd = "gcc -std=c17 -O1 " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+		let rc = RunCmd(ccCmd)
+		if rc != 0 {
+			return rc
+		}
+		return RunCmd(outExe)
 	}
 	Println("unknown command: " + cmd)
 	2

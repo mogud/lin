@@ -4,6 +4,7 @@ struct CEmitter {
 	indent: I64,
 	tmpSeq: I64,
 	rootSeq: I64,
+	closureSeq: I64,
 	allocList: List[String],
 	allocSet: Set[String],
 	listElems: List[String],
@@ -12,8 +13,19 @@ struct CEmitter {
 	mapSet: Set[String],
 	setElems: List[String],
 	setSet: Set[String],
+	chanElems: List[String],
+	chanSet: Set[String],
+	mutexElems: List[String],
+	mutexSet: Set[String],
+	funcTypeList: List[String],
+	funcTypeSet: Set[String],
+	usesSpawn: Bool,
+	closureDefs: List[String],
 	curRet: String,
 	curVarParams: Set[String],
+	curDefers: List[*ExprNode],
+	testMode: Bool,
+	testFilter: String,
 }
 
 func CTypeOf(env: *TypeEnv, t: String) -> String {
@@ -32,11 +44,14 @@ func CTypeOf(env: *TypeEnv, t: String) -> String {
 	if t == "Char" { return "uint32_t" }
 	if t == "String" { return "LinString" }
 	if t == "StringBuilder" { return "LinStringBuilder *" }
-	if t == "Mutex" { return "LinMutex *" }
+	if t == "Task" { return "LinTask *" }
 	if IsPtrType(t) { return CTypeOf(env, StripPtr(t)) + " *" }
 	if IsListType(t) { return "LinList *" }
 	if IsSliceType(t) { return "LinSlice" }
 	if IsMapType(t) || IsSetType(t) { return "LinMap *" }
+	if IsChannelType(t) { return "LinChannel *" }
+	if IsMutexType(t) { return "LinMutex *" }
+	if IsFuncType(t) { return "lin_F_" + TypeKeyStr(t) }
 	if env.structs.Has(t) { return "lin_T_" + t }
 	if env.enums.Has(t) { return "lin_E_" + t }
 	"int64_t"
@@ -133,6 +148,37 @@ impl CEmitter {
 				self.setElems.Push(elem)
 			}
 			self.RegisterType(elem)
+			return
+		}
+		if IsChannelType(t) {
+			let elem = ChannelElemType(t)
+			if !self.chanSet.Has(elem) {
+				self.chanSet.Add(elem)
+				self.chanElems.Push(elem)
+			}
+			self.RegisterType(elem)
+			return
+		}
+		if IsMutexType(t) {
+			let elem = MutexElemType(t)
+			if !self.mutexSet.Has(elem) {
+				self.mutexSet.Add(elem)
+				self.mutexElems.Push(elem)
+			}
+			self.RegisterType(elem)
+			self.RegisterType("Func(*" + elem + ")->Unit")
+			return
+		}
+		if IsFuncType(t) {
+			if !self.funcTypeSet.Has(t) {
+				self.funcTypeSet.Add(t)
+				self.funcTypeList.Push(t)
+			}
+			let ps = FuncParamTypes(t)
+			for p in ps {
+				self.RegisterType(p)
+			}
+			self.RegisterType(FuncRetType(t))
 			return
 		}
 	}
@@ -283,8 +329,12 @@ impl CEmitter {
 	}
 
 	func EmitTraceField(var self, t: String, expr: String) {
-		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || t == "StringBuilder" || t == "Mutex" {
+		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || t == "StringBuilder" || t == "Task" {
 			self.Line("lin_gc_mark((void *)(" + expr + "));")
+			return
+		}
+		if IsFuncType(t) {
+			self.Line("lin_gc_mark((" + expr + ").env);")
 			return
 		}
 		if t == "String" {
@@ -302,7 +352,7 @@ impl CEmitter {
 	}
 
 	func ElemKindAndDesc(self, t: String) -> String {
-		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || t == "StringBuilder" || t == "Mutex" {
+		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || t == "StringBuilder" || t == "Task" {
 			return "LIN_ELEM_PTR, NULL"
 		}
 		if t == "String" {
@@ -318,10 +368,18 @@ impl CEmitter {
 	}
 
 	func EmitRootPush(var self, varExpr: String, t: String) {
-		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || t == "StringBuilder" || t == "Mutex" {
+		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || t == "StringBuilder" || t == "Task" {
 			self.rootSeq += 1
 			let id = I64ToString(self.rootSeq)
 			self.Line("void **_lin_rs_" + id + "[] = { (void **)&" + varExpr + " };")
+			self.Line("LinGcRootFrame _lin_rf_" + id + ";")
+			self.Line("lin_gc_push_frame(&_lin_rf_" + id + ", _lin_rs_" + id + ", 1);")
+			return
+		}
+		if IsFuncType(t) {
+			self.rootSeq += 1
+			let id = I64ToString(self.rootSeq)
+			self.Line("void **_lin_rs_" + id + "[] = { (void **)&(" + varExpr + ").env };")
 			self.Line("LinGcRootFrame _lin_rf_" + id + ";")
 			self.Line("lin_gc_push_frame(&_lin_rf_" + id + ", _lin_rs_" + id + ", 1);")
 			return
@@ -478,7 +536,35 @@ impl CEmitter {
 		}
 		self.Line("")
 
-		// 5. Emit List / Map / Set helpers
+		// 5. Emit function bodies into a staging buffer first so closures/FuncTypes/Channel/Mutex are all registered.
+		let headSb = self.sb
+		let funcsSb = NewStringBuilder()
+		self.sb = funcsSb
+		for fm in self.env.funcOrder {
+			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
+			if fm.decl.hasBody {
+				self.EmitFunc(fm)
+			}
+		}
+		let funcsCode = self.sb.Build()
+		self.sb = headSb
+
+		// 6. Emit FuncType structs (lin_F_<k>)
+		for ft in self.funcTypeList {
+			let fk = TypeKeyStr(ft)
+			let ps = FuncParamTypes(ft)
+			let rt = FuncRetType(ft)
+			let psb = NewStringBuilder()
+			psb.Append("void *")
+			for p in ps {
+				psb.Append(", ")
+				psb.Append(CTypeOf(self.env, p))
+			}
+			self.Line("typedef struct lin_F_" + fk + " { void *env; " + CTypeOf(self.env, rt) + " (*fn)(" + psb.Build() + "); } lin_F_" + fk + ";")
+		}
+		if self.funcTypeList.Len() > 0 { self.Line("") }
+
+		// 7. Emit List / Map / Set / Channel / Mutex / Spawn helpers
 		for elem in self.listElems {
 			let k = TypeKeyStr(elem)
 			let ct = CTypeOf(self.env, elem)
@@ -515,35 +601,72 @@ impl CEmitter {
 			self.Line("static bool lin_set_has_" + k + "(LinMap *s, " + ect + " val) { return lin_map_has(s, &val); }")
 			self.Line("static bool lin_set_del_" + k + "(LinMap *s, " + ect + " val) { return lin_map_delete(s, &val); }")
 		}
+		for elem in self.chanElems {
+			let k = TypeKeyStr(elem)
+			let ect = CTypeOf(self.env, elem)
+			let kd = self.ElemKindAndDesc(elem)
+			self.Line("static LinChannel *lin_chan_new_" + k + "(int64_t cap) { return lin_chan_new_traced(sizeof(" + ect + "), cap, " + kd + "); }")
+			self.Line("static void lin_chan_send_" + k + "(LinChannel *ch, " + ect + " val) { lin_chan_send(ch, &val); }")
+			self.Line("static " + ect + " lin_chan_recv_" + k + "(LinChannel *ch) { " + ect + " out = {0}; lin_chan_recv(ch, &out); return out; }")
+		}
+		for elem in self.mutexElems {
+			let k = TypeKeyStr(elem)
+			let ect = CTypeOf(self.env, elem)
+			let kd = self.ElemKindAndDesc(elem)
+			let cbKey = TypeKeyStr("Func(*" + elem + ")->Unit")
+			self.Line("static LinMutex *lin_mutex_new_" + k + "(" + ect + " init) { return lin_mutex_new_traced(sizeof(" + ect + "), &init, " + kd + "); }")
+			self.Line("static " + ect + " lin_mutex_get_" + k + "(LinMutex *m) { lin_mutex_lock(m); " + ect + " out = *(" + ect + " *)lin_mutex_val_ptr(m); lin_mutex_unlock(m); return out; }")
+			self.Line("static void lin_mutex_set_" + k + "(LinMutex *m, " + ect + " val) { lin_mutex_lock(m); *(" + ect + " *)lin_mutex_val_ptr(m) = val; lin_mutex_unlock(m); }")
+			self.Line("static void lin_mutex_with_" + k + "(LinMutex *m, lin_F_" + cbKey + " cb) { lin_mutex_lock(m); cb.fn(cb.env, (" + ect + " *)lin_mutex_val_ptr(m)); lin_mutex_unlock(m); }")
+		}
+		if self.usesSpawn {
+			let fk = TypeKeyStr("Func()->Unit")
+			self.Line("static LinTask *lin_spawn_task(lin_F_" + fk + " c) { return lin_task_spawn((LinTaskFn)c.fn, c.env); }")
+		}
 		self.Line("")
 
-		// 6. Emit constants
+		// 8. Emit constants
 		for cm in self.env.constOrder {
 			let locals = NewMap[String, String]()
 			self.Line("static const " + CTypeOf(self.env, cm.typ) + " lin_c_" + cm.name + " = " + self.EmitExpr(cm.value, locals) + ";")
 		}
 		self.Line("")
 
-		// 7. Forward declare functions (strip @Test in non-test builds)
+		// 9. Forward declare functions
 		for fm in self.env.funcOrder {
-			if HasAttrName(fm.decl.attrs, "Test") { continue }
+			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
 			self.Line("static " + self.FuncHeader(fm) + ";")
 		}
 		self.Line("")
 
-		// 8. Emit function bodies
-		for fm in self.env.funcOrder {
-			if HasAttrName(fm.decl.attrs, "Test") { continue }
-			if fm.decl.hasBody {
-				self.EmitFunc(fm)
-			}
+		// 10. Emit closures + function bodies
+		for cd in self.closureDefs {
+			self.sb.Append(cd)
 		}
+		self.sb.Append(funcsCode)
 
-		// 9. Emit main()
+		// 11. Emit main()
 		self.Line("int main(int argc, char **argv) {")
 		self.indent += 1
 		self.Line("lin_set_args(argc, argv);")
-		if self.env.funcs.Has("Main") {
+		if self.testMode {
+			var testCount = 0
+			for fm in self.env.funcOrder {
+				if HasAttrName(fm.decl.attrs, "Test") && fm.receiver == "" && fm.decl.params.Len() == 0 {
+					if self.testFilter == "" || fm.name.Contains(self.testFilter) {
+						self.Line("lin_test_run(" + QuoteCString(fm.name) + ", " + fm.mangled + ");")
+						testCount += 1
+					}
+				}
+			}
+			if testCount == 0 {
+				self.Line("lin_print_str(lin_str_lit(\"0 tests found\", 13), true);")
+			} else {
+				self.Line("lin_test_summary();")
+			}
+			self.Line("lin_gc_shutdown();")
+			self.Line("return 0;")
+		} else if self.env.funcs.Has("Main") {
 			let m = self.env.funcs.GetOr("Main", self.env.LookupMethod("", ""))
 			if m.retType == "I64" || m.retType == "I32" {
 				self.Line("int _code = (int)lin_fn_Main();")
@@ -590,9 +713,19 @@ impl CEmitter {
 		sb.Build()
 	}
 
+	func EmitDefers(var self, locals: Map[String, String]) {
+		var i = self.curDefers.Len() - 1
+		for i >= 0 {
+			let ev = self.EmitExpr(self.curDefers[i], locals)
+			self.Line("(void)(" + ev + ");")
+			i -= 1
+		}
+	}
+
 	func EmitFunc(var self, fm: *FuncMeta) {
 		self.curRet = fm.retType
 		self.curVarParams = NewSet[String]()
+		self.curDefers = NewList[*ExprNode]()
 		self.rootSeq = 0
 		let locals = NewMap[String, String]()
 		self.Line("static " + self.FuncHeader(fm) + " {")
@@ -613,6 +746,7 @@ impl CEmitter {
 		}
 		self.EmitBlock(fm.decl.body, locals, fm.retType != "Unit", "")
 		if fm.retType == "Unit" {
+			self.EmitDefers(locals)
 			self.Line("lin_gc_top_frame = _lin_entry_frame;")
 		}
 		self.indent -= 1
@@ -630,6 +764,7 @@ impl CEmitter {
 					if retTail {
 						let rv = self.EmitExpr(tail, locals)
 						self.Line(CTypeOf(self.env, self.curRet) + " _lin_ret = " + rv + ";")
+						self.EmitDefers(locals)
 						self.Line("lin_gc_top_frame = _lin_entry_frame;")
 						self.Line("return _lin_ret;")
 					} else if assignTarget != "" {
@@ -653,7 +788,8 @@ impl CEmitter {
 				} else {
 					bt = self.env.InferExpr(val, locals)
 				}
-				let ev = self.EmitExpr(val, locals)
+				self.RegisterType(bt)
+				let ev = self.EmitExprExpected(val, locals, bt)
 				locals.Set(name, bt)
 				self.Line(CTypeOf(self.env, bt) + " v_" + name + " = " + ev + ";")
 				self.EmitRootPush("v_" + name, bt)
@@ -667,9 +803,11 @@ impl CEmitter {
 				if hasVal && self.curRet != "Unit" {
 					let rv = self.EmitExpr(val, locals)
 					self.Line(CTypeOf(self.env, self.curRet) + " _lin_ret = " + rv + ";")
+					self.EmitDefers(locals)
 					self.Line("lin_gc_top_frame = _lin_entry_frame;")
 					self.Line("return _lin_ret;")
 				} else {
+					self.EmitDefers(locals)
 					self.Line("lin_gc_top_frame = _lin_entry_frame;")
 					self.Line("return;")
 				}
@@ -683,9 +821,7 @@ impl CEmitter {
 				self.Line("continue;")
 			},
 			StmtNode.Defer(e) => {
-				// Simple defer support for self-hosted M5
-				let ev = self.EmitExpr(e, locals)
-				self.Line("(void)(" + ev + ");")
+				self.curDefers.Push(e)
 			},
 			StmtNode.Expr(e) => self.EmitExprAsStmt(e, locals),
 		}
@@ -1044,8 +1180,304 @@ impl CEmitter {
 				self.EmitMatchStmt(scrut, arms, locals, tmp)
 				tmp
 			},
+			ExprNode.Lambda(params, body) => self.EmitClosure(params, body, locals, ""),
 			_ => "0",
 		}
+	}
+
+	func EmitExprExpected(var self, e: *ExprNode, locals: Map[String, String], expected: String) -> String {
+		match *e {
+			ExprNode.Lambda(params, body) => self.EmitClosure(params, body, locals, expected),
+			_ => self.EmitExpr(e, locals),
+		}
+	}
+
+	func CollectFreeExpr(self, e: *ExprNode, bound: Set[String], outer: Map[String, String], out: List[String], seen: Set[String]) {
+		match *e {
+			ExprNode.Ident(name) => {
+				if !bound.Has(name) && outer.Has(name) && !seen.Has(name) {
+					seen.Add(name)
+					out.Push(name)
+				}
+			},
+			ExprNode.Unary(op, sub) => self.CollectFreeExpr(sub, bound, outer, out, seen),
+			ExprNode.Binary(op, l, r) => {
+				self.CollectFreeExpr(l, bound, outer, out, seen)
+				self.CollectFreeExpr(r, bound, outer, out, seen)
+			},
+			ExprNode.Cast(sub, t) => self.CollectFreeExpr(sub, bound, outer, out, seen),
+			ExprNode.Field(base, fname) => self.CollectFreeExpr(base, bound, outer, out, seen),
+			ExprNode.GenericRef(base, targs) => self.CollectFreeExpr(base, bound, outer, out, seen),
+			ExprNode.Index(base, idx) => {
+				self.CollectFreeExpr(base, bound, outer, out, seen)
+				self.CollectFreeExpr(idx, bound, outer, out, seen)
+			},
+			ExprNode.Slice(base, hs, s, he, en, inc) => {
+				self.CollectFreeExpr(base, bound, outer, out, seen)
+				if hs { self.CollectFreeExpr(s, bound, outer, out, seen) }
+				if he { self.CollectFreeExpr(en, bound, outer, out, seen) }
+			},
+			ExprNode.Call(callee, targs, args) => {
+				self.CollectFreeExpr(callee, bound, outer, out, seen)
+				for a in args {
+					self.CollectFreeExpr(a, bound, outer, out, seen)
+				}
+			},
+			ExprNode.StructLit(name, targs, inits) => {
+				for fi in inits {
+					self.CollectFreeExpr(fi.value, bound, outer, out, seen)
+				}
+			},
+			ExprNode.ListLit(elems) => {
+				for el in elems {
+					self.CollectFreeExpr(el, bound, outer, out, seen)
+				}
+			},
+			ExprNode.Block(stmts, hasTail, tail) => {
+				let innerBound = NewSet[String]()
+				for st in stmts {
+					match *st {
+						StmtNode.Binding(isVar, bname, ht, bt, bval) => {
+							self.CollectFreeExpr(bval, bound, outer, out, seen)
+							bound.Add(bname)
+							innerBound.Add(bname)
+						},
+						StmtNode.Assign(op, l, r) => {
+							self.CollectFreeExpr(l, bound, outer, out, seen)
+							self.CollectFreeExpr(r, bound, outer, out, seen)
+						},
+						StmtNode.Return(hv, v) => {
+							if hv { self.CollectFreeExpr(v, bound, outer, out, seen) }
+						},
+						StmtNode.Defer(de) => self.CollectFreeExpr(de, bound, outer, out, seen),
+						StmtNode.Expr(ee) => self.CollectFreeExpr(ee, bound, outer, out, seen),
+						_ => {},
+					}
+				}
+				if hasTail { self.CollectFreeExpr(tail, bound, outer, out, seen) }
+			},
+			ExprNode.If(cond, tb, he, eb) => {
+				self.CollectFreeExpr(cond, bound, outer, out, seen)
+				self.CollectFreeExpr(tb, bound, outer, out, seen)
+				if he { self.CollectFreeExpr(eb, bound, outer, out, seen) }
+			},
+			ExprNode.For(vname, hi, ie, hc, ce, body) => {
+				if hi { self.CollectFreeExpr(ie, bound, outer, out, seen) }
+				if hc { self.CollectFreeExpr(ce, bound, outer, out, seen) }
+				if vname != "" { bound.Add(vname) }
+				self.CollectFreeExpr(body, bound, outer, out, seen)
+			},
+			ExprNode.Match(scrut, arms) => {
+				self.CollectFreeExpr(scrut, bound, outer, out, seen)
+				for arm in arms {
+					self.CollectFreeExpr(arm.body, bound, outer, out, seen)
+				}
+			},
+			ExprNode.Lambda(ps, lbody) => {
+				for p in ps { bound.Add(p.name) }
+				self.CollectFreeExpr(lbody, bound, outer, out, seen)
+			},
+			_ => {},
+		}
+	}
+
+	func EmitClosure(var self, params: List[ParamNode], body: *ExprNode, outerLocals: Map[String, String], expected: String) -> String {
+		self.closureSeq += 1
+		let cid = I64ToString(self.closureSeq)
+
+		let expParams = FuncParamTypes(expected)
+		let paramTypes = NewList[String]()
+		let innerLocals = NewMap[String, String]()
+		let bound = NewSet[String]()
+		var i = 0
+		for i < params.Len() {
+			var pt = "I64"
+			if params[i].hasType {
+				pt = TypeNodeToStr(params[i].typ)
+			} else if i < expParams.Len() {
+				pt = expParams[i]
+			}
+			paramTypes.Push(pt)
+			innerLocals.Set(params[i].name, pt)
+			bound.Add(params[i].name)
+			i += 1
+		}
+
+		let caps = NewList[String]()
+		let capSeen = NewSet[String]()
+		self.CollectFreeExpr(body, bound, outerLocals, caps, capSeen)
+		for cn in caps {
+			innerLocals.Set(cn, outerLocals.GetOr(cn, "I64"))
+		}
+
+		var retType = "Unit"
+		if IsFuncType(expected) {
+			retType = FuncRetType(expected)
+		} else {
+			retType = self.env.InferExpr(body, innerLocals)
+		}
+
+		let fsb = NewStringBuilder()
+		fsb.Append("Func(")
+		var pi = 0
+		for pi < paramTypes.Len() {
+			if pi > 0 { fsb.Append(",") }
+			fsb.Append(paramTypes[pi])
+			pi += 1
+		}
+		fsb.Append(")->")
+		fsb.Append(retType)
+		let fnType = fsb.Build()
+		self.RegisterType(fnType)
+		let fk = TypeKeyStr(fnType)
+
+		// Save emitter state and emit closure definitions into clSb
+		let prevSb = self.sb
+		let prevIndent = self.indent
+		let prevRet = self.curRet
+		let prevRootSeq = self.rootSeq
+		let prevVarParams = self.curVarParams
+		let prevDefers = self.curDefers
+
+		self.sb = NewStringBuilder()
+		self.indent = 0
+		self.curRet = retType
+		self.rootSeq = 0
+		self.curVarParams = NewSet[String]()
+		self.curDefers = NewList[*ExprNode]()
+
+		if caps.Len() > 0 {
+			self.Line("typedef struct lin_env_" + cid + " {")
+			self.indent += 1
+			for cn in caps {
+				let ct = outerLocals.GetOr(cn, "I64")
+				self.Line(CTypeOf(self.env, ct) + " f_" + cn + ";")
+			}
+			self.indent -= 1
+			self.Line("} lin_env_" + cid + ";")
+			self.Line("static void lin_trace_env_" + cid + "(void *raw) {")
+			self.indent += 1
+			self.Line("lin_env_" + cid + " *e = (lin_env_" + cid + " *)raw;")
+			self.Line("(void)e;")
+			for cn in caps {
+				let ct = outerLocals.GetOr(cn, "I64")
+				self.EmitTraceField(ct, "e->f_" + cn)
+			}
+			self.indent -= 1
+			self.Line("}")
+			self.Line("static const LinTypeDesc lin_td_env_" + cid + " = { \"env_" + cid + "\", sizeof(lin_env_" + cid + "), 0, NULL, lin_trace_env_" + cid + " };")
+		}
+
+		let hsb = NewStringBuilder()
+		hsb.Append("static " + CTypeOf(self.env, retType) + " lin_cl_" + cid + "(void *_raw_env")
+		var hi = 0
+		for hi < params.Len() {
+			hsb.Append(", " + CTypeOf(self.env, paramTypes[hi]) + " v_" + params[hi].name)
+			hi += 1
+		}
+		hsb.Append(") {")
+		self.Line(hsb.Build())
+		self.indent += 1
+		self.Line("LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;")
+		self.Line("(void)_lin_entry_frame;")
+		self.Line("(void)_raw_env;")
+		if caps.Len() > 0 {
+			self.Line("lin_env_" + cid + " *_env = (lin_env_" + cid + " *)_raw_env;")
+			for cn in caps {
+				let ct = outerLocals.GetOr(cn, "I64")
+				self.Line(CTypeOf(self.env, ct) + " v_" + cn + " = _env->f_" + cn + ";")
+				self.EmitRootPush("v_" + cn, ct)
+			}
+		}
+		var ri = 0
+		for ri < params.Len() {
+			self.EmitRootPush("v_" + params[ri].name, paramTypes[ri])
+			ri += 1
+		}
+		let isBlk = match *body {
+			ExprNode.Block(ss, ht, tl) => true,
+			_ => false,
+		}
+		if isBlk {
+			self.EmitBlock(body, innerLocals, retType != "Unit", "")
+			if retType == "Unit" {
+				self.EmitDefers(innerLocals)
+				self.Line("lin_gc_top_frame = _lin_entry_frame;")
+			}
+		} else {
+			if retType != "Unit" {
+				let rv = self.EmitExpr(body, innerLocals)
+				self.Line(CTypeOf(self.env, retType) + " _lin_ret = " + rv + ";")
+				self.EmitDefers(innerLocals)
+				self.Line("lin_gc_top_frame = _lin_entry_frame;")
+				self.Line("return _lin_ret;")
+			} else {
+				self.EmitExprAsStmt(body, innerLocals)
+				self.EmitDefers(innerLocals)
+				self.Line("lin_gc_top_frame = _lin_entry_frame;")
+			}
+		}
+		self.indent -= 1
+		self.Line("}")
+
+		// Emit constructor helper lin_make_cl_<cid>(captured...)
+		let msb = NewStringBuilder()
+		msb.Append("static lin_F_" + fk + " lin_make_cl_" + cid + "(")
+		if caps.Len() == 0 {
+			msb.Append("void")
+		} else {
+			var ci = 0
+			for ci < caps.Len() {
+				if ci > 0 { msb.Append(", ") }
+				let cn = caps[ci]
+				msb.Append(CTypeOf(self.env, outerLocals.GetOr(cn, "I64")) + " v_" + cn)
+				ci += 1
+			}
+		}
+		msb.Append(") {")
+		self.Line(msb.Build())
+		self.indent += 1
+		if caps.Len() > 0 {
+			self.Line("lin_env_" + cid + " *_e = (lin_env_" + cid + " *)lin_gc_alloc(&lin_td_env_" + cid + ");")
+			for cn in caps {
+				self.Line("_e->f_" + cn + " = v_" + cn + ";")
+			}
+			self.Line("lin_F_" + fk + " _c = { _e, lin_cl_" + cid + " };")
+		} else {
+			self.Line("lin_F_" + fk + " _c = { NULL, lin_cl_" + cid + " };")
+		}
+		self.Line("return _c;")
+		self.indent -= 1
+		self.Line("}")
+		self.Line("")
+
+		let defCode = self.sb.Build()
+		self.closureDefs.Push(defCode)
+
+		// Restore emitter state
+		self.sb = prevSb
+		self.indent = prevIndent
+		self.curRet = prevRet
+		self.rootSeq = prevRootSeq
+		self.curVarParams = prevVarParams
+		self.curDefers = prevDefers
+
+		// Return call expression to lin_make_cl_<cid>(...)
+		let csb = NewStringBuilder()
+		csb.Append("lin_make_cl_" + cid + "(")
+		var ai = 0
+		for ai < caps.Len() {
+			if ai > 0 { csb.Append(", ") }
+			let cn = caps[ai]
+			if self.curVarParams.Has(cn) {
+				csb.Append("(*v_" + cn + ")")
+			} else {
+				csb.Append("v_" + cn)
+			}
+			ai += 1
+		}
+		csb.Append(")")
+		csb.Build()
 	}
 
 	func EmitCall(var self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
@@ -1087,8 +1519,27 @@ impl CEmitter {
 				if name == "NewSet" {
 					return "lin_set_new_" + TypeKeyStr(TypeNodeToStr(targs[0])) + "()"
 				}
+				if name == "NewChannel" {
+					let et = TypeNodeToStr(targs[0])
+					self.RegisterType("Channel[" + et + "]")
+					let capExpr = if args.Len() == 1 { self.EmitExpr(args[0], locals) } else { "1" }
+					return "lin_chan_new_" + TypeKeyStr(et) + "(" + capExpr + ")"
+				}
+				if name == "NewMutex" {
+					let et = if targs.Len() == 1 { TypeNodeToStr(targs[0]) } else { self.env.InferExpr(args[0], locals) }
+					self.RegisterType("Mutex[" + et + "]")
+					return "lin_mutex_new_" + TypeKeyStr(et) + "(" + self.EmitExpr(args[0], locals) + ")"
+				}
+				if name == "Spawn" {
+					self.usesSpawn = true
+					self.RegisterType("Func()->Unit")
+					return "lin_spawn_task(" + self.EmitExprExpected(args[0], locals, "Func()->Unit") + ")"
+				}
+				if name == "TypeName" {
+					let tn = self.env.InferExpr(args[0], locals)
+					return "lin_str_lit(" + QuoteCString(tn) + ", " + I64ToString(tn.Len()) + ")"
+				}
 				if name == "NewStringBuilder" { return "lin_sb_new()" }
-				if name == "NewMutex" { return "lin_mutex_new()" }
 				if name == "I64ToString" { return "lin_i64_to_str(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "Args" { return "lin_os_args()" }
 				if name == "Env" { return "lin_os_env(" + self.EmitExpr(args[0], locals) + ")" }
@@ -1098,13 +1549,29 @@ impl CEmitter {
 				if name == "GcCollect" { return "lin_gc_collect()" }
 				if name == "Exit" { return "lin_os_exit(" + self.EmitExpr(args[0], locals) + ")" }
 
+				if locals.Has(name) {
+					let lt = locals.GetOr(name, "")
+					if IsFuncType(lt) {
+						let sb = NewStringBuilder()
+						sb.Append("v_" + name + ".fn(v_" + name + ".env")
+						var ci = 0
+						for ci < args.Len() {
+							sb.Append(", " + self.EmitExpr(args[ci], locals))
+							ci += 1
+						}
+						sb.Append(")")
+						return sb.Build()
+					}
+				}
+
 				let fm = self.env.funcs.GetOr(name, self.env.LookupMethod("", ""))
 				let sb = NewStringBuilder()
 				sb.Append(fm.mangled + "(")
 				var i = 0
 				for i < args.Len() {
 					if i > 0 { sb.Append(", ") }
-					let av = self.EmitExpr(args[i], locals)
+					let expT = if i < fm.paramTypes.Len() { fm.paramTypes[i] } else { "" }
+					let av = self.EmitExprExpected(args[i], locals, expT)
 					if i < fm.paramIsVar.Len() && fm.paramIsVar[i] {
 						sb.Append("&(" + av + ")")
 					} else {
@@ -1174,9 +1641,27 @@ impl CEmitter {
 					if mname == "Delete" { return "lin_set_del_" + sk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
 					if mname == "Len" { return "lin_map_len(" + rv + ")" }
 				}
-				if rt == "Mutex" {
-					if mname == "Lock" { return "lin_mutex_lock(" + rv + ")" }
-					if mname == "Unlock" { return "lin_mutex_unlock(" + rv + ")" }
+				if rt == "Task" {
+					if mname == "Join" { return "lin_task_join(" + rv + ")" }
+				}
+				if IsChannelType(rt) {
+					let ck = TypeKeyStr(ChannelElemType(rt))
+					if mname == "Send" { return "lin_chan_send_" + ck + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "Recv" { return "lin_chan_recv_" + ck + "(" + rv + ")" }
+					if mname == "Close" { return "lin_chan_close(" + rv + ")" }
+					if mname == "Len" { return "lin_chan_len(" + rv + ")" }
+					if mname == "IsClosed" { return "lin_chan_is_closed(" + rv + ")" }
+				}
+				if IsMutexType(rt) {
+					let et = MutexElemType(rt)
+					let mk = TypeKeyStr(et)
+					if mname == "With" {
+						let cbType = "Func(*" + et + ")->Unit"
+						self.RegisterType(cbType)
+						return "lin_mutex_with_" + mk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, cbType) + ")"
+					}
+					if mname == "Get" { return "lin_mutex_get_" + mk + "(" + rv + ")" }
+					if mname == "Set" { return "lin_mutex_set_" + mk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
 				}
 				let target = StripPtr(rt)
 				let fm = self.env.LookupMethod(target, mname)
@@ -1217,6 +1702,14 @@ func HasAttrName(attrs: List[String], name: String) -> Bool {
 }
 
 pub func EmitCProgram(files: List[FileNode]) -> String {
+	EmitCProgramWithMode(files, false, "")
+}
+
+pub func EmitCTestProgram(files: List[FileNode], filter: String) -> String {
+	EmitCProgramWithMode(files, true, filter)
+}
+
+func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, filter: String) -> String {
 	let env = BuildTypeEnv(files)
 	var em = CEmitter{
 		env: env,
@@ -1224,6 +1717,7 @@ pub func EmitCProgram(files: List[FileNode]) -> String {
 		indent: 0,
 		tmpSeq: 0,
 		rootSeq: 0,
+		closureSeq: 0,
 		allocList: NewList[String](),
 		allocSet: NewSet[String](),
 		listElems: NewList[String](),
@@ -1232,8 +1726,19 @@ pub func EmitCProgram(files: List[FileNode]) -> String {
 		mapSet: NewSet[String](),
 		setElems: NewList[String](),
 		setSet: NewSet[String](),
+		chanElems: NewList[String](),
+		chanSet: NewSet[String](),
+		mutexElems: NewList[String](),
+		mutexSet: NewSet[String](),
+		funcTypeList: NewList[String](),
+		funcTypeSet: NewSet[String](),
+		usesSpawn: false,
+		closureDefs: NewList[String](),
 		curRet: "Unit",
 		curVarParams: NewSet[String](),
+		curDefers: NewList[*ExprNode](),
+		testMode: testMode,
+		testFilter: filter,
 	}
 	em.EmitProgram()
 }

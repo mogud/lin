@@ -127,4 +127,70 @@ func Main() {
 	if stage0Out != "stage2=42\n" || stage2Out != stage0Out {
 		t.Fatalf("golden output mismatch: stage0=%q stage2=%q", stage0Out, stage2Out)
 	}
+
+	// Verify Stage 2 `test` subcommand runs closures, defer, Spawn, Channel[T], and Mutex[T]
+	paritySrc := `struct Box {
+	val: I64,
+}
+
+impl Box {
+	func Add(var self, n: I64) {
+		self.val += n
+	}
+}
+
+func BumpWithDefer(b: *Box) -> I64 {
+	defer b.Add(10)
+	b.val += 1
+	b.val
+}
+
+@Test
+func TestStage2ClosuresAndDefer() {
+	let base = 10
+	let add = (x: I64) => x + base
+	AssertEq(add(32), 42)
+	let b = &Box{ val: 5 }
+	let mid = BumpWithDefer(b)
+	AssertEq(mid, 6)
+	AssertEq(b.val, 16)
+	AssertEq(TypeName(b), "*Box")
+}
+
+@Test
+func TestStage2Concurrency() {
+	let ch = NewChannel[I64](4)
+	let mu = NewMutex(Box{ val: 0 })
+	let t = Spawn(() => {
+		var i = 1
+		for i <= 10 {
+			mu.With { c => c.val += i }
+			ch.Send(i)
+			i += 1
+		}
+		ch.Close()
+	})
+	var sum = 0
+	var n = 0
+	for n < 10 {
+		sum += ch.Recv()
+		n += 1
+	}
+	t.Join()
+	AssertEq(sum, 55)
+	AssertEq(mu.Get().val, 55)
+	Assert(ch.IsClosed(), "channel should be closed")
+}
+`
+	parityPath := filepath.Join(tmpDir, "parity_test.lin")
+	if err := os.WriteFile(parityPath, []byte(paritySrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parityExe := filepath.Join(tmpDir, "parity_test"+ext)
+	parityOut := runStage(stage2, "test", parityExe, runtimeDir, parityPath)
+	for _, want := range []string{"PASS TestStage2ClosuresAndDefer", "PASS TestStage2Concurrency", "2 passed"} {
+		if !bytes.Contains([]byte(parityOut), []byte(want)) {
+			t.Fatalf("Stage 2 parity test missing %q:\n%s", want, parityOut)
+		}
+	}
 }

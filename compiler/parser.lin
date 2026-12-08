@@ -612,6 +612,21 @@ impl Parser {
 					left = self.ParseStructLit(isIdentBase, NewList[*TypeNode]())
 					continue
 				}
+				if self.LooksLikeTrailingLambda() {
+					let tl = self.ParseTrailingLambda()
+					left = match *left {
+						ExprNode.Call(c, ta, args) => {
+							args.Push(tl)
+							&ExprNode.Call(c, ta, args)
+						},
+						_ => {
+							let args = NewList[*ExprNode]()
+							args.Push(tl)
+							&ExprNode.Call(left, NewList[*TypeNode](), args)
+						},
+					}
+					continue
+				}
 			}
 			let prec = BinaryPrec(self.Peek())
 			if prec < 0 || prec < minPrec {
@@ -831,6 +846,55 @@ impl Parser {
 		}
 		self.ExpectPunct("}", "expected '}'")
 		&ExprNode.StructLit(name, targs, fields)
+	}
+
+	func LooksLikeTrailingLambda(self) -> Bool {
+		var idx = 1
+		for self.PeekN(idx).kind == TOK_SEP {
+			idx += 1
+		}
+		let t0 = self.PeekN(idx)
+		if t0.kind == TOK_OP && t0.text == "=>" { return true }
+		if t0.kind == TOK_IDENT && self.PeekN(idx + 1).kind == TOK_OP && self.PeekN(idx + 1).text == "=>" { return true }
+		false
+	}
+
+	func ParseTrailingLambda(var self) -> *ExprNode {
+		self.ExpectPunct("{", "expected '{'")
+		self.SkipSeps()
+		let ps = NewList[ParamNode]()
+		if self.MatchOp("=>") {
+			// zero params
+		} else if self.Peek().kind == TOK_IDENT && self.PeekN(1).kind == TOK_OP && self.PeekN(1).text == "=>" {
+			let pName = self.Next().text
+			self.Next() // =>
+			ps.Push(ParamNode{ name: pName, hasType: false, typ: DummyType(), isVar: false, isSelf: false })
+		}
+		self.SkipSeps()
+		let stmts = NewList[*StmtNode]()
+		var hasTail = false
+		var tail = DummyExpr()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			let st = self.ParseStmt()
+			self.SkipSeps()
+			if self.IsPunct("}") {
+				let isExprStmt = match *st {
+					StmtNode.Expr(e) => {
+						hasTail = true
+						tail = e
+						true
+					},
+					_ => false,
+				}
+				if !isExprStmt {
+					stmts.Push(st)
+				}
+				break
+			}
+			stmts.Push(st)
+		}
+		self.ExpectPunct("}", "expected '}'")
+		&ExprNode.Lambda(ps, &ExprNode.Block(stmts, hasTail, tail))
 	}
 
 	func ParseCallSuffix(var self, callee: *ExprNode, targs: List[*TypeNode]) -> *ExprNode {

@@ -61,7 +61,19 @@ pub func TypeNodeToStr(tn: *TypeNode) -> String {
 		TypeNode.Ptr(elem) => "*" + TypeNodeToStr(elem),
 		TypeNode.Optional(elem) => "Option[" + TypeNodeToStr(elem) + "]",
 		TypeNode.Dyn(tr) => "dyn " + tr,
-		TypeNode.Func(ps, ret) => "Func",
+		TypeNode.Func(ps, ret) => {
+			let sb = NewStringBuilder()
+			sb.Append("Func(")
+			var i = 0
+			for i < ps.Len() {
+				if i > 0 { sb.Append(",") }
+				sb.Append(TypeNodeToStr(ps[i]))
+				i += 1
+			}
+			sb.Append(")->")
+			sb.Append(TypeNodeToStr(ret))
+			sb.Build()
+		},
 	}
 }
 
@@ -136,6 +148,84 @@ pub func SetElemType(t: String) -> String {
 	t.Slice(4, t.Len() - 1)
 }
 
+pub func IsChannelType(t: String) -> Bool {
+	t.StartsWith("Channel[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func ChannelElemType(t: String) -> String {
+	t.Slice(8, t.Len() - 1)
+}
+
+pub func IsMutexType(t: String) -> Bool {
+	t.StartsWith("Mutex[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func MutexElemType(t: String) -> String {
+	t.Slice(6, t.Len() - 1)
+}
+
+pub func IsFuncType(t: String) -> Bool {
+	t.StartsWith("Func(")
+}
+
+pub func FuncParamTypes(t: String) -> List[String] {
+	let out = NewList[String]()
+	if !IsFuncType(t) { return out }
+	var depth = 0
+	var closeIdx = -1
+	var i = 5
+	for i < t.Len() {
+		let b = t.ByteAt(i)
+		if b == 40 || b == 91 { depth += 1 }
+		if b == 41 || b == 93 {
+			if depth == 0 && b == 41 {
+				closeIdx = i
+				break
+			}
+			depth -= 1
+		}
+		i += 1
+	}
+	if closeIdx <= 5 { return out }
+	let inner = t.Slice(5, closeIdx)
+	var start = 0
+	depth = 0
+	var j = 0
+	for j < inner.Len() {
+		let b = inner.ByteAt(j)
+		if b == 40 || b == 91 { depth += 1 }
+		if b == 41 || b == 93 { depth -= 1 }
+		if b == 44 && depth == 0 {
+			out.Push(inner.Slice(start, j))
+			start = j + 1
+		}
+		j += 1
+	}
+	out.Push(inner.Slice(start, inner.Len()))
+	out
+}
+
+pub func FuncRetType(t: String) -> String {
+	if !IsFuncType(t) { return "Unit" }
+	var depth = 0
+	var i = 5
+	for i < t.Len() {
+		let b = t.ByteAt(i)
+		if b == 40 || b == 91 { depth += 1 }
+		if b == 41 || b == 93 {
+			if depth == 0 && b == 41 {
+				if i + 3 <= t.Len() {
+					return t.Slice(i + 3, t.Len())
+				}
+				return "Unit"
+			}
+			depth -= 1
+		}
+		i += 1
+	}
+	"Unit"
+}
+
 pub func TypeKeyStr(t: String) -> String {
 	if IsPtrType(t) {
 		return "P_" + TypeKeyStr(StripPtr(t))
@@ -151,6 +241,24 @@ pub func TypeKeyStr(t: String) -> String {
 	}
 	if IsSetType(t) {
 		return "Set_" + TypeKeyStr(SetElemType(t))
+	}
+	if IsChannelType(t) {
+		return "Channel_" + TypeKeyStr(ChannelElemType(t))
+	}
+	if IsMutexType(t) {
+		return "Mutex_" + TypeKeyStr(MutexElemType(t))
+	}
+	if IsFuncType(t) {
+		let sb = NewStringBuilder()
+		sb.Append("Fn")
+		let ps = FuncParamTypes(t)
+		for p in ps {
+			sb.Append("_")
+			sb.Append(TypeKeyStr(p))
+		}
+		sb.Append("__")
+		sb.Append(TypeKeyStr(FuncRetType(t)))
+		return sb.Build()
 	}
 	t
 }
@@ -441,6 +549,23 @@ impl TypeEnv {
 				let bt = self.InferExprWithExtra(arm.body, locals, armLocals)
 				bt
 			},
+			ExprNode.Lambda(params, body) => {
+				let sb = NewStringBuilder()
+				sb.Append("Func(")
+				let subLocals = NewMap[String, String]()
+				var i = 0
+				for i < params.Len() {
+					if i > 0 { sb.Append(",") }
+					let pt = if params[i].hasType { TypeNodeToStr(params[i].typ) } else { "I64" }
+					sb.Append(pt)
+					subLocals.Set(params[i].name, pt)
+					i += 1
+				}
+				sb.Append(")->")
+				let rt = self.InferExprWithExtra(body, locals, subLocals)
+				sb.Append(rt)
+				sb.Build()
+			},
 			_ => "Unit",
 		}
 	}
@@ -485,13 +610,31 @@ impl TypeEnv {
 				if name == "NewSet" && targs.Len() == 1 {
 					return "Set[" + TypeNodeToStr(targs[0]) + "]"
 				}
+				if name == "NewChannel" && targs.Len() == 1 {
+					return "Channel[" + TypeNodeToStr(targs[0]) + "]"
+				}
+				if name == "NewMutex" {
+					if targs.Len() == 1 {
+						return "Mutex[" + TypeNodeToStr(targs[0]) + "]"
+					}
+					if args.Len() == 1 {
+						return "Mutex[" + self.InferExpr(args[0], locals) + "]"
+					}
+					return "Mutex[I64]"
+				}
+				if name == "Spawn" { return "Task" }
 				if name == "NewStringBuilder" { return "StringBuilder" }
-				if name == "NewMutex" { return "Mutex" }
-				if name == "I64ToString" || name == "ReadFile" || name == "Env" { return "String" }
+				if name == "I64ToString" || name == "ReadFile" || name == "Env" || name == "TypeName" { return "String" }
 				if name == "WriteFile" { return "Bool" }
 				if name == "RunCmd" { return "I64" }
 				if name == "Args" { return "List[String]" }
 				if name == "Println" || name == "Print" || name == "Assert" || name == "AssertEq" || name == "AssertNe" || name == "Fail" || name == "Exit" || name == "GcCollect" { return "Unit" }
+				if locals.Has(name) {
+					let lt = locals.GetOr(name, "")
+					if IsFuncType(lt) {
+						return FuncRetType(lt)
+					}
+				}
 				if self.funcs.Has(name) {
 					let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
 					return fm.retType
@@ -536,12 +679,42 @@ impl TypeEnv {
 					if mname == "Has" || mname == "Delete" { return "Bool" }
 					return "Unit"
 				}
+				if rt == "Task" {
+					return "Unit"
+				}
+				if IsChannelType(rt) {
+					if mname == "Recv" { return ChannelElemType(rt) }
+					if mname == "Len" { return "I64" }
+					if mname == "IsClosed" { return "Bool" }
+					return "Unit"
+				}
+				if IsMutexType(rt) {
+					if mname == "Get" { return MutexElemType(rt) }
+					return "Unit"
+				}
 				let target = StripPtr(rt)
 				let fm = self.LookupMethod(target, mname)
 				if fm.name != "" {
 					return fm.retType
 				}
 				"Unit"
+			},
+			ExprNode.Lambda(params, body) => {
+				let sb = NewStringBuilder()
+				sb.Append("Func(")
+				let subLocals = NewMap[String, String]()
+				var i = 0
+				for i < params.Len() {
+					if i > 0 { sb.Append(",") }
+					let pt = if params[i].hasType { TypeNodeToStr(params[i].typ) } else { "I64" }
+					sb.Append(pt)
+					subLocals.Set(params[i].name, pt)
+					i += 1
+				}
+				sb.Append(")->")
+				let rt = self.InferExprWithExtra(body, locals, subLocals)
+				sb.Append(rt)
+				sb.Build()
 			},
 			_ => "Unit",
 		}
