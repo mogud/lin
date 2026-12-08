@@ -1,0 +1,40 @@
+// std.fs: filesystem helpers built on Lin runtime primitives.
+
+pub func ReadText(path: String) -> String {
+	ReadFile(path)
+}
+
+pub func WriteText(path: String, content: String) -> Bool {
+	WriteFile(path, content)
+}
+
+pub func IsDirectory(path: String) -> Bool {
+	IsDir(path)
+}
+
+pub func ListEntries(dir: String) -> List[String] {
+	ListDir(dir)
+}
+
+pub func EnsureDir(dir: String) -> Bool {
+	MkdirAll(dir)
+}
+
+pub func Remove(path: String) -> Bool {
+	RemoveFile(path)
+}
+
+pub func EndsWith(s: String, suf: String) -> Bool {
+	if suf.Len() > s.Len() { return false }
+	s.Slice(s.Len() - suf.Len(), s.Len()) == suf
+}
+
+pub func ListWithExt(dir: String, ext: String) -> List[String] {
+	let out = NewList[String]()
+	for name in ListDir(dir) {
+		if EndsWith(name, ext) {
+			out.Push(name)
+		}
+	}
+	out
+}

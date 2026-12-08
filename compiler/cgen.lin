@@ -865,6 +865,7 @@ impl CEmitter {
 		self.curVarParams = NewSet[String]()
 		self.curDefers = NewList[*ExprNode]()
 		self.curTypeSubst = fm.typeSubst
+		self.env.curModAlias = fm.modAlias
 		self.rootSeq = 0
 		let locals = NewMap[String, String]()
 		self.Line("static " + self.FuncHeader(fm) + " {")
@@ -1746,8 +1747,12 @@ impl CEmitter {
 					}
 				}
 
-				var fm = self.env.funcs.GetOr(name, self.env.LookupMethod("", ""))
-				if fm.name == "" && self.env.genericFuncs.Has(name) {
+				var fm = self.env.LookupMethod("", "")
+				if self.env.curModAlias != "" && self.env.moduleFuncs.Has(self.env.curModAlias + "." + name) {
+					fm = self.env.moduleFuncs.GetOr(self.env.curModAlias + "." + name, fm)
+				} else if self.env.funcs.Has(name) {
+					fm = self.env.funcs.GetOr(name, fm)
+				} else if self.env.genericFuncs.Has(name) {
 					fm = self.env.ResolveGenericFuncCall(name, targs, args, locals)
 				}
 				let argVals = NewList[String]()

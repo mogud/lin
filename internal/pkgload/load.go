@@ -115,30 +115,41 @@ func (l *pkgLoader) loadImport(imp *ast.ImportDecl) (*LoadedPackage, error) {
 	if !isValidModuleName(modName) {
 		return nil, fmt.Errorf("无效模块名 %q（目录名须为合法标识符）", modName)
 	}
-	// Try directory `<rootDir>/<path>` first, then single file `<rootDir>/<path>.lin`.
-	dirCand := filepath.Join(l.rootDir, rel)
-	if st, err := os.Stat(dirCand); err == nil && st.IsDir() {
-		files, err := listLinFiles(dirCand, false)
-		if err != nil {
-			return nil, err
+	// Try directory `<rootDir>/<path>` first, then `<rootDir>/<path>.lin`, then workspace/LIN_STD_DIR `<path>` for `std.*`.
+	roots := []string{l.rootDir}
+	if len(imp.Path) > 0 && imp.Path[0] == "std" {
+		if envStd := os.Getenv("LIN_STD_DIR"); envStd != "" {
+			roots = append(roots, filepath.Dir(filepath.Clean(envStd)))
 		}
-		if len(files) == 0 {
-			return nil, fmt.Errorf("目录 %s 中没有 .lin 文件", dirCand)
+		if wd, err := os.Getwd(); err == nil {
+			roots = append(roots, wd)
 		}
-		pkg, err := l.loadFiles(modName, dirCand, files)
-		if err == nil {
-			l.cache[rel] = pkg
-		}
-		return pkg, err
 	}
-
-	fileCand := filepath.Join(l.rootDir, rel+".lin")
-	if st, err := os.Stat(fileCand); err == nil && !st.IsDir() {
-		pkg, err := l.loadFiles(modName, filepath.Dir(fileCand), []string{fileCand})
-		if err == nil {
-			l.cache[rel] = pkg
+	for _, base := range roots {
+		dirCand := filepath.Join(base, rel)
+		if st, err := os.Stat(dirCand); err == nil && st.IsDir() {
+			files, err := listLinFiles(dirCand, false)
+			if err != nil {
+				return nil, err
+			}
+			if len(files) == 0 {
+				return nil, fmt.Errorf("目录 %s 中没有 .lin 文件", dirCand)
+			}
+			pkg, err := l.loadFiles(modName, dirCand, files)
+			if err == nil {
+				l.cache[rel] = pkg
+			}
+			return pkg, err
 		}
-		return pkg, err
+
+		fileCand := filepath.Join(base, rel+".lin")
+		if st, err := os.Stat(fileCand); err == nil && !st.IsDir() {
+			pkg, err := l.loadFiles(modName, filepath.Dir(fileCand), []string{fileCand})
+			if err == nil {
+				l.cache[rel] = pkg
+			}
+			return pkg, err
+		}
 	}
 
 	return nil, fmt.Errorf("未找到本地包 %s", rel)

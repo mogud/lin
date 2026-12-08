@@ -1,0 +1,254 @@
+// std.json: recursive-descent JSON parser and serializer (pure Lin).
+
+pub struct JsonEntry {
+	pub key: String,
+	pub val: *JsonValue,
+}
+
+pub enum JsonValue {
+	Null,
+	Bool(Bool),
+	Int(I64),
+	Str(String),
+	Arr(List[*JsonValue]),
+	Obj(List[JsonEntry]),
+}
+
+struct JsonParser {
+	src: String,
+	pos: I64,
+}
+
+impl JsonParser {
+	func SkipWS(var self) {
+		for self.pos < self.src.Len() {
+			let b = self.src.ByteAt(self.pos)
+			if b == 32 || b == 9 || b == 10 || b == 13 {
+				self.pos += 1
+			} else {
+				break
+			}
+		}
+	}
+
+	func Peek(self) -> I64 {
+		if self.pos >= self.src.Len() { return -1 }
+		self.src.ByteAt(self.pos)
+	}
+
+	func ParseValue(var self) -> *JsonValue {
+		self.SkipWS()
+		let b = self.Peek()
+		if b == 110 { return self.ParseNull() }
+		if b == 116 || b == 102 { return self.ParseBool() }
+		if b == 34 { return &JsonValue.Str(self.ParseString()) }
+		if b == 91 { return self.ParseArray() }
+		if b == 123 { return self.ParseObject() }
+		if b == 45 || (b >= 48 && b <= 57) { return self.ParseInt() }
+		&JsonValue.Null
+	}
+
+	func ParseNull(var self) -> *JsonValue {
+		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "null" {
+			self.pos += 4
+		}
+		&JsonValue.Null
+	}
+
+	func ParseBool(var self) -> *JsonValue {
+		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "true" {
+			self.pos += 4
+			return &JsonValue.Bool(true)
+		}
+		if self.pos + 5 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 5) == "false" {
+			self.pos += 5
+			return &JsonValue.Bool(false)
+		}
+		&JsonValue.Bool(false)
+	}
+
+	func ParseInt(var self) -> *JsonValue {
+		var neg = false
+		if self.Peek() == 45 {
+			neg = true
+			self.pos += 1
+		}
+		var n = 0
+		for self.pos < self.src.Len() {
+			let b = self.src.ByteAt(self.pos)
+			if b >= 48 && b <= 57 {
+				n = n * 10 + (b - 48)
+				self.pos += 1
+			} else {
+				break
+			}
+		}
+		if neg { n = 0 - n }
+		&JsonValue.Int(n)
+	}
+
+	func ParseString(var self) -> String {
+		if self.Peek() == 34 { self.pos += 1 }
+		let sb = NewStringBuilder()
+		for self.pos < self.src.Len() {
+			let b = self.src.ByteAt(self.pos)
+			if b == 34 {
+				self.pos += 1
+				break
+			}
+			if b == 92 && self.pos + 1 < self.src.Len() {
+				self.pos += 1
+				let esc = self.src.ByteAt(self.pos)
+				if esc == 110 {
+					sb.Append("\n")
+				} else if esc == 114 {
+					sb.Append("\r")
+				} else if esc == 116 {
+					sb.Append("\t")
+				} else if esc == 34 {
+					sb.Append("\"")
+				} else if esc == 92 {
+					sb.Append("\\")
+				} else {
+					sb.Append(self.src.Slice(self.pos, self.pos + 1))
+				}
+				self.pos += 1
+			} else {
+				sb.Append(self.src.Slice(self.pos, self.pos + 1))
+				self.pos += 1
+			}
+		}
+		sb.Build()
+	}
+
+	func ParseArray(var self) -> *JsonValue {
+		self.pos += 1 // '['
+		let items = NewList[*JsonValue]()
+		self.SkipWS()
+		if self.Peek() == 93 {
+			self.pos += 1
+			return &JsonValue.Arr(items)
+		}
+		for self.pos < self.src.Len() {
+			items.Push(self.ParseValue())
+			self.SkipWS()
+			if self.Peek() == 44 {
+				self.pos += 1
+			} else {
+				if self.Peek() == 93 { self.pos += 1 }
+				break
+			}
+		}
+		&JsonValue.Arr(items)
+	}
+
+	func ParseObject(var self) -> *JsonValue {
+		self.pos += 1 // '{'
+		let entries = NewList[JsonEntry]()
+		self.SkipWS()
+		if self.Peek() == 125 {
+			self.pos += 1
+			return &JsonValue.Obj(entries)
+		}
+		for self.pos < self.src.Len() {
+			self.SkipWS()
+			let k = self.ParseString()
+			self.SkipWS()
+			if self.Peek() == 58 { self.pos += 1 }
+			let v = self.ParseValue()
+			entries.Push(JsonEntry{ key: k, val: v })
+			self.SkipWS()
+			if self.Peek() == 44 {
+				self.pos += 1
+			} else {
+				if self.Peek() == 125 { self.pos += 1 }
+				break
+			}
+		}
+		&JsonValue.Obj(entries)
+	}
+}
+
+pub func Parse(src: String) -> *JsonValue {
+	var p = JsonParser{ src: src, pos: 0 }
+	p.ParseValue()
+}
+
+pub func Escape(s: String) -> String {
+	let sb = NewStringBuilder()
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == 34 {
+			sb.Append("\\\"")
+		} else if b == 92 {
+			sb.Append("\\\\")
+		} else if b == 10 {
+			sb.Append("\\n")
+		} else if b == 13 {
+			sb.Append("\\r")
+		} else if b == 9 {
+			sb.Append("\\t")
+		} else {
+			sb.Append(s.Slice(i, i + 1))
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+func writeJson(sb: StringBuilder, v: *JsonValue) {
+	match *v {
+		JsonValue.Null => sb.Append("null"),
+		JsonValue.Bool(b) => {
+			if b { sb.Append("true") } else { sb.Append("false") }
+		},
+		JsonValue.Int(n) => sb.AppendI64(n),
+		JsonValue.Str(s) => {
+			sb.Append("\"")
+			sb.Append(Escape(s))
+			sb.Append("\"")
+		},
+		JsonValue.Arr(items) => {
+			sb.Append("[")
+			var i = 0
+			for i < items.Len() {
+				if i > 0 { sb.Append(",") }
+				writeJson(sb, items[i])
+				i += 1
+			}
+			sb.Append("]")
+		},
+		JsonValue.Obj(entries) => {
+			sb.Append("{")
+			var i = 0
+			for i < entries.Len() {
+				if i > 0 { sb.Append(",") }
+				sb.Append("\"")
+				sb.Append(Escape(entries[i].key))
+				sb.Append("\":")
+				writeJson(sb, entries[i].val)
+				i += 1
+			}
+			sb.Append("}")
+		},
+	}
+}
+
+pub func Stringify(v: *JsonValue) -> String {
+	let sb = NewStringBuilder()
+	writeJson(sb, v)
+	sb.Build()
+}
+
+pub func ObjGet(v: *JsonValue, key: String) -> *JsonValue {
+	match *v {
+		JsonValue.Obj(entries) => {
+			for e in entries {
+				if e.key == key { return e.val }
+			}
+			&JsonValue.Null
+		},
+		_ => &JsonValue.Null,
+	}
+}

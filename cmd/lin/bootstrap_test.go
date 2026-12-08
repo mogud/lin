@@ -312,4 +312,15 @@ func TestStage2SerializeGen() {
 	if badErr == nil || !strings.Contains(string(badOutBytes), "SEM031") {
 		t.Fatalf("Stage 2 expected SEM031 visibility error, err=%v out=%q", badErr, string(badOutBytes))
 	}
+
+	// Verify Stage 2 importing std.path from an external program
+	stdUserPath := filepath.Join(tmpDir, "use_std.lin")
+	stdUserSrc := "import std.path\nfunc Main() { Println(path.Join(\"a\", \"b.lin\")) }\n"
+	if err := os.WriteFile(stdUserPath, []byte(stdUserSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdOut := runStage(stage2, "run", stdUserPath)
+	if strings.TrimSpace(stdOut) != "a/b.lin" {
+		t.Fatalf("Stage 2 import std.path output = %q, want a/b.lin", stdOut)
+	}
 }

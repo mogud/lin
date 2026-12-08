@@ -1,0 +1,28 @@
+@Test
+func TestPathNormalizeAndJoin() {
+	AssertEq(Normalize("a\\b//c/"), "a/b/c")
+	AssertEq(Normalize(""), ".")
+	AssertEq(Join("std", "path/path.lin"), "std/path/path.lin")
+	AssertEq(Join("a/", "/b"), "a/b")
+	AssertEq(Join(".", "main.lin"), "main.lin")
+}
+
+@Test
+func TestPathDirBaseExtStem() {
+	AssertEq(Dir("std/path/path.lin"), "std/path")
+	AssertEq(Dir("main.lin"), ".")
+	AssertEq(Dir("/root"), "/")
+	AssertEq(Base("std/path/path.lin"), "path.lin")
+	AssertEq(Ext("std/path/path.lin"), ".lin")
+	AssertEq(Ext(".gitignore"), "")
+	AssertEq(Stem("std/path/path.lin"), "path")
+	AssertEq(WithExt("foo/bar.lin", ".c"), "foo/bar.c")
+	AssertEq(WithExt("foo/bar", ".exe"), "foo/bar.exe")
+}
+
+@Test
+func TestPathIsAbs() {
+	Assert(IsAbs("/usr/bin"))
+	Assert(IsAbs("C:\\Users\\lin"))
+	Assert(!IsAbs("std/path/path.lin"))
+}

@@ -5,6 +5,21 @@ func PathSep() -> String {
 	"/"
 }
 
+func ToExecPath(p: String) -> String {
+	if Env("OS") != "Windows_NT" { return p }
+	let sb = NewStringBuilder()
+	var i = 0
+	for i < p.Len() {
+		if p.ByteAt(i) == 47 {
+			sb.Append("\\")
+		} else {
+			sb.Append(p.Slice(i, i + 1))
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
 func EndsWith(s: String, suf: String) -> Bool {
 	if suf.Len() > s.Len() { return false }
 	s.Slice(s.Len() - suf.Len(), s.Len()) == suf
@@ -31,7 +46,7 @@ func StripExt(p: String) -> String {
 	p
 }
 
-func ImportRelPath(impPath: String) -> String {
+func ImportRelDir(impPath: String) -> String {
 	let sb = NewStringBuilder()
 	var i = 0
 	for i < impPath.Len() {
@@ -43,7 +58,7 @@ func ImportRelPath(impPath: String) -> String {
 		}
 		i += 1
 	}
-	sb.Build() + ".lin"
+	sb.Build()
 }
 
 func DefaultImportAlias(impPath: String) -> String {
@@ -124,20 +139,36 @@ func LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
 					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
 					if !seenAliases.Has(alias) {
 						seenAliases.Add(alias)
-						let depPath = baseDir + "/" + ImportRelPath(impPath)
-						let depSrc = ReadFile(depPath)
-						if depSrc.Len() == 0 {
-							Println("PKG001: 无法加载导入模块 " + depPath)
-							Exit(1)
-						}
-						let depRes = ParseSource(depSrc)
-						if depRes.errors.Len() > 0 {
-							for err in depRes.errors {
-								Println(depPath + ": " + err)
+						let relDir = ImportRelDir(impPath)
+						let depFiles = NewList[String]()
+						let candDir = baseDir + "/" + relDir
+						let candFile = candDir + ".lin"
+						if IsDir(candDir) {
+							for f in ResolveInputFiles(candDir, false) {
+								depFiles.Push(f)
 							}
+						} else if ReadFile(candFile).Len() > 0 {
+							depFiles.Push(candFile)
+						} else if IsDir(relDir) {
+							for f in ResolveInputFiles(relDir, false) {
+								depFiles.Push(f)
+							}
+						}
+						if depFiles.Len() == 0 {
+							Println("PKG001: 无法加载导入模块 " + impPath)
 							Exit(1)
 						}
-						out.Push(FileNode{ modAlias: alias, decls: depRes.file.decls })
+						for depPath in depFiles {
+							let depSrc = ReadFile(depPath)
+							let depRes = ParseSource(depSrc)
+							if depRes.errors.Len() > 0 {
+								for err in depRes.errors {
+									Println(depPath + ": " + err)
+								}
+								Exit(1)
+							}
+							out.Push(FileNode{ modAlias: alias, decls: depRes.file.decls })
+						}
 					}
 				},
 				_ => {},
@@ -337,7 +368,7 @@ pub func Main() -> I64 {
 			Println("built " + outExe)
 			return 0
 		}
-		let runRc = RunCmd(outExe)
+		let runRc = RunCmd(ToExecPath(outExe))
 		RemoveFile(outExe)
 		return runRc
 	}
@@ -376,7 +407,7 @@ pub func Main() -> I64 {
 		let rc = RunCmd(ccCmd)
 		RemoveFile(tmpC)
 		if rc != 0 { return rc }
-		let runRc = RunCmd(outExe)
+		let runRc = RunCmd(ToExecPath(outExe))
 		RemoveFile(outExe)
 		return runRc
 	}

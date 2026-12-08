@@ -1,0 +1,97 @@
+// std.path: cross-platform path manipulation utilities (pure Lin).
+
+func isSep(b: I64) -> Bool {
+	b == 47 || b == 92
+}
+
+pub func Normalize(p: String) -> String {
+	if p.Len() == 0 { return "." }
+	let sb = NewStringBuilder()
+	var i = 0
+	var prevSep = false
+	for i < p.Len() {
+		let b = p.ByteAt(i)
+		if isSep(b) {
+			if !prevSep {
+				sb.Append("/")
+				prevSep = true
+			}
+		} else {
+			sb.Append(p.Slice(i, i + 1))
+			prevSep = false
+		}
+		i += 1
+	}
+	let out = sb.Build()
+	if out.Len() > 1 && out.ByteAt(out.Len() - 1) == 47 {
+		return out.Slice(0, out.Len() - 1)
+	}
+	out
+}
+
+pub func Join(a: String, b: String) -> String {
+	if a.Len() == 0 || a == "." { return Normalize(b) }
+	if b.Len() == 0 { return Normalize(a) }
+	let na = Normalize(a)
+	let nb = Normalize(b)
+	if nb.StartsWith("/") {
+		return na + nb
+	}
+	na + "/" + nb
+}
+
+pub func Dir(p: String) -> String {
+	let n = Normalize(p)
+	var lastSep = -1
+	var i = 0
+	for i < n.Len() {
+		if n.ByteAt(i) == 47 { lastSep = i }
+		i += 1
+	}
+	if lastSep < 0 { return "." }
+	if lastSep == 0 { return "/" }
+	n.Slice(0, lastSep)
+}
+
+pub func Base(p: String) -> String {
+	let n = Normalize(p)
+	var lastSep = -1
+	var i = 0
+	for i < n.Len() {
+		if n.ByteAt(i) == 47 { lastSep = i }
+		i += 1
+	}
+	if lastSep < 0 { return n }
+	n.Slice(lastSep + 1, n.Len())
+}
+
+pub func Ext(p: String) -> String {
+	let b = Base(p)
+	var lastDot = -1
+	var i = 0
+	for i < b.Len() {
+		if b.ByteAt(i) == 46 { lastDot = i }
+		i += 1
+	}
+	if lastDot <= 0 { return "" }
+	b.Slice(lastDot, b.Len())
+}
+
+pub func Stem(p: String) -> String {
+	let b = Base(p)
+	let e = Ext(b)
+	if e.Len() == 0 { return b }
+	b.Slice(0, b.Len() - e.Len())
+}
+
+pub func WithExt(p: String, newExt: String) -> String {
+	let e = Ext(p)
+	let stemPath = if e.Len() > 0 { p.Slice(0, p.Len() - e.Len()) } else { p }
+	stemPath + newExt
+}
+
+pub func IsAbs(p: String) -> Bool {
+	if p.Len() == 0 { return false }
+	if isSep(p.ByteAt(0)) { return true }
+	p.Len() >= 2 && p.ByteAt(1) == 58
+}

@@ -33,6 +33,7 @@ pub struct GenericImplMeta {
 pub struct FuncMeta {
 	pub name: String,
 	pub receiver: String,
+	pub modAlias: String,
 	pub mangled: String,
 	pub decl: FuncDeclNode,
 	pub paramTypes: List[String],
@@ -65,7 +66,9 @@ pub struct TypeEnv {
 	pub genericFuncs: Map[String, FuncDeclNode],
 	pub importedConsts: Map[String, String],
 	pub importedFuncs: Map[String, *FuncMeta],
+	pub moduleFuncs: Map[String, *FuncMeta],
 	pub privateImported: Set[String],
+	pub curModAlias: String,
 	pub errors: List[String],
 }
 
@@ -457,7 +460,9 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		genericFuncs: NewMap[String, FuncDeclNode](),
 		importedConsts: NewMap[String, String](),
 		importedFuncs: NewMap[String, *FuncMeta](),
+		moduleFuncs: NewMap[String, *FuncMeta](),
 		privateImported: NewSet[String](),
+		curModAlias: "",
 		errors: NewList[String](),
 	}
 
@@ -544,10 +549,12 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 				DeclNode.Func(fn) => {
 					if f.modAlias != "" {
 						let qkey = f.modAlias + "." + fn.name
+						let fm = env.MakeFuncMetaSubst("", fn, NewMap[String, String](), "lin_fn_mod_" + f.modAlias + "_" + fn.name)
+						fm.modAlias = f.modAlias
+						env.moduleFuncs.Set(qkey, fm)
+						env.funcOrder.Push(fm)
 						if fn.pubFlag {
-							let fm = env.MakeFuncMetaSubst("", fn, NewMap[String, String](), "lin_fn_mod_" + f.modAlias + "_" + fn.name)
 							env.importedFuncs.Set(qkey, fm)
-							env.funcOrder.Push(fm)
 						} else {
 							env.privateImported.Add(qkey)
 						}
@@ -659,6 +666,7 @@ impl TypeEnv {
 		&FuncMeta{
 			name: fn.name,
 			receiver: recv,
+			modAlias: "",
 			mangled: mangled,
 			decl: fn,
 			paramTypes: pTypes,
@@ -856,6 +864,7 @@ impl TypeEnv {
 		let dummy = &FuncMeta{
 			name: "",
 			receiver: "",
+			modAlias: "",
 			mangled: "",
 			decl: FuncDeclNode{
 				attrs: NewList[String](),
@@ -1155,6 +1164,13 @@ impl TypeEnv {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
 						return FuncRetType(lt)
+					}
+				}
+				if self.curModAlias != "" {
+					let mkey = self.curModAlias + "." + name
+					if self.moduleFuncs.Has(mkey) {
+						let fm = self.moduleFuncs.GetOr(mkey, self.LookupMethod("", ""))
+						return fm.retType
 					}
 				}
 				if self.funcs.Has(name) {
