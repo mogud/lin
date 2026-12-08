@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M1 — 最小可运行闭环**
+当前阶段：**M2 — 现代类型系统与泛型**
 
 ## M1：最小可运行闭环
 
@@ -11,9 +11,9 @@
 - [x] 移植并精简 `lexer` / `token` / `source` / `diag`（从 `archive/` 精选复用）
 - [x] 移植并精简 `ast` / `parser`（按 `docs/spec.md` 删去旧借用/CTFE/多轨持有语法，保留 `@Attr`、`*T`、`defer`、lambda）
 - [x] 实现基础 `sem`（符号解析 + 基础类型检查：标量、函数、控制流、`struct`、`*T`、`var`、`defer`、结构 `==`）
-- [ ] 实现单层 `ir`（极简 Typed IR）
-- [ ] 实现 `cgen`（C17 代码生成）与极简自研 Mark-Sweep GC Runtime
-- [ ] 打通 `lin build` / `lin run` / `lin check` 与端到端 `.lin` 黄金测试（`just check` < 10 秒）
+- [x] 实现单层 `ir`（极简 Typed IR）
+- [x] 实现 `cgen`（C17 代码生成）与极简自研 Mark-Sweep GC Runtime
+- [x] 打通 `lin build` / `lin run` / `lin check` 与端到端 `.lin` 黄金测试（`just check` < 10 秒）
 
 ## M2：现代类型系统与泛型
 
