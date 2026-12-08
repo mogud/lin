@@ -1,33 +1,41 @@
+import std.testing
+
 @Test
-func TestJsonParseAndStringifyRoundTrip() {
+func TestJsonParseAndStringifyRoundTrip(t: *testing.Test) {
 	let raw = "{\"name\":\"lin\",\"ver\":2,\"ok\":true,\"nums\":[-1,0,42],\"meta\":{\"note\":\"a\\nb\"}}"
 	let v = Parse(raw)
-	AssertEq(Stringify(v), raw)
+	t.Equal(Stringify(v), raw)
 
-	let nameVal = ObjGet(v, "name")
-	let nameStr = match *nameVal {
-		JsonValue.Str(s) => s,
-		_ => "",
-	}
-	AssertEq(nameStr, "lin")
+	t.Run("lookup_fields") { st =>
+		let nameVal = ObjGet(v, "name")
+		let nameStr = match *nameVal {
+			JsonValue.Str(s) => s,
+			_ => "",
+		}
+		st.Equal(nameStr, "lin")
 
-	let verVal = ObjGet(v, "ver")
-	let verInt = match *verVal {
-		JsonValue.Int(n) => n,
-		_ => -1,
+		let verVal = ObjGet(v, "ver")
+		let verInt = match *verVal {
+			JsonValue.Int(n) => n,
+			_ => -1,
+		}
+		st.Equal(verInt, 2)
 	}
-	AssertEq(verInt, 2)
 }
 
 @Test
-func TestJsonWhitespaceAndNull() {
+func TestJsonWhitespaceAndNull(t: *testing.Test) {
 	let v = Parse("  [ null , false , \"hi\" ] ")
-	AssertEq(Stringify(v), "[null,false,\"hi\"]")
+	t.Equal(Stringify(v), "[null,false,\"hi\"]")
 }
 
 @Bench
-func BenchJsonParseAndStringify() {
+func BenchJsonParseAndStringify(b: *testing.Bench) {
 	let raw = "{\"name\":\"lin\",\"ver\":2,\"ok\":true,\"nums\":[-1,0,42],\"meta\":{\"note\":\"a\\nb\"}}"
-	let v = Parse(raw)
-	let _ = Stringify(v)
+	b.SetBytes(raw.Len())
+	b.Iter { =>
+		let v = Parse(raw)
+		let out = Stringify(v)
+		b.Keep(out.Len())
+	}
 }

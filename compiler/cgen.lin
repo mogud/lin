@@ -20,6 +20,8 @@ struct CEmitter {
 	funcTypeList: List[String],
 	funcTypeSet: Set[String],
 	usesSpawn: Bool,
+	usesTestSubrun: Bool,
+	usesBenchIter: Bool,
 	closureDefs: List[String],
 	curRet: String,
 	curVarParams: Set[String],
@@ -708,6 +710,14 @@ impl CEmitter {
 			let fk = TypeKeyStr("Func()->Unit")
 			self.Line("static LinTask *lin_spawn_task(lin_F_" + fk + " c) { return lin_task_spawn((LinTaskFn)c.fn, c.env); }")
 		}
+		if self.usesTestSubrun {
+			let fk = TypeKeyStr("Func(*mod_testing_Test)->Unit")
+			self.Line("static void lin_test_subrun_call(LinString parent, LinString sub, lin_F_" + fk + " cb) { lin_T_mod_testing_Test _sub = { sub }; lin_test_subrun(parent, sub, (void (*)(void *, void *))cb.fn, cb.env, &_sub); }")
+		}
+		if self.usesBenchIter {
+			let fk = TypeKeyStr("Func()->Unit")
+			self.Line("static void lin_bench_iter_call(LinString name, int64_t bytes, lin_F_" + fk + " cb) { lin_bench_iter(name, bytes, cb.fn, cb.env); }")
+		}
 		self.Line("")
 
 		// 8. Emit constants
@@ -793,10 +803,15 @@ impl CEmitter {
 		if self.benchMode {
 			var benchCount = 0
 			for fm in self.env.funcOrder {
-				if HasAttrName(fm.decl.attrs, "Bench") && fm.receiver == "" && fm.decl.params.Len() == 0 {
+				if HasAttrName(fm.decl.attrs, "Bench") && fm.receiver == "" {
 					if self.testFilter == "" || fm.name.Contains(self.testFilter) {
-						self.Line("lin_bench_run(" + QuoteCString(fm.name) + ", " + fm.mangled + ");")
-						benchCount += 1
+						if fm.decl.params.Len() == 1 && fm.paramTypes[0] == "*mod_testing_Bench" {
+							self.Line("{ lin_T_mod_testing_Bench _b = { lin_str_lit(" + QuoteCString(fm.name) + ", " + I64ToString(fm.name.Len()) + "), 0 }; " + fm.mangled + "(&_b); }")
+							benchCount += 1
+						} else if fm.decl.params.Len() == 0 {
+							self.Line("lin_bench_run(" + QuoteCString(fm.name) + ", " + fm.mangled + ");")
+							benchCount += 1
+						}
 					}
 				}
 			}
@@ -808,10 +823,15 @@ impl CEmitter {
 		} else if self.testMode {
 			var testCount = 0
 			for fm in self.env.funcOrder {
-				if HasAttrName(fm.decl.attrs, "Test") && fm.receiver == "" && fm.decl.params.Len() == 0 {
+				if HasAttrName(fm.decl.attrs, "Test") && fm.receiver == "" {
 					if self.testFilter == "" || fm.name.Contains(self.testFilter) {
-						self.Line("lin_test_run(" + QuoteCString(fm.name) + ", " + fm.mangled + ");")
-						testCount += 1
+						if fm.decl.params.Len() == 1 && fm.paramTypes[0] == "*mod_testing_Test" {
+							self.Line("{ lin_T_mod_testing_Test _t = { lin_str_lit(" + QuoteCString(fm.name) + ", " + I64ToString(fm.name.Len()) + ") }; lin_test_run_ctx(" + QuoteCString(fm.name) + ", (void (*)(void *))" + fm.mangled + ", &_t); }")
+							testCount += 1
+						} else if fm.decl.params.Len() == 0 {
+							self.Line("lin_test_run(" + QuoteCString(fm.name) + ", " + fm.mangled + ");")
+							testCount += 1
+						}
 					}
 				}
 			}
@@ -1693,19 +1713,6 @@ impl CEmitter {
 					let msg = if args.Len() > 1 { self.EmitExpr(args[1], locals) } else { "lin_str_lit(\"assertion failed\", 16)" }
 					return "lin_assert(" + self.EmitExpr(args[0], locals) + ", " + msg + ")"
 				}
-				if name == "Fail" {
-					return "lin_test_fail(" + self.EmitExpr(args[0], locals) + ")"
-				}
-				if name == "AssertEq" || name == "AssertNe" {
-					let pfx = if name == "AssertEq" { "lin_assert_eq_" } else { "lin_assert_ne_" }
-					let at = self.env.InferExpr(args[0], locals)
-					let av = self.EmitExpr(args[0], locals)
-					let bv = self.EmitExpr(args[1], locals)
-					if at == "String" { return pfx + "str(" + av + ", " + bv + ")" }
-					if at == "Bool" { return pfx + "bool(" + av + ", " + bv + ")" }
-					if at == "F64" || at == "F32" { return pfx + "f64((double)(" + av + "), (double)(" + bv + "))" }
-					return pfx + "i64((int64_t)(" + av + "), (int64_t)(" + bv + "))"
-				}
 				if name == "NewList" {
 					return "lin_list_new_" + TypeKeyStr(TypeNodeToStr(targs[0])) + "(4)"
 				}
@@ -1935,6 +1942,48 @@ impl CEmitter {
 					if mname == "Set" { return "lin_mutex_set_" + mk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
 				}
 				let target = StripPtr(rt)
+				if target == "mod_testing_Test" {
+					if mname == "Assert" {
+						let msg = if args.Len() > 1 { self.EmitExpr(args[1], locals) } else { "lin_str_lit(\"assertion failed\", 16)" }
+						return "lin_assert(" + self.EmitExpr(args[0], locals) + ", " + msg + ")"
+					}
+					if mname == "Equal" || mname == "NotEqual" {
+						let pfx = if mname == "Equal" { "lin_assert_eq_" } else { "lin_assert_ne_" }
+						let at = self.env.InferExpr(args[0], locals)
+						let av = self.EmitExpr(args[0], locals)
+						let bv = self.EmitExpr(args[1], locals)
+						if at == "String" { return pfx + "str(" + av + ", " + bv + ")" }
+						if at == "Bool" { return pfx + "bool(" + av + ", " + bv + ")" }
+						if at == "F64" || at == "F32" { return pfx + "f64((double)(" + av + "), (double)(" + bv + "))" }
+						return pfx + "i64((int64_t)(" + av + "), (int64_t)(" + bv + "))"
+					}
+					if mname == "Error" { return "lin_test_error(" + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "Fail" { return "lin_test_fail(" + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "Skip" { return "lin_test_skip(" + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "Log" { return "lin_test_log(" + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "TempDir" { return "lin_test_temp_dir((" + rv + ")->f_name)" }
+					if mname == "Run" {
+						self.usesTestSubrun = true
+						let cbType = "Func(*mod_testing_Test)->Unit"
+						self.RegisterType(cbType)
+						return "lin_test_subrun_call((" + rv + ")->f_name, " + self.EmitExpr(args[0], locals) + ", " + self.EmitExprExpected(args[1], locals, cbType) + ")"
+					}
+				}
+				if target == "mod_testing_Bench" {
+					if mname == "SetBytes" { return "((" + rv + ")->f_bytes = (" + self.EmitExpr(args[0], locals) + "))" }
+					if mname == "Iter" {
+						self.usesBenchIter = true
+						self.RegisterType("Func()->Unit")
+						return "lin_bench_iter_call((" + rv + ")->f_name, (" + rv + ")->f_bytes, " + self.EmitExprExpected(args[0], locals, "Func()->Unit") + ")"
+					}
+					if mname == "Keep" {
+						let kt = self.env.ResolveTypeStr(self.env.InferExpr(args[0], locals))
+						let ktmp = self.NextTmp()
+						self.Line(CTypeOf(self.env, kt) + " " + ktmp + " = " + self.EmitExpr(args[0], locals) + ";")
+						self.Line("lin_bench_keep(&" + ktmp + ");")
+						return "((void)0)"
+					}
+				}
 				let fm = self.env.LookupMethod(target, mname)
 				let sb = NewStringBuilder()
 				sb.Append(fm.mangled + "(")
@@ -2015,6 +2064,8 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		funcTypeList: NewList[String](),
 		funcTypeSet: NewSet[String](),
 		usesSpawn: false,
+		usesTestSubrun: false,
+		usesBenchIter: false,
 		closureDefs: NewList[String](),
 		curRet: "Unit",
 		curVarParams: NewSet[String](),

@@ -479,7 +479,10 @@ impl Parser {
 			let ret = self.ParseType()
 			base = &TypeNode.Func(ps, ret)
 		} else {
-			let name = self.ExpectIdent("expected type name")
+			var name = self.ExpectIdent("expected type name")
+			for self.MatchOp(".") {
+				name = name + "." + self.ExpectIdent("expected type name")
+			}
 			let args = NewList[*TypeNode]()
 			if self.MatchPunct("[") {
 				for !self.IsPunct("]") && !self.AtEOF() {
@@ -1053,21 +1056,4 @@ pub func ParseSource(src: String) -> ParseResult {
 	}
 	let f = p.ParseFile()
 	ParseResult{ file: f, errors: p.errors }
-}
-
-@Test
-func TestSelfParseFrontend() {
-	let files = ["compiler/token.lin", "compiler/lexer.lin", "compiler/ast.lin", "compiler/parser.lin"]
-	var totalDecls = 0
-	for path in files {
-		let src = ReadFile(path)
-		Assert(src.Len() > 0, "failed to read " + path)
-		let res = ParseSource(src)
-		if res.errors.Len() > 0 {
-			Println(path + ": " + res.errors[0])
-		}
-		Assert(res.errors.Len() == 0, "parse errors in " + path)
-		totalDecls += res.file.decls.Len()
-	}
-	Assert(totalDecls >= 25, "expected at least 25 top-level declarations across compiler frontend")
 }

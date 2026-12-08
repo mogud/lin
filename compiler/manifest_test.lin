@@ -1,12 +1,14 @@
+import std.testing
+
 @Test
-func TestParseManifestPackageAndDeps() {
+func TestParseManifestPackageAndDeps(t: *testing.Test) {
 	let toml = "# comment\n[package]\nname = \"demo\"\nversion = \"0.2.0\"\nentry = \"src\"\n\n[dependencies]\nutils = { path = \"../utils\" }\nmath = \"./libs/math\"\n"
 	let m = ParseManifest(toml)
-	Assert(m.found)
-	AssertEq(m.name, "demo")
-	AssertEq(m.version, "0.2.0")
-	AssertEq(m.entry, "src")
-	Assert(m.deps.Has("utils"))
-	AssertEq(m.deps.GetOr("utils", ""), "../utils")
-	AssertEq(m.deps.GetOr("math", ""), "./libs/math")
+	t.Assert(m.found)
+	t.Equal(m.name, "demo")
+	t.Equal(m.version, "0.2.0")
+	t.Equal(m.entry, "src")
+	t.Assert(m.deps.Has("utils"))
+	t.Equal(m.deps.GetOr("utils", ""), "../utils")
+	t.Equal(m.deps.GetOr("math", ""), "./libs/math")
 }

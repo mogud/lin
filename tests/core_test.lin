@@ -1,4 +1,5 @@
 import std.path
+import std.testing
 
 struct Counter {
 	val: I64,
@@ -85,97 +86,97 @@ func BumpWithDefer(c: *Counter) -> I64 {
 }
 
 @Test
-func TestControlFlowAndContainers() {
+func TestControlFlowAndContainers(t: *testing.Test) {
 	var sum = 0
 	for i in 1..=10 {
 		if i == 5 { continue }
 		sum += i
 	}
-	AssertEq(sum, 50)
+	t.Equal(sum, 50)
 
 	let list = NewList[I64]()
 	list.Push(10)
 	list.Push(20)
 	list.Push(30)
 	let sl = list[1..3]
-	AssertEq(sl.Len(), 2)
-	AssertEq(sl[0], 20)
-	AssertEq(sl[1], 30)
+	t.Equal(sl.Len(), 2)
+	t.Equal(sl[0], 20)
+	t.Equal(sl[1], 30)
 
 	let m = NewMap[String, I64]()
 	m.Set("a", 1)
 	m.Set("b", 2)
-	Assert(m.Has("a"))
-	AssertEq(m.GetOr("b", 0), 2)
-	AssertEq(m.GetOr("c", 99), 99)
+	t.Assert(m.Has("a"))
+	t.Equal(m.GetOr("b", 0), 2)
+	t.Equal(m.GetOr("c", 99), 99)
 
 	let s = NewSet[String]()
 	s.Add("lin")
 	s.Add("lin")
-	AssertEq(s.Len(), 1)
-	Assert(s.Has("lin"))
+	t.Equal(s.Len(), 1)
+	t.Assert(s.Has("lin"))
 
 	let sb = NewStringBuilder()
 	sb.Append("hello ")
 	sb.AppendI64(2026)
-	AssertEq(sb.Build(), "hello 2026")
+	t.Equal(sb.Build(), "hello 2026")
 }
 
 @Test
-func TestRecursiveEnumAndGC() {
+func TestRecursiveEnumAndGC(t: *testing.Test) {
 	let tree = Expr.Add(&Expr.Num(19), &Expr.Num(23))
 	GcCollect()
-	AssertEq(tree.Eval(), 42)
+	t.Equal(tree.Eval(), 42)
 }
 
 @Test
-func TestClosuresDeferAndTypeName() {
+func TestClosuresDeferAndTypeName(t: *testing.Test) {
 	let base = 10
 	let add = (x: I64) => x + base
-	AssertEq(add(32), 42)
+	t.Equal(add(32), 42)
 
 	let c = &Counter{ val: 5 }
 	let mid = BumpWithDefer(c)
-	AssertEq(mid, 6)
-	AssertEq(c.val, 16)
-	AssertEq(TypeName(c), "*Counter")
+	t.Equal(mid, 6)
+	t.Equal(c.val, 16)
+	t.Equal(TypeName(c), "*Counter")
 }
 
 @Test
-func TestGenericsAndDynTrait() {
+func TestGenericsAndDynTrait(t: *testing.Test) {
 	let h1 = Holder{ item: 42 }
 	let h2 = Holder[String]{ item: "lin" }
-	AssertEq(h1.Unwrap(), 42)
-	AssertEq(h2.Unwrap(), "lin")
-	AssertEq(Identity(99), 99)
-	AssertEq(Identity[String]("ok"), "ok")
+	t.Equal(h1.Unwrap(), 42)
+	t.Equal(h2.Unwrap(), "lin")
+	t.Equal(Identity(99), 99)
+	t.Equal(Identity[String]("ok"), "ok")
 
 	let m = Maybe[I64].Some(7)
 	let v = match m {
 		Maybe.Some(x) => x + 1,
 		Maybe.None => 0,
 	}
-	AssertEq(v, 8)
+	t.Equal(v, 8)
 	let empty = Maybe[I64].None
 	let v2 = match empty {
 		Maybe.Some(x) => x,
 		Maybe.None => -1,
 	}
-	AssertEq(v2, -1)
+	t.Equal(v2, -1)
 
 	let d: dyn Greeter = Dog{ name: "rex" }
-	AssertEq(d.Greet(), "woof:rex")
-	AssertEq(CallGreeter(Dog{ name: "max" }), "woof:max")
+	t.Equal(d.Greet(), "woof:rex")
+	t.Equal(CallGreeter(Dog{ name: "max" }), "woof:max")
 }
 
 @Test
-func TestSerializeGenerator() {
+func TestSerializeGenerator(t: *testing.Test) {
 	let u = User{ name: "lin", age: 3, active: true, meta: Meta{ ver: 2 } }
-	AssertEq(u.ToJson(), "{\"name\":\"lin\",\"age\":3,\"active\":true,\"meta\":{\"ver\":2}}")
+	t.Equal(u.ToJson(), "{\"name\":\"lin\",\"age\":3,\"active\":true,\"meta\":{\"ver\":2}}")
 }
 
 @Test
-func TestConcurrencyTaskChannelAndMutex() {
+func TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
 	let ch = NewChannel[I64](2)
 	let mu = NewMutex(Counter{ val: 0 })
 	let producer = Spawn(() => {
@@ -195,26 +196,26 @@ func TestConcurrencyTaskChannelAndMutex() {
 	}
 	producer.Join()
 	GcCollect()
-	AssertEq(sum, 465)
-	AssertEq(mu.Get().val, 465)
-	Assert(ch.IsClosed())
+	t.Equal(sum, 465)
+	t.Equal(mu.Get().val, 465)
+	t.Assert(ch.IsClosed())
 }
 
 @Test
-func TestStdPathImport() {
-	AssertEq(path.Join("std", "path/path.lin"), "std/path/path.lin")
-	AssertEq(path.Stem("compiler/main.lin"), "main")
+func TestStdPathImport(t: *testing.Test) {
+	t.Equal(path.Join("std", "path/path.lin"), "std/path/path.lin")
+	t.Equal(path.Stem("compiler/main.lin"), "main")
 }
 
 @Test
-func TestNowNanosMonotonic() {
+func TestNowNanosMonotonic(t: *testing.Test) {
 	let t0 = NowNanos()
-	Assert(t0 > 0)
+	t.Assert(t0 > 0)
 	var acc = 0
 	for i in 0..1000 {
 		acc += i
 	}
 	let t1 = NowNanos()
-	Assert(t1 >= t0)
-	AssertEq(acc, 499500)
+	t.Assert(t1 >= t0)
+	t.Equal(acc, 499500)
 }

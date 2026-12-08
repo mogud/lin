@@ -1,43 +1,66 @@
+import std.testing
+
 @Test
-func TestLexerBasicTokens() {
+func TestLexerBasicTokens(t: *testing.Test) {
 	let lex = LexSource("let x = 42 + 1")
-	AssertEq(lex.errors.Len(), 0)
+	t.Equal(lex.errors.Len(), 0)
 	let toks = lex.tokens
-	Assert(toks.Len() >= 6, "expected at least 6 tokens")
-	AssertEq(toks[0].kind, TOK_KW)
-	AssertEq(toks[0].text, "let")
-	AssertEq(toks[1].kind, TOK_IDENT)
-	AssertEq(toks[1].text, "x")
-	AssertEq(toks[2].kind, TOK_OP)
-	AssertEq(toks[2].text, "=")
-	AssertEq(toks[3].kind, TOK_INT)
-	AssertEq(toks[3].text, "42")
-	AssertNe(toks[3].text, "43")
+	t.Assert(toks.Len() >= 6, "expected at least 6 tokens")
+	t.Equal(toks[0].kind, TOK_KW)
+	t.Equal(toks[0].text, "let")
+	t.Equal(toks[1].kind, TOK_IDENT)
+	t.Equal(toks[1].text, "x")
+	t.Equal(toks[2].kind, TOK_OP)
+	t.Equal(toks[2].text, "=")
+	t.Equal(toks[3].kind, TOK_INT)
+	t.Equal(toks[3].text, "42")
+	t.NotEqual(toks[3].text, "43")
 }
 
 @Test
-func TestParserFunctionAndStruct() {
+func TestParserFunctionAndStruct(t: *testing.Test) {
 	let src = "struct Point { x: I64, y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
 	let res = ParseSource(src)
-	AssertEq(res.errors.Len(), 0)
-	AssertEq(res.file.decls.Len(), 2)
+	t.Equal(res.errors.Len(), 0)
+	t.Equal(res.file.decls.Len(), 2)
 }
 
 @Test
-func TestSemAndCodegenSmoke() {
+func TestSemAndCodegenSmoke(t: *testing.Test) {
 	let src = "pub func Main() -> I64 { let x = 40 + 2\n x }\n"
 	let res = ParseSource(src)
-	AssertEq(res.errors.Len(), 0)
+	t.Equal(res.errors.Len(), 0)
 	let files = NewList[FileNode]()
 	files.Push(res.file)
 	let env = BuildTypeEnv(files)
-	AssertEq(env.errors.Len(), 0)
+	t.Equal(env.errors.Len(), 0)
 	let csrc = EmitCProgram(files)
-	Assert(csrc.Contains("lin_fn_Main"), "generated C should contain lin_fn_Main")
+	t.Assert(csrc.Contains("lin_fn_Main"), "generated C should contain lin_fn_Main")
+}
+
+@Test
+func TestSelfParseFrontend(t: *testing.Test) {
+	let files = ["compiler/token.lin", "compiler/lexer.lin", "compiler/ast.lin", "compiler/parser.lin"]
+	var totalDecls = 0
+	for path in files {
+		let src = ReadFile(path)
+		t.Assert(src.Len() > 0, "failed to read " + path)
+		let res = ParseSource(src)
+		if res.errors.Len() > 0 {
+			t.Log(path + ": " + res.errors[0])
+		}
+		t.Equal(res.errors.Len(), 0)
+		totalDecls += res.file.decls.Len()
+	}
+	t.Assert(totalDecls >= 25, "expected at least 25 top-level declarations across compiler frontend")
 }
 
 @Bench
-func BenchLexAndParse() {
+func BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64, y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
-	let _ = ParseSource(src)
+	b.SetBytes(src.Len())
+	b.Iter { =>
+		let res = ParseSource(src)
+		b.Keep(res.file.decls.Len())
+	}
 }

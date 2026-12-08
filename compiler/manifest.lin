@@ -172,7 +172,7 @@ pub func InitProject(dir: String, pkgName: String) -> Bool {
 	let mainLin = "pub func Greet(who: String) -> String {\n\t\"hello, \" + who\n}\n\npub func Main() -> I64 {\n\tPrintln(Greet(\"" + name + "\"))\n\t0\n}\n"
 	if !WriteFile(rootPrefix + "src/main.lin", mainLin) { return false }
 
-	let testLin = "@Test\nfunc TestGreet() {\n\tAssertEq(Greet(\"lin\"), \"hello, lin\")\n}\n"
+	let testLin = "import std.testing\n\n@Test\nfunc TestGreet(t: *testing.Test) {\n\tt.Equal(Greet(\"lin\"), \"hello, lin\")\n}\n"
 	if !WriteFile(rootPrefix + "src/main_test.lin", testLin) { return false }
 
 	true

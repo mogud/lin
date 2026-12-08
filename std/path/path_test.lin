@@ -1,28 +1,30 @@
+import std.testing
+
 @Test
-func TestPathNormalizeAndJoin() {
-	AssertEq(Normalize("a\\b//c/"), "a/b/c")
-	AssertEq(Normalize(""), ".")
-	AssertEq(Join("std", "path/path.lin"), "std/path/path.lin")
-	AssertEq(Join("a/", "/b"), "a/b")
-	AssertEq(Join(".", "main.lin"), "main.lin")
+func TestPathNormalizeAndJoin(t: *testing.Test) {
+	t.Equal(Normalize("a\\b//c/"), "a/b/c")
+	t.Equal(Normalize(""), ".")
+	t.Equal(Join("std", "path/path.lin"), "std/path/path.lin")
+	t.Equal(Join("a/", "/b"), "a/b")
+	t.Equal(Join(".", "main.lin"), "main.lin")
 }
 
 @Test
-func TestPathDirBaseExtStem() {
-	AssertEq(Dir("std/path/path.lin"), "std/path")
-	AssertEq(Dir("main.lin"), ".")
-	AssertEq(Dir("/root"), "/")
-	AssertEq(Base("std/path/path.lin"), "path.lin")
-	AssertEq(Ext("std/path/path.lin"), ".lin")
-	AssertEq(Ext(".gitignore"), "")
-	AssertEq(Stem("std/path/path.lin"), "path")
-	AssertEq(WithExt("foo/bar.lin", ".c"), "foo/bar.c")
-	AssertEq(WithExt("foo/bar", ".exe"), "foo/bar.exe")
+func TestPathDirBaseExtStem(t: *testing.Test) {
+	t.Equal(Dir("std/path/path.lin"), "std/path")
+	t.Equal(Dir("main.lin"), ".")
+	t.Equal(Dir("/root"), "/")
+	t.Equal(Base("std/path/path.lin"), "path.lin")
+	t.Equal(Ext("std/path/path.lin"), ".lin")
+	t.Equal(Ext(".gitignore"), "")
+	t.Equal(Stem("std/path/path.lin"), "path")
+	t.Equal(WithExt("foo/bar.lin", ".c"), "foo/bar.c")
+	t.Equal(WithExt("foo/bar", ".exe"), "foo/bar.exe")
 }
 
 @Test
-func TestPathIsAbs() {
-	Assert(IsAbs("/usr/bin"))
-	Assert(IsAbs("C:\\Users\\lin"))
-	Assert(!IsAbs("std/path/path.lin"))
+func TestPathIsAbs(t: *testing.Test) {
+	t.Assert(IsAbs("/usr/bin"))
+	t.Assert(IsAbs("C:\\Users\\lin"))
+	t.Assert(!IsAbs("std/path/path.lin"))
 }

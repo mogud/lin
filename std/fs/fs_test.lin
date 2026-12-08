@@ -1,13 +1,14 @@
+import std.testing
+
 @Test
-func TestFsWriteReadAndRemove() {
-	let dir = ".lin/tmp/std_fs_test"
-	Assert(EnsureDir(dir), "EnsureDir should succeed")
-	Assert(IsDirectory(dir), "created path should be a directory")
+func TestFsWriteReadAndRemove(t: *testing.Test) {
+	let dir = t.TempDir()
+	t.Assert(IsDirectory(dir), "TempDir should create a directory")
 	let file = dir + "/hello.txt"
-	Assert(WriteText(file, "hello std.fs"), "WriteText should succeed")
-	AssertEq(ReadText(file), "hello std.fs")
+	t.Assert(WriteText(file, "hello std.fs"), "WriteText should succeed")
+	t.Equal(ReadText(file), "hello std.fs")
 	let txts = ListWithExt(dir, ".txt")
-	AssertEq(txts.Len(), 1)
-	AssertEq(txts[0], "hello.txt")
-	Assert(Remove(file), "Remove should delete file")
+	t.Equal(txts.Len(), 1)
+	t.Equal(txts[0], "hello.txt")
+	t.Assert(Remove(file), "Remove should delete file")
 }

@@ -561,26 +561,38 @@ void lin_print_str(LinString s, bool nl) {
     }
 }
 
-static bool lin_test_active = false;
-static jmp_buf lin_test_jmp;
-static LinGcRootFrame *lin_test_saved_top = NULL;
-static char lin_test_fail_buf[512];
+#define LIN_TEST_MAX_DEPTH 16
+
+typedef struct LinTestFrame {
+    jmp_buf jmp;
+    LinGcRootFrame *saved_top;
+    char fail_buf[512];
+    char log_buf[2048];
+    size_t log_len;
+    bool soft_failed;
+} LinTestFrame;
+
+static LinTestFrame lin_test_frames[LIN_TEST_MAX_DEPTH];
+static int lin_test_depth = 0;
 static int64_t lin_test_passed = 0;
 static int64_t lin_test_failed = 0;
+static int64_t lin_test_skipped = 0;
+static int64_t lin_test_tmp_seq = 0;
 
 void lin_test_fail(LinString msg) {
-    if (lin_test_active) {
+    if (lin_test_depth > 0) {
+        LinTestFrame *f = &lin_test_frames[lin_test_depth - 1];
         size_t n = msg.len > 0 ? (size_t)msg.len : 0;
-        if (n >= sizeof(lin_test_fail_buf)) {
-            n = sizeof(lin_test_fail_buf) - 1;
+        if (n >= sizeof(f->fail_buf)) {
+            n = sizeof(f->fail_buf) - 1;
         }
         if (n > 0 && msg.data != NULL) {
-            memcpy(lin_test_fail_buf, msg.data, n);
+            memcpy(f->fail_buf, msg.data, n);
         }
-        lin_test_fail_buf[n] = '\0';
-        lin_gc_top_frame = lin_test_saved_top;
+        f->fail_buf[n] = '\0';
+        lin_gc_top_frame = f->saved_top;
         lin_gc_inhibit = 0;
-        longjmp(lin_test_jmp, 1);
+        longjmp(f->jmp, 1);
     }
     fprintf(stderr, "ASSERTION FAILED: ");
     if (msg.len > 0 && msg.data != NULL) {
@@ -588,6 +600,61 @@ void lin_test_fail(LinString msg) {
     }
     fputc('\n', stderr);
     exit(1);
+}
+
+void lin_test_error(LinString msg) {
+    if (lin_test_depth > 0) {
+        LinTestFrame *f = &lin_test_frames[lin_test_depth - 1];
+        f->soft_failed = true;
+        if (f->fail_buf[0] == '\0') {
+            size_t n = msg.len > 0 ? (size_t)msg.len : 0;
+            if (n >= sizeof(f->fail_buf)) n = sizeof(f->fail_buf) - 1;
+            if (n > 0 && msg.data != NULL) memcpy(f->fail_buf, msg.data, n);
+            f->fail_buf[n] = '\0';
+        }
+        lin_test_log(msg);
+        return;
+    }
+    lin_test_fail(msg);
+}
+
+void lin_test_skip(LinString reason) {
+    if (lin_test_depth > 0) {
+        LinTestFrame *f = &lin_test_frames[lin_test_depth - 1];
+        size_t n = reason.len > 0 ? (size_t)reason.len : 0;
+        if (n >= sizeof(f->fail_buf)) n = sizeof(f->fail_buf) - 1;
+        if (n > 0 && reason.data != NULL) memcpy(f->fail_buf, reason.data, n);
+        f->fail_buf[n] = '\0';
+        lin_gc_top_frame = f->saved_top;
+        lin_gc_inhibit = 0;
+        longjmp(f->jmp, 2);
+    }
+}
+
+void lin_test_log(LinString msg) {
+    if (lin_test_depth > 0) {
+        LinTestFrame *f = &lin_test_frames[lin_test_depth - 1];
+        size_t avail = sizeof(f->log_buf) - 1 - f->log_len;
+        if (avail > 2 && msg.len > 0 && msg.data != NULL) {
+            size_t n = (size_t)msg.len < avail - 2 ? (size_t)msg.len : avail - 2;
+            memcpy(f->log_buf + f->log_len, msg.data, n);
+            f->log_len += n;
+            f->log_buf[f->log_len++] = '\n';
+            f->log_buf[f->log_len] = '\0';
+        }
+    }
+}
+
+LinString lin_test_temp_dir(LinString test_name) {
+    (void)test_name;
+    lin_test_tmp_seq++;
+    char buf[128];
+    int len = snprintf(buf, sizeof(buf), ".lin/tmp/t_%lld", (long long)lin_test_tmp_seq);
+    char *heap = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)len + 1);
+    memcpy(heap, buf, (size_t)len + 1);
+    LinString dir = lin_str_heap(heap, (int64_t)len);
+    lin_os_mkdir_all(dir);
+    return dir;
 }
 
 static void lin_test_fail_cstr(const char *msg) {
@@ -670,21 +737,85 @@ void lin_assert_ne_str(LinString actual, LinString expected) {
     }
 }
 
-void lin_test_run(const char *name, void (*fn)(void)) {
-    lin_test_saved_top = lin_gc_top_frame;
-    lin_test_fail_buf[0] = '\0';
-    lin_test_active = true;
-    if (setjmp(lin_test_jmp) == 0) {
-        fn();
-        lin_test_active = false;
-        lin_test_passed++;
+static void lin_test_finish_frame(const char *name, int status, LinTestFrame *f, bool count_top) {
+    if (status == 0 && !f->soft_failed) {
+        if (count_top) lin_test_passed++;
         printf("PASS %s\n", name);
+    } else if (status == 2) {
+        if (count_top) lin_test_skipped++;
+        printf("SKIP %s: %s\n", name, f->fail_buf);
     } else {
-        lin_test_active = false;
-        lin_test_failed++;
-        printf("FAIL %s: %s\n", name, lin_test_fail_buf);
+        if (count_top) lin_test_failed++;
+        printf("FAIL %s: %s\n", name, f->fail_buf);
+        if (f->log_len > 0) {
+            fwrite(f->log_buf, 1, f->log_len, stdout);
+        }
     }
     fflush(stdout);
+}
+
+void lin_test_run(const char *name, void (*fn)(void)) {
+    if (lin_test_depth >= LIN_TEST_MAX_DEPTH) return;
+    LinTestFrame *f = &lin_test_frames[lin_test_depth++];
+    f->saved_top = lin_gc_top_frame;
+    f->fail_buf[0] = '\0';
+    f->log_buf[0] = '\0';
+    f->log_len = 0;
+    f->soft_failed = false;
+    int status = setjmp(f->jmp);
+    if (status == 0) {
+        fn();
+    }
+    lin_test_depth--;
+    lin_test_finish_frame(name, status, f, true);
+}
+
+void lin_test_run_ctx(const char *name, void (*fn)(void *), void *ctx) {
+    if (lin_test_depth >= LIN_TEST_MAX_DEPTH) return;
+    LinTestFrame *f = &lin_test_frames[lin_test_depth++];
+    f->saved_top = lin_gc_top_frame;
+    f->fail_buf[0] = '\0';
+    f->log_buf[0] = '\0';
+    f->log_len = 0;
+    f->soft_failed = false;
+    int status = setjmp(f->jmp);
+    if (status == 0) {
+        fn(ctx);
+    }
+    lin_test_depth--;
+    lin_test_finish_frame(name, status, f, true);
+}
+
+void lin_test_subrun(LinString parent, LinString sub, void (*fn)(void *, void *), void *env, void *sub_ctx) {
+    if (lin_test_depth >= LIN_TEST_MAX_DEPTH) return;
+    char full[256];
+    int plen = parent.len > 120 ? 120 : (int)parent.len;
+    int slen = sub.len > 120 ? 120 : (int)sub.len;
+    snprintf(full, sizeof(full), "%.*s/%.*s",
+        plen, parent.data ? parent.data : "",
+        slen, sub.data ? sub.data : "");
+    LinTestFrame *f = &lin_test_frames[lin_test_depth++];
+    f->saved_top = lin_gc_top_frame;
+    f->fail_buf[0] = '\0';
+    f->log_buf[0] = '\0';
+    f->log_len = 0;
+    f->soft_failed = false;
+    int status = setjmp(f->jmp);
+    if (status == 0) {
+        fn(env, sub_ctx);
+    }
+    lin_test_depth--;
+    if (status == 1 || f->soft_failed) {
+        if (lin_test_depth > 0) {
+            lin_test_frames[lin_test_depth - 1].soft_failed = true;
+            if (lin_test_frames[lin_test_depth - 1].fail_buf[0] == '\0') {
+                snprintf(lin_test_frames[lin_test_depth - 1].fail_buf,
+                    sizeof(lin_test_frames[lin_test_depth - 1].fail_buf),
+                    "subtest %s failed", full);
+            }
+        }
+    }
+    lin_test_finish_frame(full, status, f, false);
 }
 
 void lin_test_summary(void) {
@@ -692,6 +823,9 @@ void lin_test_summary(void) {
         printf("%lld passed, %lld failed\n", (long long)lin_test_passed, (long long)lin_test_failed);
         fflush(stdout);
         lin_os_exit(1);
+    } else if (lin_test_skipped > 0) {
+        printf("%lld passed, %lld skipped\n", (long long)lin_test_passed, (long long)lin_test_skipped);
+        fflush(stdout);
     } else {
         printf("%lld passed\n", (long long)lin_test_passed);
         fflush(stdout);
@@ -1076,6 +1210,43 @@ void lin_bench_run(const char *name, void (*fn)(void)) {
     int64_t ns_per_op = iters > 0 ? (elapsed / iters) : 0;
     printf("BENCH %-32s %10lld ops %10lld ns/op\n", name, (long long)iters, (long long)ns_per_op);
     fflush(stdout);
+}
+
+void lin_bench_iter(LinString name, int64_t bytes_per_op, void (*fn)(void *), void *env) {
+    // Warmup
+    fn(env);
+    int64_t iters = 1;
+    int64_t elapsed = 0;
+    const int64_t target_ns = 100000000LL; // 100ms
+    const int64_t max_iters = 10000000LL;
+    for (;;) {
+        int64_t start = lin_os_now_nanos();
+        for (int64_t i = 0; i < iters; i++) {
+            fn(env);
+        }
+        elapsed = lin_os_now_nanos() - start;
+        if (elapsed >= target_ns || iters >= max_iters) {
+            break;
+        }
+        iters *= 2;
+    }
+    int64_t ns_per_op = iters > 0 ? (elapsed / iters) : 0;
+    int nlen = name.len > 32 ? 32 : (int)name.len;
+    if (bytes_per_op > 0 && elapsed > 0) {
+        double mb_per_s = ((double)bytes_per_op * (double)iters) / ((double)elapsed / 1000.0);
+        printf("BENCH %-32.*s %10lld ops %10lld ns/op %8.1f MB/s\n",
+            nlen, name.data ? name.data : "", (long long)iters, (long long)ns_per_op, mb_per_s);
+    } else {
+        printf("BENCH %-32.*s %10lld ops %10lld ns/op\n",
+            nlen, name.data ? name.data : "", (long long)iters, (long long)ns_per_op);
+    }
+    fflush(stdout);
+}
+
+static volatile const void *lin_bench_sink = NULL;
+
+void lin_bench_keep(const void *p) {
+    lin_bench_sink = p;
 }
 
 int64_t lin_os_run_cmd(LinString cmd) {

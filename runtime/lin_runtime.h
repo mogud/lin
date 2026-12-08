@@ -183,7 +183,15 @@ void lin_assert_ne_f64(double actual, double expected);
 void lin_assert_ne_bool(bool actual, bool expected);
 void lin_assert_ne_str(LinString actual, LinString expected);
 void lin_test_run(const char *name, void (*fn)(void));
+void lin_test_run_ctx(const char *name, void (*fn)(void *), void *ctx);
+void lin_test_subrun(LinString parent, LinString sub, void (*fn)(void *, void *), void *env, void *sub_ctx);
+void lin_test_error(LinString msg);
+void lin_test_skip(LinString reason);
+void lin_test_log(LinString msg);
+LinString lin_test_temp_dir(LinString test_name);
 void lin_test_summary(void);
 void lin_bench_run(const char *name, void (*fn)(void));
+void lin_bench_iter(LinString name, int64_t bytes_per_op, void (*fn)(void *), void *env);
+void lin_bench_keep(const void *p);
 
 #endif

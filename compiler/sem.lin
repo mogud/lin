@@ -66,6 +66,7 @@ pub struct TypeEnv {
 	pub genericFuncs: Map[String, FuncDeclNode],
 	pub importedConsts: Map[String, String],
 	pub importedFuncs: Map[String, *FuncMeta],
+	pub importedTypes: Map[String, String],
 	pub moduleFuncs: Map[String, *FuncMeta],
 	pub moduleAliases: Set[String],
 	pub privateImported: Set[String],
@@ -461,6 +462,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		genericFuncs: NewMap[String, FuncDeclNode](),
 		importedConsts: NewMap[String, String](),
 		importedFuncs: NewMap[String, *FuncMeta](),
+		importedTypes: NewMap[String, String](),
 		moduleFuncs: NewMap[String, *FuncMeta](),
 		moduleAliases: NewSet[String](),
 		privateImported: NewSet[String](),
@@ -480,14 +482,21 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					for fl in fields {
 						fts.Push(TypeNodeToStr(fl.typ))
 					}
+					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let sm = &StructMeta{
-						name: name,
+						name: actualName,
 						typeParams: tps,
 						fields: fields,
 						fieldTypes: fts,
 						methods: NewMap[String, *FuncMeta](),
 					}
-					if tps.Len() > 0 {
+					if f.modAlias != "" {
+						if isPub {
+							env.importedTypes.Set(f.modAlias + "." + name, actualName)
+						}
+						env.structs.Set(actualName, sm)
+						env.structOrder.Push(actualName)
+					} else if tps.Len() > 0 {
 						env.genericStructs.Set(name, sm)
 					} else {
 						env.structs.Set(name, sm)
@@ -503,14 +512,21 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						}
 						vfts.Push(cur)
 					}
+					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let em = &EnumMeta{
-						name: name,
+						name: actualName,
 						typeParams: tps,
 						variants: variants,
 						variantFieldTypes: vfts,
 						methods: NewMap[String, *FuncMeta](),
 					}
-					if tps.Len() > 0 {
+					if f.modAlias != "" {
+						if isPub {
+							env.importedTypes.Set(f.modAlias + "." + name, actualName)
+						}
+						env.enums.Set(actualName, em)
+						env.enumOrder.Push(actualName)
+					} else if tps.Len() > 0 {
 						env.genericEnums.Set(name, em)
 					} else {
 						env.enums.Set(name, em)
@@ -682,6 +698,7 @@ impl TypeEnv {
 	}
 
 	pub func ResolveTypeStr(self, t: String) -> String {
+		if self.importedTypes.Has(t) { return self.importedTypes.GetOr(t, t) }
 		if IsPtrType(t) { return "*" + self.ResolveTypeStr(StripPtr(t)) }
 		if IsListType(t) { return "List[" + self.ResolveTypeStr(ListElemType(t)) + "]" }
 		if IsSliceType(t) { return "Slice[" + self.ResolveTypeStr(SliceElemType(t)) + "]" }
@@ -1164,7 +1181,7 @@ impl TypeEnv {
 				if name == "WriteFile" || name == "IsDir" || name == "MkdirAll" || name == "RemoveFile" { return "Bool" }
 				if name == "RunCmd" || name == "NowNanos" { return "I64" }
 				if name == "Args" || name == "ListDir" { return "List[String]" }
-				if name == "Println" || name == "Print" || name == "Assert" || name == "AssertEq" || name == "AssertNe" || name == "Fail" || name == "Exit" || name == "GcCollect" { return "Unit" }
+				if name == "Println" || name == "Print" || name == "Assert" || name == "Exit" || name == "GcCollect" { return "Unit" }
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
@@ -1258,6 +1275,13 @@ impl TypeEnv {
 					return "Unit"
 				}
 				let target = StripPtr(rt)
+				if target == "mod_testing_Test" {
+					if mname == "TempDir" { return "String" }
+					return "Unit"
+				}
+				if target == "mod_testing_Bench" {
+					return "Unit"
+				}
 				let fm = self.LookupMethod(target, mname)
 				if fm.name != "" {
 					return fm.retType
@@ -1601,7 +1625,7 @@ func IsIntType(t: String) -> Bool {
 }
 
 func IsBuiltinFuncName(name: String) -> Bool {
-	if name == "Println" || name == "Print" || name == "Assert" || name == "AssertEq" || name == "AssertNe" || name == "Fail" { return true }
+	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "NewList" || name == "NewMap" || name == "NewSet" || name == "NewChannel" || name == "NewMutex" || name == "NewStringBuilder" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
 	if name == "Args" || name == "Env" || name == "ReadFile" || name == "WriteFile" || name == "IsDir" || name == "ListDir" || name == "MkdirAll" || name == "RemoveFile" { return true }

@@ -1,0 +1,27 @@
+// std.testing: standard testing and benchmarking contexts.
+//
+// Usage:
+//   import std.testing
+//
+//   @Test
+//   func TestExample(t: *testing.Test) {
+//       t.Equal(1 + 1, 2)
+//       t.Run("sub") { st =>
+//           st.Assert(true)
+//       }
+//   }
+//
+//   @Bench
+//   func BenchExample(b: *testing.Bench) {
+//       b.SetBytes(64)
+//       b.Iter { => ... }
+//   }
+
+pub struct Test {
+	pub name: String,
+}
+
+pub struct Bench {
+	pub name: String,
+	pub bytes: I64,
+}
