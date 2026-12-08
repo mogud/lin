@@ -1,5 +1,3 @@
-package main
-
 pub enum TypeNode {
 	Named(String, List[*TypeNode]),
 	Ptr(*TypeNode),
@@ -101,6 +99,5 @@ pub enum DeclNode {
 }
 
 pub struct FileNode {
-	pub pkg: String,
 	pub decls: List[*DeclNode],
 }

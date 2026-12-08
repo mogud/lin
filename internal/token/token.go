@@ -88,7 +88,6 @@ var reservedKeywords = map[string]struct{}{
 	"impl":     {},
 	"import":   {},
 	"pub":      {},
-	"package":  {},
 	"self":     {},
 }
 

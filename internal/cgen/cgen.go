@@ -1066,8 +1066,42 @@ func (g *emitter) emitExpr(e ir.Expr) string {
 	case *ir.RuntimeCall:
 		return g.emitRuntimeCall(v)
 	case *ir.BuiltinCall:
-		if v.Name == "Assert" {
-			return fmt.Sprintf("lin_assert(%s, %s)", g.emitExpr(v.Arg), g.emitExpr(v.Arg2))
+		switch v.Name {
+		case "Assert":
+			msgExpr := `lin_str_lit("assertion failed", 16)`
+			if v.Arg2 != nil {
+				msgExpr = g.emitExpr(v.Arg2)
+			}
+			return fmt.Sprintf("lin_assert(%s, %s)", g.emitExpr(v.Arg), msgExpr)
+		case "Fail":
+			return fmt.Sprintf("lin_test_fail(%s)", g.emitExpr(v.Arg))
+		case "AssertEq", "AssertNe":
+			fnPrefix := "lin_assert_eq_"
+			if v.Name == "AssertNe" {
+				fnPrefix = "lin_assert_ne_"
+			}
+			aStr := g.emitExpr(v.Arg)
+			bStr := g.emitExpr(v.Arg2)
+			if bt, ok := v.Arg.Type().(*sem.BasicType); ok {
+				switch bt.Kind {
+				case sem.BasicI8, sem.BasicI16, sem.BasicI32, sem.BasicI64,
+					sem.BasicU8, sem.BasicU16, sem.BasicU32, sem.BasicU64:
+					return fmt.Sprintf("%si64((int64_t)(%s), (int64_t)(%s))", fnPrefix, aStr, bStr)
+				case sem.BasicF32, sem.BasicF64:
+					return fmt.Sprintf("%sf64((double)(%s), (double)(%s))", fnPrefix, aStr, bStr)
+				case sem.BasicBool:
+					return fmt.Sprintf("%sbool(%s, %s)", fnPrefix, aStr, bStr)
+				case sem.BasicString:
+					return fmt.Sprintf("%sstr(%s, %s)", fnPrefix, aStr, bStr)
+				}
+			}
+			return "(void)0"
+		case "TestRun":
+			nameLit := v.Arg.(*ir.StringLit).Value
+			fnLit := v.Arg2.(*ir.StringLit).Value
+			return fmt.Sprintf("lin_test_run(%s, %s)", strconv.Quote(nameLit), fnLit)
+		case "TestSummary":
+			return "lin_test_summary()"
 		}
 		nl := "false"
 		if v.Name == "Println" {

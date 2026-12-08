@@ -1,5 +1,3 @@
-package main
-
 struct CEmitter {
 	env: *TypeEnv,
 	sb: StringBuilder,
@@ -526,14 +524,16 @@ impl CEmitter {
 		}
 		self.Line("")
 
-		// 7. Forward declare functions
+		// 7. Forward declare functions (strip @Test in non-test builds)
 		for fm in self.env.funcOrder {
+			if HasAttrName(fm.decl.attrs, "Test") { continue }
 			self.Line("static " + self.FuncHeader(fm) + ";")
 		}
 		self.Line("")
 
 		// 8. Emit function bodies
 		for fm in self.env.funcOrder {
+			if HasAttrName(fm.decl.attrs, "Test") { continue }
 			if fm.decl.hasBody {
 				self.EmitFunc(fm)
 			}
@@ -1061,7 +1061,21 @@ impl CEmitter {
 					return "lin_print_i64((int64_t)(" + av + "), " + nl + ")"
 				}
 				if name == "Assert" {
-					return "lin_assert(" + self.EmitExpr(args[0], locals) + ", " + self.EmitExpr(args[1], locals) + ")"
+					let msg = if args.Len() > 1 { self.EmitExpr(args[1], locals) } else { "lin_str_lit(\"assertion failed\", 16)" }
+					return "lin_assert(" + self.EmitExpr(args[0], locals) + ", " + msg + ")"
+				}
+				if name == "Fail" {
+					return "lin_test_fail(" + self.EmitExpr(args[0], locals) + ")"
+				}
+				if name == "AssertEq" || name == "AssertNe" {
+					let pfx = if name == "AssertEq" { "lin_assert_eq_" } else { "lin_assert_ne_" }
+					let at = self.env.InferExpr(args[0], locals)
+					let av = self.EmitExpr(args[0], locals)
+					let bv = self.EmitExpr(args[1], locals)
+					if at == "String" { return pfx + "str(" + av + ", " + bv + ")" }
+					if at == "Bool" { return pfx + "bool(" + av + ", " + bv + ")" }
+					if at == "F64" || at == "F32" { return pfx + "f64((double)(" + av + "), (double)(" + bv + "))" }
+					return pfx + "i64((int64_t)(" + av + "), (int64_t)(" + bv + "))"
 				}
 				if name == "NewList" {
 					return "lin_list_new_" + TypeKeyStr(TypeNodeToStr(targs[0])) + "(4)"
@@ -1193,6 +1207,13 @@ impl CEmitter {
 			_ => "0",
 		}
 	}
+}
+
+func HasAttrName(attrs: List[String], name: String) -> Bool {
+	for a in attrs {
+		if a == name { return true }
+	}
+	false
 }
 
 pub func EmitCProgram(files: List[FileNode]) -> String {

@@ -82,9 +82,7 @@ func TestSelfHostingBootstrapFixedPoint(t *testing.T) {
 	}
 
 	// Verify Stage 2 compiles and runs a golden Lin program identically to Stage 0
-	goldenSrc := `package main
-
-enum Expr {
+	goldenSrc := `enum Expr {
 	Num(I64),
 	Add(*Expr, *Expr),
 }

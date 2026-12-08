@@ -1,5 +1,3 @@
-package main
-
 func LoadAndParseFiles(paths: Slice[String]) -> List[FileNode] {
 	let out = NewList[FileNode]()
 	for path in paths {

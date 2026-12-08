@@ -10,9 +10,10 @@ check: vet test
 vet:
     go vet ./...
 
-# 运行全部测试
+# 运行全部测试（Go 单元测试 + 自举编译器原生 Lin 测试）
 test:
     go test ./...
+    go run ./cmd/lin test compiler
 
 # 构建 lin CLI
 build:

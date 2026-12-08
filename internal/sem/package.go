@@ -12,7 +12,7 @@ import (
 // enforcing `pub` visibility across package boundaries and flattening into a single checked Program.
 func CheckPackage(root *pkgload.LoadedPackage) (*Program, diag.List) {
 	var allDiags diag.List
-	merged := &ast.File{Package: root.Name}
+	merged := &ast.File{}
 
 	// 1. Collect all imported packages in deterministic order and verify `pub` access.
 	// For M2, we check each imported package's declarations and expose its `pub` symbols

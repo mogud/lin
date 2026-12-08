@@ -44,12 +44,6 @@ func (f *formatter) line(s string) {
 }
 
 func (f *formatter) formatFile(file *ast.File) {
-	if file.Package != "" {
-		f.line("package " + file.Package)
-		if len(file.Decls) > 0 {
-			f.line("")
-		}
-	}
 	for i, d := range file.Decls {
 		if i > 0 {
 			f.line("")

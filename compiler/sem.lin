@@ -1,5 +1,3 @@
-package main
-
 pub struct StructMeta {
 	pub name: String,
 	pub fields: List[FieldDeclNode],
@@ -493,7 +491,7 @@ impl TypeEnv {
 				if name == "WriteFile" { return "Bool" }
 				if name == "RunCmd" { return "I64" }
 				if name == "Args" { return "List[String]" }
-				if name == "Println" || name == "Print" || name == "Assert" || name == "Exit" || name == "GcCollect" { return "Unit" }
+				if name == "Println" || name == "Print" || name == "Assert" || name == "AssertEq" || name == "AssertNe" || name == "Fail" || name == "Exit" || name == "GcCollect" { return "Unit" }
 				if self.funcs.Has(name) {
 					let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
 					return fm.retType

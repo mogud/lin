@@ -1,0 +1,37 @@
+@Test
+func TestLexerBasicTokens() {
+	let lex = LexSource("let x = 42 + 1")
+	AssertEq(lex.errors.Len(), 0)
+	let toks = lex.tokens
+	Assert(toks.Len() >= 6, "expected at least 6 tokens")
+	AssertEq(toks[0].kind, TOK_KW)
+	AssertEq(toks[0].text, "let")
+	AssertEq(toks[1].kind, TOK_IDENT)
+	AssertEq(toks[1].text, "x")
+	AssertEq(toks[2].kind, TOK_OP)
+	AssertEq(toks[2].text, "=")
+	AssertEq(toks[3].kind, TOK_INT)
+	AssertEq(toks[3].text, "42")
+	AssertNe(toks[3].text, "43")
+}
+
+@Test
+func TestParserFunctionAndStruct() {
+	let src = "struct Point { x: I64, y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
+	let res = ParseSource(src)
+	AssertEq(res.errors.Len(), 0)
+	AssertEq(res.file.decls.Len(), 2)
+}
+
+@Test
+func TestSemAndCodegenSmoke() {
+	let src = "pub func Main() -> I64 { let x = 40 + 2\n x }\n"
+	let res = ParseSource(src)
+	AssertEq(res.errors.Len(), 0)
+	let files = NewList[FileNode]()
+	files.Push(res.file)
+	let env = BuildTypeEnv(files)
+	AssertEq(env.errors.Len(), 0)
+	let csrc = EmitCProgram(files)
+	Assert(csrc.Contains("lin_fn_Main"), "generated C should contain lin_fn_Main")
+}

@@ -1,5 +1,6 @@
 #include "lin_runtime.h"
 
+#include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -481,14 +482,140 @@ void lin_print_str(LinString s, bool nl) {
     }
 }
 
+static bool lin_test_active = false;
+static jmp_buf lin_test_jmp;
+static LinGcRootFrame *lin_test_saved_top = NULL;
+static char lin_test_fail_buf[512];
+static int64_t lin_test_passed = 0;
+static int64_t lin_test_failed = 0;
+
+void lin_test_fail(LinString msg) {
+    if (lin_test_active) {
+        size_t n = msg.len > 0 ? (size_t)msg.len : 0;
+        if (n >= sizeof(lin_test_fail_buf)) {
+            n = sizeof(lin_test_fail_buf) - 1;
+        }
+        if (n > 0 && msg.data != NULL) {
+            memcpy(lin_test_fail_buf, msg.data, n);
+        }
+        lin_test_fail_buf[n] = '\0';
+        lin_gc_top_frame = lin_test_saved_top;
+        lin_gc_inhibit = 0;
+        longjmp(lin_test_jmp, 1);
+    }
+    fprintf(stderr, "ASSERTION FAILED: ");
+    if (msg.len > 0 && msg.data != NULL) {
+        fwrite(msg.data, 1, (size_t)msg.len, stderr);
+    }
+    fputc('\n', stderr);
+    exit(1);
+}
+
+static void lin_test_fail_cstr(const char *msg) {
+    lin_test_fail(lin_str_lit(msg, (int64_t)strlen(msg)));
+}
+
 void lin_assert(bool cond, LinString msg) {
     if (!cond) {
-        fprintf(stderr, "ASSERTION FAILED: ");
-        if (msg.len > 0 && msg.data != NULL) {
-            fwrite(msg.data, 1, (size_t)msg.len, stderr);
-        }
-        fputc('\n', stderr);
-        exit(1);
+        lin_test_fail(msg);
+    }
+}
+
+void lin_assert_eq_i64(int64_t actual, int64_t expected) {
+    if (actual != expected) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "AssertEq failed: actual=%lld, expected=%lld", (long long)actual, (long long)expected);
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_assert_eq_f64(double actual, double expected) {
+    if (actual != expected) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "AssertEq failed: actual=%g, expected=%g", actual, expected);
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_assert_eq_bool(bool actual, bool expected) {
+    if (actual != expected) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "AssertEq failed: actual=%s, expected=%s", actual ? "true" : "false", expected ? "true" : "false");
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_assert_eq_str(LinString actual, LinString expected) {
+    if (!lin_str_eq(actual, expected)) {
+        char buf[512];
+        int alen = actual.len > 180 ? 180 : (int)actual.len;
+        int elen = expected.len > 180 ? 180 : (int)expected.len;
+        snprintf(buf, sizeof(buf), "AssertEq failed: actual=\"%.*s\", expected=\"%.*s\"",
+            alen, actual.data ? actual.data : "",
+            elen, expected.data ? expected.data : "");
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_assert_ne_i64(int64_t actual, int64_t expected) {
+    if (actual == expected) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "AssertNe failed: both equal %lld", (long long)actual);
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_assert_ne_f64(double actual, double expected) {
+    if (actual == expected) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "AssertNe failed: both equal %g", actual);
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_assert_ne_bool(bool actual, bool expected) {
+    if (actual == expected) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "AssertNe failed: both equal %s", actual ? "true" : "false");
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_assert_ne_str(LinString actual, LinString expected) {
+    if (lin_str_eq(actual, expected)) {
+        char buf[512];
+        int alen = actual.len > 200 ? 200 : (int)actual.len;
+        snprintf(buf, sizeof(buf), "AssertNe failed: both equal \"%.*s\"",
+            alen, actual.data ? actual.data : "");
+        lin_test_fail_cstr(buf);
+    }
+}
+
+void lin_test_run(const char *name, void (*fn)(void)) {
+    lin_test_saved_top = lin_gc_top_frame;
+    lin_test_fail_buf[0] = '\0';
+    lin_test_active = true;
+    if (setjmp(lin_test_jmp) == 0) {
+        fn();
+        lin_test_active = false;
+        lin_test_passed++;
+        printf("PASS %s\n", name);
+    } else {
+        lin_test_active = false;
+        lin_test_failed++;
+        printf("FAIL %s: %s\n", name, lin_test_fail_buf);
+    }
+    fflush(stdout);
+}
+
+void lin_test_summary(void) {
+    if (lin_test_failed > 0) {
+        printf("%lld passed, %lld failed\n", (long long)lin_test_passed, (long long)lin_test_failed);
+        fflush(stdout);
+        lin_os_exit(1);
+    } else {
+        printf("%lld passed\n", (long long)lin_test_passed);
+        fflush(stdout);
     }
 }
 

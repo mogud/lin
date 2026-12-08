@@ -9,8 +9,6 @@ import (
 
 func TestParseDeclarationsAndGenerics(t *testing.T) {
 	src := `
-package app
-
 import std.io
 import std.collections as col
 
@@ -61,9 +59,6 @@ pub func Main() -> I64 {
 	file, diags := ParseFile(source.NewFile("main.lin", src))
 	if diags.HasErrors() {
 		t.Fatalf("unexpected diagnostics:\n%s", diags.Error())
-	}
-	if file.Package != "app" {
-		t.Fatalf("package = %q, want app", file.Package)
 	}
 	if len(file.Decls) != 8 {
 		t.Fatalf("decls = %d, want 8", len(file.Decls))

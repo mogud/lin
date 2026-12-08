@@ -7,7 +7,7 @@ import (
 
 // SemanticModel is the read-only, JSON-serializable declaration view passed to Source Generators.
 type SemanticModel struct {
-	Package string        `json:"package"`
+	Module  string        `json:"module"`
 	Structs []StructModel `json:"structs"`
 	Enums   []EnumModel   `json:"enums"`
 	Funcs   []FuncModel   `json:"funcs"`
@@ -60,7 +60,7 @@ type FuncModel struct {
 // ExportDeclModel resolves declarations (without checking function bodies) so Source Generators
 // can inspect types, fields, and @Attrs and emit new .lin source before full body typechecking.
 func ExportDeclModel(root *pkgload.LoadedPackage) *SemanticModel {
-	merged := &ast.File{Package: root.Name}
+	merged := &ast.File{}
 	for _, f := range root.Files {
 		for _, d := range f.Decls {
 			if _, isImp := d.(*ast.ImportDecl); isImp {
@@ -94,12 +94,14 @@ func ExportDeclModel(root *pkgload.LoadedPackage) *SemanticModel {
 	}
 	c := &checker{prog: prog}
 	c.collectDecls()
-	return ExportModel(prog)
+	model := ExportModel(prog)
+	model.Module = root.Name
+	return model
 }
 
 // ExportModel projects a checked Program into a read-only SemanticModel.
 func ExportModel(prog *Program) *SemanticModel {
-	model := &SemanticModel{Package: prog.File.Package}
+	model := &SemanticModel{Module: "main"}
 	for _, st := range prog.StructOrder {
 		if st.Origin != nil || st.Decl == nil {
 			continue

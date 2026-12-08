@@ -57,7 +57,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func compileFront(path string, stderr io.Writer) (*sem.Program, *ir.Program, bool) {
-	loaded, ldiags, err := pkgload.LoadEntry(path)
+	return compileFrontWithTests(path, false, stderr)
+}
+
+func compileFrontWithTests(path string, includeTests bool, stderr io.Writer) (*sem.Program, *ir.Program, bool) {
+	loaded, ldiags, err := pkgload.LoadEntryWithTests(path, includeTests)
 	if err != nil {
 		fmt.Fprintf(stderr, "lin: 无法加载 %s: %v\n", path, err)
 		return nil, nil, false
@@ -86,7 +90,25 @@ func compileFront(path string, stderr io.Writer) (*sem.Program, *ir.Program, boo
 		fmt.Fprintln(stderr, sdiags.Error())
 		return nil, nil, false
 	}
-	return checked, ir.Lower(checked), true
+	lowered := ir.Lower(checked)
+	if !includeTests {
+		testMangled := map[string]bool{}
+		for _, sig := range checked.FuncOrder {
+			if hasAttr(sig.Decl.Attrs, "Test") {
+				testMangled[ir.MangleFunc(sig)] = true
+			}
+		}
+		if len(testMangled) > 0 {
+			var prodFuncs []*ir.Func
+			for _, fn := range lowered.Funcs {
+				if !testMangled[fn.MangledName] {
+					prodFuncs = append(prodFuncs, fn)
+				}
+			}
+			lowered.Funcs = prodFuncs
+		}
+	}
+	return checked, lowered, true
 }
 
 func cmdGen(args []string, stdout, stderr io.Writer) int {
@@ -236,30 +258,55 @@ func cmdFmt(args []string, stdout, stderr io.Writer) int {
 }
 
 func cmdTest(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		fmt.Fprintln(stderr, "用法: lin test <file.lin | dir>")
+	if len(args) < 1 {
+		fmt.Fprintln(stderr, "用法: lin test <file.lin | dir> [-f <filter> | --filter <filter>]")
 		return 2
 	}
-	checked, lowered, ok := compileFront(args[0], stderr)
+	var target string
+	var filter string
+	for i := 0; i < len(args); i++ {
+		if (args[i] == "-f" || args[i] == "--filter") && i+1 < len(args) {
+			filter = args[i+1]
+			i++
+		} else if strings.HasPrefix(args[i], "--filter=") {
+			filter = strings.TrimPrefix(args[i], "--filter=")
+		} else if target == "" {
+			target = args[i]
+		} else {
+			fmt.Fprintln(stderr, "用法: lin test <file.lin | dir> [-f <filter> | --filter <filter>]")
+			return 2
+		}
+	}
+	if target == "" {
+		fmt.Fprintln(stderr, "用法: lin test <file.lin | dir> [-f <filter> | --filter <filter>]")
+		return 2
+	}
+
+	checked, lowered, ok := compileFrontWithTests(target, true, stderr)
 	if !ok {
 		return 1
 	}
 
 	var testFuncs []*sem.FuncSig
 	for _, sig := range checked.FuncOrder {
-		if sig.Receiver != nil || len(sig.Params) != 0 {
+		if !hasAttr(sig.Decl.Attrs, "Test") {
 			continue
 		}
-		if hasAttr(sig.Decl.Attrs, "Test") {
-			testFuncs = append(testFuncs, sig)
+		if sig.Receiver != nil || len(sig.Params) != 0 {
+			fmt.Fprintf(stderr, "lin test: @Test 函数 %s 不能有接收者或参数\n", sig.Name)
+			return 1
 		}
+		if filter != "" && !strings.Contains(sig.Name, filter) {
+			continue
+		}
+		testFuncs = append(testFuncs, sig)
 	}
 	if len(testFuncs) == 0 {
 		fmt.Fprintln(stdout, "0 tests found")
 		return 0
 	}
 
-	// Replace/append synthetic Main() that runs every @Test function.
+	// Replace/append synthetic Main() that runs every @Test function via lin_test_run.
 	var filtered []*ir.Func
 	for _, fn := range lowered.Funcs {
 		if fn.Name != "Main" && fn.Name != "main" {
@@ -268,16 +315,16 @@ func cmdTest(args []string, stdout, stderr io.Writer) int {
 	}
 	var body []ir.Stmt
 	for _, tf := range testFuncs {
-		body = append(body,
-			&ir.ExprStmt{Expr: &ir.Call{Target: ir.MangleFunc(tf), T: sem.TypUnit}},
-			&ir.ExprStmt{Expr: &ir.BuiltinCall{Name: "Println", Arg: &ir.StringLit{Value: "PASS " + tf.Name}}},
-		)
+		body = append(body, &ir.ExprStmt{
+			Expr: &ir.BuiltinCall{
+				Name: "TestRun",
+				Arg:  &ir.StringLit{Value: tf.Name},
+				Arg2: &ir.StringLit{Value: ir.MangleFunc(tf)},
+			},
+		})
 	}
 	body = append(body, &ir.ExprStmt{
-		Expr: &ir.BuiltinCall{
-			Name: "Println",
-			Arg:  &ir.StringLit{Value: fmt.Sprintf("%d passed", len(testFuncs))},
-		},
+		Expr: &ir.BuiltinCall{Name: "TestSummary"},
 	})
 	lowered.Funcs = append(filtered, &ir.Func{
 		Name:        "Main",

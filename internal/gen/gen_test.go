@@ -10,7 +10,7 @@ import (
 
 func TestSerializeGeneratorEmitsValidLinCode(t *testing.T) {
 	model := &sem.SemanticModel{
-		Package: "app",
+		Module: "app",
 		Structs: []sem.StructModel{
 			{
 				Name:  "Address",

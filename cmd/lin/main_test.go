@@ -34,9 +34,7 @@ func TestRunCheckAndExecuteLinFile(t *testing.T) {
 func TestMultiFilePackageImportAndVisibility(t *testing.T) {
 	dir := t.TempDir()
 	mathPath := filepath.Join(dir, "math.lin")
-	mathSrc := `package math
-
-pub const Scale: I64 = 10
+	mathSrc := `pub const Scale: I64 = 10
 
 pub func Double(x: I64) -> I64 {
 	return x * 2
@@ -47,9 +45,7 @@ func secret() -> I64 {
 }
 `
 	mainPath := filepath.Join(dir, "main.lin")
-	mainSrc := `package main
-
-import math as m
+	mainSrc := `import math as m
 
 func Main() {
 	Println(m.Double(m.Scale))
@@ -89,7 +85,7 @@ func Main() {
 func TestLinFmtAndLinTest(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sample.lin")
-	src := "package demo\n@Test\nfunc TestMath() {\nAssert(2 + 2 == 4, \"math works\")\n}\n"
+	src := "@Test\nfunc TestMath() {\nAssert(2 + 2 == 4, \"math works\")\n}\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -115,10 +111,12 @@ func TestLinFmtAndLinTest(t *testing.T) {
 
 func TestSourceGeneratorSerializeE2E(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "main.lin")
-	src := `package app
-
-@Serialize
+	appDir := filepath.Join(dir, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(appDir, "main.lin")
+	src := `@Serialize
 struct Meta {
 	ver: I64,
 }
@@ -140,10 +138,10 @@ func Main() {
 		t.Fatal(err)
 	}
 
-	// 1. Test `lin gen -o <dir>` emits readable .gen.lin source on disk.
+	// 1. Test `lin gen -o <dir>` emits readable .gen.lin source on disk (module name derived from dir "app").
 	genDir := filepath.Join(dir, "generated")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"gen", path, "-o", genDir}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"gen", appDir, "-o", genDir}, &stdout, &stderr); code != 0 {
 		t.Fatalf("gen failed: code=%d stderr=%q", code, stderr.String())
 	}
 	genFile := filepath.Join(genDir, "app_serialize.gen.lin")
@@ -154,7 +152,7 @@ func Main() {
 	// 2. Test `lin run` automatically compiles with generated ToJson() and produces exact JSON.
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"run", path}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"run", appDir}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run failed: code=%d stderr=%q", code, stderr.String())
 	}
 	want := "{\"name\":\"lin\",\"age\":3,\"active\":true,\"meta\":{\"ver\":2}}\n"

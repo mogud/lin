@@ -39,9 +39,8 @@ type Pattern interface {
 
 // File is the root AST node for one .lin source file.
 type File struct {
-	Package string
-	Decls   []Decl
-	S       diag.Span
+	Decls []Decl
+	S     diag.Span
 }
 
 func (f *File) Span() diag.Span { return f.S }

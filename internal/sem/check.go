@@ -1220,19 +1220,50 @@ func (c *checker) checkCall(call *ast.CallExpr) Type {
 			return rt
 		}
 		if ident.Name == "Assert" {
-			if len(call.Args) != 2 {
-				c.diags.Errorf(call.Span(), "SEM026", "内置函数 Assert 期望 2 个参数 (Bool, String)，实际 %d 个", len(call.Args))
+			if len(call.Args) != 1 && len(call.Args) != 2 {
+				c.diags.Errorf(call.Span(), "SEM026", "内置函数 Assert 期望 1 或 2 个参数 (Bool[, String])，实际 %d 个", len(call.Args))
 				return TypUnit
 			}
 			ct := c.checkExpr(call.Args[0], TypBool)
-			mt := c.checkExpr(call.Args[1], TypString)
 			if !Equal(ct, TypBool) {
 				c.diags.Errorf(call.Args[0].Span(), "SEM026", "Assert 第 1 个参数必须是 Bool，实际为 %s", ct)
 			}
-			if !Equal(mt, TypString) {
-				c.diags.Errorf(call.Args[1].Span(), "SEM026", "Assert 第 2 个参数必须是 String，实际为 %s", mt)
+			if len(call.Args) == 2 {
+				mt := c.checkExpr(call.Args[1], TypString)
+				if !Equal(mt, TypString) {
+					c.diags.Errorf(call.Args[1].Span(), "SEM026", "Assert 第 2 个参数必须是 String，实际为 %s", mt)
+				}
 			}
 			c.prog.BuiltinCalls[call] = "Assert"
+			return TypUnit
+		}
+		if ident.Name == "AssertEq" || ident.Name == "AssertNe" {
+			if len(call.Args) != 2 {
+				c.diags.Errorf(call.Span(), "SEM026", "内置函数 %s 期望 2 个参数，实际 %d 个", ident.Name, len(call.Args))
+				return TypUnit
+			}
+			at := c.checkExpr(call.Args[0], nil)
+			bt := c.checkExpr(call.Args[1], at)
+			if at != TypInvalid && bt != TypInvalid {
+				if !Equal(at, bt) {
+					c.diags.Errorf(call.Span(), "SEM026", "%s 两侧类型不一致: %s vs %s", ident.Name, at, bt)
+				} else if !IsNumeric(at) && !Equal(at, TypBool) && !Equal(at, TypString) {
+					c.diags.Errorf(call.Span(), "SEM026", "%s 暂不支持类型 %s", ident.Name, at)
+				}
+			}
+			c.prog.BuiltinCalls[call] = ident.Name
+			return TypUnit
+		}
+		if ident.Name == "Fail" {
+			if len(call.Args) != 1 {
+				c.diags.Errorf(call.Span(), "SEM026", "内置函数 Fail 期望 1 个参数 (String)，实际 %d 个", len(call.Args))
+				return TypUnit
+			}
+			mt := c.checkExpr(call.Args[0], TypString)
+			if !Equal(mt, TypString) {
+				c.diags.Errorf(call.Args[0].Span(), "SEM026", "Fail 参数必须是 String，实际为 %s", mt)
+			}
+			c.prog.BuiltinCalls[call] = "Fail"
 			return TypUnit
 		}
 		if ident.Name == "Print" || ident.Name == "Println" {

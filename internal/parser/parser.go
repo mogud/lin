@@ -33,13 +33,6 @@ func (p *parser) parseFile() *ast.File {
 		file.S = p.peek().Span
 	}
 
-	if p.peekIsKeyword("package") {
-		p.next()
-		name := p.expectIdent("期望包名")
-		file.Package = name.Text
-		p.skipSeps()
-	}
-
 	for !p.atEOF() {
 		decl := p.parseDecl()
 		if decl != nil {

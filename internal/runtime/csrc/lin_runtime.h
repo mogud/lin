@@ -153,5 +153,16 @@ void lin_print_bool(bool v, bool nl);
 void lin_print_char(uint32_t v, bool nl);
 void lin_print_str(LinString s, bool nl);
 void lin_assert(bool cond, LinString msg);
+void lin_test_fail(LinString msg);
+void lin_assert_eq_i64(int64_t actual, int64_t expected);
+void lin_assert_eq_f64(double actual, double expected);
+void lin_assert_eq_bool(bool actual, bool expected);
+void lin_assert_eq_str(LinString actual, LinString expected);
+void lin_assert_ne_i64(int64_t actual, int64_t expected);
+void lin_assert_ne_f64(double actual, double expected);
+void lin_assert_ne_bool(bool actual, bool expected);
+void lin_assert_ne_str(LinString actual, LinString expected);
+void lin_test_run(const char *name, void (*fn)(void));
+void lin_test_summary(void);
 
 #endif

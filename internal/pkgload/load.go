@@ -22,7 +22,13 @@ type LoadedPackage struct {
 }
 
 // LoadEntry loads a .lin file or directory and recursively loads local imports.
+// When loading a directory, *_test.lin files are excluded by default.
 func LoadEntry(entryPath string) (*LoadedPackage, diag.List, error) {
+	return LoadEntryWithTests(entryPath, false)
+}
+
+// LoadEntryWithTests loads a .lin file or directory, optionally including *_test.lin files in the entry directory.
+func LoadEntryWithTests(entryPath string, includeTests bool) (*LoadedPackage, diag.List, error) {
 	info, err := os.Stat(entryPath)
 	if err != nil {
 		return nil, nil, err
@@ -31,7 +37,7 @@ func LoadEntry(entryPath string) (*LoadedPackage, diag.List, error) {
 	var rootFiles []string
 	if info.IsDir() {
 		rootDir = entryPath
-		rootFiles, err = listLinFiles(rootDir)
+		rootFiles, err = listLinFiles(rootDir, includeTests)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -40,11 +46,19 @@ func LoadEntry(entryPath string) (*LoadedPackage, diag.List, error) {
 		rootFiles = []string{entryPath}
 	}
 
+	defaultModName := "main"
+	if info.IsDir() {
+		base := filepath.Base(filepath.Clean(rootDir))
+		if isValidModuleName(base) {
+			defaultModName = base
+		}
+	}
+
 	loader := &pkgLoader{
 		rootDir: rootDir,
 		cache:   map[string]*LoadedPackage{},
 	}
-	pkg, err := loader.loadFiles("main", rootDir, rootFiles)
+	pkg, err := loader.loadFiles(defaultModName, rootDir, rootFiles)
 	return pkg, loader.diags, err
 }
 
@@ -67,9 +81,6 @@ func (l *pkgLoader) loadFiles(defaultName, dir string, paths []string) (*LoadedP
 		}
 		f, diags := parser.ParseFile(sf)
 		l.diags = append(l.diags, diags...)
-		if f.Package != "" {
-			pkg.Name = f.Package
-		}
 		pkg.Files = append(pkg.Files, f)
 	}
 
@@ -100,17 +111,21 @@ func (l *pkgLoader) loadImport(imp *ast.ImportDecl) (*LoadedPackage, error) {
 		return cached, nil
 	}
 
+	modName := imp.Path[len(imp.Path)-1]
+	if !isValidModuleName(modName) {
+		return nil, fmt.Errorf("无效模块名 %q（目录名须为合法标识符）", modName)
+	}
 	// Try directory `<rootDir>/<path>` first, then single file `<rootDir>/<path>.lin`.
 	dirCand := filepath.Join(l.rootDir, rel)
 	if st, err := os.Stat(dirCand); err == nil && st.IsDir() {
-		files, err := listLinFiles(dirCand)
+		files, err := listLinFiles(dirCand, false)
 		if err != nil {
 			return nil, err
 		}
 		if len(files) == 0 {
 			return nil, fmt.Errorf("目录 %s 中没有 .lin 文件", dirCand)
 		}
-		pkg, err := l.loadFiles(imp.Path[len(imp.Path)-1], dirCand, files)
+		pkg, err := l.loadFiles(modName, dirCand, files)
 		if err == nil {
 			l.cache[rel] = pkg
 		}
@@ -119,7 +134,7 @@ func (l *pkgLoader) loadImport(imp *ast.ImportDecl) (*LoadedPackage, error) {
 
 	fileCand := filepath.Join(l.rootDir, rel+".lin")
 	if st, err := os.Stat(fileCand); err == nil && !st.IsDir() {
-		pkg, err := l.loadFiles(imp.Path[len(imp.Path)-1], filepath.Dir(fileCand), []string{fileCand})
+		pkg, err := l.loadFiles(modName, filepath.Dir(fileCand), []string{fileCand})
 		if err == nil {
 			l.cache[rel] = pkg
 		}
@@ -129,17 +144,40 @@ func (l *pkgLoader) loadImport(imp *ast.ImportDecl) (*LoadedPackage, error) {
 	return nil, fmt.Errorf("未找到本地包 %s", rel)
 }
 
-func listLinFiles(dir string) ([]string, error) {
+func listLinFiles(dir string, includeTests bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".lin") {
-			out = append(out, filepath.Join(dir, e.Name()))
+		name := e.Name()
+		if !e.IsDir() && strings.HasSuffix(name, ".lin") {
+			if !includeTests && strings.HasSuffix(name, "_test.lin") {
+				continue
+			}
+			out = append(out, filepath.Join(dir, name))
 		}
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func isValidModuleName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 {
+			if !isLetter {
+				return false
+			}
+		} else if !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
 }

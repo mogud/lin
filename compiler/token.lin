@@ -1,5 +1,3 @@
-package main
-
 const TOK_EOF: I64 = 0
 const TOK_SEP: I64 = 1
 const TOK_IDENT: I64 = 2
@@ -29,7 +27,7 @@ pub func IsKeyword(s: String) -> Bool {
 	if s == "let" || s == "var" || s == "const" || s == "struct" || s == "enum" {
 		return true
 	}
-	if s == "trait" || s == "impl" || s == "import" || s == "pub" || s == "package" || s == "self" {
+	if s == "trait" || s == "impl" || s == "import" || s == "pub" || s == "self" {
 		return true
 	}
 	false
