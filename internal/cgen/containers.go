@@ -11,7 +11,7 @@ import (
 
 func (g *emitter) emitRootForType(varExpr string, t sem.Type) {
 	switch v := t.(type) {
-	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
+	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType, *sem.ChannelType, *sem.MutexType:
 		g.emitRootPush(varExpr)
 	case *sem.BasicType:
 		if v.Kind == sem.BasicString {
@@ -19,7 +19,7 @@ func (g *emitter) emitRootForType(varExpr string, t sem.Type) {
 			id := g.rootSeq
 			g.linef("LinGcRootFrame _lin_rf_%d;", id)
 			g.linef("lin_gc_push_traced(&_lin_rf_%d, &%s, lin_gc_trace_str);", id, varExpr)
-		} else if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
+		} else if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicTask {
 			g.emitRootPush(varExpr)
 		}
 	case *sem.DynType:
@@ -41,13 +41,13 @@ func (g *emitter) emitRootForType(varExpr string, t sem.Type) {
 
 func gcElemKindAndDesc(t sem.Type) (string, string) {
 	switch v := t.(type) {
-	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
+	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType, *sem.ChannelType, *sem.MutexType:
 		return "LIN_ELEM_PTR", "NULL"
 	case *sem.BasicType:
 		if v.Kind == sem.BasicString {
 			return "LIN_ELEM_STR", "NULL"
 		}
-		if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
+		if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicTask {
 			return "LIN_ELEM_PTR", "NULL"
 		}
 		return "LIN_ELEM_RAW", "NULL"
@@ -146,6 +146,47 @@ func (g *emitter) emitContainerHelpers() {
 		g.linef("static void lin_set_add_%s(LinMap *s, %s val) { lin_map_set(s, &val, NULL); }", k, ect)
 		g.linef("static bool lin_set_has_%s(LinMap *s, %s val) { return lin_map_has(s, &val); }", k, ect)
 		g.linef("static bool lin_set_del_%s(LinMap *s, %s val) { return lin_map_delete(s, &val); }", k, ect)
+		g.line("")
+	}
+
+	// 4. Typed Channel[T] helpers
+	chanKeys := make([]string, 0, len(g.chanTypes))
+	for k := range g.chanTypes {
+		chanKeys = append(chanKeys, k)
+	}
+	sort.Strings(chanKeys)
+	for _, k := range chanKeys {
+		et := g.chanTypes[k]
+		ect := cType(et)
+		ek, ed := gcElemKindAndDesc(et)
+		g.linef("static LinChannel *lin_chan_new_%s(int64_t cap) { return lin_chan_new_traced(sizeof(%s), cap, %s, %s); }", k, ect, ek, ed)
+		g.linef("static void lin_chan_send_%s(LinChannel *ch, %s val) { lin_chan_send(ch, &val); }", k, ect)
+		g.linef("static %s lin_chan_recv_%s(LinChannel *ch) { %s out = {0}; lin_chan_recv(ch, &out); return out; }", ect, k, ect)
+		g.line("")
+	}
+
+	// 5. Typed Mutex[T] helpers
+	mutexKeys := make([]string, 0, len(g.mutexTypes))
+	for k := range g.mutexTypes {
+		mutexKeys = append(mutexKeys, k)
+	}
+	sort.Strings(mutexKeys)
+	for _, k := range mutexKeys {
+		et := g.mutexTypes[k]
+		ect := cType(et)
+		ek, ed := gcElemKindAndDesc(et)
+		cbKey := sem.TypeKey(&sem.FuncType{Params: []sem.Type{&sem.PointerType{Elem: et}}, Return: sem.TypUnit})
+		g.linef("static LinMutex *lin_mutex_new_%s(%s init) { return lin_mutex_new_traced(sizeof(%s), &init, %s, %s); }", k, ect, ect, ek, ed)
+		g.linef("static %s lin_mutex_get_%s(LinMutex *m) { lin_mutex_lock(m); %s out = *(%s *)lin_mutex_val_ptr(m); lin_mutex_unlock(m); return out; }", ect, k, ect, ect)
+		g.linef("static void lin_mutex_set_%s(LinMutex *m, %s val) { lin_mutex_lock(m); *(%s *)lin_mutex_val_ptr(m) = val; lin_mutex_unlock(m); }", k, ect, ect)
+		g.linef("static void lin_mutex_with_%s(LinMutex *m, lin_F_%s cb) { lin_mutex_lock(m); cb.fn(cb.env, (%s *)lin_mutex_val_ptr(m)); lin_mutex_unlock(m); }", k, cbKey, ect)
+		g.line("")
+	}
+
+	// 6. Spawn closure helper
+	if g.usesSpawn {
+		fnKey := sem.TypeKey(&sem.FuncType{Return: sem.TypUnit})
+		g.linef("static LinTask *lin_spawn_task(lin_F_%s c) { return lin_task_spawn((LinTaskFn)c.fn, c.env); }", fnKey)
 		g.line("")
 	}
 }
@@ -250,7 +291,17 @@ func (g *emitter) emitRuntimeCall(rc *ir.RuntimeCall) string {
 	case "NewStringBuilder":
 		return "lin_sb_new()"
 	case "NewMutex":
-		return "lin_mutex_new()"
+		mt := rc.RecvType.(*sem.MutexType)
+		return fmt.Sprintf("lin_mutex_new_%s(%s)", sem.TypeKey(mt.Elem), g.emitExpr(rc.Args[0]))
+	case "NewChannel":
+		cht := rc.RecvType.(*sem.ChannelType)
+		capExpr := "1"
+		if len(rc.Args) == 1 {
+			capExpr = g.emitExpr(rc.Args[0])
+		}
+		return fmt.Sprintf("lin_chan_new_%s(%s)", sem.TypeKey(cht.Elem), capExpr)
+	case "Spawn":
+		return fmt.Sprintf("lin_spawn_task(%s)", g.emitExpr(rc.Args[0]))
 	case "I64ToString":
 		return fmt.Sprintf("lin_i64_to_str(%s)", g.emitExpr(rc.Args[0]))
 	case "Args":
@@ -292,10 +343,29 @@ func (g *emitter) emitRuntimeCall(rc *ir.RuntimeCall) string {
 		return fmt.Sprintf("lin_sb_len(%s)", g.emitExpr(rc.Recv))
 	case "StringBuilder.Build":
 		return fmt.Sprintf("lin_sb_build(%s)", g.emitExpr(rc.Recv))
-	case "Mutex.Lock":
-		return fmt.Sprintf("lin_mutex_lock(%s)", g.emitExpr(rc.Recv))
-	case "Mutex.Unlock":
-		return fmt.Sprintf("lin_mutex_unlock(%s)", g.emitExpr(rc.Recv))
+	case "Mutex.With":
+		mt := rc.RecvType.(*sem.MutexType)
+		return fmt.Sprintf("lin_mutex_with_%s(%s, %s)", sem.TypeKey(mt.Elem), g.emitExpr(rc.Recv), g.emitExpr(rc.Args[0]))
+	case "Mutex.Get":
+		mt := rc.RecvType.(*sem.MutexType)
+		return fmt.Sprintf("lin_mutex_get_%s(%s)", sem.TypeKey(mt.Elem), g.emitExpr(rc.Recv))
+	case "Mutex.Set":
+		mt := rc.RecvType.(*sem.MutexType)
+		return fmt.Sprintf("lin_mutex_set_%s(%s, %s)", sem.TypeKey(mt.Elem), g.emitExpr(rc.Recv), g.emitExpr(rc.Args[0]))
+	case "Task.Join":
+		return fmt.Sprintf("lin_task_join(%s)", g.emitExpr(rc.Recv))
+	case "Channel.Send":
+		cht := rc.RecvType.(*sem.ChannelType)
+		return fmt.Sprintf("lin_chan_send_%s(%s, %s)", sem.TypeKey(cht.Elem), g.emitExpr(rc.Recv), g.emitExpr(rc.Args[0]))
+	case "Channel.Recv":
+		cht := rc.RecvType.(*sem.ChannelType)
+		return fmt.Sprintf("lin_chan_recv_%s(%s)", sem.TypeKey(cht.Elem), g.emitExpr(rc.Recv))
+	case "Channel.Close":
+		return fmt.Sprintf("lin_chan_close(%s)", g.emitExpr(rc.Recv))
+	case "Channel.Len":
+		return fmt.Sprintf("lin_chan_len(%s)", g.emitExpr(rc.Recv))
+	case "Channel.IsClosed":
+		return fmt.Sprintf("lin_chan_is_closed(%s)", g.emitExpr(rc.Recv))
 	case "List.Push":
 		lt := rc.RecvType.(*sem.ListType)
 		return fmt.Sprintf("lin_list_push_%s(%s, %s)", sem.TypeKey(lt.Elem), g.emitExpr(rc.Recv), g.emitExpr(rc.Args[0]))

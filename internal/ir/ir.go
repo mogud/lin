@@ -465,6 +465,10 @@ func (l *lowerer) subst(t sem.Type) sem.Type {
 		return &sem.MapType{Key: l.subst(v.Key), Val: l.subst(v.Val)}
 	case *sem.SetType:
 		return &sem.SetType{Elem: l.subst(v.Elem)}
+	case *sem.ChannelType:
+		return &sem.ChannelType{Elem: l.subst(v.Elem)}
+	case *sem.MutexType:
+		return &sem.MutexType{Elem: l.subst(v.Elem)}
 	case *sem.StructType:
 		if v.Origin != nil && len(v.TypeArgs) > 0 {
 			key := instKey(v.Origin.Name, l.substSlice(v.TypeArgs))

@@ -469,6 +469,18 @@ func (c *checker) resolveType(te ast.TypeExpr) Type {
 					return TypInvalid
 				}
 				return &SetType{Elem: c.resolveType(t.TypeArgs[0])}
+			case "Channel":
+				if len(t.TypeArgs) != 1 {
+					c.diags.Errorf(t.Span(), "SEM029", "Channel[T] 期望 1 个类型参数")
+					return TypInvalid
+				}
+				return &ChannelType{Elem: c.resolveType(t.TypeArgs[0])}
+			case "Mutex":
+				if len(t.TypeArgs) != 1 {
+					c.diags.Errorf(t.Span(), "SEM029", "Mutex[T] 期望 1 个类型参数")
+					return TypInvalid
+				}
+				return &MutexType{Elem: c.resolveType(t.TypeArgs[0])}
 			}
 			if tp, ok := c.typeParams[t.Path[0]]; ok {
 				return tp

@@ -387,18 +387,17 @@ func Main() {
 	Println(TypeName(it))
 	Println(DebugString(it))
 
-	// Mutex + defer
-	let mu = NewMutex()
-	mu.Lock()
-	defer mu.Unlock()
-	Println("locked-ok")
+	// Mutex[T] wrapping protected state
+	let mu = NewMutex(Item{ name: "pen", qty: 5 })
+	mu.With { v => v.qty += 2 }
+	Println(mu.Get().qty)
 }
 `
 	stdout, code := compileAndRun(t, src)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
-	want := "4\n95\n3\nfalse\n2\n2\ntrue\nhello lin 2026\ntrue\ntrue\ntrue\ntrue\nItem\nItem{ name: \"pen\", qty: 5 }\nlocked-ok\n"
+	want := "4\n95\n3\nfalse\n2\n2\ntrue\nhello lin 2026\ntrue\ntrue\ntrue\ntrue\nItem\nItem{ name: \"pen\", qty: 5 }\n7\n"
 	if stdout != want {
 		t.Fatalf("stdout =\n%s\nwant =\n%s", stdout, want)
 	}

@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
@@ -16,13 +19,24 @@ typedef struct LinGcHeader {
     uint8_t marked;
 } LinGcHeader;
 
-LinGcRootFrame *lin_gc_top_frame = NULL;
+_Thread_local LinGcRootFrame *lin_gc_top_frame = NULL;
+static _Thread_local int lin_gc_inhibit = 0;
 
 static LinGcHeader *lin_gc_head = NULL;
 static size_t lin_gc_live_bytes = 0;
 static size_t lin_gc_live_count = 0;
 static size_t lin_gc_threshold = 64 * 1024;
-static int lin_gc_inhibit = 0;
+static int lin_active_threads = 0;
+
+#ifdef _WIN32
+static SRWLOCK lin_gc_mu = SRWLOCK_INIT;
+static inline void lin_gc_lock(void) { AcquireSRWLockExclusive(&lin_gc_mu); }
+static inline void lin_gc_unlock(void) { ReleaseSRWLockExclusive(&lin_gc_mu); }
+#else
+static pthread_mutex_t lin_gc_mu = PTHREAD_MUTEX_INITIALIZER;
+static inline void lin_gc_lock(void) { pthread_mutex_lock(&lin_gc_mu); }
+static inline void lin_gc_unlock(void) { pthread_mutex_unlock(&lin_gc_mu); }
+#endif
 
 static const LinTypeDesc lin_raw_bytes_desc = {
     "Bytes",
@@ -58,6 +72,44 @@ static const size_t lin_map_ptrs[] = {
     offsetof(LinMap, vals),
 };
 static const LinTypeDesc lin_map_desc = { "Map", sizeof(LinMap), 3, lin_map_ptrs, NULL };
+
+struct LinChannel {
+    uint8_t *buf;
+    int64_t cap;
+    int64_t head;
+    int64_t count;
+    size_t elem_size;
+    LinElemKind elem_kind;
+    const LinTypeDesc *elem_desc;
+    bool closed;
+#ifdef _WIN32
+    CRITICAL_SECTION cs;
+    CONDITION_VARIABLE not_empty;
+    CONDITION_VARIABLE not_full;
+#else
+    pthread_mutex_t mu;
+    pthread_cond_t not_empty;
+    pthread_cond_t not_full;
+#endif
+};
+
+static const size_t lin_chan_ptrs[] = { offsetof(LinChannel, buf) };
+static const LinTypeDesc lin_chan_desc = { "Channel", sizeof(LinChannel), 1, lin_chan_ptrs, NULL };
+
+struct LinMutex {
+    void *val;
+    size_t val_size;
+    LinElemKind val_kind;
+    const LinTypeDesc *val_desc;
+#ifdef _WIN32
+    CRITICAL_SECTION cs;
+#else
+    pthread_mutex_t mu;
+#endif
+};
+
+static const size_t lin_mutex_ptrs[] = { offsetof(LinMutex, val) };
+static const LinTypeDesc lin_mutex_desc = { "Mutex", sizeof(LinMutex), 1, lin_mutex_ptrs, NULL };
 
 static void lin_gc_mark_ptr(void *payload);
 
@@ -141,10 +193,23 @@ static void lin_gc_mark_ptr(void *payload) {
                 }
             }
         }
+    } else if (hdr->desc == &lin_chan_desc) {
+        LinChannel *ch = (LinChannel *)payload;
+        if (ch->buf != NULL && ch->elem_kind != LIN_ELEM_RAW) {
+            for (int64_t i = 0; i < ch->count; i++) {
+                int64_t idx = (ch->head + i) % ch->cap;
+                lin_gc_mark_elem(ch->buf + ch->elem_size * (size_t)idx, ch->elem_kind, ch->elem_desc);
+            }
+        }
+    } else if (hdr->desc == &lin_mutex_desc) {
+        LinMutex *m = (LinMutex *)payload;
+        if (m->val != NULL && m->val_kind != LIN_ELEM_RAW) {
+            lin_gc_mark_elem((const uint8_t *)m->val, m->val_kind, m->val_desc);
+        }
     }
 }
 
-void lin_gc_collect(void) {
+static void lin_gc_collect_locked(void) {
     // Mark from shadow stack frames.
     for (LinGcRootFrame *f = lin_gc_top_frame; f != NULL; f = f->prev) {
         if (f->traced_fn != NULL && f->traced_addr != NULL) {
@@ -182,13 +247,23 @@ void lin_gc_collect(void) {
     lin_gc_threshold = next_threshold;
 }
 
+void lin_gc_collect(void) {
+    lin_gc_lock();
+    if (lin_active_threads == 0) {
+        lin_gc_collect_locked();
+    }
+    lin_gc_unlock();
+}
+
 static void *lin_gc_alloc_raw(const LinTypeDesc *desc, size_t payload_size) {
-    if (lin_gc_inhibit == 0 && lin_gc_live_bytes + payload_size >= lin_gc_threshold) {
-        lin_gc_collect();
+    lin_gc_lock();
+    if (lin_gc_inhibit == 0 && lin_active_threads == 0 && lin_gc_live_bytes + payload_size >= lin_gc_threshold) {
+        lin_gc_collect_locked();
     }
     size_t total = sizeof(LinGcHeader) + payload_size;
     LinGcHeader *hdr = (LinGcHeader *)calloc(1, total);
     if (hdr == NULL) {
+        lin_gc_unlock();
         fprintf(stderr, "lin runtime: out of memory\n");
         abort();
     }
@@ -198,6 +273,7 @@ static void *lin_gc_alloc_raw(const LinTypeDesc *desc, size_t payload_size) {
     lin_gc_head = hdr;
     lin_gc_live_bytes += payload_size;
     lin_gc_live_count++;
+    lin_gc_unlock();
     return (void *)(hdr + 1);
 }
 
@@ -858,26 +934,34 @@ void lin_os_exit(int64_t code) {
     exit((int)code);
 }
 
-// --- Concurrency: Mutex ---
+// --- Concurrency: Mutex[T] ---
 
-struct LinMutex {
-#ifdef _WIN32
-    CRITICAL_SECTION cs;
-#else
-    pthread_mutex_t mu;
-#endif
-};
-
-static const LinTypeDesc lin_mutex_desc = { "Mutex", sizeof(LinMutex), 0, NULL, NULL };
-
-LinMutex *lin_mutex_new(void) {
+LinMutex *lin_mutex_new_traced(size_t val_size, const void *init_val, LinElemKind val_kind, const LinTypeDesc *val_desc) {
+    if (val_size == 0) val_size = 1;
+    lin_gc_inhibit++;
     LinMutex *m = (LinMutex *)lin_gc_alloc(&lin_mutex_desc);
+    m->val_size = val_size;
+    m->val_kind = val_kind;
+    m->val_desc = val_desc;
+    m->val = lin_gc_alloc_raw(&lin_raw_bytes_desc, val_size);
+    if (init_val != NULL) {
+        memcpy(m->val, init_val, val_size);
+    }
 #ifdef _WIN32
     InitializeCriticalSection(&m->cs);
 #else
     pthread_mutex_init(&m->mu, NULL);
 #endif
+    lin_gc_inhibit--;
     return m;
+}
+
+LinMutex *lin_mutex_new(void) {
+    return lin_mutex_new_traced(1, NULL, LIN_ELEM_RAW, NULL);
+}
+
+void *lin_mutex_val_ptr(LinMutex *m) {
+    return m->val;
 }
 
 void lin_mutex_lock(LinMutex *m) {
@@ -893,5 +977,228 @@ void lin_mutex_unlock(LinMutex *m) {
     LeaveCriticalSection(&m->cs);
 #else
     pthread_mutex_unlock(&m->mu);
+#endif
+}
+
+// --- Concurrency: Channel[T] ---
+
+LinChannel *lin_chan_new_traced(size_t elem_size, int64_t cap, LinElemKind elem_kind, const LinTypeDesc *elem_desc) {
+    if (cap <= 0) cap = 1;
+    if (elem_size == 0) elem_size = 1;
+    lin_gc_inhibit++;
+    LinChannel *ch = (LinChannel *)lin_gc_alloc(&lin_chan_desc);
+    ch->cap = cap;
+    ch->head = 0;
+    ch->count = 0;
+    ch->elem_size = elem_size;
+    ch->elem_kind = elem_kind;
+    ch->elem_desc = elem_desc;
+    ch->closed = false;
+    ch->buf = (uint8_t *)lin_gc_alloc_raw(&lin_raw_bytes_desc, elem_size * (size_t)cap);
+#ifdef _WIN32
+    InitializeCriticalSection(&ch->cs);
+    InitializeConditionVariable(&ch->not_empty);
+    InitializeConditionVariable(&ch->not_full);
+#else
+    pthread_mutex_init(&ch->mu, NULL);
+    pthread_cond_init(&ch->not_empty, NULL);
+    pthread_cond_init(&ch->not_full, NULL);
+#endif
+    lin_gc_inhibit--;
+    return ch;
+}
+
+void lin_chan_send(LinChannel *ch, const void *val) {
+#ifdef _WIN32
+    EnterCriticalSection(&ch->cs);
+    while (!ch->closed && ch->count >= ch->cap) {
+        SleepConditionVariableCS(&ch->not_full, &ch->cs, INFINITE);
+    }
+    if (ch->closed) {
+        LeaveCriticalSection(&ch->cs);
+        fprintf(stderr, "lin runtime: send on closed Channel\n");
+        exit(1);
+    }
+    int64_t tail = (ch->head + ch->count) % ch->cap;
+    memcpy(ch->buf + ch->elem_size * (size_t)tail, val, ch->elem_size);
+    ch->count++;
+    WakeConditionVariable(&ch->not_empty);
+    LeaveCriticalSection(&ch->cs);
+#else
+    pthread_mutex_lock(&ch->mu);
+    while (!ch->closed && ch->count >= ch->cap) {
+        pthread_cond_wait(&ch->not_full, &ch->mu);
+    }
+    if (ch->closed) {
+        pthread_mutex_unlock(&ch->mu);
+        fprintf(stderr, "lin runtime: send on closed Channel\n");
+        exit(1);
+    }
+    int64_t tail = (ch->head + ch->count) % ch->cap;
+    memcpy(ch->buf + ch->elem_size * (size_t)tail, val, ch->elem_size);
+    ch->count++;
+    pthread_cond_signal(&ch->not_empty);
+    pthread_mutex_unlock(&ch->mu);
+#endif
+}
+
+bool lin_chan_recv(LinChannel *ch, void *out_val) {
+#ifdef _WIN32
+    EnterCriticalSection(&ch->cs);
+    while (ch->count == 0 && !ch->closed) {
+        SleepConditionVariableCS(&ch->not_empty, &ch->cs, INFINITE);
+    }
+    if (ch->count == 0) {
+        memset(out_val, 0, ch->elem_size);
+        LeaveCriticalSection(&ch->cs);
+        return false;
+    }
+    memcpy(out_val, ch->buf + ch->elem_size * (size_t)ch->head, ch->elem_size);
+    ch->head = (ch->head + 1) % ch->cap;
+    ch->count--;
+    WakeConditionVariable(&ch->not_full);
+    LeaveCriticalSection(&ch->cs);
+    return true;
+#else
+    pthread_mutex_lock(&ch->mu);
+    while (ch->count == 0 && !ch->closed) {
+        pthread_cond_wait(&ch->not_empty, &ch->mu);
+    }
+    if (ch->count == 0) {
+        memset(out_val, 0, ch->elem_size);
+        pthread_mutex_unlock(&ch->mu);
+        return false;
+    }
+    memcpy(out_val, ch->buf + ch->elem_size * (size_t)ch->head, ch->elem_size);
+    ch->head = (ch->head + 1) % ch->cap;
+    ch->count--;
+    pthread_cond_signal(&ch->not_full);
+    pthread_mutex_unlock(&ch->mu);
+    return true;
+#endif
+}
+
+void lin_chan_close(LinChannel *ch) {
+#ifdef _WIN32
+    EnterCriticalSection(&ch->cs);
+    ch->closed = true;
+    WakeAllConditionVariable(&ch->not_empty);
+    WakeAllConditionVariable(&ch->not_full);
+    LeaveCriticalSection(&ch->cs);
+#else
+    pthread_mutex_lock(&ch->mu);
+    ch->closed = true;
+    pthread_cond_broadcast(&ch->not_empty);
+    pthread_cond_broadcast(&ch->not_full);
+    pthread_mutex_unlock(&ch->mu);
+#endif
+}
+
+int64_t lin_chan_len(LinChannel *ch) {
+#ifdef _WIN32
+    EnterCriticalSection(&ch->cs);
+    int64_t n = ch->count;
+    LeaveCriticalSection(&ch->cs);
+    return n;
+#else
+    pthread_mutex_lock(&ch->mu);
+    int64_t n = ch->count;
+    pthread_mutex_unlock(&ch->mu);
+    return n;
+#endif
+}
+
+bool lin_chan_is_closed(LinChannel *ch) {
+#ifdef _WIN32
+    EnterCriticalSection(&ch->cs);
+    bool c = ch->closed;
+    LeaveCriticalSection(&ch->cs);
+    return c;
+#else
+    pthread_mutex_lock(&ch->mu);
+    bool c = ch->closed;
+    pthread_mutex_unlock(&ch->mu);
+    return c;
+#endif
+}
+
+// --- Concurrency: Task ---
+
+struct LinTask {
+    LinTaskFn fn;
+    void *env;
+    bool joined;
+#ifdef _WIN32
+    HANDLE handle;
+#else
+    pthread_t handle;
+#endif
+};
+
+static const size_t lin_task_ptrs[] = { offsetof(LinTask, env) };
+static const LinTypeDesc lin_task_desc = { "Task", sizeof(LinTask), 1, lin_task_ptrs, NULL };
+
+#ifdef _WIN32
+static DWORD WINAPI lin_task_trampoline(LPVOID arg) {
+    LinTask *t = (LinTask *)arg;
+    lin_gc_top_frame = NULL;
+    lin_gc_inhibit = 0;
+    t->fn(t->env);
+    lin_gc_lock();
+    lin_active_threads--;
+    lin_gc_unlock();
+    return 0;
+}
+#else
+static void *lin_task_trampoline(void *arg) {
+    LinTask *t = (LinTask *)arg;
+    lin_gc_top_frame = NULL;
+    lin_gc_inhibit = 0;
+    t->fn(t->env);
+    lin_gc_lock();
+    lin_active_threads--;
+    lin_gc_unlock();
+    return NULL;
+}
+#endif
+
+LinTask *lin_task_spawn(LinTaskFn fn, void *env) {
+    LinTask *t = (LinTask *)lin_gc_alloc(&lin_task_desc);
+    t->fn = fn;
+    t->env = env;
+    t->joined = false;
+    lin_gc_lock();
+    lin_active_threads++;
+    lin_gc_unlock();
+#ifdef _WIN32
+    t->handle = CreateThread(NULL, 0, lin_task_trampoline, t, 0, NULL);
+    if (t->handle == NULL) {
+        lin_gc_lock();
+        lin_active_threads--;
+        lin_gc_unlock();
+        fprintf(stderr, "lin runtime: CreateThread failed\n");
+        exit(1);
+    }
+#else
+    if (pthread_create(&t->handle, NULL, lin_task_trampoline, t) != 0) {
+        lin_gc_lock();
+        lin_active_threads--;
+        lin_gc_unlock();
+        fprintf(stderr, "lin runtime: pthread_create failed\n");
+        exit(1);
+    }
+#endif
+    return t;
+}
+
+void lin_task_join(LinTask *t) {
+    if (t == NULL || t->joined) return;
+    t->joined = true;
+#ifdef _WIN32
+    WaitForSingleObject(t->handle, INFINITE);
+    CloseHandle(t->handle);
+    t->handle = NULL;
+#else
+    pthread_join(t->handle, NULL);
 #endif
 }

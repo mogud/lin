@@ -54,11 +54,44 @@ func (c *checker) checkBuiltinFuncCall(call *ast.CallExpr, name string) (Type, b
 		return TypStringBuilder, true
 
 	case "NewMutex":
-		if len(call.Args) != 0 {
-			c.diags.Errorf(call.Span(), "SEM026", "NewMutex() 不接受参数")
+		if len(call.Args) != 1 || len(call.TypeArgs) > 1 {
+			c.diags.Errorf(call.Span(), "SEM026", "NewMutex[T](init) 期望 1 个初始值参数和最多 1 个类型参数")
+			return TypInvalid, true
 		}
-		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "NewMutex", RecvType: TypMutex}
-		return TypMutex, true
+		var elemType Type
+		if len(call.TypeArgs) == 1 {
+			elemType = c.resolveType(call.TypeArgs[0])
+			at := c.checkExpr(call.Args[0], elemType)
+			if !Equal(at, elemType) && at != TypInvalid && elemType != TypInvalid {
+				c.diags.Errorf(call.Args[0].Span(), "SEM026", "NewMutex 初始值类型不匹配：期望 %s，实际 %s", elemType, at)
+			}
+		} else {
+			elemType = c.checkExpr(call.Args[0], nil)
+		}
+		mt := &MutexType{Elem: elemType}
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "NewMutex", RecvType: mt}
+		return mt, true
+
+	case "NewChannel":
+		if len(call.TypeArgs) != 1 || (len(call.Args) != 0 && len(call.Args) != 1) {
+			c.diags.Errorf(call.Span(), "SEM026", "NewChannel[T]([cap]) 期望 1 个类型参数和 0 或 1 个容量参数")
+			return TypInvalid, true
+		}
+		if len(call.Args) == 1 {
+			ct := c.checkExpr(call.Args[0], TypI64)
+			if !Equal(ct, TypI64) && ct != TypInvalid {
+				c.diags.Errorf(call.Args[0].Span(), "SEM026", "NewChannel 容量参数必须是 I64，实际为 %s", ct)
+			}
+		}
+		cht := &ChannelType{Elem: c.resolveType(call.TypeArgs[0])}
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "NewChannel", RecvType: cht}
+		return cht, true
+
+	case "Spawn":
+		fnType := &FuncType{Return: TypUnit}
+		c.expectBuiltinArgs(call, "Spawn", fnType)
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Spawn", RecvType: fnType}
+		return TypTask, true
 
 	case "I64ToString":
 		c.expectBuiltinArgs(call, "I64ToString", TypI64)
@@ -176,15 +209,10 @@ func (c *checker) checkBuiltinMethodCall(call *ast.CallExpr, recvType Type, meth
 				c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "StringBuilder.Build", RecvType: rt}
 				return TypString, true
 			}
-		case BasicMutex:
-			switch method {
-			case "Lock":
-				c.expectBuiltinArgs(call, "Mutex.Lock")
-				c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Mutex.Lock", RecvType: rt}
-				return TypUnit, true
-			case "Unlock":
-				c.expectBuiltinArgs(call, "Mutex.Unlock")
-				c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Mutex.Unlock", RecvType: rt}
+		case BasicTask:
+			if method == "Join" {
+				c.expectBuiltinArgs(call, "Task.Join")
+				c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Task.Join", RecvType: rt}
 				return TypUnit, true
 			}
 		}
@@ -258,6 +286,47 @@ func (c *checker) checkBuiltinMethodCall(call *ast.CallExpr, recvType Type, meth
 			c.expectBuiltinArgs(call, "Set.Len")
 			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Set.Len", RecvType: rt}
 			return TypI64, true
+		}
+
+	case *ChannelType:
+		switch method {
+		case "Send":
+			c.expectBuiltinArgs(call, "Channel.Send", rt.Elem)
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Channel.Send", RecvType: rt}
+			return TypUnit, true
+		case "Recv":
+			c.expectBuiltinArgs(call, "Channel.Recv")
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Channel.Recv", RecvType: rt}
+			return rt.Elem, true
+		case "Close":
+			c.expectBuiltinArgs(call, "Channel.Close")
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Channel.Close", RecvType: rt}
+			return TypUnit, true
+		case "Len":
+			c.expectBuiltinArgs(call, "Channel.Len")
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Channel.Len", RecvType: rt}
+			return TypI64, true
+		case "IsClosed":
+			c.expectBuiltinArgs(call, "Channel.IsClosed")
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Channel.IsClosed", RecvType: rt}
+			return TypBool, true
+		}
+
+	case *MutexType:
+		switch method {
+		case "With":
+			cbType := &FuncType{Params: []Type{&PointerType{Elem: rt.Elem}}, Return: TypUnit}
+			c.expectBuiltinArgs(call, "Mutex.With", cbType)
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Mutex.With", RecvType: rt}
+			return TypUnit, true
+		case "Get":
+			c.expectBuiltinArgs(call, "Mutex.Get")
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Mutex.Get", RecvType: rt}
+			return rt.Elem, true
+		case "Set":
+			c.expectBuiltinArgs(call, "Mutex.Set", rt.Elem)
+			c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Mutex.Set", RecvType: rt}
+			return TypUnit, true
 		}
 	}
 	return nil, false

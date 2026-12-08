@@ -50,6 +50,9 @@ func Build(prog *ir.Program, outputPath string) error {
 		"-I", tmpDir,
 		"-o", outputPath,
 	)
+	if goruntime.GOOS != "windows" {
+		args = append(args, "-pthread")
+	}
 
 	cmd := exec.Command(cc, args...)
 	var out bytes.Buffer

@@ -30,6 +30,10 @@ func TypeKey(t Type) string {
 		return "Map_" + TypeKey(v.Key) + "_" + TypeKey(v.Val)
 	case *SetType:
 		return "Set_" + TypeKey(v.Elem)
+	case *ChannelType:
+		return "Channel_" + TypeKey(v.Elem)
+	case *MutexType:
+		return "Mutex_" + TypeKey(v.Elem)
 	case *StructType:
 		return v.Name
 	case *EnumType:
@@ -176,6 +180,10 @@ func (c *checker) substitute(t Type, env map[*TypeParamType]Type, span diag.Span
 		return &MapType{Key: c.substitute(v.Key, env, span), Val: c.substitute(v.Val, env, span)}
 	case *SetType:
 		return &SetType{Elem: c.substitute(v.Elem, env, span)}
+	case *ChannelType:
+		return &ChannelType{Elem: c.substitute(v.Elem, env, span)}
+	case *MutexType:
+		return &MutexType{Elem: c.substitute(v.Elem, env, span)}
 	case *StructType:
 		if v.Origin != nil && len(v.TypeArgs) > 0 {
 			newArgs := make([]Type, len(v.TypeArgs))
@@ -280,6 +288,14 @@ func inferTypeArg(paramType, argType Type, inferred map[*TypeParamType]Type) {
 		if at, ok := argType.(*SetType); ok {
 			inferTypeArg(pt.Elem, at.Elem, inferred)
 		}
+	case *ChannelType:
+		if at, ok := argType.(*ChannelType); ok {
+			inferTypeArg(pt.Elem, at.Elem, inferred)
+		}
+	case *MutexType:
+		if at, ok := argType.(*MutexType); ok {
+			inferTypeArg(pt.Elem, at.Elem, inferred)
+		}
 	case *StructType:
 		if at, ok := argType.(*StructType); ok && pt.Origin != nil && at.Origin == pt.Origin {
 			for i := 0; i < len(pt.TypeArgs) && i < len(at.TypeArgs); i++ {
@@ -363,6 +379,10 @@ func containsTypeParam(t Type) bool {
 	case *MapType:
 		return containsTypeParam(v.Key) || containsTypeParam(v.Val)
 	case *SetType:
+		return containsTypeParam(v.Elem)
+	case *ChannelType:
+		return containsTypeParam(v.Elem)
+	case *MutexType:
 		return containsTypeParam(v.Elem)
 	case *StructType:
 		return hasTypeParam(v.TypeArgs)

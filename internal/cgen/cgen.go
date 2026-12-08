@@ -19,6 +19,8 @@ func Emit(prog *ir.Program) string {
 		listTypes:  map[string]sem.Type{},
 		mapTypes:   map[string]*sem.MapType{},
 		setTypes:   map[string]sem.Type{},
+		chanTypes:  map[string]sem.Type{},
+		mutexTypes: map[string]sem.Type{},
 	}
 	g.collectTypes()
 	return g.emitProgram()
@@ -33,6 +35,9 @@ type emitter struct {
 	listTypes  map[string]sem.Type
 	mapTypes   map[string]*sem.MapType
 	setTypes   map[string]sem.Type
+	chanTypes  map[string]sem.Type
+	mutexTypes map[string]sem.Type
+	usesSpawn  bool
 	curFunc    *ir.Func
 	defers     []deferEntry
 	deferSeq   int
@@ -96,6 +101,13 @@ func (g *emitter) registerFuncType(t sem.Type) {
 	case *sem.SetType:
 		g.setTypes[sem.TypeKey(v.Elem)] = v.Elem
 		g.registerFuncType(v.Elem)
+	case *sem.ChannelType:
+		g.chanTypes[sem.TypeKey(v.Elem)] = v.Elem
+		g.registerFuncType(v.Elem)
+	case *sem.MutexType:
+		g.mutexTypes[sem.TypeKey(v.Elem)] = v.Elem
+		g.registerFuncType(v.Elem)
+		g.registerFuncType(&sem.FuncType{Params: []sem.Type{&sem.PointerType{Elem: v.Elem}}, Return: sem.TypUnit})
 	}
 }
 
@@ -205,6 +217,9 @@ func (g *emitter) scanExpr(e ir.Expr) {
 		g.scanExpr(v.Start)
 		g.scanExpr(v.End)
 	case *ir.RuntimeCall:
+		if v.Kind == "Spawn" {
+			g.usesSpawn = true
+		}
 		g.registerFuncType(v.RecvType)
 		g.registerFuncType(v.T)
 		g.scanExpr(v.Recv)
@@ -387,12 +402,12 @@ func (g *emitter) emitAllTracersAndDescs() {
 
 func (g *emitter) emitTraceField(t sem.Type, expr string) {
 	switch v := t.(type) {
-	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
+	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType, *sem.ChannelType, *sem.MutexType:
 		g.linef("lin_gc_mark((void *)(%s));", expr)
 	case *sem.BasicType:
 		if v.Kind == sem.BasicString {
 			g.linef("lin_gc_mark_str(%s);", expr)
-		} else if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
+		} else if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicTask {
 			g.linef("lin_gc_mark((void *)(%s));", expr)
 		}
 	case *sem.DynType:
@@ -1208,8 +1223,8 @@ func cType(t sem.Type) string {
 			return "LinString"
 		case sem.BasicStringBuilder:
 			return "LinStringBuilder *"
-		case sem.BasicMutex:
-			return "LinMutex *"
+		case sem.BasicTask:
+			return "LinTask *"
 		}
 	case *sem.PointerType:
 		return cType(v.Elem) + " *"
@@ -1221,6 +1236,10 @@ func cType(t sem.Type) string {
 		return "LinMap *"
 	case *sem.SetType:
 		return "LinMap *"
+	case *sem.ChannelType:
+		return "LinChannel *"
+	case *sem.MutexType:
+		return "LinMutex *"
 	case *sem.StructType:
 		return "lin_T_" + v.Name
 	case *sem.EnumType:

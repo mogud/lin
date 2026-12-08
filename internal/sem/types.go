@@ -32,7 +32,7 @@ const (
 	BasicChar
 	BasicString
 	BasicStringBuilder
-	BasicMutex
+	BasicTask
 )
 
 type BasicType struct {
@@ -60,7 +60,7 @@ var (
 	TypChar          = &BasicType{Kind: BasicChar, Name: "Char"}
 	TypString        = &BasicType{Kind: BasicString, Name: "String"}
 	TypStringBuilder = &BasicType{Kind: BasicStringBuilder, Name: "StringBuilder"}
-	TypMutex         = &BasicType{Kind: BasicMutex, Name: "Mutex"}
+	TypTask          = &BasicType{Kind: BasicTask, Name: "Task"}
 )
 
 var builtinTypes = map[string]Type{
@@ -79,7 +79,7 @@ var builtinTypes = map[string]Type{
 	"Char":          TypChar,
 	"String":        TypString,
 	"StringBuilder": TypStringBuilder,
-	"Mutex":         TypMutex,
+	"Task":          TypTask,
 }
 
 // ListType represents the built-in GC-managed dynamic list `List[T]` (reference semantics).
@@ -114,6 +114,22 @@ type SetType struct {
 
 func (t *SetType) String() string { return "Set[" + t.Elem.String() + "]" }
 func (*SetType) typeMarker()      {}
+
+// ChannelType represents the built-in GC-managed concurrent channel `Channel[T]`.
+type ChannelType struct {
+	Elem Type
+}
+
+func (t *ChannelType) String() string { return "Channel[" + t.Elem.String() + "]" }
+func (*ChannelType) typeMarker()      {}
+
+// MutexType represents the built-in GC-managed mutex `Mutex[T]` wrapping a protected value.
+type MutexType struct {
+	Elem Type
+}
+
+func (t *MutexType) String() string { return "Mutex[" + t.Elem.String() + "]" }
+func (*MutexType) typeMarker()      {}
 
 // PointerType represents a GC-managed pointer `*T`.
 type PointerType struct {
@@ -295,6 +311,12 @@ func Equal(a, b Type) bool {
 		return ok && Equal(x.Key, y.Key) && Equal(x.Val, y.Val)
 	case *SetType:
 		y, ok := b.(*SetType)
+		return ok && Equal(x.Elem, y.Elem)
+	case *ChannelType:
+		y, ok := b.(*ChannelType)
+		return ok && Equal(x.Elem, y.Elem)
+	case *MutexType:
+		y, ok := b.(*MutexType)
 		return ok && Equal(x.Elem, y.Elem)
 	case *StructType:
 		y, ok := b.(*StructType)

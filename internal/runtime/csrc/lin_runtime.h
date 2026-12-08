@@ -62,8 +62,11 @@ typedef bool (*LinEqFn)(const void *a, const void *b);
 
 typedef struct LinMap LinMap;
 typedef struct LinMutex LinMutex;
+typedef struct LinChannel LinChannel;
+typedef struct LinTask LinTask;
+typedef void (*LinTaskFn)(void *env);
 
-extern LinGcRootFrame *lin_gc_top_frame;
+extern _Thread_local LinGcRootFrame *lin_gc_top_frame;
 
 static inline void lin_gc_push_frame(LinGcRootFrame *frame, void ***slots, size_t count) {
     frame->prev = lin_gc_top_frame;
@@ -143,8 +146,20 @@ int64_t lin_os_run_cmd(LinString cmd);
 void lin_os_exit(int64_t code);
 
 LinMutex *lin_mutex_new(void);
+LinMutex *lin_mutex_new_traced(size_t val_size, const void *init_val, LinElemKind val_kind, const LinTypeDesc *val_desc);
+void *lin_mutex_val_ptr(LinMutex *m);
 void lin_mutex_lock(LinMutex *m);
 void lin_mutex_unlock(LinMutex *m);
+
+LinChannel *lin_chan_new_traced(size_t elem_size, int64_t cap, LinElemKind elem_kind, const LinTypeDesc *elem_desc);
+void lin_chan_send(LinChannel *ch, const void *val);
+bool lin_chan_recv(LinChannel *ch, void *out_val);
+void lin_chan_close(LinChannel *ch);
+int64_t lin_chan_len(LinChannel *ch);
+bool lin_chan_is_closed(LinChannel *ch);
+
+LinTask *lin_task_spawn(LinTaskFn fn, void *env);
+void lin_task_join(LinTask *t);
 
 void lin_print_i64(int64_t v, bool nl);
 void lin_print_u64(uint64_t v, bool nl);
