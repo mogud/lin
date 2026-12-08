@@ -1,3 +1,15 @@
+const LIN_VERSION: String = "0.1.0-selfhosted"
+
+func PathSep() -> String {
+	if Env("OS") == "Windows_NT" { return "\\" }
+	"/"
+}
+
+func EndsWith(s: String, suf: String) -> Bool {
+	if suf.Len() > s.Len() { return false }
+	s.Slice(s.Len() - suf.Len(), s.Len()) == suf
+}
+
 func DirOfPath(p: String) -> String {
 	var lastSep = -1
 	var i = 0
@@ -10,6 +22,13 @@ func DirOfPath(p: String) -> String {
 	}
 	if lastSep < 0 { return "." }
 	p.Slice(0, lastSep)
+}
+
+func StripExt(p: String) -> String {
+	if EndsWith(p, ".lin") {
+		return p.Slice(0, p.Len() - 4)
+	}
+	p
 }
 
 func ImportRelPath(impPath: String) -> String {
@@ -40,13 +59,51 @@ func DefaultImportAlias(impPath: String) -> String {
 	impPath.Slice(lastDot + 1, impPath.Len())
 }
 
-func LoadAndParseFiles(paths: Slice[String]) -> List[FileNode] {
+func FindRuntimeDir(explicitDir: String) -> String {
+	if explicitDir != "" { return explicitDir }
+	let envDir = Env("LIN_RUNTIME_DIR")
+	if envDir != "" && IsDir(envDir) { return envDir }
+	if IsDir("internal/runtime/csrc") { return "internal/runtime/csrc" }
+	let args = Args()
+	if args.Len() > 0 {
+		let exeDir = DirOfPath(args[0])
+		let cand1 = exeDir + "/runtime/csrc"
+		if IsDir(cand1) { return cand1 }
+		let cand2 = exeDir + "/../../internal/runtime/csrc"
+		if IsDir(cand2) { return cand2 }
+	}
+	Println("error: cannot locate C17 runtime directory (set LIN_RUNTIME_DIR or pass --runtime <dir>)")
+	Exit(1)
+	""
+}
+
+func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
+	let out = NewList[String]()
+	if IsDir(entry) {
+		let entries = ListDir(entry)
+		for name in entries {
+			if EndsWith(name, ".lin") {
+				if !includeTests && EndsWith(name, "_test.lin") {
+					continue
+				}
+				out.Push(entry + "/" + name)
+			}
+		}
+		return out
+	}
+	out.Push(entry)
+	out
+}
+
+func LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
+	let paths = ResolveInputFiles(entry, includeTests)
+	if paths.Len() == 0 {
+		Println("error: no .lin files found in " + entry)
+		Exit(1)
+	}
+	let baseDir = if IsDir(entry) { entry } else { DirOfPath(entry) }
 	let out = NewList[FileNode]()
 	let seenAliases = NewSet[String]()
-	var baseDir = "."
-	if paths.Len() > 0 {
-		baseDir = DirOfPath(paths[0])
-	}
 	for path in paths {
 		let src = ReadFile(path)
 		if src.Len() == 0 {
@@ -90,13 +147,35 @@ func LoadAndParseFiles(paths: Slice[String]) -> List[FileNode] {
 	ApplySourceGenerators(out)
 }
 
+func PrintUsage() {
+	Println("用法: lin <command> [args]")
+	Println("")
+	Println("命令:")
+	Println("  check    类型检查 Lin 源码")
+	Println("  build    编译 Lin 程序 (<file.lin | dir> [-o <out>])")
+	Println("  run      编译并运行 Lin 程序 (<file.lin | dir>)")
+	Println("  test     运行 Lin 测试 (<file.lin | dir> [-f <filter>])")
+	Println("  fmt      格式化 Lin 源码 ([-w] <file.lin>)")
+	Println("  gen      运行 Source Generator (<file.lin | dir> [-o <out.gen.lin>])")
+	Println("  emit-c   生成 C17 源码 (<file.lin | dir> -o <out.c>)")
+	Println("  version  显示版本信息")
+}
+
 pub func Main() -> I64 {
 	let args = Args()
-	if args.Len() < 3 {
-		Println("usage: lin-stage1 <check|emit-c|build|run|test|fmt|gen> ...")
-		return 2
+	if args.Len() < 2 {
+		PrintUsage()
+		return 0
 	}
 	let cmd = args[1]
+	if cmd == "version" || cmd == "--version" || cmd == "-v" {
+		Println("lin " + LIN_VERSION)
+		return 0
+	}
+	if cmd == "help" || cmd == "--help" || cmd == "-h" {
+		PrintUsage()
+		return 0
+	}
 	if cmd == "fmt" {
 		var writeBack = false
 		var target = ""
@@ -110,7 +189,7 @@ pub func Main() -> I64 {
 			i += 1
 		}
 		if target == "" {
-			Println("usage: lin-stage1 fmt [-w] <file.lin>")
+			Println("用法: lin fmt [-w] <file.lin>")
 			return 2
 		}
 		let src = ReadFile(target)
@@ -126,13 +205,25 @@ pub func Main() -> I64 {
 		return 0
 	}
 	if cmd == "gen" {
-		if args.Len() < 4 {
-			Println("usage: lin-stage1 gen <out.gen.lin> <file1.lin> ...")
+		var target = ""
+		var outFile = ""
+		var i = 2
+		for i < args.Len() {
+			if args[i] == "-o" && i + 1 < args.Len() {
+				outFile = args[i + 1]
+				i += 2
+			} else {
+				target = args[i]
+				i += 1
+			}
+		}
+		if target == "" {
+			Println("用法: lin gen <file.lin | dir> [-o <out.gen.lin>]")
 			return 2
 		}
-		let outFile = args[2]
+		let paths = ResolveInputFiles(target, false)
 		let rawFiles = NewList[FileNode]()
-		for p in args[3..] {
+		for p in paths {
 			let src = ReadFile(p)
 			let res = ParseSource(src)
 			if res.errors.Len() > 0 {
@@ -146,6 +237,10 @@ pub func Main() -> I64 {
 			Println("no files generated")
 			return 0
 		}
+		if outFile == "" {
+			Print(genSrc)
+			return 0
+		}
 		if !WriteFile(outFile, genSrc) {
 			Println("lin gen: 无法写入 " + outFile)
 			return 1
@@ -154,26 +249,40 @@ pub func Main() -> I64 {
 		return 0
 	}
 	if cmd == "check" {
-		let files = LoadAndParseFiles(args[2..])
+		if args.Len() < 3 {
+			Println("用法: lin check <file.lin | dir>")
+			return 2
+		}
+		let files = LoadAndParseEntry(args[2], false)
 		let env = BuildTypeEnv(files)
 		if env.errors.Len() > 0 {
-			for e in env.errors {
-				Println(e)
-			}
+			for e in env.errors { Println(e) }
 			return 1
 		}
-		// Run C emission check to validate cross-module visibility inside bodies
 		let _ = EmitCProgram(files)
 		return 0
 	}
 	if cmd == "emit-c" {
-		if args.Len() < 4 {
-			Println("usage: lin-stage1 emit-c <out.c> <file1.lin> ...")
+		var target = ""
+		var outC = ""
+		var i = 2
+		for i < args.Len() {
+			if args[i] == "-o" && i + 1 < args.Len() {
+				outC = args[i + 1]
+				i += 2
+			} else {
+				target = args[i]
+				i += 1
+			}
+		}
+		if target == "" || outC == "" {
+			Println("用法: lin emit-c <file.lin | dir> -o <out.c>")
 			return 2
 		}
-		let outC = args[2]
-		let files = LoadAndParseFiles(args[3..])
+		let files = LoadAndParseEntry(target, false)
 		let csrc = EmitCProgram(files)
+		let outDir = DirOfPath(outC)
+		if outDir != "." { MkdirAll(outDir) }
 		if !WriteFile(outC, csrc) {
 			Println("error: failed to write " + outC)
 			return 1
@@ -181,14 +290,40 @@ pub func Main() -> I64 {
 		return 0
 	}
 	if cmd == "build" || cmd == "run" {
-		if args.Len() < 5 {
-			Println("usage: lin-stage1 " + cmd + " <out.exe> <runtimeDir> <file1.lin> ...")
+		var target = ""
+		var outExe = ""
+		var rtDirArg = ""
+		var i = 2
+		for i < args.Len() {
+			if args[i] == "-o" && i + 1 < args.Len() {
+				outExe = args[i + 1]
+				i += 2
+			} else if args[i] == "--runtime" && i + 1 < args.Len() {
+				rtDirArg = args[i + 1]
+				i += 2
+			} else {
+				target = args[i]
+				i += 1
+			}
+		}
+		if target == "" {
+			Println("用法: lin " + cmd + " <file.lin | dir> [-o <output>]")
 			return 2
 		}
-		let outExe = args[2]
-		let rtDir = args[3]
+		let rtDir = FindRuntimeDir(rtDirArg)
+		let isRun = cmd == "run"
+		if outExe == "" {
+			if isRun {
+				let baseDir = if IsDir(target) { target } else { DirOfPath(target) }
+				outExe = baseDir + PathSep() + ".lin_run_tmp.exe"
+			} else {
+				outExe = StripExt(target) + ".exe"
+			}
+		}
+		let outDir = DirOfPath(outExe)
+		if outDir != "." { MkdirAll(outDir) }
 		let tmpC = outExe + ".c"
-		let files = LoadAndParseFiles(args[4..])
+		let files = LoadAndParseEntry(target, false)
 		let csrc = EmitCProgram(files)
 		if !WriteFile(tmpC, csrc) {
 			Println("error: failed to write " + tmpC)
@@ -196,32 +331,42 @@ pub func Main() -> I64 {
 		}
 		let ccCmd = "gcc -std=c17 -O1 " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
 		let rc = RunCmd(ccCmd)
-		if rc != 0 || cmd == "build" {
-			return rc
+		RemoveFile(tmpC)
+		if rc != 0 { return rc }
+		if !isRun {
+			Println("built " + outExe)
+			return 0
 		}
-		return RunCmd(outExe)
+		let runRc = RunCmd(outExe)
+		RemoveFile(outExe)
+		return runRc
 	}
 	if cmd == "test" {
-		if args.Len() < 5 {
-			Println("usage: lin-stage1 test <out.exe> <runtimeDir> [--filter <substr>] <file1.lin> ...")
-			return 2
-		}
-		let outExe = args[2]
-		let rtDir = args[3]
+		var target = ""
 		var filter = ""
-		let filePaths = NewList[String]()
-		var i = 4
+		var rtDirArg = ""
+		var i = 2
 		for i < args.Len() {
 			if (args[i] == "-f" || args[i] == "--filter") && i + 1 < args.Len() {
 				filter = args[i + 1]
 				i += 2
+			} else if args[i] == "--runtime" && i + 1 < args.Len() {
+				rtDirArg = args[i + 1]
+				i += 2
 			} else {
-				filePaths.Push(args[i])
+				target = args[i]
 				i += 1
 			}
 		}
+		if target == "" {
+			Println("用法: lin test <file.lin | dir> [-f <filter>]")
+			return 2
+		}
+		let rtDir = FindRuntimeDir(rtDirArg)
+		let baseDir = if IsDir(target) { target } else { DirOfPath(target) }
+		let outExe = baseDir + PathSep() + ".lin_test_tmp.exe"
 		let tmpC = outExe + ".c"
-		let files = LoadAndParseFiles(filePaths[0..])
+		let files = LoadAndParseEntry(target, true)
 		let csrc = EmitCTestProgram(files, filter)
 		if !WriteFile(tmpC, csrc) {
 			Println("error: failed to write " + tmpC)
@@ -229,11 +374,13 @@ pub func Main() -> I64 {
 		}
 		let ccCmd = "gcc -std=c17 -O1 " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
 		let rc = RunCmd(ccCmd)
-		if rc != 0 {
-			return rc
-		}
-		return RunCmd(outExe)
+		RemoveFile(tmpC)
+		if rc != 0 { return rc }
+		let runRc = RunCmd(outExe)
+		RemoveFile(outExe)
+		return runRc
 	}
-	Println("unknown command: " + cmd)
+	Println("lin: 未知子命令 " + cmd)
+	PrintUsage()
 	2
 }

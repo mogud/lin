@@ -10,7 +10,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <dirent.h>
 #include <pthread.h>
+#include <sys/stat.h>
 #endif
 
 typedef struct LinGcHeader {
@@ -918,6 +920,122 @@ bool lin_os_write_file(LinString path, LinString content) {
     }
     fclose(fp);
     return written == (size_t)content.len;
+}
+
+bool lin_os_is_dir(LinString path) {
+    if (path.len <= 0) return false;
+    char *cpath = (char *)malloc((size_t)path.len + 1);
+    memcpy(cpath, path.data, (size_t)path.len);
+    cpath[path.len] = '\0';
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(cpath);
+    free(cpath);
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+#else
+    struct stat st;
+    int rc = stat(cpath, &st);
+    free(cpath);
+    return rc == 0 && S_ISDIR(st.st_mode);
+#endif
+}
+
+static int lin_cmp_str_ptr(const void *a, const void *b) {
+    const LinString *sa = (const LinString *)a;
+    const LinString *sb = (const LinString *)b;
+    int64_t minLen = sa->len < sb->len ? sa->len : sb->len;
+    int cmp = minLen > 0 ? memcmp(sa->data, sb->data, (size_t)minLen) : 0;
+    if (cmp != 0) return cmp;
+    if (sa->len < sb->len) return -1;
+    if (sa->len > sb->len) return 1;
+    return 0;
+}
+
+LinList *lin_os_list_dir(LinString dir) {
+    lin_gc_inhibit++;
+    LinList *out = lin_list_new_traced(sizeof(LinString), 8, LIN_ELEM_STR, NULL);
+    if (dir.len <= 0) {
+        lin_gc_inhibit--;
+        return out;
+    }
+#ifdef _WIN32
+    char *pattern = (char *)malloc((size_t)dir.len + 4);
+    memcpy(pattern, dir.data, (size_t)dir.len);
+    pattern[dir.len] = '\\';
+    pattern[dir.len + 1] = '*';
+    pattern[dir.len + 2] = '\0';
+    WIN32_FIND_DATAA ffd;
+    HANDLE hFind = FindFirstFileA(pattern, &ffd);
+    free(pattern);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        do {
+            const char *name = ffd.cFileName;
+            if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+            int64_t n = (int64_t)strlen(name);
+            char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)n + 1);
+            memcpy(buf, name, (size_t)n + 1);
+            lin_list_ensure(out, out->len + 1);
+            ((LinString *)out->data)[out->len++] = lin_str_heap(buf, n);
+        } while (FindNextFileA(hFind, &ffd) != 0);
+        FindClose(hFind);
+    }
+#else
+    char *cdir = (char *)malloc((size_t)dir.len + 1);
+    memcpy(cdir, dir.data, (size_t)dir.len);
+    cdir[dir.len] = '\0';
+    DIR *dp = opendir(cdir);
+    free(cdir);
+    if (dp != NULL) {
+        struct dirent *de;
+        while ((de = readdir(dp)) != NULL) {
+            const char *name = de->d_name;
+            if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+            int64_t n = (int64_t)strlen(name);
+            char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)n + 1);
+            memcpy(buf, name, (size_t)n + 1);
+            lin_list_ensure(out, out->len + 1);
+            ((LinString *)out->data)[out->len++] = lin_str_heap(buf, n);
+        }
+        closedir(dp);
+    }
+#endif
+    if (out->len > 1) {
+        qsort(out->data, (size_t)out->len, sizeof(LinString), lin_cmp_str_ptr);
+    }
+    lin_gc_inhibit--;
+    return out;
+}
+
+bool lin_os_mkdir_all(LinString dir) {
+    if (dir.len <= 0) return false;
+    char *buf = (char *)malloc((size_t)dir.len + 1);
+    memcpy(buf, dir.data, (size_t)dir.len);
+    buf[dir.len] = '\0';
+    for (int64_t i = 1; i <= dir.len; i++) {
+        if (buf[i] == '/' || buf[i] == '\\' || buf[i] == '\0') {
+            char saved = buf[i];
+            buf[i] = '\0';
+            if (buf[0] != '\0' && !(i == 2 && buf[1] == ':')) {
+#ifdef _WIN32
+                CreateDirectoryA(buf, NULL);
+#else
+                mkdir(buf, 0755);
+#endif
+            }
+            buf[i] = saved;
+        }
+    }
+    free(buf);
+    return lin_os_is_dir(dir);
+}
+
+bool lin_os_remove(LinString path) {
+    if (path.len <= 0) return false;
+    char *cpath = (char *)malloc((size_t)path.len + 1);
+    memcpy(cpath, path.data, (size_t)path.len);
+    cpath[path.len] = '\0';
+    int rc = remove(cpath);
+    free(cpath);
+    return rc == 0;
 }
 
 int64_t lin_os_run_cmd(LinString cmd) {

@@ -288,7 +288,11 @@ func (g *emitter) emitProgram() string {
 
 	// 5. Emit constants.
 	for _, cd := range g.prog.Consts {
-		g.linef("static const %s lin_c_%s = %s;", cType(cd.Type), cd.Name, g.emitExpr(cd.Value))
+		if sl, ok := cd.Value.(*ir.StringLit); ok {
+			g.linef("static const LinString lin_c_%s = { %s, %d, 0 };", cd.Name, strconv.Quote(sl.Value), len(sl.Value))
+		} else {
+			g.linef("static const %s lin_c_%s = %s;", cType(cd.Type), cd.Name, g.emitExpr(cd.Value))
+		}
 	}
 	if len(g.prog.Consts) > 0 {
 		g.line("")

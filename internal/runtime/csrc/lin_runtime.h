@@ -142,6 +142,10 @@ LinList *lin_os_args(void);
 LinString lin_os_env(LinString name);
 LinString lin_os_read_file(LinString path);
 bool lin_os_write_file(LinString path, LinString content);
+bool lin_os_is_dir(LinString path);
+LinList *lin_os_list_dir(LinString dir);
+bool lin_os_mkdir_all(LinString dir);
+bool lin_os_remove(LinString path);
 int64_t lin_os_run_cmd(LinString cmd);
 void lin_os_exit(int64_t code);
 

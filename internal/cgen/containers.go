@@ -312,6 +312,14 @@ func (g *emitter) emitRuntimeCall(rc *ir.RuntimeCall) string {
 		return fmt.Sprintf("lin_os_read_file(%s)", g.emitExpr(rc.Args[0]))
 	case "WriteFile":
 		return fmt.Sprintf("lin_os_write_file(%s, %s)", g.emitExpr(rc.Args[0]), g.emitExpr(rc.Args[1]))
+	case "IsDir":
+		return fmt.Sprintf("lin_os_is_dir(%s)", g.emitExpr(rc.Args[0]))
+	case "ListDir":
+		return fmt.Sprintf("lin_os_list_dir(%s)", g.emitExpr(rc.Args[0]))
+	case "MkdirAll":
+		return fmt.Sprintf("lin_os_mkdir_all(%s)", g.emitExpr(rc.Args[0]))
+	case "RemoveFile":
+		return fmt.Sprintf("lin_os_remove(%s)", g.emitExpr(rc.Args[0]))
 	case "RunCmd":
 		return fmt.Sprintf("lin_os_run_cmd(%s)", g.emitExpr(rc.Args[0]))
 	case "GcCollect":

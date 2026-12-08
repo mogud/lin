@@ -1147,9 +1147,9 @@ impl TypeEnv {
 				if name == "Spawn" { return "Task" }
 				if name == "NewStringBuilder" { return "StringBuilder" }
 				if name == "I64ToString" || name == "ReadFile" || name == "Env" || name == "TypeName" { return "String" }
-				if name == "WriteFile" { return "Bool" }
+				if name == "WriteFile" || name == "IsDir" || name == "MkdirAll" || name == "RemoveFile" { return "Bool" }
 				if name == "RunCmd" { return "I64" }
-				if name == "Args" { return "List[String]" }
+				if name == "Args" || name == "ListDir" { return "List[String]" }
 				if name == "Println" || name == "Print" || name == "Assert" || name == "AssertEq" || name == "AssertNe" || name == "Fail" || name == "Exit" || name == "GcCollect" { return "Unit" }
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")

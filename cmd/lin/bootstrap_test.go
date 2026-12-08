@@ -32,18 +32,6 @@ func TestSelfHostingBootstrapFixedPoint(t *testing.T) {
 	stage2C := filepath.Join(tmpDir, "stage2.c")
 	stage3C := filepath.Join(tmpDir, "stage3.c")
 
-	srcFiles := []string{
-		filepath.Join(compilerDir, "token.lin"),
-		filepath.Join(compilerDir, "lexer.lin"),
-		filepath.Join(compilerDir, "ast.lin"),
-		filepath.Join(compilerDir, "parser.lin"),
-		filepath.Join(compilerDir, "sem.lin"),
-		filepath.Join(compilerDir, "cgen.lin"),
-		filepath.Join(compilerDir, "gen.lin"),
-		filepath.Join(compilerDir, "fmt.lin"),
-		filepath.Join(compilerDir, "main.lin"),
-	}
-
 	// Stage 0 (Go) -> Stage 1 (Lin)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"build", compilerDir, "-o", stage1}, &stdout, &stderr); code != 0 {
@@ -53,7 +41,8 @@ func TestSelfHostingBootstrapFixedPoint(t *testing.T) {
 	runStage := func(exe string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command(exe, args...)
-		cmd.Env = append(os.Environ(), "TMP="+gccTmp, "TEMP="+gccTmp)
+		cmd.Dir = repoRoot
+		cmd.Env = append(os.Environ(), "TMP="+gccTmp, "TEMP="+gccTmp, "LIN_RUNTIME_DIR="+runtimeDir)
 		var out, errBuf bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &errBuf
@@ -63,12 +52,18 @@ func TestSelfHostingBootstrapFixedPoint(t *testing.T) {
 		return strings.ReplaceAll(out.String(), "\r\n", "\n")
 	}
 
-	// Stage 1 -> Stage 2 (emit C + build native Stage 2)
-	runStage(stage1, append([]string{"emit-c", stage2C}, srcFiles...)...)
-	runStage(stage1, append([]string{"build", stage2, runtimeDir}, srcFiles...)...)
+	// Stage 1 -> Stage 2 (direct directory mode, auto-located runtime)
+	runStage(stage1, "emit-c", compilerDir, "-o", stage2C)
+	runStage(stage1, "build", compilerDir, "-o", stage2)
 
 	// Stage 2 -> Stage 3 (emit C)
-	runStage(stage2, append([]string{"emit-c", stage3C}, srcFiles...)...)
+	runStage(stage2, "emit-c", compilerDir, "-o", stage3C)
+
+	// Stage 2 native self-test on compiler/ directory
+	selfTestOut := runStage(stage2, "test", compilerDir)
+	if !strings.Contains(selfTestOut, "4 passed") {
+		t.Fatalf("Stage 2 self-test on compiler/ unexpected output:\n%s", selfTestOut)
+	}
 
 	// Verify byte-for-byte fixed point: stage2.c == stage3.c
 	b2, err := os.ReadFile(stage2C)
@@ -123,7 +118,7 @@ func Main() {
 
 	// Build & run with Stage 2 (Lin compiled by Lin)
 	goldenExe := filepath.Join(tmpDir, "golden"+ext)
-	runStage(stage2, "build", goldenExe, runtimeDir, goldenPath)
+	runStage(stage2, "build", goldenPath, "-o", goldenExe)
 	stage2Out := runStage(goldenExe)
 
 	if stage0Out != "stage2=42\n" || stage2Out != stage0Out {
@@ -271,8 +266,7 @@ func TestStage2SerializeGen() {
 	if err := os.WriteFile(parityPath, []byte(paritySrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	parityExe := filepath.Join(tmpDir, "parity_test"+ext)
-	parityOut := runStage(stage2, "test", parityExe, runtimeDir, parityPath)
+	parityOut := runStage(stage2, "test", parityPath)
 	for _, want := range []string{"PASS TestStage2ClosuresAndDefer", "PASS TestStage2Concurrency", "PASS TestStage2GenericsAndDynTrait", "PASS TestStage2SerializeGen", "4 passed"} {
 		if !bytes.Contains([]byte(parityOut), []byte(want)) {
 			t.Fatalf("Stage 2 parity test missing %q:\n%s", want, parityOut)
@@ -308,12 +302,12 @@ func TestStage2SerializeGen() {
 	if err := os.WriteFile(badModPath, []byte(badMod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	modExe := filepath.Join(modDir, "modapp"+ext)
-	modOut := runStage(stage2, "run", modExe, runtimeDir, mainModPath)
+	modOut := runStage(stage2, "run", mainModPath)
 	if strings.TrimSpace(modOut) != "20" {
 		t.Fatalf("Stage 2 multi-module run output = %q, want 20", modOut)
 	}
 	badCmd := exec.Command(stage2, "check", badModPath)
+	badCmd.Env = append(os.Environ(), "LIN_RUNTIME_DIR="+runtimeDir)
 	badOutBytes, badErr := badCmd.CombinedOutput()
 	if badErr == nil || !strings.Contains(string(badOutBytes), "SEM031") {
 		t.Fatalf("Stage 2 expected SEM031 visibility error, err=%v out=%q", badErr, string(badOutBytes))

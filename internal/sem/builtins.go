@@ -121,6 +121,27 @@ func (c *checker) checkBuiltinFuncCall(call *ast.CallExpr, name string) (Type, b
 		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "WriteFile"}
 		return TypBool, true
 
+	case "IsDir":
+		c.expectBuiltinArgs(call, "IsDir", TypString)
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "IsDir"}
+		return TypBool, true
+
+	case "ListDir":
+		c.expectBuiltinArgs(call, "ListDir", TypString)
+		lt := &ListType{Elem: TypString}
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "ListDir", RecvType: lt}
+		return lt, true
+
+	case "MkdirAll":
+		c.expectBuiltinArgs(call, "MkdirAll", TypString)
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "MkdirAll"}
+		return TypBool, true
+
+	case "RemoveFile":
+		c.expectBuiltinArgs(call, "RemoveFile", TypString)
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "RemoveFile"}
+		return TypBool, true
+
 	case "RunCmd":
 		c.expectBuiltinArgs(call, "RunCmd", TypString)
 		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "RunCmd"}
