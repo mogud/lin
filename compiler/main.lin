@@ -139,13 +139,61 @@ func ResolveTargetContext(target: String) -> TargetContext {
 	if IsDir(target) {
 		let m = LoadManifest(target)
 		if m.found {
-			return TargetContext{ entry: JoinRel(target, m.entry), projectDir: target, manifest: m }
+			let entry = if m.entry == "" { "" } else { JoinRel(target, m.entry) }
+			return TargetContext{ entry: entry, projectDir: target, manifest: m }
 		}
 		return TargetContext{ entry: target, projectDir: target, manifest: m }
 	}
 	let d = DirOfPath(target)
 	let m = LoadManifest(d)
 	TargetContext{ entry: target, projectDir: d, manifest: m }
+}
+
+func HasMatchingAttrFunc(files: List[FileNode], attrName: String, filter: String) -> Bool {
+	for f in files {
+		if f.modAlias != "" { continue }
+		for d in f.decls {
+			match *d {
+				DeclNode.Func(fd) => {
+					if HasAttrName(fd.attrs, attrName) {
+						if filter == "" || fd.name.Contains(filter) {
+							return true
+						}
+					}
+				}
+				_ => {}
+			}
+		}
+	}
+	false
+}
+
+func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, skipIfEmpty: Bool) -> I64 {
+	let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
+	let attrName = if isBench { "Bench" } else { "Test" }
+	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
+		return 0
+	}
+	let baseDir = if IsDir(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
+	let outExe = baseDir + PathSep() + (if isBench { ".lin_bench_tmp" } else { ".lin_test_tmp" }) + ExeSuffix()
+	let tmpC = outExe + ".c"
+	let csrc = if isBench { EmitCBenchProgram(files, filter) } else { EmitCTestProgram(files, filter) }
+	if !WriteFile(tmpC, csrc) {
+		Println("error: failed to write " + tmpC)
+		return 1
+	}
+	let optFlags = if isBench {
+		if Env("OS") == "Windows_NT" { "-std=c17 -O2" } else { "-std=c17 -O2 -pthread" }
+	} else {
+		CcFlags()
+	}
+	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+	let rc = RunCmd(ccCmd)
+	RemoveFile(tmpC)
+	if rc != 0 { return rc }
+	let runRc = RunCmd(ToExecPath(outExe))
+	RemoveFile(outExe)
+	runRc
 }
 
 func LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
@@ -358,11 +406,27 @@ pub func Main() -> I64 {
 	if cmd == "check" {
 		let rawTarget = if args.Len() >= 3 { args[2] } else { "" }
 		let ctx = ResolveTargetContext(rawTarget)
+		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
+			for member in ctx.manifest.members {
+				let mctx = ResolveTargetContext(JoinRel(ctx.projectDir, member))
+				if mctx.entry == "" { continue }
+				let includeTests = ResolveInputFiles(mctx.entry, false).Len() == 0
+				let files = LoadAndParseEntryWithDeps(mctx.entry, mctx.projectDir, mctx.manifest.deps, includeTests)
+				let env = BuildTypeEnv(files)
+				env.CheckAll()
+				if env.errors.Len() > 0 {
+					for e in env.errors { Println(e) }
+					return 1
+				}
+			}
+			return 0
+		}
 		if ctx.entry == "" {
 			Println("用法: lin check [file.lin | dir]（或在含 lin.toml 的目录下直接运行）")
 			return 2
 		}
-		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
+		let includeTests = ResolveInputFiles(ctx.entry, false).Len() == 0
+		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, includeTests)
 		let env = BuildTypeEnv(files)
 		env.CheckAll()
 		if env.errors.Len() > 0 {
@@ -384,11 +448,12 @@ pub func Main() -> I64 {
 				i += 1
 			}
 		}
-		if target == "" || outC == "" {
-			Println("用法: lin emit-c <file.lin | dir> -o <out.c>")
+		let ctx = ResolveTargetContext(target)
+		if ctx.entry == "" || outC == "" {
+			Println("用法: lin emit-c [file.lin | dir] -o <out.c>")
 			return 2
 		}
-		let files = LoadAndParseEntry(target, false)
+		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		let csrc = EmitCProgram(files)
 		let outDir = DirOfPath(outC)
 		if outDir != "." { MkdirAll(outDir) }
@@ -472,32 +537,21 @@ pub func Main() -> I64 {
 			}
 		}
 		let ctx = ResolveTargetContext(target)
+		let rtDir = FindRuntimeDir(rtDirArg)
+		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
+			for member in ctx.manifest.members {
+				let mctx = ResolveTargetContext(JoinRel(ctx.projectDir, member))
+				if mctx.entry == "" { continue }
+				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, true)
+				if rc != 0 { return rc }
+			}
+			return 0
+		}
 		if ctx.entry == "" {
 			Println("用法: lin " + cmd + " [file.lin | dir] [-f <filter>]")
 			return 2
 		}
-		let rtDir = FindRuntimeDir(rtDirArg)
-		let baseDir = if IsDir(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
-		let outExe = baseDir + PathSep() + (if isBench { ".lin_bench_tmp" } else { ".lin_test_tmp" }) + ExeSuffix()
-		let tmpC = outExe + ".c"
-		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
-		let csrc = if isBench { EmitCBenchProgram(files, filter) } else { EmitCTestProgram(files, filter) }
-		if !WriteFile(tmpC, csrc) {
-			Println("error: failed to write " + tmpC)
-			return 1
-		}
-		let optFlags = if isBench {
-			if Env("OS") == "Windows_NT" { "-std=c17 -O2" } else { "-std=c17 -O2 -pthread" }
-		} else {
-			CcFlags()
-		}
-		let ccCmd = "gcc " + optFlags + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
-		let rc = RunCmd(ccCmd)
-		RemoveFile(tmpC)
-		if rc != 0 { return rc }
-		let runRc = RunCmd(ToExecPath(outExe))
-		RemoveFile(outExe)
-		return runRc
+		return RunTestOrBenchTarget(ctx, isBench, filter, rtDir, false)
 	}
 	Println("lin: 未知子命令 " + cmd)
 	PrintUsage()

@@ -4,6 +4,7 @@ pub struct Manifest {
 	pub version: String,
 	pub entry: String,
 	pub deps: Map[String, String],
+	pub members: List[String],
 }
 
 pub struct TargetContext {
@@ -81,12 +82,44 @@ func ExtractInlinePath(raw: String) -> String {
 	UnquoteTomlString(s)
 }
 
+func ExtractArrayStrings(s: String, out: List[String]) -> Bool {
+	var i = 0
+	var closed = false
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == 34 {
+			var j = i + 1
+			for j < s.Len() && s.ByteAt(j) != 34 {
+				j += 1
+			}
+			if j < s.Len() {
+				let item = s.Slice(i + 1, j)
+				if item.Len() > 0 {
+					out.Push(item)
+				}
+				i = j + 1
+				continue
+			}
+			break
+		} else if b == 93 {
+			closed = true
+			break
+		}
+		i += 1
+	}
+	closed
+}
+
 pub func ParseManifest(src: String) -> Manifest {
 	let deps = NewMap[String, String]()
+	let members = NewList[String]()
 	var name = ""
 	var version = "0.1.0"
-	var entry = "src"
+	var entry = ""
+	var hasPackage = false
+	var hasEntry = false
 	var section = ""
+	var inMembersArray = false
 
 	var pos = 0
 	for pos < src.Len() {
@@ -100,8 +133,18 @@ pub func ParseManifest(src: String) -> Manifest {
 		let line = TrimSpaces(StripComment(rawLine))
 		if line.Len() == 0 { continue }
 
+		if inMembersArray {
+			if ExtractArrayStrings(line, members) {
+				inMembersArray = false
+			}
+			continue
+		}
+
 		if line.ByteAt(0) == 91 && line.ByteAt(line.Len() - 1) == 93 {
 			section = TrimSpaces(line.Slice(1, line.Len() - 1))
+			if section == "package" {
+				hasPackage = true
+			}
 			continue
 		}
 
@@ -119,19 +162,31 @@ pub func ParseManifest(src: String) -> Manifest {
 		let val = TrimSpaces(line.Slice(eq + 1, line.Len()))
 
 		if section == "package" {
+			hasPackage = true
 			if key == "name" {
 				name = UnquoteTomlString(val)
 			} else if key == "version" {
 				version = UnquoteTomlString(val)
 			} else if key == "entry" {
 				entry = UnquoteTomlString(val)
+				hasEntry = true
 			}
 		} else if section == "dependencies" {
 			let depPath = ExtractInlinePath(val)
 			if depPath != "" {
 				deps.Set(key, depPath)
 			}
+		} else if section == "workspace" {
+			if key == "members" {
+				if !ExtractArrayStrings(val, members) {
+					inMembersArray = true
+				}
+			}
 		}
+	}
+
+	if hasPackage && !hasEntry {
+		entry = "src"
 	}
 
 	Manifest{
@@ -140,6 +195,7 @@ pub func ParseManifest(src: String) -> Manifest {
 		version: version,
 		entry: entry,
 		deps: deps,
+		members: members,
 	}
 }
 
@@ -153,6 +209,7 @@ pub func LoadManifest(dir: String) -> Manifest {
 			version: "",
 			entry: "",
 			deps: NewMap[String, String](),
+			members: NewList[String](),
 		}
 	}
 	ParseManifest(src)

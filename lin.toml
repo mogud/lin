@@ -1,0 +1,14 @@
+[package]
+name = "lin"
+version = "0.1.0"
+entry = "compiler"
+
+[workspace]
+members = [
+	"compiler",
+	"std/path",
+	"std/fs",
+	"std/json",
+	"std/testing",
+	"tests",
+]

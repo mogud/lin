@@ -25,28 +25,23 @@ build: seed
 build: seed
     ./.lin/bin/lin-seed build compiler -o .lin/bin/lin
 
-# 运行全套原生 Lin 测试（编译器 + 标准库 + 核心语言回归测试）
+# 运行全套原生 Lin 测试（由根目录 lin.toml [workspace] 驱动）
 [windows]
 test: build
-    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe test compiler; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe test std/path; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe test std/fs; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe test std/json; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe test tests; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
 test: build
-    ./.lin/bin/lin test compiler
-    ./.lin/bin/lin test std/path
-    ./.lin/bin/lin test std/fs
-    ./.lin/bin/lin test std/json
-    ./.lin/bin/lin test tests
+    ./.lin/bin/lin test
 
-# 运行基准测试（@Bench，使用 -O2）
+# 运行基准测试（@Bench，使用 -O2，由根目录 lin.toml [workspace] 驱动）
 [windows]
 bench: build
-    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe bench compiler; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe bench std/json; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe bench; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
 bench: build
-    ./.lin/bin/lin bench compiler
-    ./.lin/bin/lin bench std/json
+    ./.lin/bin/lin bench
 
 # 运行指定 .lin 文件或目录
 [windows]

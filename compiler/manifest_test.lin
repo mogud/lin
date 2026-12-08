@@ -11,4 +11,17 @@ func TestParseManifestPackageAndDeps(t: *testing.Test) {
 	t.Assert(m.deps.Has("utils"))
 	t.Equal(m.deps.GetOr("utils", ""), "../utils")
 	t.Equal(m.deps.GetOr("math", ""), "./libs/math")
+	t.Equal(m.members.Len(), 0)
+}
+
+@Test
+func TestParseManifestWorkspace(t: *testing.Test) {
+	let toml = "[workspace]\nmembers = [\n\t\"compiler\",\n\t\"std/path\",\n\t\"std/json\",\n]\n"
+	let m = ParseManifest(toml)
+	t.Assert(m.found)
+	t.Equal(m.entry, "")
+	t.Equal(m.members.Len(), 3)
+	t.Equal(m.members[0], "compiler")
+	t.Equal(m.members[1], "std/path")
+	t.Equal(m.members[2], "std/json")
 }
