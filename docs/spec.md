@@ -50,7 +50,7 @@
 ## 5. 标准库核心命名
 
 - 文本：`String`、`StringBuilder`
-- 容器：`List[T]`、`Map[K, V]`、`Set[T]`（按需补充 `Slice[T]`）
+- 容器：`List[T]`（动态增长列表，引用语义，序列字面量默认类型）、`Slice[T]`（2 字 `{data, len}` 零拷贝连续视图，无 `cap` 不可扩容）、`Map[K, V]`、`Set[T]`
 - 基础类型：`Option[T]`、`Result[T, E]`、`Unit`
 - 元数据：`std.reflect`（极简只读 `TypeInfo`，服务通用打印、测试发现等少量动态场景）
 
