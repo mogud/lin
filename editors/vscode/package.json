@@ -1,0 +1,65 @@
+{
+  "name": "lin-lang",
+  "displayName": "Lin Language",
+  "description": "Syntax highlighting, formatting, and toolchain integration for the Lin programming language.",
+  "version": "0.1.0",
+  "publisher": "lin-lang",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onLanguage:lin"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "lin",
+        "aliases": [
+          "Lin",
+          "lin"
+        ],
+        "extensions": [
+          ".lin"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lin",
+        "scopeName": "source.lin",
+        "path": "./syntaxes/lin.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "lin.formatDocument",
+        "title": "Lin: Format Document"
+      },
+      {
+        "command": "lin.runWorkspaceTests",
+        "title": "Lin: Run Workspace Tests"
+      }
+    ],
+    "configuration": {
+      "title": "Lin",
+      "properties": {
+        "lin.executablePath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the lin executable. Leave empty to auto-detect .lin/bin/lin(.exe) in the workspace or 'lin' on PATH."
+        },
+        "lin.format.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable formatting .lin files via 'lin fmt'."
+        }
+      }
+    }
+  }
+}
