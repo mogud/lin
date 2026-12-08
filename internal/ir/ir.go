@@ -667,6 +667,33 @@ func (l *lowerer) lowerForStmt(e *ast.ForExpr, out *[]Stmt) {
 	})
 }
 
+func needsGCRoot(t sem.Type) bool {
+	switch v := t.(type) {
+	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType, *sem.ChannelType, *sem.MutexType, *sem.StructType, *sem.EnumType, *sem.DynType, *sem.FuncType:
+		return true
+	case *sem.BasicType:
+		return v.Kind == sem.BasicString || v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicTask
+	}
+	return false
+}
+
+func (l *lowerer) spillGC(e Expr, out *[]Stmt) Expr {
+	if e == nil {
+		return nil
+	}
+	switch e.(type) {
+	case *VarRef, *IntLit, *FloatLit, *BoolLit, *CharLit, *StringLit:
+		return e
+	}
+	t := e.Type()
+	if !needsGCRoot(t) {
+		return e
+	}
+	tmp := l.nextTemp()
+	*out = append(*out, &VarDeclStmt{Name: tmp, Type: t, Value: e})
+	return &VarRef{Name: tmp, T: t}
+}
+
 func (l *lowerer) lowerExpr(e ast.Expr, out *[]Stmt) Expr {
 	res := l.lowerExprInner(e, out)
 	if impl, ok := l.sem.DynBoxes[e]; ok {
@@ -700,8 +727,8 @@ func (l *lowerer) lowerExprInner(e ast.Expr, out *[]Stmt) Expr {
 		}
 		return &Unary{Op: v.Op, Operand: op, T: t}
 	case *ast.BinaryExpr:
-		lhs := l.lowerExpr(v.Left, out)
-		rhs := l.lowerExpr(v.Right, out)
+		lhs := l.spillGC(l.lowerExpr(v.Left, out), out)
+		rhs := l.spillGC(l.lowerExpr(v.Right, out), out)
 		return &Binary{Op: v.Op, Left: lhs, Right: rhs, T: t}
 	case *ast.CastExpr:
 		return &Cast{Expr: l.lowerExpr(v.Expr, out), T: t}
@@ -723,7 +750,7 @@ func (l *lowerer) lowerExprInner(e ast.Expr, out *[]Stmt) Expr {
 		// Order fields in declaration order for clean C compound literals.
 		byName := map[string]Expr{}
 		for _, f := range v.Fields {
-			byName[f.Name] = l.lowerExpr(f.Value, out)
+			byName[f.Name] = l.spillGC(l.lowerExpr(f.Value, out), out)
 		}
 		fields := make([]FieldInit, 0, len(st.Fields))
 		for _, sf := range st.Fields {
@@ -733,7 +760,7 @@ func (l *lowerer) lowerExprInner(e ast.Expr, out *[]Stmt) Expr {
 	case *ast.ListLitExpr:
 		elems := make([]Expr, len(v.Elements))
 		for i, el := range v.Elements {
-			elems[i] = l.lowerExpr(el, out)
+			elems[i] = l.spillGC(l.lowerExpr(el, out), out)
 		}
 		return &ListLit{Elements: elems, T: t.(*sem.ListType)}
 	case *ast.IndexExpr:
@@ -968,11 +995,11 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 	if rc, ok := l.sem.RuntimeCalls[call]; ok {
 		var recv Expr
 		if field, isField := call.Callee.(*ast.FieldExpr); isField {
-			recv = l.lowerExpr(field.Base, out)
+			recv = l.spillGC(l.lowerExpr(field.Base, out), out)
 		}
 		args := make([]Expr, len(call.Args))
 		for i, a := range call.Args {
-			args[i] = l.lowerExpr(a, out)
+			args[i] = l.spillGC(l.lowerExpr(a, out), out)
 		}
 		return &RuntimeCall{
 			Kind:     rc.Kind,
@@ -983,10 +1010,10 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 		}
 	}
 	if ft, ok := l.sem.ClosureCalls[call]; ok {
-		callee := l.lowerExpr(call.Callee, out)
+		callee := l.spillGC(l.lowerExpr(call.Callee, out), out)
 		args := make([]Expr, 0, len(call.Args))
 		for _, a := range call.Args {
-			args = append(args, l.lowerExpr(a, out))
+			args = append(args, l.spillGC(l.lowerExpr(a, out), out))
 		}
 		return &ClosureCall{
 			Callee: callee,
@@ -997,7 +1024,7 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 	if ref, ok := l.sem.EnumVariants[call]; ok {
 		args := make([]Expr, 0, len(call.Args))
 		for _, a := range call.Args {
-			args = append(args, l.lowerExpr(a, out))
+			args = append(args, l.spillGC(l.lowerExpr(a, out), out))
 		}
 		return &EnumConstruct{Enum: ref.Enum, Variant: ref.Variant, Args: args}
 	}
@@ -1098,7 +1125,11 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 			varFlags = append(varFlags, false)
 		}
 		for i, a := range call.Args {
-			args = append(args, l.lowerExpr(a, out))
+			argExpr := l.lowerExpr(a, out)
+			if !sig.Params[i+1].IsVar {
+				argExpr = l.spillGC(argExpr, out)
+			}
+			args = append(args, argExpr)
 			varFlags = append(varFlags, sig.Params[i+1].IsVar)
 		}
 		targetName := MangleFunc(sig)
@@ -1116,7 +1147,11 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 		args := make([]Expr, 0, len(call.Args))
 		varFlags := make([]bool, 0, len(call.Args))
 		for i, a := range call.Args {
-			args = append(args, l.lowerExpr(a, out))
+			argExpr := l.lowerExpr(a, out)
+			if !inst.Sig.Params[i].IsVar {
+				argExpr = l.spillGC(argExpr, out)
+			}
+			args = append(args, argExpr)
 			varFlags = append(varFlags, inst.Sig.Params[i].IsVar)
 		}
 		return &Call{
@@ -1131,7 +1166,11 @@ func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
 	args := make([]Expr, 0, len(call.Args))
 	varFlags := make([]bool, 0, len(call.Args))
 	for i, a := range call.Args {
-		args = append(args, l.lowerExpr(a, out))
+		argExpr := l.lowerExpr(a, out)
+		if !sig.Params[i].IsVar {
+			argExpr = l.spillGC(argExpr, out)
+		}
+		args = append(args, argExpr)
 		varFlags = append(varFlags, sig.Params[i].IsVar)
 	}
 	return &Call{

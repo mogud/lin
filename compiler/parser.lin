@@ -935,6 +935,18 @@ impl Parser {
 				self.ExpectPunct("]", "expected ']'")
 				return &ExprNode.GenericRef(base, targs)
 			}
+			if isUpperBase && !self.suppressStructLit && after.kind == TOK_PUNCT && after.text == "{" {
+				self.Next() // [
+				let targs = NewList[*TypeNode]()
+				for !self.IsPunct("]") && !self.AtEOF() {
+					targs.Push(self.ParseType())
+					if !self.MatchPunct(",") {
+						break
+					}
+				}
+				self.ExpectPunct("]", "expected ']'")
+				return self.ParseStructLit(baseName, targs)
+			}
 			if after.kind == TOK_PUNCT && after.text == "(" {
 				self.Next() // [
 				let targs = NewList[*TypeNode]()

@@ -181,6 +181,70 @@ func TestStage2Concurrency() {
 	AssertEq(mu.Get().val, 55)
 	Assert(ch.IsClosed(), "channel should be closed")
 }
+
+struct Holder[T] {
+	item: T,
+}
+
+impl[T] Holder[T] {
+	func Unwrap(self) -> T {
+		self.item
+	}
+}
+
+enum Maybe[T] {
+	Some(T),
+	None,
+}
+
+func Identity[T](x: T) -> T {
+	x
+}
+
+trait Greeter {
+	func Greet(self) -> String
+}
+
+struct Dog {
+	name: String,
+}
+
+impl Greeter for Dog {
+	func Greet(self) -> String {
+		"woof:" + self.name
+	}
+}
+
+func CallGreeter(g: dyn Greeter) -> String {
+	g.Greet()
+}
+
+@Test
+func TestStage2GenericsAndDynTrait() {
+	let h1 = Holder{ item: 42 }
+	let h2 = Holder[String]{ item: "lin" }
+	AssertEq(h1.Unwrap(), 42)
+	AssertEq(h2.Unwrap(), "lin")
+	AssertEq(Identity(99), 99)
+	AssertEq(Identity[String]("ok"), "ok")
+
+	let m = Maybe[I64].Some(7)
+	let v = match m {
+		Maybe.Some(x) => x + 1,
+		Maybe.None => 0,
+	}
+	AssertEq(v, 8)
+	let empty = Maybe[I64].None
+	let v2 = match empty {
+		Maybe.Some(x) => x,
+		Maybe.None => -1,
+	}
+	AssertEq(v2, -1)
+
+	let d: dyn Greeter = Dog{ name: "rex" }
+	AssertEq(d.Greet(), "woof:rex")
+	AssertEq(CallGreeter(Dog{ name: "max" }), "woof:max")
+}
 `
 	parityPath := filepath.Join(tmpDir, "parity_test.lin")
 	if err := os.WriteFile(parityPath, []byte(paritySrc), 0o644); err != nil {
@@ -188,7 +252,7 @@ func TestStage2Concurrency() {
 	}
 	parityExe := filepath.Join(tmpDir, "parity_test"+ext)
 	parityOut := runStage(stage2, "test", parityExe, runtimeDir, parityPath)
-	for _, want := range []string{"PASS TestStage2ClosuresAndDefer", "PASS TestStage2Concurrency", "2 passed"} {
+	for _, want := range []string{"PASS TestStage2ClosuresAndDefer", "PASS TestStage2Concurrency", "PASS TestStage2GenericsAndDynTrait", "3 passed"} {
 		if !bytes.Contains([]byte(parityOut), []byte(want)) {
 			t.Fatalf("Stage 2 parity test missing %q:\n%s", want, parityOut)
 		}

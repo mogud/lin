@@ -1,13 +1,33 @@
 pub struct StructMeta {
 	pub name: String,
+	pub typeParams: List[String],
 	pub fields: List[FieldDeclNode],
+	pub fieldTypes: List[String],
 	pub methods: Map[String, *FuncMeta],
 }
 
 pub struct EnumMeta {
 	pub name: String,
+	pub typeParams: List[String],
 	pub variants: List[VariantDeclNode],
+	pub variantFieldTypes: List[List[String]],
 	pub methods: Map[String, *FuncMeta],
+}
+
+pub struct TraitMeta {
+	pub name: String,
+	pub methods: List[FuncDeclNode],
+}
+
+pub struct TraitImplMeta {
+	pub traitName: String,
+	pub targetName: String,
+}
+
+pub struct GenericImplMeta {
+	pub targetName: String,
+	pub typeParams: List[String],
+	pub methods: List[FuncDeclNode],
 }
 
 pub struct FuncMeta {
@@ -18,6 +38,7 @@ pub struct FuncMeta {
 	pub paramTypes: List[String],
 	pub paramIsVar: List[Bool],
 	pub retType: String,
+	pub typeSubst: Map[String, String],
 }
 
 pub struct ConstMeta {
@@ -29,13 +50,44 @@ pub struct ConstMeta {
 pub struct TypeEnv {
 	pub structs: Map[String, *StructMeta],
 	pub structOrder: List[String],
+	pub genericStructs: Map[String, *StructMeta],
 	pub enums: Map[String, *EnumMeta],
 	pub enumOrder: List[String],
+	pub genericEnums: Map[String, *EnumMeta],
+	pub traits: Map[String, *TraitMeta],
+	pub traitOrder: List[String],
+	pub traitImpls: List[TraitImplMeta],
+	pub genericImpls: List[GenericImplMeta],
 	pub consts: Map[String, String],
 	pub constOrder: List[ConstMeta],
 	pub funcs: Map[String, *FuncMeta],
 	pub funcOrder: List[*FuncMeta],
+	pub genericFuncs: Map[String, FuncDeclNode],
 	pub errors: List[String],
+}
+
+pub func DummyStructMeta() -> *StructMeta {
+	&StructMeta{
+		name: "",
+		typeParams: NewList[String](),
+		fields: NewList[FieldDeclNode](),
+		fieldTypes: NewList[String](),
+		methods: NewMap[String, *FuncMeta](),
+	}
+}
+
+pub func DummyEnumMeta() -> *EnumMeta {
+	&EnumMeta{
+		name: "",
+		typeParams: NewList[String](),
+		variants: NewList[VariantDeclNode](),
+		variantFieldTypes: NewList[List[String]](),
+		methods: NewMap[String, *FuncMeta](),
+	}
+}
+
+pub func DummyTraitMeta() -> *TraitMeta {
+	&TraitMeta{ name: "", methods: NewList[FuncDeclNode]() }
 }
 
 pub func TypeNodeToStr(tn: *TypeNode) -> String {
@@ -80,6 +132,12 @@ pub func TypeNodeToStr(tn: *TypeNode) -> String {
 pub func StripPtr(t: String) -> String {
 	if t.StartsWith("*") {
 		return t.Slice(1, t.Len())
+	}
+	if IsDynType(t) {
+		return "Dyn_" + DynTraitName(t)
+	}
+	if IsGenericNamedType(t) {
+		return MangleGenericName(GenericBaseName(t), GenericTypeArgs(t))
 	}
 	t
 }
@@ -166,6 +224,114 @@ pub func MutexElemType(t: String) -> String {
 
 pub func IsFuncType(t: String) -> Bool {
 	t.StartsWith("Func(")
+}
+
+pub func IsDynType(t: String) -> Bool {
+	t.StartsWith("dyn ")
+}
+
+pub func DynTraitName(t: String) -> String {
+	t.Slice(4, t.Len())
+}
+
+pub func IsGenericNamedType(t: String) -> Bool {
+	if IsPtrType(t) || IsListType(t) || IsSliceType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || IsFuncType(t) || IsDynType(t) {
+		return false
+	}
+	t.Contains("[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func GenericBaseName(t: String) -> String {
+	var i = 0
+	for i < t.Len() {
+		if t.ByteAt(i) == 91 {
+			return t.Slice(0, i)
+		}
+		i += 1
+	}
+	t
+}
+
+pub func GenericTypeArgs(t: String) -> List[String] {
+	let out = NewList[String]()
+	var start = -1
+	var i = 0
+	for i < t.Len() {
+		if t.ByteAt(i) == 91 {
+			start = i + 1
+			break
+		}
+		i += 1
+	}
+	if start < 0 || start >= t.Len() - 1 { return out }
+	let inner = t.Slice(start, t.Len() - 1)
+	var depth = 0
+	var segStart = 0
+	var j = 0
+	for j < inner.Len() {
+		let b = inner.ByteAt(j)
+		if b == 40 || b == 91 { depth += 1 }
+		if b == 41 || b == 93 { depth -= 1 }
+		if b == 44 && depth == 0 {
+			out.Push(inner.Slice(segStart, j))
+			segStart = j + 1
+		}
+		j += 1
+	}
+	out.Push(inner.Slice(segStart, inner.Len()))
+	out
+}
+
+pub func MangleGenericName(base: String, args: List[String]) -> String {
+	let sb = NewStringBuilder()
+	sb.Append(base)
+	for a in args {
+		sb.Append("__")
+		sb.Append(TypeKeyStr(a))
+	}
+	sb.Build()
+}
+
+pub func SubstTypeStr(t: String, subst: Map[String, String]) -> String {
+	if subst.Len() == 0 { return t }
+	if subst.Has(t) { return subst.GetOr(t, t) }
+	if IsPtrType(t) { return "*" + SubstTypeStr(StripPtr(t), subst) }
+	if IsListType(t) { return "List[" + SubstTypeStr(ListElemType(t), subst) + "]" }
+	if IsSliceType(t) { return "Slice[" + SubstTypeStr(SliceElemType(t), subst) + "]" }
+	if IsMapType(t) { return "Map[" + SubstTypeStr(MapKeyType(t), subst) + "," + SubstTypeStr(MapValType(t), subst) + "]" }
+	if IsSetType(t) { return "Set[" + SubstTypeStr(SetElemType(t), subst) + "]" }
+	if IsChannelType(t) { return "Channel[" + SubstTypeStr(ChannelElemType(t), subst) + "]" }
+	if IsMutexType(t) { return "Mutex[" + SubstTypeStr(MutexElemType(t), subst) + "]" }
+	if IsFuncType(t) {
+		let sb = NewStringBuilder()
+		sb.Append("Func(")
+		let ps = FuncParamTypes(t)
+		var i = 0
+		for i < ps.Len() {
+			if i > 0 { sb.Append(",") }
+			sb.Append(SubstTypeStr(ps[i], subst))
+			i += 1
+		}
+		sb.Append(")->")
+		sb.Append(SubstTypeStr(FuncRetType(t), subst))
+		return sb.Build()
+	}
+	if IsGenericNamedType(t) {
+		let base = GenericBaseName(t)
+		let args = GenericTypeArgs(t)
+		let sb = NewStringBuilder()
+		sb.Append(base)
+		sb.Append("[")
+		var i = 0
+		for i < args.Len() {
+			if i > 0 { sb.Append(",") }
+			sb.Append(SubstTypeStr(args[i], subst))
+			i += 1
+		}
+		sb.Append("]")
+		return sb.Build()
+	}
+	t
 }
 
 pub func FuncParamTypes(t: String) -> List[String] {
@@ -260,6 +426,12 @@ pub func TypeKeyStr(t: String) -> String {
 		sb.Append(TypeKeyStr(FuncRetType(t)))
 		return sb.Build()
 	}
+	if IsDynType(t) {
+		return "Dyn_" + DynTraitName(t)
+	}
+	if IsGenericNamedType(t) {
+		return MangleGenericName(GenericBaseName(t), GenericTypeArgs(t))
+	}
 	t
 }
 
@@ -267,36 +439,72 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	let env = &TypeEnv{
 		structs: NewMap[String, *StructMeta](),
 		structOrder: NewList[String](),
+		genericStructs: NewMap[String, *StructMeta](),
 		enums: NewMap[String, *EnumMeta](),
 		enumOrder: NewList[String](),
+		genericEnums: NewMap[String, *EnumMeta](),
+		traits: NewMap[String, *TraitMeta](),
+		traitOrder: NewList[String](),
+		traitImpls: NewList[TraitImplMeta](),
+		genericImpls: NewList[GenericImplMeta](),
 		consts: NewMap[String, String](),
 		constOrder: NewList[ConstMeta](),
 		funcs: NewMap[String, *FuncMeta](),
 		funcOrder: NewList[*FuncMeta](),
+		genericFuncs: NewMap[String, FuncDeclNode](),
 		errors: NewList[String](),
 	}
 
-	// Pass 1: collect structs, enums, consts
+	// Pass 1: collect structs, enums, traits, consts
 	for f in files {
 		for d in f.decls {
 			match *d {
 				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
+					let fts = NewList[String]()
+					for fl in fields {
+						fts.Push(TypeNodeToStr(fl.typ))
+					}
 					let sm = &StructMeta{
 						name: name,
+						typeParams: tps,
 						fields: fields,
+						fieldTypes: fts,
 						methods: NewMap[String, *FuncMeta](),
 					}
-					env.structs.Set(name, sm)
-					env.structOrder.Push(name)
+					if tps.Len() > 0 {
+						env.genericStructs.Set(name, sm)
+					} else {
+						env.structs.Set(name, sm)
+						env.structOrder.Push(name)
+					}
 				},
 				DeclNode.Enum(attrs, isPub, name, tps, variants) => {
+					let vfts = NewList[List[String]]()
+					for vr in variants {
+						let cur = NewList[String]()
+						for vf in vr.fields {
+							cur.Push(TypeNodeToStr(vf))
+						}
+						vfts.Push(cur)
+					}
 					let em = &EnumMeta{
 						name: name,
+						typeParams: tps,
 						variants: variants,
+						variantFieldTypes: vfts,
 						methods: NewMap[String, *FuncMeta](),
 					}
-					env.enums.Set(name, em)
-					env.enumOrder.Push(name)
+					if tps.Len() > 0 {
+						env.genericEnums.Set(name, em)
+					} else {
+						env.enums.Set(name, em)
+						env.enumOrder.Push(name)
+					}
+				},
+				DeclNode.Trait(isPub, name, methods) => {
+					let tm = &TraitMeta{ name: name, methods: methods }
+					env.traits.Set(name, tm)
+					env.traitOrder.Push(name)
 				},
 				DeclNode.Const(isPub, name, hasType, typ, val) => {
 					var ct = "I64"
@@ -313,24 +521,40 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		}
 	}
 
-	// Pass 2: collect funcs and impl methods
+	// Pass 2: collect funcs and impl methods (inherent, trait, and generic)
 	for f in files {
 		for d in f.decls {
 			match *d {
 				DeclNode.Func(fn) => {
-					let fm = env.MakeFuncMeta("", fn)
-					env.funcs.Set(fn.name, fm)
-					env.funcOrder.Push(fm)
+					if fn.typeParams.Len() > 0 {
+						env.genericFuncs.Set(fn.name, fn)
+					} else {
+						let fm = env.MakeFuncMetaSubst("", fn, NewMap[String, String](), "")
+						env.funcs.Set(fn.name, fm)
+						env.funcOrder.Push(fm)
+					}
 				},
 				DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
-					if !hasTrait {
+					if tps.Len() > 0 {
+						env.genericImpls.Push(GenericImplMeta{
+							targetName: targetName,
+							typeParams: tps,
+							methods: methods,
+						})
+					} else {
+						if hasTrait {
+							env.traitImpls.Push(TraitImplMeta{
+								traitName: traitName,
+								targetName: targetName,
+							})
+						}
 						for m in methods {
-							let fm = env.MakeFuncMeta(targetName, m)
+							let fm = env.MakeFuncMetaSubst(targetName, m, NewMap[String, String](), "")
 							if env.structs.Has(targetName) {
-								let sm = env.structs.GetOr(targetName, &StructMeta{ name: "", fields: NewList[FieldDeclNode](), methods: NewMap[String, *FuncMeta]() })
+								let sm = env.structs.GetOr(targetName, DummyStructMeta())
 								sm.methods.Set(m.name, fm)
 							} else if env.enums.Has(targetName) {
-								let em = env.enums.GetOr(targetName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
+								let em = env.enums.GetOr(targetName, DummyEnumMeta())
 								em.methods.Set(m.name, fm)
 							}
 							env.funcOrder.Push(fm)
@@ -342,11 +566,44 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		}
 	}
 
+	// Pass 3: resolve any generic type instantiations in concrete struct fields, enum variants, and func signatures
+	for sName in env.structOrder {
+		let sm = env.structs.GetOr(sName, DummyStructMeta())
+		var i = 0
+		for i < sm.fieldTypes.Len() {
+			sm.fieldTypes[i] = env.ResolveTypeStr(sm.fieldTypes[i])
+			i += 1
+		}
+	}
+	for eName in env.enumOrder {
+		let em = env.enums.GetOr(eName, DummyEnumMeta())
+		var vi = 0
+		for vi < em.variantFieldTypes.Len() {
+			var fi = 0
+			for fi < em.variantFieldTypes[vi].Len() {
+				em.variantFieldTypes[vi][fi] = env.ResolveTypeStr(em.variantFieldTypes[vi][fi])
+				fi += 1
+			}
+			vi += 1
+		}
+	}
+	var fidx = 0
+	for fidx < env.funcOrder.Len() {
+		let fm = env.funcOrder[fidx]
+		var pi = 0
+		for pi < fm.paramTypes.Len() {
+			fm.paramTypes[pi] = env.ResolveTypeStr(fm.paramTypes[pi])
+			pi += 1
+		}
+		fm.retType = env.ResolveTypeStr(fm.retType)
+		fidx += 1
+	}
+
 	env
 }
 
 impl TypeEnv {
-	func MakeFuncMeta(self, recv: String, fn: FuncDeclNode) -> *FuncMeta {
+	func MakeFuncMetaSubst(self, recv: String, fn: FuncDeclNode, subst: Map[String, String], mangledOverride: String) -> *FuncMeta {
 		let pTypes = NewList[String]()
 		let pVars = NewList[Bool]()
 		for p in fn.params {
@@ -358,17 +615,21 @@ impl TypeEnv {
 				}
 				pVars.Push(false)
 			} else {
-				pTypes.Push(TypeNodeToStr(p.typ))
+				pTypes.Push(SubstTypeStr(TypeNodeToStr(p.typ), subst))
 				pVars.Push(p.isVar)
 			}
 		}
 		var ret = "Unit"
 		if fn.hasRet {
-			ret = TypeNodeToStr(fn.retType)
+			ret = SubstTypeStr(TypeNodeToStr(fn.retType), subst)
 		}
-		var mangled = "lin_fn_" + fn.name
-		if recv != "" {
-			mangled = "lin_m_" + recv + "_" + fn.name
+		var mangled = mangledOverride
+		if mangled == "" {
+			if recv != "" {
+				mangled = "lin_m_" + recv + "_" + fn.name
+			} else {
+				mangled = "lin_fn_" + fn.name
+			}
 		}
 		&FuncMeta{
 			name: fn.name,
@@ -378,18 +639,190 @@ impl TypeEnv {
 			paramTypes: pTypes,
 			paramIsVar: pVars,
 			retType: ret,
+			typeSubst: subst,
 		}
+	}
+
+	pub func ResolveTypeStr(self, t: String) -> String {
+		if IsPtrType(t) { return "*" + self.ResolveTypeStr(StripPtr(t)) }
+		if IsListType(t) { return "List[" + self.ResolveTypeStr(ListElemType(t)) + "]" }
+		if IsSliceType(t) { return "Slice[" + self.ResolveTypeStr(SliceElemType(t)) + "]" }
+		if IsMapType(t) { return "Map[" + self.ResolveTypeStr(MapKeyType(t)) + "," + self.ResolveTypeStr(MapValType(t)) + "]" }
+		if IsSetType(t) { return "Set[" + self.ResolveTypeStr(SetElemType(t)) + "]" }
+		if IsChannelType(t) { return "Channel[" + self.ResolveTypeStr(ChannelElemType(t)) + "]" }
+		if IsMutexType(t) { return "Mutex[" + self.ResolveTypeStr(MutexElemType(t)) + "]" }
+		if IsFuncType(t) {
+			let sb = NewStringBuilder()
+			sb.Append("Func(")
+			let ps = FuncParamTypes(t)
+			var i = 0
+			for i < ps.Len() {
+				if i > 0 { sb.Append(",") }
+				sb.Append(self.ResolveTypeStr(ps[i]))
+				i += 1
+			}
+			sb.Append(")->")
+			sb.Append(self.ResolveTypeStr(FuncRetType(t)))
+			return sb.Build()
+		}
+		if IsGenericNamedType(t) {
+			let base = GenericBaseName(t)
+			let rawArgs = GenericTypeArgs(t)
+			let resArgs = NewList[String]()
+			for a in rawArgs {
+				resArgs.Push(self.ResolveTypeStr(a))
+			}
+			if self.genericStructs.Has(base) {
+				return self.EnsureStructInst(base, resArgs)
+			}
+			if self.genericEnums.Has(base) {
+				return self.EnsureEnumInst(base, resArgs)
+			}
+		}
+		t
+	}
+
+	pub func EnsureStructInst(self, base: String, args: List[String]) -> String {
+		let mname = MangleGenericName(base, args)
+		if self.structs.Has(mname) { return mname }
+		if !self.genericStructs.Has(base) { return base }
+		let tmpl = self.genericStructs.GetOr(base, DummyStructMeta())
+		let subst = NewMap[String, String]()
+		var i = 0
+		for i < tmpl.typeParams.Len() && i < args.Len() {
+			subst.Set(tmpl.typeParams[i], args[i])
+			i += 1
+		}
+		let fts = NewList[String]()
+		for ft in tmpl.fieldTypes {
+			fts.Push(self.ResolveTypeStr(SubstTypeStr(ft, subst)))
+		}
+		let inst = &StructMeta{
+			name: mname,
+			typeParams: NewList[String](),
+			fields: tmpl.fields,
+			fieldTypes: fts,
+			methods: NewMap[String, *FuncMeta](),
+		}
+		self.structs.Set(mname, inst)
+		self.structOrder.Push(mname)
+
+		// Instantiate matching generic impl blocks
+		for gi in self.genericImpls {
+			if gi.targetName == base {
+				let isubst = NewMap[String, String]()
+				var j = 0
+				for j < gi.typeParams.Len() && j < args.Len() {
+					isubst.Set(gi.typeParams[j], args[j])
+					j += 1
+				}
+				for m in gi.methods {
+					let fm = self.MakeFuncMetaSubst(mname, m, isubst, "")
+					var pi = 0
+					for pi < fm.paramTypes.Len() {
+						fm.paramTypes[pi] = self.ResolveTypeStr(fm.paramTypes[pi])
+						pi += 1
+					}
+					fm.retType = self.ResolveTypeStr(fm.retType)
+					inst.methods.Set(m.name, fm)
+					self.funcOrder.Push(fm)
+				}
+			}
+		}
+		mname
+	}
+
+	pub func EnsureEnumInst(self, base: String, args: List[String]) -> String {
+		let mname = MangleGenericName(base, args)
+		if self.enums.Has(mname) { return mname }
+		if !self.genericEnums.Has(base) { return base }
+		let tmpl = self.genericEnums.GetOr(base, DummyEnumMeta())
+		let subst = NewMap[String, String]()
+		var i = 0
+		for i < tmpl.typeParams.Len() && i < args.Len() {
+			subst.Set(tmpl.typeParams[i], args[i])
+			i += 1
+		}
+		let vfts = NewList[List[String]]()
+		for vlist in tmpl.variantFieldTypes {
+			let cur = NewList[String]()
+			for ft in vlist {
+				cur.Push(self.ResolveTypeStr(SubstTypeStr(ft, subst)))
+			}
+			vfts.Push(cur)
+		}
+		let inst = &EnumMeta{
+			name: mname,
+			typeParams: NewList[String](),
+			variants: tmpl.variants,
+			variantFieldTypes: vfts,
+			methods: NewMap[String, *FuncMeta](),
+		}
+		self.enums.Set(mname, inst)
+		self.enumOrder.Push(mname)
+		mname
+	}
+
+	pub func EnsureFuncInst(self, base: String, args: List[String]) -> *FuncMeta {
+		let mname = MangleGenericName(base, args)
+		if self.funcs.Has(mname) {
+			return self.funcs.GetOr(mname, self.LookupMethod("", ""))
+		}
+		let dummyDecl = FuncDeclNode{
+			attrs: NewList[String](),
+			pubFlag: false,
+			name: "",
+			typeParams: NewList[String](),
+			params: NewList[ParamNode](),
+			hasRet: false,
+			retType: DummyType(),
+			hasBody: false,
+			body: DummyExpr(),
+		}
+		let fn = self.genericFuncs.GetOr(base, dummyDecl)
+		let subst = NewMap[String, String]()
+		var i = 0
+		for i < fn.typeParams.Len() && i < args.Len() {
+			subst.Set(fn.typeParams[i], args[i])
+			i += 1
+		}
+		let fm = self.MakeFuncMetaSubst("", fn, subst, "lin_fn_" + mname)
+		var pi = 0
+		for pi < fm.paramTypes.Len() {
+			fm.paramTypes[pi] = self.ResolveTypeStr(fm.paramTypes[pi])
+			pi += 1
+		}
+		fm.retType = self.ResolveTypeStr(fm.retType)
+		self.funcs.Set(mname, fm)
+		self.funcOrder.Push(fm)
+		fm
+	}
+
+	pub func LookupTraitMethodRet(self, traitName: String, methodName: String) -> String {
+		if !self.traits.Has(traitName) { return "Unit" }
+		let tm = self.traits.GetOr(traitName, DummyTraitMeta())
+		for m in tm.methods {
+			if m.name == methodName {
+				if m.hasRet {
+					return self.ResolveTypeStr(TypeNodeToStr(m.retType))
+				}
+				return "Unit"
+			}
+		}
+		"Unit"
 	}
 
 	pub func LookupField(self, structName: String, fieldName: String) -> String {
 		if !self.structs.Has(structName) {
 			return "I64"
 		}
-		let sm = self.structs.GetOr(structName, &StructMeta{ name: "", fields: NewList[FieldDeclNode](), methods: NewMap[String, *FuncMeta]() })
-		for f in sm.fields {
-			if f.name == fieldName {
-				return TypeNodeToStr(f.typ)
+		let sm = self.structs.GetOr(structName, DummyStructMeta())
+		var i = 0
+		for i < sm.fields.Len() {
+			if sm.fields[i].name == fieldName {
+				return sm.fieldTypes[i]
 			}
+			i += 1
 		}
 		"I64"
 	}
@@ -413,15 +846,16 @@ impl TypeEnv {
 			paramTypes: NewList[String](),
 			paramIsVar: NewList[Bool](),
 			retType: "Unit",
+			typeSubst: NewMap[String, String](),
 		}
 		if self.structs.Has(typeName) {
-			let sm = self.structs.GetOr(typeName, &StructMeta{ name: "", fields: NewList[FieldDeclNode](), methods: NewMap[String, *FuncMeta]() })
+			let sm = self.structs.GetOr(typeName, DummyStructMeta())
 			if sm.methods.Has(methodName) {
 				return sm.methods.GetOr(methodName, dummy)
 			}
 		}
 		if self.enums.Has(typeName) {
-			let em = self.enums.GetOr(typeName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
+			let em = self.enums.GetOr(typeName, DummyEnumMeta())
 			if em.methods.Has(methodName) {
 				return em.methods.GetOr(methodName, dummy)
 			}
@@ -433,7 +867,7 @@ impl TypeEnv {
 		if !self.enums.Has(enumName) {
 			return -1
 		}
-		let em = self.enums.GetOr(enumName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
+		let em = self.enums.GetOr(enumName, DummyEnumMeta())
 		var i = 0
 		for i < em.variants.Len() {
 			if em.variants[i].name == varName {
@@ -448,15 +882,15 @@ impl TypeEnv {
 		if !self.enums.Has(enumName) {
 			return "I64"
 		}
-		let em = self.enums.GetOr(enumName, &EnumMeta{ name: "", variants: NewList[VariantDeclNode](), methods: NewMap[String, *FuncMeta]() })
-		if varIdx < 0 || varIdx >= em.variants.Len() {
+		let em = self.enums.GetOr(enumName, DummyEnumMeta())
+		if varIdx < 0 || varIdx >= em.variantFieldTypes.Len() {
 			return "I64"
 		}
-		let v = em.variants[varIdx]
-		if fieldIdx < 0 || fieldIdx >= v.fields.Len() {
+		let v = em.variantFieldTypes[varIdx]
+		if fieldIdx < 0 || fieldIdx >= v.Len() {
 			return "I64"
 		}
-		TypeNodeToStr(v.fields[fieldIdx])
+		v[fieldIdx]
 	}
 
 	pub func InferExpr(self, e: *ExprNode, locals: Map[String, String]) -> String {
@@ -497,6 +931,10 @@ impl TypeEnv {
 				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
 					return baseIdent
 				}
+				let genEnum = self.TryResolveGenericEnumRef(base)
+				if genEnum != "" {
+					return genEnum
+				}
 				let bt = StripPtr(self.InferExpr(base, locals))
 				self.LookupField(bt, fld)
 			},
@@ -511,7 +949,35 @@ impl TypeEnv {
 				if IsListType(bt) { return "Slice[" + ListElemType(bt) + "]" }
 				bt
 			},
-			ExprNode.StructLit(name, targs, fields) => name,
+			ExprNode.StructLit(name, targs, fields) => {
+				if self.genericStructs.Has(name) {
+					let resArgs = NewList[String]()
+					if targs.Len() > 0 {
+						for ta in targs {
+							resArgs.Push(self.ResolveTypeStr(TypeNodeToStr(ta)))
+						}
+					} else {
+						let tmpl = self.genericStructs.GetOr(name, DummyStructMeta())
+						let inferred = NewMap[String, String]()
+						for fi in fields {
+							var idx = 0
+							for idx < tmpl.fields.Len() {
+								if tmpl.fields[idx].name == fi.name {
+									let ft = tmpl.fieldTypes[idx]
+									let vt = self.InferExpr(fi.value, locals)
+									inferred.Set(ft, vt)
+								}
+								idx += 1
+							}
+						}
+						for tp in tmpl.typeParams {
+							resArgs.Push(self.ResolveTypeStr(inferred.GetOr(tp, "I64")))
+						}
+					}
+					return self.EnsureStructInst(name, resArgs)
+				}
+				name
+			},
 			ExprNode.ListLit(elems) => {
 				if elems.Len() == 0 {
 					return "List[I64]"
@@ -582,14 +1048,35 @@ impl TypeEnv {
 		}
 	}
 
+	pub func TryResolveGenericEnumRef(self, base: *ExprNode) -> String {
+		match *base {
+			ExprNode.GenericRef(inner, targs) => {
+				let enName = match *inner {
+					ExprNode.Ident(nm) => nm,
+					_ => "",
+				}
+				if enName != "" && self.genericEnums.Has(enName) {
+					let resArgs = NewList[String]()
+					for ta in targs {
+						resArgs.Push(self.ResolveTypeStr(TypeNodeToStr(ta)))
+					}
+					return self.EnsureEnumInst(enName, resArgs)
+				}
+				""
+			},
+			_ => "",
+		}
+	}
+
 	pub func BindPatternLocals(self, pat: *PatternNode, expected: String, locals: Map[String, String]) {
 		match *pat {
 			PatternNode.Ident(nm) => locals.Set(nm, expected),
 			PatternNode.Variant(enName, varName, args) => {
-				let vi = self.VariantIndex(enName, varName)
+				let targetEnum = if self.enums.Has(expected) { expected } else { enName }
+				let vi = self.VariantIndex(targetEnum, varName)
 				var i = 0
 				for i < args.Len() {
-					let ft = self.VariantFieldType(enName, vi, i)
+					let ft = self.VariantFieldType(targetEnum, vi, i)
 					self.BindPatternLocals(args[i], ft, locals)
 					i += 1
 				}
@@ -639,6 +1126,10 @@ impl TypeEnv {
 					let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
 					return fm.retType
 				}
+				if self.genericFuncs.Has(name) {
+					let fm = self.ResolveGenericFuncCall(name, targs, args, locals)
+					return fm.retType
+				}
 				"I64"
 			},
 			ExprNode.Field(base, mname) => {
@@ -649,7 +1140,14 @@ impl TypeEnv {
 				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
 					return baseIdent
 				}
+				let genEnum = self.TryResolveGenericEnumRef(base)
+				if genEnum != "" {
+					return genEnum
+				}
 				let rt = self.InferExpr(base, locals)
+				if IsDynType(rt) {
+					return self.LookupTraitMethodRet(DynTraitName(rt), mname)
+				}
 				if rt == "String" {
 					if mname == "Len" || mname == "ByteAt" { return "I64" }
 					if mname == "Slice" { return "String" }
@@ -718,5 +1216,39 @@ impl TypeEnv {
 			},
 			_ => "Unit",
 		}
+	}
+
+	pub func ResolveGenericFuncCall(self, name: String, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> *FuncMeta {
+		let dummyDecl = FuncDeclNode{
+			attrs: NewList[String](),
+			pubFlag: false,
+			name: "",
+			typeParams: NewList[String](),
+			params: NewList[ParamNode](),
+			hasRet: false,
+			retType: DummyType(),
+			hasBody: false,
+			body: DummyExpr(),
+		}
+		let fn = self.genericFuncs.GetOr(name, dummyDecl)
+		let resArgs = NewList[String]()
+		if targs.Len() > 0 {
+			for ta in targs {
+				resArgs.Push(self.ResolveTypeStr(TypeNodeToStr(ta)))
+			}
+		} else {
+			let inferred = NewMap[String, String]()
+			var i = 0
+			for i < fn.params.Len() && i < args.Len() {
+				let pt = TypeNodeToStr(fn.params[i].typ)
+				let at = self.InferExpr(args[i], locals)
+				inferred.Set(pt, at)
+				i += 1
+			}
+			for tp in fn.typeParams {
+				resArgs.Push(self.ResolveTypeStr(inferred.GetOr(tp, "I64")))
+			}
+		}
+		self.EnsureFuncInst(name, resArgs)
 	}
 }
