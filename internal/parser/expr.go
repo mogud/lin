@@ -520,6 +520,22 @@ func (p *parser) parseBracketSuffix(base ast.Expr) ast.Expr {
 			return p.parseStructLiteral(named, base.Span())
 		}
 	}
+	// If `[T, U].Variant` is a generic enum/type member access.
+	if p.genericMemberAccessAhead() {
+		p.next() // [
+		var typeArgs []ast.TypeExpr
+		for !p.peekIsPunct("]") && !p.atEOF() {
+			t := p.parseType()
+			if t != nil {
+				typeArgs = append(typeArgs, t)
+			}
+			if !p.matchPunct(",") {
+				break
+			}
+		}
+		rb := p.expectPunct("]", "期望 ']'")
+		return &ast.GenericRefExpr{Base: base, TypeArgs: typeArgs, S: base.Span().Merge(rb.Span)}
+	}
 	// If `[T, U](...)` is followed immediately by `(`, parse as explicit generic call.
 	if p.genericCallArgsAhead() {
 		p.next() // [
@@ -629,6 +645,15 @@ func (p *parser) genericCallArgsAhead() bool {
 	}
 	next := p.peekN(end + 1)
 	return next.Kind == token.Punct && next.Text == "("
+}
+
+func (p *parser) genericMemberAccessAhead() bool {
+	end, ok := p.findMatching(0, "[", "]")
+	if !ok {
+		return false
+	}
+	next := p.peekN(end + 1)
+	return next.Kind == token.Operator && next.Text == "."
 }
 
 func (p *parser) genericStructLitAhead() bool {

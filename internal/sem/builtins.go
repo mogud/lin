@@ -88,6 +88,18 @@ func (c *checker) checkBuiltinFuncCall(call *ast.CallExpr, name string) (Type, b
 		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "WriteFile"}
 		return TypBool, true
 
+	case "RunCmd":
+		c.expectBuiltinArgs(call, "RunCmd", TypString)
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "RunCmd"}
+		return TypI64, true
+
+	case "GcCollect":
+		if len(call.Args) != 0 {
+			c.diags.Errorf(call.Span(), "SEM026", "GcCollect() 不接受参数")
+		}
+		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "GcCollect"}
+		return TypUnit, true
+
 	case "Exit":
 		c.expectBuiltinArgs(call, "Exit", TypI64)
 		c.prog.RuntimeCalls[call] = &RuntimeCallInfo{Kind: "Exit"}

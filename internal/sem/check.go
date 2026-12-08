@@ -828,6 +828,22 @@ func (c *checker) checkExprInner(e ast.Expr, expected Type) Type {
 				}
 			}
 		}
+		// Generic enum unit variant construction: Option[I64].None
+		if gref, ok := v.Base.(*ast.GenericRefExpr); ok {
+			if en := c.resolveGenericEnumRef(gref); en != nil {
+				vi := en.VariantIndex(v.Field)
+				if vi < 0 {
+					c.diags.Errorf(v.Span(), "SEM019", "enum %q 没有变体 %q", en.Name, v.Field)
+					return TypInvalid
+				}
+				if len(en.Variants[vi].Fields) != 0 {
+					c.diags.Errorf(v.Span(), "SEM026", "enum 变体 %s.%s 需要 %d 个载荷参数", en.Name, v.Field, len(en.Variants[vi].Fields))
+					return TypInvalid
+				}
+				c.prog.EnumVariants[v] = &EnumVariantRef{Enum: en, Variant: vi}
+				return en
+			}
+		}
 		// Enum unit variant construction: EnumName.Variant
 		if ident, ok := v.Base.(*ast.IdentExpr); ok && c.curScope.lookup(ident.Name) == nil {
 			if en, ok := c.prog.Enums[ident.Name]; ok {
@@ -1072,6 +1088,32 @@ func (c *checker) checkCall(call *ast.CallExpr) Type {
 				c.prog.MethodCalls[call] = sig // Reuse MethodCalls slot for resolved direct target (sig.Receiver == nil)
 				c.checkCallArgs(call, sig.Params)
 				return sig.Return
+			}
+		}
+		// Generic enum payload variant construction: Option[I64].Some(42)
+		if gref, ok := field.Base.(*ast.GenericRefExpr); ok {
+			if en := c.resolveGenericEnumRef(gref); en != nil {
+				vi := en.VariantIndex(field.Field)
+				if vi < 0 {
+					c.diags.Errorf(field.Span(), "SEM019", "enum %q 没有变体 %q", en.Name, field.Field)
+					return TypInvalid
+				}
+				variant := en.Variants[vi]
+				if len(call.Args) != len(variant.Fields) {
+					c.diags.Errorf(call.Span(), "SEM026", "enum 变体 %s.%s 期望 %d 个参数，实际 %d 个", en.Name, variant.Name, len(variant.Fields), len(call.Args))
+					for _, a := range call.Args {
+						c.checkExpr(a, nil)
+					}
+					return en
+				}
+				for i, ft := range variant.Fields {
+					at := c.checkExpr(call.Args[i], ft)
+					if !c.checkAssignable(ft, at, call.Args[i]) {
+						c.diags.Errorf(call.Args[i].Span(), "SEM026", "变体 %s.%s 第 %d 个载荷类型不匹配：期望 %s，实际 %s", en.Name, variant.Name, i+1, ft, at)
+					}
+				}
+				c.prog.EnumVariants[call] = &EnumVariantRef{Enum: en, Variant: vi}
+				return en
 			}
 		}
 		// Enum payload variant construction: EnumName.Variant(args...)
@@ -1600,7 +1642,8 @@ func (c *checker) checkPattern(pat ast.Pattern, expectedType Type) (bool, int) {
 		}
 		var varName string
 		if len(p.Path) == 2 {
-			if p.Path[0] != en.Name {
+			matchOrigin := en.Origin != nil && p.Path[0] == en.Origin.Name
+			if p.Path[0] != en.Name && !matchOrigin {
 				c.diags.Errorf(p.Span(), "SEM027", "模式 enum 类型不匹配：期望 %s，实际 %s", en.Name, p.Path[0])
 				return false, -1
 			}

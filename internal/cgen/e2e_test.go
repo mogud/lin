@@ -403,3 +403,63 @@ func Main() {
 		t.Fatalf("stdout =\n%s\nwant =\n%s", stdout, want)
 	}
 }
+
+func TestE2EM5PreflightContainerGCTracingGenericEnumAndRunCmd(t *testing.T) {
+	src := `
+enum Option[T] {
+	Some(T),
+	None,
+}
+
+struct Node {
+	id: I64,
+	label: String,
+}
+
+func UnwrapOr(opt: Option[I64], fallback: I64) -> I64 {
+	match opt {
+		Option.Some(v) => v,
+		Option.None => fallback,
+	}
+}
+
+func Main() {
+	// 1. Generic enum Option[T].Some / Option[T].None + match
+	let a = Option[I64].Some(42)
+	let b = Option[I64].None
+	Println(UnwrapOr(a, 0))
+	Println(UnwrapOr(b, 99))
+
+	// 2. Container GC tracing stress: 1000 heap *Node + heap Strings inside List & Map across forced GcCollect()
+	let nodes = NewList[*Node]()
+	let index = NewMap[String, *Node]()
+	for i in 0..1000 {
+		let name = "node-" + I64ToString(i)
+		let n = &Node{ id: i, label: name }
+		nodes.Push(n)
+		index.Set(name, n)
+	}
+	GcCollect()
+	GcCollect()
+	let first = nodes[0]
+	let last = nodes[999]
+	let looked = index.GetOr("node-500", first)
+	Println(first.id)
+	Println(last.id)
+	Println(looked.id)
+	Println(looked.label)
+
+	// 3. RunCmd exit code
+	let rc = RunCmd("exit 0")
+	Println(rc)
+}
+`
+	stdout, code := compileAndRun(t, src)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	want := "42\n99\n0\n999\n500\nnode-500\n0\n"
+	if stdout != want {
+		t.Fatalf("stdout =\n%s\nwant =\n%s", stdout, want)
+	}
+}

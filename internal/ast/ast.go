@@ -406,6 +406,16 @@ type FieldExpr struct {
 func (e *FieldExpr) Span() diag.Span { return e.S }
 func (*FieldExpr) exprNode()         {}
 
+// GenericRefExpr represents a type/symbol with explicit type args before `.`, e.g. `Option[I64].Some(1)`.
+type GenericRefExpr struct {
+	Base     Expr
+	TypeArgs []TypeExpr
+	S        diag.Span
+}
+
+func (e *GenericRefExpr) Span() diag.Span { return e.S }
+func (*GenericRefExpr) exprNode()         {}
+
 type IndexExpr struct {
 	Base  Expr
 	Index Expr

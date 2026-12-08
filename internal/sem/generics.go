@@ -295,6 +295,22 @@ func inferTypeArg(paramType, argType Type, inferred map[*TypeParamType]Type) {
 	}
 }
 
+func (c *checker) resolveGenericEnumRef(gref *ast.GenericRefExpr) *EnumType {
+	ident, ok := gref.Base.(*ast.IdentExpr)
+	if !ok {
+		return nil
+	}
+	en, ok := c.prog.Enums[ident.Name]
+	if !ok || len(en.TypeParams) == 0 {
+		return nil
+	}
+	args := make([]Type, len(gref.TypeArgs))
+	for i, ta := range gref.TypeArgs {
+		args[i] = c.resolveType(ta)
+	}
+	return c.instantiateEnum(en, args, gref.Span())
+}
+
 func makeInstKey(base string, args []Type) string {
 	if len(args) == 0 {
 		return base

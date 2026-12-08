@@ -34,7 +34,8 @@
 - [x] `List[T]`、`Map[K, V]`、`Set[T]`
 - [x] 文件 / 进程 / 环境变量 / 标准 I/O 与错误传播
 - [x] 极简只读 `TypeInfo`（`std.reflect`）与通用格式化打印
-- [x] 基础并发原语（Task / Channel / Mutex）
+- [x] 基础并发原语：`Mutex`
+- [ ] 扩展并发原语：`Task` / `Channel[T]`（不阻塞 M5 自举）
 - [x] 用 Lin 编写并运行一个真实 CLI 工具作为阶段验收
 
 ## M4：Source Generator 编译器插件

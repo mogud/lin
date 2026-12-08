@@ -665,14 +665,10 @@ func (g *emitter) emitFunc(fn *ir.Func) {
 	g.line("LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;")
 	g.line("(void)_lin_entry_frame;")
 
-	// Register pointer and dyn parameters as GC roots.
+	// Register GC-managed pointer/container parameters as GC roots.
 	for _, p := range fn.Params {
-		if _, isPtr := p.Type.(*sem.PointerType); isPtr && !p.IsVar {
-			g.emitRootPush("v_" + p.Name)
-		} else if _, isDyn := p.Type.(*sem.DynType); isDyn && !p.IsVar {
-			g.emitRootPush("v_" + p.Name + ".data")
-		} else if _, isFn := p.Type.(*sem.FuncType); isFn && !p.IsVar {
-			g.emitRootPush("v_" + p.Name + ".env")
+		if !p.IsVar {
+			g.emitRootForType("v_"+p.Name, p.Type)
 		}
 	}
 
@@ -739,13 +735,7 @@ func (g *emitter) emitStmts(stmts []ir.Stmt, deferFlags map[*ir.DeferStmt]string
 			} else {
 				g.linef("%s v_%s = {0};", cType(st.Type), st.Name)
 			}
-			if _, isPtr := st.Type.(*sem.PointerType); isPtr {
-				g.emitRootPush("v_" + st.Name)
-			} else if _, isDyn := st.Type.(*sem.DynType); isDyn {
-				g.emitRootPush("v_" + st.Name + ".data")
-			} else if _, isFn := st.Type.(*sem.FuncType); isFn {
-				g.emitRootPush("v_" + st.Name + ".env")
-			}
+			g.emitRootForType("v_"+st.Name, st.Type)
 		case *ir.AssignStmt:
 			g.linef("%s %s %s;", g.emitExpr(st.Left), st.Op, g.emitExpr(st.Right))
 		case *ir.ReturnStmt:
@@ -967,7 +957,7 @@ func (g *emitter) emitExpr(e ir.Expr) string {
 		k := sem.TypeKey(v.T.Elem)
 		ct := cType(v.T.Elem)
 		if len(v.Elements) == 0 {
-			return fmt.Sprintf("lin_list_new(sizeof(%s), 4)", ct)
+			return fmt.Sprintf("lin_list_new_%s(4)", k)
 		}
 		parts := make([]string, len(v.Elements))
 		for i, el := range v.Elements {

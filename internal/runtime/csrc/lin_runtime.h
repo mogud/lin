@@ -22,6 +22,7 @@ typedef struct LinGcRootFrame {
 typedef struct LinString {
     const char *data;
     int64_t len;
+    uint8_t heap;
 } LinString;
 
 typedef struct LinStringBuilder {
@@ -30,11 +31,20 @@ typedef struct LinStringBuilder {
     int64_t cap;
 } LinStringBuilder;
 
+typedef enum LinElemKind {
+    LIN_ELEM_RAW = 0,
+    LIN_ELEM_PTR = 1,
+    LIN_ELEM_STR = 2,
+    LIN_ELEM_STRUCT = 3,
+} LinElemKind;
+
 typedef struct LinList {
     void *data;
     int64_t len;
     int64_t cap;
     size_t elem_size;
+    LinElemKind elem_kind;
+    const LinTypeDesc *elem_desc;
 } LinList;
 
 typedef struct LinSlice {
@@ -84,6 +94,7 @@ int64_t lin_sb_len(LinStringBuilder *sb);
 LinString lin_sb_build(LinStringBuilder *sb);
 
 LinList *lin_list_new(size_t elem_size, int64_t init_cap);
+LinList *lin_list_new_traced(size_t elem_size, int64_t init_cap, LinElemKind kind, const LinTypeDesc *elem_desc);
 void lin_list_ensure(LinList *l, int64_t need);
 void lin_list_check_bounds(int64_t idx, int64_t len);
 int64_t lin_list_len(LinList *l);
@@ -97,6 +108,7 @@ uint64_t lin_hash_str(const void *key);
 bool lin_eq_str_ptr(const void *a, const void *b);
 
 LinMap *lin_map_new(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq);
+LinMap *lin_map_new_traced(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq, LinElemKind key_kind, LinElemKind val_kind, const LinTypeDesc *val_desc);
 void lin_map_set(LinMap *m, const void *key, const void *val);
 bool lin_map_get(LinMap *m, const void *key, void *out_val);
 bool lin_map_has(LinMap *m, const void *key);
@@ -108,6 +120,7 @@ LinList *lin_os_args(void);
 LinString lin_os_env(LinString name);
 LinString lin_os_read_file(LinString path);
 bool lin_os_write_file(LinString path, LinString content);
+int64_t lin_os_run_cmd(LinString cmd);
 void lin_os_exit(int64_t code);
 
 LinMutex *lin_mutex_new(void);

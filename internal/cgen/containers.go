@@ -9,6 +9,38 @@ import (
 	"lin/internal/sem"
 )
 
+func (g *emitter) emitRootForType(varExpr string, t sem.Type) {
+	switch v := t.(type) {
+	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
+		g.emitRootPush(varExpr)
+	case *sem.BasicType:
+		if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
+			g.emitRootPush(varExpr)
+		}
+	case *sem.DynType:
+		g.emitRootPush(varExpr + ".data")
+	case *sem.FuncType:
+		g.emitRootPush(varExpr + ".env")
+	}
+}
+
+func gcElemKindExpr(t sem.Type) string {
+	switch v := t.(type) {
+	case *sem.PointerType, *sem.ListType, *sem.MapType, *sem.SetType:
+		return "LIN_ELEM_PTR"
+	case *sem.BasicType:
+		if v.Kind == sem.BasicString {
+			return "LIN_ELEM_STR"
+		}
+		if v.Kind == sem.BasicStringBuilder || v.Kind == sem.BasicMutex {
+			return "LIN_ELEM_PTR"
+		}
+		return "LIN_ELEM_RAW"
+	default:
+		return "LIN_ELEM_RAW"
+	}
+}
+
 func (g *emitter) emitContainerHelpers() {
 	// 1. Typed List[T] / Slice[T] helpers
 	listKeys := make([]string, 0, len(g.listTypes))
@@ -19,6 +51,8 @@ func (g *emitter) emitContainerHelpers() {
 	for _, k := range listKeys {
 		et := g.listTypes[k]
 		ct := cType(et)
+		ek := gcElemKindExpr(et)
+		g.linef("static LinList *lin_list_new_%s(int64_t cap) { return lin_list_new_traced(sizeof(%s), cap, %s, NULL); }", k, ct, ek)
 		g.linef("static void lin_list_push_%s(LinList *l, %s val) {", k, ct)
 		g.indent++
 		g.line("lin_list_ensure(l, l->len + 1);")
@@ -45,7 +79,7 @@ func (g *emitter) emitContainerHelpers() {
 		g.line("}")
 		g.linef("static LinList *lin_list_from_%s(const %s *items, int64_t count) {", k, ct)
 		g.indent++
-		g.linef("LinList *l = lin_list_new(sizeof(%s), count > 4 ? count : 4);", ct)
+		g.linef("LinList *l = lin_list_new_%s(count > 4 ? count : 4);", k)
 		g.line("for (int64_t i = 0; i < count; i++) {")
 		g.indent++
 		g.linef("((%s *)l->data)[i] = items[i];", ct)
@@ -68,8 +102,10 @@ func (g *emitter) emitContainerHelpers() {
 		mt := g.mapTypes[k]
 		kct := cType(mt.Key)
 		vct := cType(mt.Val)
+		kk := gcElemKindExpr(mt.Key)
+		vk := gcElemKindExpr(mt.Val)
 		hashFn, eqFn := mapHashEqFns(mt.Key)
-		g.linef("static LinMap *lin_map_new_%s(void) { return lin_map_new(sizeof(%s), sizeof(%s), %s, %s); }", k, kct, vct, hashFn, eqFn)
+		g.linef("static LinMap *lin_map_new_%s(void) { return lin_map_new_traced(sizeof(%s), sizeof(%s), %s, %s, %s, %s, NULL); }", k, kct, vct, hashFn, eqFn, kk, vk)
 		g.linef("static void lin_map_set_%s(LinMap *m, %s key, %s val) { lin_map_set(m, &key, &val); }", k, kct, vct)
 		g.linef("static %s lin_map_get_or_%s(LinMap *m, %s key, %s def) { %s out = def; lin_map_get(m, &key, &out); return out; }", vct, k, kct, vct, vct)
 		g.linef("static bool lin_map_has_%s(LinMap *m, %s key) { return lin_map_has(m, &key); }", k, kct)
@@ -186,7 +222,7 @@ func (g *emitter) emitRuntimeCall(rc *ir.RuntimeCall) string {
 	switch rc.Kind {
 	case "NewList":
 		lt := rc.RecvType.(*sem.ListType)
-		return fmt.Sprintf("lin_list_new(sizeof(%s), 4)", cType(lt.Elem))
+		return fmt.Sprintf("lin_list_new_%s(4)", sem.TypeKey(lt.Elem))
 	case "NewMap":
 		return fmt.Sprintf("lin_map_new_%s()", sem.TypeKey(rc.RecvType))
 	case "NewSet":
@@ -206,6 +242,10 @@ func (g *emitter) emitRuntimeCall(rc *ir.RuntimeCall) string {
 		return fmt.Sprintf("lin_os_read_file(%s)", g.emitExpr(rc.Args[0]))
 	case "WriteFile":
 		return fmt.Sprintf("lin_os_write_file(%s, %s)", g.emitExpr(rc.Args[0]), g.emitExpr(rc.Args[1]))
+	case "RunCmd":
+		return fmt.Sprintf("lin_os_run_cmd(%s)", g.emitExpr(rc.Args[0]))
+	case "GcCollect":
+		return "lin_gc_collect()"
 	case "Exit":
 		return fmt.Sprintf("lin_os_exit(%s)", g.emitExpr(rc.Args[0]))
 	case "TypeName":

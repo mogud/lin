@@ -21,6 +21,7 @@ static LinGcHeader *lin_gc_head = NULL;
 static size_t lin_gc_live_bytes = 0;
 static size_t lin_gc_live_count = 0;
 static size_t lin_gc_threshold = 64 * 1024;
+static int lin_gc_inhibit = 0;
 
 static const LinTypeDesc lin_raw_bytes_desc = {
     "Bytes",
@@ -28,6 +29,55 @@ static const LinTypeDesc lin_raw_bytes_desc = {
     0,
     NULL,
 };
+
+static const size_t lin_sb_ptrs[] = { offsetof(LinStringBuilder, data) };
+static const LinTypeDesc lin_sb_desc = { "StringBuilder", sizeof(LinStringBuilder), 1, lin_sb_ptrs };
+static const size_t lin_list_ptrs[] = { offsetof(LinList, data) };
+static const LinTypeDesc lin_list_desc = { "List", sizeof(LinList), 1, lin_list_ptrs };
+
+struct LinMap {
+    uint8_t *states; // 0 = empty, 1 = occupied, 2 = tombstone
+    uint8_t *keys;
+    uint8_t *vals;
+    int64_t len;
+    int64_t cap;
+    size_t key_size;
+    size_t val_size;
+    LinHashFn hash;
+    LinEqFn eq;
+    LinElemKind key_kind;
+    LinElemKind val_kind;
+    const LinTypeDesc *val_desc;
+};
+
+static const size_t lin_map_ptrs[] = {
+    offsetof(LinMap, states),
+    offsetof(LinMap, keys),
+    offsetof(LinMap, vals),
+};
+static const LinTypeDesc lin_map_desc = { "Map", sizeof(LinMap), 3, lin_map_ptrs };
+
+static void lin_gc_mark_ptr(void *payload);
+
+static void lin_gc_mark_elem(const uint8_t *elem, LinElemKind kind, const LinTypeDesc *desc) {
+    if (kind == LIN_ELEM_PTR) {
+        void *child = NULL;
+        memcpy(&child, elem, sizeof(void *));
+        lin_gc_mark_ptr(child);
+    } else if (kind == LIN_ELEM_STR) {
+        LinString s;
+        memcpy(&s, elem, sizeof(LinString));
+        if (s.heap && s.data != NULL) {
+            lin_gc_mark_ptr((void *)s.data);
+        }
+    } else if (kind == LIN_ELEM_STRUCT && desc != NULL) {
+        for (size_t i = 0; i < desc->ptr_count; i++) {
+            void *child = NULL;
+            memcpy(&child, elem + desc->ptr_offsets[i], sizeof(void *));
+            lin_gc_mark_ptr(child);
+        }
+    }
+}
 
 static void lin_gc_mark_ptr(void *payload) {
     if (payload == NULL) {
@@ -46,6 +96,30 @@ static void lin_gc_mark_ptr(void *payload) {
         void *child = NULL;
         memcpy(&child, base + hdr->desc->ptr_offsets[i], sizeof(void *));
         lin_gc_mark_ptr(child);
+    }
+    // Trace heap elements stored inside List[T] and Map[K, V].
+    if (hdr->desc == &lin_list_desc) {
+        LinList *l = (LinList *)payload;
+        if (l->data != NULL && l->elem_kind != LIN_ELEM_RAW) {
+            uint8_t *arr = (uint8_t *)l->data;
+            for (int64_t i = 0; i < l->len; i++) {
+                lin_gc_mark_elem(arr + l->elem_size * (size_t)i, l->elem_kind, l->elem_desc);
+            }
+        }
+    } else if (hdr->desc == &lin_map_desc) {
+        LinMap *m = (LinMap *)payload;
+        if (m->states != NULL && (m->key_kind != LIN_ELEM_RAW || m->val_kind != LIN_ELEM_RAW)) {
+            for (int64_t i = 0; i < m->cap; i++) {
+                if (m->states[i] == 1) {
+                    if (m->keys != NULL && m->key_kind != LIN_ELEM_RAW) {
+                        lin_gc_mark_elem(m->keys + m->key_size * (size_t)i, m->key_kind, NULL);
+                    }
+                    if (m->vals != NULL && m->val_kind != LIN_ELEM_RAW) {
+                        lin_gc_mark_elem(m->vals + m->val_size * (size_t)i, m->val_kind, m->val_desc);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -85,7 +159,7 @@ void lin_gc_collect(void) {
 }
 
 static void *lin_gc_alloc_raw(const LinTypeDesc *desc, size_t payload_size) {
-    if (lin_gc_live_bytes + payload_size >= lin_gc_threshold) {
+    if (lin_gc_inhibit == 0 && lin_gc_live_bytes + payload_size >= lin_gc_threshold) {
         lin_gc_collect();
     }
     size_t total = sizeof(LinGcHeader) + payload_size;
@@ -131,10 +205,20 @@ LinString lin_str_lit(const char *data, int64_t len) {
     LinString s;
     s.data = data;
     s.len = len;
+    s.heap = 0;
+    return s;
+}
+
+static LinString lin_str_heap(char *data, int64_t len) {
+    LinString s;
+    s.data = data;
+    s.len = len;
+    s.heap = 1;
     return s;
 }
 
 LinString lin_str_concat(LinString a, LinString b) {
+    lin_gc_inhibit++;
     int64_t total = a.len + b.len;
     char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)total + 1);
     if (a.len > 0) {
@@ -144,10 +228,8 @@ LinString lin_str_concat(LinString a, LinString b) {
         memcpy(buf + a.len, b.data, (size_t)b.len);
     }
     buf[total] = '\0';
-    LinString s;
-    s.data = buf;
-    s.len = total;
-    return s;
+    lin_gc_inhibit--;
+    return lin_str_heap(buf, total);
 }
 
 bool lin_str_eq(LinString a, LinString b) {
@@ -176,10 +258,14 @@ LinString lin_str_slice(LinString s, int64_t start, int64_t end) {
     if (start < 0) start = 0;
     if (end > s.len) end = s.len;
     if (start > end) start = end;
-    LinString out;
-    out.data = s.data + start;
-    out.len = end - start;
-    return out;
+    int64_t n = end - start;
+    if (n == 0) {
+        return lin_str_lit("", 0);
+    }
+    char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)n + 1);
+    memcpy(buf, s.data + start, (size_t)n);
+    buf[n] = '\0';
+    return lin_str_heap(buf, n);
 }
 
 bool lin_str_contains(LinString s, LinString sub) {
@@ -204,19 +290,16 @@ LinString lin_i64_to_str(int64_t n) {
     int len = snprintf(tmp, sizeof(tmp), "%lld", (long long)n);
     char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)len + 1);
     memcpy(buf, tmp, (size_t)len + 1);
-    return lin_str_lit(buf, (int64_t)len);
+    return lin_str_heap(buf, (int64_t)len);
 }
 
-static const size_t lin_sb_ptrs[] = { offsetof(LinStringBuilder, data) };
-static const LinTypeDesc lin_sb_desc = { "StringBuilder", sizeof(LinStringBuilder), 1, lin_sb_ptrs };
-static const size_t lin_list_ptrs[] = { offsetof(LinList, data) };
-static const LinTypeDesc lin_list_desc = { "List", sizeof(LinList), 1, lin_list_ptrs };
-
 LinStringBuilder *lin_sb_new(void) {
+    lin_gc_inhibit++;
     LinStringBuilder *sb = (LinStringBuilder *)lin_gc_alloc(&lin_sb_desc);
     sb->cap = 32;
     sb->len = 0;
     sb->data = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)sb->cap);
+    lin_gc_inhibit--;
     return sb;
 }
 
@@ -224,6 +307,7 @@ static void lin_sb_grow(LinStringBuilder *sb, int64_t extra) {
     if (sb->len + extra + 1 <= sb->cap) {
         return;
     }
+    lin_gc_inhibit++;
     int64_t ncap = sb->cap * 2;
     while (ncap < sb->len + extra + 1) {
         ncap *= 2;
@@ -234,6 +318,7 @@ static void lin_sb_grow(LinStringBuilder *sb, int64_t extra) {
     }
     sb->data = nbuf;
     sb->cap = ncap;
+    lin_gc_inhibit--;
 }
 
 void lin_sb_append(LinStringBuilder *sb, LinString s) {
@@ -267,22 +352,31 @@ LinString lin_sb_build(LinStringBuilder *sb) {
         memcpy(buf, sb->data, (size_t)sb->len);
     }
     buf[sb->len] = '\0';
-    return lin_str_lit(buf, sb->len);
+    return lin_str_heap(buf, sb->len);
 }
 
-LinList *lin_list_new(size_t elem_size, int64_t init_cap) {
+LinList *lin_list_new_traced(size_t elem_size, int64_t init_cap, LinElemKind kind, const LinTypeDesc *elem_desc) {
+    lin_gc_inhibit++;
     LinList *l = (LinList *)lin_gc_alloc(&lin_list_desc);
     l->elem_size = elem_size > 0 ? elem_size : 1;
     l->len = 0;
     l->cap = init_cap > 0 ? init_cap : 4;
+    l->elem_kind = kind;
+    l->elem_desc = elem_desc;
     l->data = lin_gc_alloc_raw(&lin_raw_bytes_desc, l->elem_size * (size_t)l->cap);
+    lin_gc_inhibit--;
     return l;
+}
+
+LinList *lin_list_new(size_t elem_size, int64_t init_cap) {
+    return lin_list_new_traced(elem_size, init_cap, LIN_ELEM_RAW, NULL);
 }
 
 void lin_list_ensure(LinList *l, int64_t need) {
     if (need <= l->cap) {
         return;
     }
+    lin_gc_inhibit++;
     int64_t ncap = l->cap > 0 ? l->cap * 2 : 4;
     while (ncap < need) {
         ncap *= 2;
@@ -293,6 +387,7 @@ void lin_list_ensure(LinList *l, int64_t need) {
     }
     l->data = ndata;
     l->cap = ncap;
+    lin_gc_inhibit--;
 }
 
 void lin_list_check_bounds(int64_t idx, int64_t len) {
@@ -376,25 +471,6 @@ void lin_assert(bool cond, LinString msg) {
 
 // --- Map / Set ---
 
-struct LinMap {
-    uint8_t *states; // 0 = empty, 1 = occupied, 2 = tombstone
-    uint8_t *keys;
-    uint8_t *vals;
-    int64_t len;
-    int64_t cap;
-    size_t key_size;
-    size_t val_size;
-    LinHashFn hash;
-    LinEqFn eq;
-};
-
-static const size_t lin_map_ptrs[] = {
-    offsetof(LinMap, states),
-    offsetof(LinMap, keys),
-    offsetof(LinMap, vals),
-};
-static const LinTypeDesc lin_map_desc = { "Map", sizeof(LinMap), 3, lin_map_ptrs };
-
 uint64_t lin_hash_i64(const void *key) {
     uint64_t x = 0;
     memcpy(&x, key, sizeof(int64_t));
@@ -440,18 +516,28 @@ static void lin_map_alloc_buckets(LinMap *m, int64_t cap) {
     }
 }
 
-LinMap *lin_map_new(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq) {
+LinMap *lin_map_new_traced(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq, LinElemKind key_kind, LinElemKind val_kind, const LinTypeDesc *val_desc) {
+    lin_gc_inhibit++;
     LinMap *m = (LinMap *)lin_gc_alloc(&lin_map_desc);
     m->key_size = key_size > 0 ? key_size : 1;
     m->val_size = val_size;
     m->hash = hash;
     m->eq = eq;
+    m->key_kind = key_kind;
+    m->val_kind = val_kind;
+    m->val_desc = val_desc;
     m->len = 0;
     lin_map_alloc_buckets(m, 16);
+    lin_gc_inhibit--;
     return m;
 }
 
+LinMap *lin_map_new(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq) {
+    return lin_map_new_traced(key_size, val_size, hash, eq, LIN_ELEM_RAW, LIN_ELEM_RAW, NULL);
+}
+
 static void lin_map_rehash(LinMap *m, int64_t new_cap) {
+    lin_gc_inhibit++;
     uint8_t *old_states = m->states;
     uint8_t *old_keys = m->keys;
     uint8_t *old_vals = m->vals;
@@ -466,6 +552,7 @@ static void lin_map_rehash(LinMap *m, int64_t new_cap) {
             lin_map_set(m, k, v);
         }
     }
+    lin_gc_inhibit--;
 }
 
 void lin_map_set(LinMap *m, const void *key, const void *val) {
@@ -569,7 +656,7 @@ LinString lin_os_env(LinString name) {
     int64_t n = (int64_t)strlen(val);
     char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)n + 1);
     memcpy(buf, val, (size_t)n + 1);
-    return lin_str_lit(buf, n);
+    return lin_str_heap(buf, n);
 }
 
 LinString lin_os_read_file(LinString path) {
@@ -589,7 +676,7 @@ LinString lin_os_read_file(LinString path) {
     size_t readn = fread(buf, 1, (size_t)sz, fp);
     fclose(fp);
     buf[readn] = '\0';
-    return lin_str_lit(buf, (int64_t)readn);
+    return lin_str_heap(buf, (int64_t)readn);
 }
 
 bool lin_os_write_file(LinString path, LinString content) {
@@ -605,6 +692,15 @@ bool lin_os_write_file(LinString path, LinString content) {
     }
     fclose(fp);
     return written == (size_t)content.len;
+}
+
+int64_t lin_os_run_cmd(LinString cmd) {
+    char *ccmd = (char *)malloc((size_t)cmd.len + 1);
+    memcpy(ccmd, cmd.data, (size_t)cmd.len);
+    ccmd[cmd.len] = '\0';
+    int rc = system(ccmd);
+    free(ccmd);
+    return (int64_t)rc;
 }
 
 void lin_os_exit(int64_t code) {
