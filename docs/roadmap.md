@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M3 — 实用标准库与运行时元数据**
+当前阶段：**M4 — Source Generator 编译器插件**
 
 ## M1：最小可运行闭环
 
@@ -30,12 +30,12 @@
 
 目标：具备编写真实 CLI / 解析器 / 服务工具的标准库能力。
 
-- [ ] `Option[T]`、`Result[T, E]`、`String`、`StringBuilder`
-- [ ] `List[T]`、`Map[K, V]`、`Set[T]`
-- [ ] 文件 / 进程 / 环境变量 / 标准 I/O 与错误传播
-- [ ] 极简只读 `TypeInfo`（`std.reflect`）与通用格式化打印
-- [ ] 基础并发原语（Task / Channel / Mutex）
-- [ ] 用 Lin 编写并运行一个真实 CLI 工具作为阶段验收
+- [x] `Option[T]`、`Result[T, E]`、`String`、`StringBuilder`
+- [x] `List[T]`、`Map[K, V]`、`Set[T]`
+- [x] 文件 / 进程 / 环境变量 / 标准 I/O 与错误传播
+- [x] 极简只读 `TypeInfo`（`std.reflect`）与通用格式化打印
+- [x] 基础并发原语（Task / Channel / Mutex）
+- [x] 用 Lin 编写并运行一个真实 CLI 工具作为阶段验收
 
 ## M4：Source Generator 编译器插件
 

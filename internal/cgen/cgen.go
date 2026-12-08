@@ -16,6 +16,9 @@ func Emit(prog *ir.Program) string {
 		prog:       prog,
 		allocTypes: map[string]sem.Type{},
 		funcTypes:  map[string]*sem.FuncType{},
+		listTypes:  map[string]sem.Type{},
+		mapTypes:   map[string]*sem.MapType{},
+		setTypes:   map[string]sem.Type{},
 	}
 	g.collectTypes()
 	return g.emitProgram()
@@ -27,6 +30,9 @@ type emitter struct {
 	indent     int
 	allocTypes map[string]sem.Type
 	funcTypes  map[string]*sem.FuncType
+	listTypes  map[string]sem.Type
+	mapTypes   map[string]*sem.MapType
+	setTypes   map[string]sem.Type
 	curFunc    *ir.Func
 	defers     []deferEntry
 	deferSeq   int
@@ -77,6 +83,19 @@ func (g *emitter) registerFuncType(t sem.Type) {
 		}
 	case *sem.PointerType:
 		g.registerFuncType(v.Elem)
+	case *sem.ListType:
+		g.listTypes[sem.TypeKey(v.Elem)] = v.Elem
+		g.registerFuncType(v.Elem)
+	case *sem.SliceType:
+		g.listTypes[sem.TypeKey(v.Elem)] = v.Elem
+		g.registerFuncType(v.Elem)
+	case *sem.MapType:
+		g.mapTypes[sem.TypeKey(v)] = v
+		g.registerFuncType(v.Key)
+		g.registerFuncType(v.Val)
+	case *sem.SetType:
+		g.setTypes[sem.TypeKey(v.Elem)] = v.Elem
+		g.registerFuncType(v.Elem)
 	}
 }
 
@@ -106,6 +125,10 @@ func (g *emitter) scanStmts(stmts []ir.Stmt) {
 		case *ir.ForRangeStmt:
 			g.scanExpr(st.Start)
 			g.scanExpr(st.End)
+			g.scanStmts(st.Body)
+		case *ir.ForEachStmt:
+			g.registerFuncType(st.Iter.Type())
+			g.scanExpr(st.Iter)
 			g.scanStmts(st.Body)
 		}
 	}
@@ -139,6 +162,7 @@ func (g *emitter) scanExpr(e ir.Expr) {
 		}
 	case *ir.BuiltinCall:
 		g.scanExpr(v.Arg)
+		g.scanExpr(v.Arg2)
 	case *ir.EnumConstruct:
 		for _, a := range v.Args {
 			g.scanExpr(a)
@@ -163,6 +187,27 @@ func (g *emitter) scanExpr(e ir.Expr) {
 		}
 	case *ir.ClosureCall:
 		g.scanExpr(v.Callee)
+		for _, a := range v.Args {
+			g.scanExpr(a)
+		}
+	case *ir.ListLit:
+		g.registerFuncType(v.T)
+		for _, el := range v.Elements {
+			g.scanExpr(el)
+		}
+	case *ir.Index:
+		g.registerFuncType(v.Base.Type())
+		g.scanExpr(v.Base)
+		g.scanExpr(v.Index)
+	case *ir.Slice:
+		g.registerFuncType(v.Base.Type())
+		g.scanExpr(v.Base)
+		g.scanExpr(v.Start)
+		g.scanExpr(v.End)
+	case *ir.RuntimeCall:
+		g.registerFuncType(v.RecvType)
+		g.registerFuncType(v.T)
+		g.scanExpr(v.Recv)
 		for _, a := range v.Args {
 			g.scanExpr(a)
 		}
@@ -214,13 +259,16 @@ func (g *emitter) emitProgram() string {
 	// 3. Emit GC type descriptors & typed allocation helpers.
 	g.emitTypeDescsAndAllocators()
 
-	// 4. Emit structural equality helpers for structs and enums.
+	// 4. Emit structural equality & DebugString helpers for structs and enums, plus container helpers.
 	for _, st := range g.prog.Structs {
 		g.emitStructEq(st)
+		g.emitStructDebug(st)
 	}
 	for _, en := range g.prog.Enums {
 		g.emitEnumEq(en)
+		g.emitEnumDebug(en)
 	}
+	g.emitContainerHelpers()
 
 	// 5. Emit constants.
 	for _, cd := range g.prog.Consts {
@@ -770,6 +818,30 @@ func (g *emitter) emitStmts(stmts []ir.Stmt, deferFlags map[*ir.DeferStmt]string
 			g.line("lin_gc_top_frame = _lin_blk_frame;")
 			g.indent--
 			g.line("}")
+		case *ir.ForEachStmt:
+			iterExpr := g.emitExpr(st.Iter)
+			itVar := fmt.Sprintf("_lin_it_%s", st.VarName)
+			idxVar := fmt.Sprintf("_lin_idx_%s", st.VarName)
+			elemCT := cType(st.ElemType)
+			g.line("{")
+			g.indent++
+			g.linef("%s %s = %s;", cType(st.Iter.Type()), itVar, iterExpr)
+			if _, isList := st.Iter.Type().(*sem.ListType); isList {
+				g.linef("for (int64_t %s = 0; %s < %s->len; %s++) {", idxVar, idxVar, itVar, idxVar)
+				g.indent++
+				g.linef("%s v_%s = ((%s *)%s->data)[%s];", elemCT, st.VarName, elemCT, itVar, idxVar)
+			} else {
+				g.linef("for (int64_t %s = 0; %s < %s.len; %s++) {", idxVar, idxVar, itVar, idxVar)
+				g.indent++
+				g.linef("%s v_%s = ((%s *)%s.data)[%s];", elemCT, st.VarName, elemCT, itVar, idxVar)
+			}
+			g.line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
+			g.emitStmts(st.Body, deferFlags)
+			g.line("lin_gc_top_frame = _lin_blk_frame;")
+			g.indent--
+			g.line("}")
+			g.indent--
+			g.line("}")
 		}
 	}
 }
@@ -891,6 +963,48 @@ func (g *emitter) emitExpr(e ir.Expr) string {
 			parts = append(parts, g.emitExpr(a))
 		}
 		return fmt.Sprintf("(%s).fn(%s)", callee, strings.Join(parts, ", "))
+	case *ir.ListLit:
+		k := sem.TypeKey(v.T.Elem)
+		ct := cType(v.T.Elem)
+		if len(v.Elements) == 0 {
+			return fmt.Sprintf("lin_list_new(sizeof(%s), 4)", ct)
+		}
+		parts := make([]string, len(v.Elements))
+		for i, el := range v.Elements {
+			parts[i] = g.emitExpr(el)
+		}
+		return fmt.Sprintf("lin_list_from_%s((%s[]){ %s }, %d)", k, ct, strings.Join(parts, ", "), len(v.Elements))
+	case *ir.Index:
+		k := sem.TypeKey(v.T)
+		if _, isList := v.Base.Type().(*sem.ListType); isList {
+			return fmt.Sprintf("(*lin_list_at_%s(%s, %s))", k, g.emitExpr(v.Base), g.emitExpr(v.Index))
+		}
+		return fmt.Sprintf("(*lin_slice_at_%s(%s, %s))", k, g.emitExpr(v.Base), g.emitExpr(v.Index))
+	case *ir.Slice:
+		baseStr := g.emitExpr(v.Base)
+		startStr := "0"
+		if v.Start != nil {
+			startStr = g.emitExpr(v.Start)
+		}
+		var endStr string
+		if v.End != nil {
+			endStr = g.emitExpr(v.End)
+			if v.Inclusive {
+				endStr = "((" + endStr + ") + 1)"
+			}
+		} else {
+			if _, isList := v.Base.Type().(*sem.ListType); isList {
+				endStr = "lin_list_len(" + baseStr + ")"
+			} else {
+				endStr = "(" + baseStr + ").len"
+			}
+		}
+		if _, isList := v.Base.Type().(*sem.ListType); isList {
+			return fmt.Sprintf("lin_list_slice(%s, %s, %s)", baseStr, startStr, endStr)
+		}
+		return fmt.Sprintf("lin_slice_sub(%s, %s, %s, sizeof(%s))", baseStr, startStr, endStr, cType(v.T.Elem))
+	case *ir.RuntimeCall:
+		return g.emitRuntimeCall(v)
 	case *ir.BuiltinCall:
 		if v.Name == "Assert" {
 			return fmt.Sprintf("lin_assert(%s, %s)", g.emitExpr(v.Arg), g.emitExpr(v.Arg2))
@@ -950,8 +1064,9 @@ func (g *emitter) emitMain() {
 	if mainFn == nil {
 		return
 	}
-	g.line("int main(void) {")
+	g.line("int main(int argc, char **argv) {")
 	g.indent++
+	g.line("lin_set_args(argc, argv);")
 	if sem.IsInteger(mainFn.Return) {
 		g.linef("int _code = (int)%s();", mainFn.MangledName)
 		g.line("lin_gc_shutdown();")
@@ -997,9 +1112,21 @@ func cType(t sem.Type) string {
 			return "uint32_t"
 		case sem.BasicString:
 			return "LinString"
+		case sem.BasicStringBuilder:
+			return "LinStringBuilder *"
+		case sem.BasicMutex:
+			return "LinMutex *"
 		}
 	case *sem.PointerType:
 		return cType(v.Elem) + " *"
+	case *sem.ListType:
+		return "LinList *"
+	case *sem.SliceType:
+		return "LinSlice"
+	case *sem.MapType:
+		return "LinMap *"
+	case *sem.SetType:
+		return "LinMap *"
 	case *sem.StructType:
 		return "lin_T_" + v.Name
 	case *sem.EnumType:

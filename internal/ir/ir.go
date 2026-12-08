@@ -122,6 +122,15 @@ type WhileStmt struct {
 
 func (*WhileStmt) irStmt() {}
 
+type ForEachStmt struct {
+	VarName  string
+	ElemType sem.Type
+	Iter     Expr // *ListType or *SliceType
+	Body     []Stmt
+}
+
+func (*ForEachStmt) irStmt() {}
+
 type ForRangeStmt struct {
 	VarName   string
 	ElemType  sem.Type
@@ -322,6 +331,45 @@ type ClosureCall struct {
 func (e *ClosureCall) Type() sem.Type { return e.T }
 func (*ClosureCall) irExpr()          {}
 
+type ListLit struct {
+	Elements []Expr
+	T        *sem.ListType
+}
+
+func (e *ListLit) Type() sem.Type { return e.T }
+func (*ListLit) irExpr()          {}
+
+type Index struct {
+	Base  Expr
+	Index Expr
+	T     sem.Type
+}
+
+func (e *Index) Type() sem.Type { return e.T }
+func (*Index) irExpr()          {}
+
+type Slice struct {
+	Base      Expr
+	Start     Expr // Optional
+	End       Expr // Optional
+	Inclusive bool
+	T         *sem.SliceType
+}
+
+func (e *Slice) Type() sem.Type { return e.T }
+func (*Slice) irExpr()          {}
+
+type RuntimeCall struct {
+	Kind     string
+	Recv     Expr   // Optional (for method calls)
+	RecvType sem.Type
+	Args     []Expr
+	T        sem.Type
+}
+
+func (e *RuntimeCall) Type() sem.Type { return e.T }
+func (*RuntimeCall) irExpr()          {}
+
 type BuiltinCall struct {
 	Name string // "Print", "Println", or "Assert"
 	Arg  Expr
@@ -409,6 +457,14 @@ func (l *lowerer) subst(t sem.Type) sem.Type {
 		return v
 	case *sem.PointerType:
 		return &sem.PointerType{Elem: l.subst(v.Elem)}
+	case *sem.ListType:
+		return &sem.ListType{Elem: l.subst(v.Elem)}
+	case *sem.SliceType:
+		return &sem.SliceType{Elem: l.subst(v.Elem)}
+	case *sem.MapType:
+		return &sem.MapType{Key: l.subst(v.Key), Val: l.subst(v.Val)}
+	case *sem.SetType:
+		return &sem.SetType{Elem: l.subst(v.Elem)}
 	case *sem.StructType:
 		if v.Origin != nil && len(v.TypeArgs) > 0 {
 			key := instKey(v.Origin.Name, l.substSlice(v.TypeArgs))
@@ -568,16 +624,32 @@ func (l *lowerer) lowerIfStmt(e *ast.IfExpr, out *[]Stmt) {
 
 func (l *lowerer) lowerForStmt(e *ast.ForExpr, out *[]Stmt) {
 	if e.Iter != nil {
-		bin := e.Iter.(*ast.BinaryExpr)
-		start := l.lowerExpr(bin.Left, out)
-		end := l.lowerExpr(bin.Right, out)
-		*out = append(*out, &ForRangeStmt{
-			VarName:   e.VarName,
-			ElemType:  start.Type(),
-			Start:     start,
-			End:       end,
-			Inclusive: bin.Op == "..=",
-			Body:      l.lowerBlockStmts(e.Body, false),
+		if bin, ok := e.Iter.(*ast.BinaryExpr); ok && (bin.Op == ".." || bin.Op == "..=") {
+			start := l.lowerExpr(bin.Left, out)
+			end := l.lowerExpr(bin.Right, out)
+			*out = append(*out, &ForRangeStmt{
+				VarName:   e.VarName,
+				ElemType:  start.Type(),
+				Start:     start,
+				End:       end,
+				Inclusive: bin.Op == "..=",
+				Body:      l.lowerBlockStmts(e.Body, false),
+			})
+			return
+		}
+		iter := l.lowerExpr(e.Iter, out)
+		var elemType sem.Type
+		switch it := iter.Type().(type) {
+		case *sem.ListType:
+			elemType = it.Elem
+		case *sem.SliceType:
+			elemType = it.Elem
+		}
+		*out = append(*out, &ForEachStmt{
+			VarName:  e.VarName,
+			ElemType: elemType,
+			Iter:     iter,
+			Body:     l.lowerBlockStmts(e.Body, false),
 		})
 		return
 	}
@@ -654,6 +726,26 @@ func (l *lowerer) lowerExprInner(e ast.Expr, out *[]Stmt) Expr {
 			fields = append(fields, FieldInit{Name: sf.Name, Value: byName[sf.Name]})
 		}
 		return &StructLit{Struct: st, Fields: fields}
+	case *ast.ListLitExpr:
+		elems := make([]Expr, len(v.Elements))
+		for i, el := range v.Elements {
+			elems[i] = l.lowerExpr(el, out)
+		}
+		return &ListLit{Elements: elems, T: t.(*sem.ListType)}
+	case *ast.IndexExpr:
+		base := l.lowerExpr(v.Base, out)
+		idx := l.lowerExpr(v.Index, out)
+		return &Index{Base: base, Index: idx, T: t}
+	case *ast.SliceExpr:
+		base := l.lowerExpr(v.Base, out)
+		var start, end Expr
+		if v.Start != nil {
+			start = l.lowerExpr(v.Start, out)
+		}
+		if v.End != nil {
+			end = l.lowerExpr(v.End, out)
+		}
+		return &Slice{Base: base, Start: start, End: end, Inclusive: v.Inclusive, T: t.(*sem.SliceType)}
 	case *ast.CallExpr:
 		return l.lowerCall(v, out)
 	case *ast.BlockExpr:
@@ -865,6 +957,23 @@ func (l *lowerer) lowerLambda(lam *ast.LambdaExpr, out *[]Stmt) Expr {
 }
 
 func (l *lowerer) lowerCall(call *ast.CallExpr, out *[]Stmt) Expr {
+	if rc, ok := l.sem.RuntimeCalls[call]; ok {
+		var recv Expr
+		if field, isField := call.Callee.(*ast.FieldExpr); isField {
+			recv = l.lowerExpr(field.Base, out)
+		}
+		args := make([]Expr, len(call.Args))
+		for i, a := range call.Args {
+			args[i] = l.lowerExpr(a, out)
+		}
+		return &RuntimeCall{
+			Kind:     rc.Kind,
+			Recv:     recv,
+			RecvType: l.subst(rc.RecvType),
+			Args:     args,
+			T:        l.subst(l.sem.ExprTypes[call]),
+		}
+	}
 	if ft, ok := l.sem.ClosureCalls[call]; ok {
 		callee := l.lowerExpr(call.Callee, out)
 		args := make([]Expr, 0, len(call.Args))

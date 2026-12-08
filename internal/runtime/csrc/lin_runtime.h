@@ -24,6 +24,30 @@ typedef struct LinString {
     int64_t len;
 } LinString;
 
+typedef struct LinStringBuilder {
+    char *data;
+    int64_t len;
+    int64_t cap;
+} LinStringBuilder;
+
+typedef struct LinList {
+    void *data;
+    int64_t len;
+    int64_t cap;
+    size_t elem_size;
+} LinList;
+
+typedef struct LinSlice {
+    void *data;
+    int64_t len;
+} LinSlice;
+
+typedef uint64_t (*LinHashFn)(const void *key);
+typedef bool (*LinEqFn)(const void *a, const void *b);
+
+typedef struct LinMap LinMap;
+typedef struct LinMutex LinMutex;
+
 extern LinGcRootFrame *lin_gc_top_frame;
 
 static inline void lin_gc_push_frame(LinGcRootFrame *frame, void ***slots, size_t count) {
@@ -45,6 +69,50 @@ size_t lin_gc_live_objects(void);
 LinString lin_str_lit(const char *data, int64_t len);
 LinString lin_str_concat(LinString a, LinString b);
 bool lin_str_eq(LinString a, LinString b);
+int64_t lin_str_len(LinString s);
+int64_t lin_str_byte_at(LinString s, int64_t idx);
+LinString lin_str_slice(LinString s, int64_t start, int64_t end);
+bool lin_str_contains(LinString s, LinString sub);
+bool lin_str_starts_with(LinString s, LinString prefix);
+LinString lin_i64_to_str(int64_t n);
+
+LinStringBuilder *lin_sb_new(void);
+void lin_sb_append(LinStringBuilder *sb, LinString s);
+void lin_sb_append_i64(LinStringBuilder *sb, int64_t n);
+void lin_sb_append_char(LinStringBuilder *sb, uint32_t c);
+int64_t lin_sb_len(LinStringBuilder *sb);
+LinString lin_sb_build(LinStringBuilder *sb);
+
+LinList *lin_list_new(size_t elem_size, int64_t init_cap);
+void lin_list_ensure(LinList *l, int64_t need);
+void lin_list_check_bounds(int64_t idx, int64_t len);
+int64_t lin_list_len(LinList *l);
+void lin_list_clear(LinList *l);
+LinSlice lin_list_slice(LinList *l, int64_t start, int64_t end);
+LinSlice lin_slice_sub(LinSlice s, int64_t start, int64_t end, size_t elem_size);
+
+uint64_t lin_hash_i64(const void *key);
+bool lin_eq_i64_ptr(const void *a, const void *b);
+uint64_t lin_hash_str(const void *key);
+bool lin_eq_str_ptr(const void *a, const void *b);
+
+LinMap *lin_map_new(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq);
+void lin_map_set(LinMap *m, const void *key, const void *val);
+bool lin_map_get(LinMap *m, const void *key, void *out_val);
+bool lin_map_has(LinMap *m, const void *key);
+bool lin_map_delete(LinMap *m, const void *key);
+int64_t lin_map_len(LinMap *m);
+
+void lin_set_args(int argc, char **argv);
+LinList *lin_os_args(void);
+LinString lin_os_env(LinString name);
+LinString lin_os_read_file(LinString path);
+bool lin_os_write_file(LinString path, LinString content);
+void lin_os_exit(int64_t code);
+
+LinMutex *lin_mutex_new(void);
+void lin_mutex_lock(LinMutex *m);
+void lin_mutex_unlock(LinMutex *m);
 
 void lin_print_i64(int64_t v, bool nl);
 void lin_print_u64(uint64_t v, bool nl);

@@ -119,6 +119,7 @@ func CheckPackage(root *pkgload.LoadedPackage) (*Program, diag.List) {
 		Lambdas:           map[*ast.LambdaExpr]*LambdaInfo{},
 		ClosureCalls:      map[*ast.CallExpr]*FuncType{},
 		BuiltinCalls:      map[*ast.CallExpr]string{},
+		RuntimeCalls:      map[*ast.CallExpr]*RuntimeCallInfo{},
 		EnumVariants:      map[ast.Node]*EnumVariantRef{},
 	}
 	c := &checker{prog: prog, imports: exports}

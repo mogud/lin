@@ -69,6 +69,7 @@ type Program struct {
 	Lambdas           map[*ast.LambdaExpr]*LambdaInfo
 	ClosureCalls      map[*ast.CallExpr]*FuncType
 	BuiltinCalls      map[*ast.CallExpr]string
+	RuntimeCalls      map[*ast.CallExpr]*RuntimeCallInfo
 	EnumVariants      map[ast.Node]*EnumVariantRef
 }
 
@@ -94,6 +95,7 @@ func Check(file *ast.File) (*Program, diag.List) {
 		Lambdas:           map[*ast.LambdaExpr]*LambdaInfo{},
 		ClosureCalls:      map[*ast.CallExpr]*FuncType{},
 		BuiltinCalls:      map[*ast.CallExpr]string{},
+		RuntimeCalls:      map[*ast.CallExpr]*RuntimeCallInfo{},
 		EnumVariants:      map[ast.Node]*EnumVariantRef{},
 	}
 	c := &checker{prog: prog}
@@ -442,6 +444,32 @@ func (c *checker) resolveType(te ast.TypeExpr) Type {
 			}
 		}
 		if len(t.Path) == 1 {
+			switch t.Path[0] {
+			case "List":
+				if len(t.TypeArgs) != 1 {
+					c.diags.Errorf(t.Span(), "SEM029", "List[T] 期望 1 个类型参数")
+					return TypInvalid
+				}
+				return &ListType{Elem: c.resolveType(t.TypeArgs[0])}
+			case "Slice":
+				if len(t.TypeArgs) != 1 {
+					c.diags.Errorf(t.Span(), "SEM029", "Slice[T] 期望 1 个类型参数")
+					return TypInvalid
+				}
+				return &SliceType{Elem: c.resolveType(t.TypeArgs[0])}
+			case "Map":
+				if len(t.TypeArgs) != 2 {
+					c.diags.Errorf(t.Span(), "SEM029", "Map[K, V] 期望 2 个类型参数")
+					return TypInvalid
+				}
+				return &MapType{Key: c.resolveType(t.TypeArgs[0]), Val: c.resolveType(t.TypeArgs[1])}
+			case "Set":
+				if len(t.TypeArgs) != 1 {
+					c.diags.Errorf(t.Span(), "SEM029", "Set[T] 期望 1 个类型参数")
+					return TypInvalid
+				}
+				return &SetType{Elem: c.resolveType(t.TypeArgs[0])}
+			}
 			if tp, ok := c.typeParams[t.Path[0]]; ok {
 				return tp
 			}
@@ -608,6 +636,11 @@ func (c *checker) isAssignable(e ast.Expr) bool {
 			return true
 		}
 		return c.isAssignable(v.Base)
+	case *ast.IndexExpr:
+		bt := c.prog.ExprTypes[v.Base]
+		_, isList := bt.(*ListType)
+		_, isSlice := bt.(*SliceType)
+		return isList || isSlice
 	default:
 		return false
 	}
@@ -897,12 +930,21 @@ func (c *checker) checkExprInner(e ast.Expr, expected Type) Type {
 	case *ast.ForExpr:
 		c.pushScope()
 		if v.Iter != nil {
-			bin, ok := v.Iter.(*ast.BinaryExpr)
-			if !ok || (bin.Op != ".." && bin.Op != "..=") {
-				c.diags.Errorf(v.Iter.Span(), "SEM022", "M1 阶段 for-in 暂仅支持整数范围表达式 a..b / a..=b")
-			} else {
+			if bin, ok := v.Iter.(*ast.BinaryExpr); ok && (bin.Op == ".." || bin.Op == "..=") {
 				elemType := c.checkExpr(v.Iter, TypI64)
 				c.curScope.define(&Binding{Name: v.VarName, Type: elemType})
+			} else {
+				iterType := c.checkExpr(v.Iter, nil)
+				switch it := iterType.(type) {
+				case *ListType:
+					c.curScope.define(&Binding{Name: v.VarName, Type: it.Elem})
+				case *SliceType:
+					c.curScope.define(&Binding{Name: v.VarName, Type: it.Elem})
+				default:
+					if iterType != TypInvalid {
+						c.diags.Errorf(v.Iter.Span(), "SEM022", "for-in 期望范围、List 或 Slice，实际为 %s", iterType)
+					}
+				}
 			}
 		} else if v.Cond != nil {
 			ct := c.checkExpr(v.Cond, TypBool)
@@ -915,6 +957,71 @@ func (c *checker) checkExprInner(e ast.Expr, expected Type) Type {
 		c.loopDepth--
 		c.popScope()
 		return TypUnit
+
+	case *ast.ListLitExpr:
+		var elemHint Type
+		if lt, ok := expected.(*ListType); ok {
+			elemHint = lt.Elem
+		}
+		if len(v.Elements) == 0 {
+			if elemHint == nil {
+				c.diags.Errorf(v.Span(), "SEM020", "空列表字面量 [] 需要类型标注或使用 NewList[T]()")
+				return TypInvalid
+			}
+			return &ListType{Elem: elemHint}
+		}
+		firstType := c.checkExpr(v.Elements[0], elemHint)
+		for i := 1; i < len(v.Elements); i++ {
+			et := c.checkExpr(v.Elements[i], firstType)
+			if !c.checkAssignable(firstType, et, v.Elements[i]) {
+				c.diags.Errorf(v.Elements[i].Span(), "SEM020", "列表元素类型不一致：期望 %s，实际 %s", firstType, et)
+			}
+		}
+		return &ListType{Elem: firstType}
+
+	case *ast.IndexExpr:
+		bt := c.checkExpr(v.Base, nil)
+		it := c.checkExpr(v.Index, TypI64)
+		if !IsInteger(it) && it != TypInvalid {
+			c.diags.Errorf(v.Index.Span(), "SEM019", "下标必须是整数类型，实际为 %s", it)
+		}
+		switch b := bt.(type) {
+		case *ListType:
+			return b.Elem
+		case *SliceType:
+			return b.Elem
+		default:
+			if bt != TypInvalid {
+				c.diags.Errorf(v.Span(), "SEM019", "类型 %s 不支持下标访问", bt)
+			}
+			return TypInvalid
+		}
+
+	case *ast.SliceExpr:
+		bt := c.checkExpr(v.Base, nil)
+		if v.Start != nil {
+			st := c.checkExpr(v.Start, TypI64)
+			if !IsInteger(st) && st != TypInvalid {
+				c.diags.Errorf(v.Start.Span(), "SEM019", "切片起点必须是整数，实际为 %s", st)
+			}
+		}
+		if v.End != nil {
+			et := c.checkExpr(v.End, TypI64)
+			if !IsInteger(et) && et != TypInvalid {
+				c.diags.Errorf(v.End.Span(), "SEM019", "切片终点必须是整数，实际为 %s", et)
+			}
+		}
+		switch b := bt.(type) {
+		case *ListType:
+			return &SliceType{Elem: b.Elem}
+		case *SliceType:
+			return &SliceType{Elem: b.Elem}
+		default:
+			if bt != TypInvalid {
+				c.diags.Errorf(v.Span(), "SEM019", "类型 %s 不支持切片操作", bt)
+			}
+			return TypInvalid
+		}
 
 	case *ast.MatchExpr:
 		return c.checkMatch(v, expected)
@@ -997,6 +1104,10 @@ func (c *checker) checkCall(call *ast.CallExpr) Type {
 		if recvType == TypInvalid {
 			return TypInvalid
 		}
+		// Built-in container / String / StringBuilder / Mutex methods
+		if rt, ok := c.checkBuiltinMethodCall(call, recvType, field.Field); ok {
+			return rt
+		}
 		// Dynamic dispatch on `dyn Trait`
 		if dt, ok := recvType.(*DynType); ok {
 			sig := dt.Trait.MethodMap[field.Field]
@@ -1063,6 +1174,9 @@ func (c *checker) checkCall(call *ast.CallExpr) Type {
 
 	// Direct function, closure variable, or builtin call: Name(args...)
 	if ident, ok := call.Callee.(*ast.IdentExpr); ok {
+		if rt, ok := c.checkBuiltinFuncCall(call, ident.Name); ok {
+			return rt
+		}
 		if ident.Name == "Assert" {
 			if len(call.Args) != 2 {
 				c.diags.Errorf(call.Span(), "SEM026", "内置函数 Assert 期望 2 个参数 (Bool, String)，实际 %d 个", len(call.Args))
@@ -1271,6 +1385,17 @@ func (c *checker) collectImplicitCaptures(node ast.Node, lambdaRoot, outerScope 
 		c.collectImplicitCaptures(n.Iter, lambdaRoot, outerScope, captured, out)
 		c.collectImplicitCaptures(n.Cond, lambdaRoot, outerScope, captured, out)
 		c.collectImplicitCaptures(n.Body, lambdaRoot, outerScope, captured, out)
+	case *ast.ListLitExpr:
+		for _, el := range n.Elements {
+			c.collectImplicitCaptures(el, lambdaRoot, outerScope, captured, out)
+		}
+	case *ast.IndexExpr:
+		c.collectImplicitCaptures(n.Base, lambdaRoot, outerScope, captured, out)
+		c.collectImplicitCaptures(n.Index, lambdaRoot, outerScope, captured, out)
+	case *ast.SliceExpr:
+		c.collectImplicitCaptures(n.Base, lambdaRoot, outerScope, captured, out)
+		c.collectImplicitCaptures(n.Start, lambdaRoot, outerScope, captured, out)
+		c.collectImplicitCaptures(n.End, lambdaRoot, outerScope, captured, out)
 	case *ast.MatchExpr:
 		c.collectImplicitCaptures(n.Value, lambdaRoot, outerScope, captured, out)
 		for _, arm := range n.Arms {

@@ -31,6 +31,8 @@ const (
 	BasicF64
 	BasicChar
 	BasicString
+	BasicStringBuilder
+	BasicMutex
 )
 
 type BasicType struct {
@@ -55,26 +57,63 @@ var (
 	TypU64     = &BasicType{Kind: BasicU64, Name: "U64"}
 	TypF32     = &BasicType{Kind: BasicF32, Name: "F32"}
 	TypF64     = &BasicType{Kind: BasicF64, Name: "F64"}
-	TypChar    = &BasicType{Kind: BasicChar, Name: "Char"}
-	TypString  = &BasicType{Kind: BasicString, Name: "String"}
+	TypChar          = &BasicType{Kind: BasicChar, Name: "Char"}
+	TypString        = &BasicType{Kind: BasicString, Name: "String"}
+	TypStringBuilder = &BasicType{Kind: BasicStringBuilder, Name: "StringBuilder"}
+	TypMutex         = &BasicType{Kind: BasicMutex, Name: "Mutex"}
 )
 
 var builtinTypes = map[string]Type{
-	"Unit":   TypUnit,
-	"Bool":   TypBool,
-	"I8":     TypI8,
-	"I16":    TypI16,
-	"I32":    TypI32,
-	"I64":    TypI64,
-	"U8":     TypU8,
-	"U16":    TypU16,
-	"U32":    TypU32,
-	"U64":    TypU64,
-	"F32":    TypF32,
-	"F64":    TypF64,
-	"Char":   TypChar,
-	"String": TypString,
+	"Unit":          TypUnit,
+	"Bool":          TypBool,
+	"I8":            TypI8,
+	"I16":           TypI16,
+	"I32":           TypI32,
+	"I64":           TypI64,
+	"U8":            TypU8,
+	"U16":           TypU16,
+	"U32":           TypU32,
+	"U64":           TypU64,
+	"F32":           TypF32,
+	"F64":           TypF64,
+	"Char":          TypChar,
+	"String":        TypString,
+	"StringBuilder": TypStringBuilder,
+	"Mutex":         TypMutex,
 }
+
+// ListType represents the built-in GC-managed dynamic list `List[T]` (reference semantics).
+type ListType struct {
+	Elem Type
+}
+
+func (t *ListType) String() string { return "List[" + t.Elem.String() + "]" }
+func (*ListType) typeMarker()      {}
+
+// SliceType represents the built-in 2-word zero-copy contiguous view `Slice[T]`.
+type SliceType struct {
+	Elem Type
+}
+
+func (t *SliceType) String() string { return "Slice[" + t.Elem.String() + "]" }
+func (*SliceType) typeMarker()      {}
+
+// MapType represents the built-in GC-managed hash map `Map[K, V]`.
+type MapType struct {
+	Key Type
+	Val Type
+}
+
+func (t *MapType) String() string { return "Map[" + t.Key.String() + ", " + t.Val.String() + "]" }
+func (*MapType) typeMarker()      {}
+
+// SetType represents the built-in GC-managed hash set `Set[T]`.
+type SetType struct {
+	Elem Type
+}
+
+func (t *SetType) String() string { return "Set[" + t.Elem.String() + "]" }
+func (*SetType) typeMarker()      {}
 
 // PointerType represents a GC-managed pointer `*T`.
 type PointerType struct {
@@ -244,6 +283,18 @@ func Equal(a, b Type) bool {
 		return ok && x.Kind == y.Kind
 	case *PointerType:
 		y, ok := b.(*PointerType)
+		return ok && Equal(x.Elem, y.Elem)
+	case *ListType:
+		y, ok := b.(*ListType)
+		return ok && Equal(x.Elem, y.Elem)
+	case *SliceType:
+		y, ok := b.(*SliceType)
+		return ok && Equal(x.Elem, y.Elem)
+	case *MapType:
+		y, ok := b.(*MapType)
+		return ok && Equal(x.Key, y.Key) && Equal(x.Val, y.Val)
+	case *SetType:
+		y, ok := b.(*SetType)
 		return ok && Equal(x.Elem, y.Elem)
 	case *StructType:
 		y, ok := b.(*StructType)

@@ -22,6 +22,14 @@ func TypeKey(t Type) string {
 		return v.Name
 	case *PointerType:
 		return "P_" + TypeKey(v.Elem)
+	case *ListType:
+		return "List_" + TypeKey(v.Elem)
+	case *SliceType:
+		return "Slice_" + TypeKey(v.Elem)
+	case *MapType:
+		return "Map_" + TypeKey(v.Key) + "_" + TypeKey(v.Val)
+	case *SetType:
+		return "Set_" + TypeKey(v.Elem)
 	case *StructType:
 		return v.Name
 	case *EnumType:
@@ -160,6 +168,14 @@ func (c *checker) substitute(t Type, env map[*TypeParamType]Type, span diag.Span
 		return v
 	case *PointerType:
 		return &PointerType{Elem: c.substitute(v.Elem, env, span)}
+	case *ListType:
+		return &ListType{Elem: c.substitute(v.Elem, env, span)}
+	case *SliceType:
+		return &SliceType{Elem: c.substitute(v.Elem, env, span)}
+	case *MapType:
+		return &MapType{Key: c.substitute(v.Key, env, span), Val: c.substitute(v.Val, env, span)}
+	case *SetType:
+		return &SetType{Elem: c.substitute(v.Elem, env, span)}
 	case *StructType:
 		if v.Origin != nil && len(v.TypeArgs) > 0 {
 			newArgs := make([]Type, len(v.TypeArgs))
@@ -247,6 +263,23 @@ func inferTypeArg(paramType, argType Type, inferred map[*TypeParamType]Type) {
 		if at, ok := argType.(*PointerType); ok {
 			inferTypeArg(pt.Elem, at.Elem, inferred)
 		}
+	case *ListType:
+		if at, ok := argType.(*ListType); ok {
+			inferTypeArg(pt.Elem, at.Elem, inferred)
+		}
+	case *SliceType:
+		if at, ok := argType.(*SliceType); ok {
+			inferTypeArg(pt.Elem, at.Elem, inferred)
+		}
+	case *MapType:
+		if at, ok := argType.(*MapType); ok {
+			inferTypeArg(pt.Key, at.Key, inferred)
+			inferTypeArg(pt.Val, at.Val, inferred)
+		}
+	case *SetType:
+		if at, ok := argType.(*SetType); ok {
+			inferTypeArg(pt.Elem, at.Elem, inferred)
+		}
 	case *StructType:
 		if at, ok := argType.(*StructType); ok && pt.Origin != nil && at.Origin == pt.Origin {
 			for i := 0; i < len(pt.TypeArgs) && i < len(at.TypeArgs); i++ {
@@ -306,6 +339,14 @@ func containsTypeParam(t Type) bool {
 	case *TypeParamType:
 		return true
 	case *PointerType:
+		return containsTypeParam(v.Elem)
+	case *ListType:
+		return containsTypeParam(v.Elem)
+	case *SliceType:
+		return containsTypeParam(v.Elem)
+	case *MapType:
+		return containsTypeParam(v.Key) || containsTypeParam(v.Val)
+	case *SetType:
 		return containsTypeParam(v.Elem)
 	case *StructType:
 		return hasTypeParam(v.TypeArgs)

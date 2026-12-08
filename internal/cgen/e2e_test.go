@@ -314,3 +314,92 @@ func Main() {
 		t.Fatalf("stdout = %q, want %q", stdout, want)
 	}
 }
+
+func TestE2EStdlibContainersStringsIOTypeInfoAndMutex(t *testing.T) {
+	dir := t.TempDir()
+	dataFile := dir + "/sample.txt"
+	// Escape backslashes for Lin string literal on Windows.
+	escapedPath := ""
+	for _, ch := range dataFile {
+		if ch == '\\' {
+			escapedPath += "/"
+		} else {
+			escapedPath += string(ch)
+		}
+	}
+
+	src := `
+struct Item {
+	name: String,
+	qty: I64,
+}
+
+func SumSlice(s: Slice[I64]) -> I64 {
+	var total = 0
+	for v in s {
+		total += v
+	}
+	total
+}
+
+func Main() {
+	// List[T] + Slice[T] + reference semantics (no Go append trap)
+	let nums = [10, 20, 30]
+	nums.Push(40)
+	nums[1] = 25
+	let sub = nums[1..4]
+	Println(nums.Len())
+	Println(SumSlice(sub))
+
+	// Map[String, I64] + Set[String]
+	let counts = NewMap[String, I64]()
+	counts.Set("lin", 3)
+	counts.Set("go", 1)
+	Println(counts.GetOr("lin", 0))
+	Println(counts.Has("rust"))
+	Println(counts.Len())
+
+	let seen = NewSet[String]()
+	seen.Add("a")
+	seen.Add("b")
+	seen.Add("a")
+	Println(seen.Len())
+	Println(seen.Has("b"))
+
+	// StringBuilder + String methods
+	let sb = NewStringBuilder()
+	sb.Append("hello ")
+	sb.Append("lin ")
+	sb.AppendI64(2026)
+	let built = sb.Build()
+	Println(built)
+	Println(built.Contains("lin"))
+	Println(built.StartsWith("hello"))
+
+	// File I/O round-trip
+	let path = "` + escapedPath + `"
+	let ok = WriteFile(path, built)
+	Println(ok)
+	Println(ReadFile(path) == built)
+
+	// Runtime TypeInfo (no @Derive(Debug) needed!)
+	let it = Item{ name: "pen", qty: 5 }
+	Println(TypeName(it))
+	Println(DebugString(it))
+
+	// Mutex + defer
+	let mu = NewMutex()
+	mu.Lock()
+	defer mu.Unlock()
+	Println("locked-ok")
+}
+`
+	stdout, code := compileAndRun(t, src)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	want := "4\n95\n3\nfalse\n2\n2\ntrue\nhello lin 2026\ntrue\ntrue\ntrue\ntrue\nItem\nItem{ name: \"pen\", qty: 5 }\nlocked-ok\n"
+	if stdout != want {
+		t.Fatalf("stdout =\n%s\nwant =\n%s", stdout, want)
+	}
+}
