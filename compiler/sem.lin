@@ -436,6 +436,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 	env.builtinAttrs.Set("Test", MakeBuiltinAttrMeta("Test", emptyFields, emptyTypes))
 	env.builtinAttrs.Set("Bench", MakeBuiltinAttrMeta("Bench", emptyFields, emptyTypes))
 	env.builtinAttrs.Set("NoGC", MakeBuiltinAttrMeta("NoGC", emptyFields, emptyTypes))
+	env.builtinAttrs.Set("NoReturn", MakeBuiltinAttrMeta("NoReturn", emptyFields, emptyTypes))
 	env.builtinAttrs.Set("ReprC", MakeBuiltinAttrMeta("ReprC", emptyFields, emptyTypes))
 	env.builtinAttrs.Set("Intrinsic", MakeBuiltinAttrMeta("Intrinsic", emptyFields, emptyTypes))
 	env.builtinAttrs.Set("Serialize", MakeBuiltinAttrMeta("Serialize", emptyFields, emptyTypes))
@@ -1795,6 +1796,9 @@ impl TypeEnv {
 			ExprNode.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals)
 			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
 				if !hasElse { return "Unit" }
+				if self.ExprDiverges(thenBlk) && !self.ExprDiverges(elseBlk) {
+					return self.InferExpr(elseBlk, locals)
+				}
 				self.InferExpr(thenBlk, locals)
 			}
 			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals)
@@ -1818,12 +1822,17 @@ impl TypeEnv {
 			ExprNode.Match(scrut, arms) => {
 				if arms.Len() == 0 { return "Unit" }
 				let scrutType = self.InferExpr(scrut, locals)
-				let armLocals = Map[String, String].New()
-				let arm = arms[0]
-				self.BindPatternLocals(arm.pat, scrutType, armLocals)
-				// Fall back to outer locals via helper
-				let bt = self.InferExprWithExtra(arm.body, locals, armLocals)
-				bt
+				var i = 0
+				for i < arms.Len() {
+					let arm = arms[i]
+					if !self.ExprDiverges(arm.body) || i + 1 == arms.Len() {
+						let armLocals = Map[String, String].New()
+						self.BindPatternLocals(arm.pat, scrutType, armLocals)
+						return self.InferExprWithExtra(arm.body, locals, armLocals)
+					}
+					i += 1
+				}
+				"Unit"
 			}
 			ExprNode.Lambda(params, body) => {
 				let sb = StringBuilder.New()
@@ -1912,7 +1921,7 @@ impl TypeEnv {
 				if name == "Spawn" { return "Task" }
 				if name == "SizeOf" || name == "AlignOf" { return "I64" }
 				if name == "I64ToString" || name == "TypeName" || name == "DebugString" { return "String" }
-				if name == "Println" || name == "Print" || name == "Assert" || name == "asm" { return "Unit" }
+				if name == "Println" || name == "Print" || name == "Assert" || name == "Panic" || name == "asm" { return "Unit" }
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
@@ -2166,6 +2175,73 @@ impl TypeEnv {
 		false
 	}
 
+	pub func StmtDiverges(self, s: *StmtNode) -> Bool {
+		match *s {
+			StmtNode.Return(_, _) => true
+			StmtNode.Break => true
+			StmtNode.Continue => true
+			StmtNode.Expr(e) => self.ExprDiverges(e)
+			_ => false
+		}
+	}
+
+	pub func ExprDiverges(self, e: *ExprNode) -> Bool {
+		match *e {
+			ExprNode.Block(stmts, hasTail, tail) => {
+				for st in stmts {
+					if self.StmtDiverges(st) { return true }
+				}
+				hasTail && self.ExprDiverges(tail)
+			}
+			ExprNode.Unsafe(blk) => self.ExprDiverges(blk)
+			ExprNode.Pin(_, blk) => self.ExprDiverges(blk)
+			ExprNode.If(_, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
+			ExprNode.Match(_, arms) => {
+				if arms.Len() == 0 { return false }
+				for arm in arms {
+					if !self.ExprDiverges(arm.body) { return false }
+				}
+				true
+			}
+			ExprNode.Call(callee, _, _) => {
+				match *callee {
+					ExprNode.Ident(name) => {
+						if name == "Panic" { return true }
+						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
+							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
+							return HasAttrName(fm.decl.attrs, "NoReturn")
+						}
+						if self.funcs.Has(name) {
+							let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
+							return HasAttrName(fm.decl.attrs, "NoReturn")
+						}
+						false
+					}
+					ExprNode.Field(base, mname) => {
+						let baseIdent = match *base {
+							ExprNode.Ident(nm) => nm
+							_ => ""
+						}
+						if baseIdent != "" && self.importedFuncs.Has(baseIdent + "." + mname) {
+							let fm = self.importedFuncs.GetOr(baseIdent + "." + mname, self.LookupMethod("", ""))
+							return HasAttrName(fm.decl.attrs, "NoReturn")
+						}
+						let staticBase = self.ResolveStaticTypeBase(base, Map[String, String].New())
+						if staticBase != "" {
+							let fm = self.LookupMethodOrExt(staticBase, mname, false)
+							if fm.name != "" {
+								return HasAttrName(fm.decl.attrs, "NoReturn")
+							}
+						}
+						false
+					}
+					_ => false
+				}
+			}
+			_ => false
+		}
+	}
+
 	pub func TypesCompatible(self, expected: String, actual: String) -> Bool {
 		if actual == "__implicit_enum__" && self.enums.Has(self.ResolveTypeStr(expected)) { return true }
 		if expected == "" || actual == "" || expected == actual { return true }
@@ -2194,7 +2270,7 @@ impl TypeEnv {
 
 	pub func IsFfiSafeType(self, t: String) -> Bool {
 		let rt = self.ResolveTypeStr(t)
-		if rt == "Unit" || rt == "Void" || rt == "Bool" || rt == "Char" || rt == "F32" || rt == "F64" { return true }
+		if rt == "Unit" || rt == "CVoid" || rt == "Bool" || rt == "Char" || rt == "F32" || rt == "F64" { return true }
 		if IsIntType(rt) { return true }
 		if IsRawPtrType(rt) { return true }
 		if IsArrayType(rt) { return self.IsFfiSafeType(ArrayElemType(rt)) }
@@ -2415,6 +2491,15 @@ impl TypeEnv {
 					}
 				}
 			}
+			if HasAttrName(fm.decl.attrs, "NoReturn") {
+				self.curLine = fm.decl.line
+				if fm.retType != "Unit" {
+					self.AddError("error[SEM053]: @NoReturn 函数 \"" + fm.name + "\" 返回类型必须为 Unit")
+				}
+				if fm.decl.hasBody && !self.ExprDiverges(fm.decl.body) {
+					self.AddError("error[SEM054]: @NoReturn 函数 \"" + fm.name + "\" 必须在所有控制流路径上发散")
+				}
+			}
 			if !fm.decl.hasBody { continue }
 			self.curModAlias = fm.modAlias
 			self.curLine = fm.decl.line
@@ -2442,10 +2527,14 @@ impl TypeEnv {
 				}
 				if hasTail {
 					if checkTailRet && curRet != "Unit" {
-						self.CheckExprExpected(tail, locals, mutLocals, curRet, curRet)
-						let tt = self.ResolveTypeStr(self.InferExpr(tail, locals))
-						if !self.TypesCompatible(curRet, tt) {
-							self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
+						if self.ExprDiverges(tail) {
+							self.CheckExpr(tail, locals, mutLocals, curRet)
+						} else {
+							self.CheckExprExpected(tail, locals, mutLocals, curRet, curRet)
+							let tt = self.ResolveTypeStr(self.InferExpr(tail, locals))
+							if !self.TypesCompatible(curRet, tt) {
+								self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
+							}
 						}
 					} else {
 						self.CheckExpr(tail, locals, mutLocals, curRet)
@@ -2467,7 +2556,7 @@ impl TypeEnv {
 					bt = self.ResolveTypeStr(TypeNodeToStr(typ))
 					self.CheckExprExpected(val, locals, mutLocals, curRet, bt)
 					let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
-					if !self.TypesCompatible(bt, vt) {
+					if !self.ExprDiverges(val) && !self.TypesCompatible(bt, vt) {
 						self.AddError("error[SEM010]: 变量 \"" + name + "\" 类型不匹配：期望 " + bt + "，实际 " + vt)
 					}
 				} else {
@@ -2520,10 +2609,14 @@ impl TypeEnv {
 			StmtNode.Return(hasVal, val) => {
 				if hasVal {
 					if curRet != "Unit" {
-						self.CheckExprExpected(val, locals, mutLocals, curRet, curRet)
-						let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
-						if !self.TypesCompatible(curRet, vt) {
-							self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
+						if self.ExprDiverges(val) {
+							self.CheckExpr(val, locals, mutLocals, curRet)
+						} else {
+							self.CheckExprExpected(val, locals, mutLocals, curRet, curRet)
+							let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
+							if !self.TypesCompatible(curRet, vt) {
+								self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
+							}
 						}
 					} else {
 						self.CheckExpr(val, locals, mutLocals, curRet)
@@ -2583,6 +2676,54 @@ impl TypeEnv {
 					} else {
 						let ft = self.VariantFieldType(exp, vi, fi)
 						self.CheckExprExpected(nf.value, locals, mutLocals, curRet, ft)
+					}
+				}
+			}
+			ExprNode.If(cond, tb, he, eb) => {
+				self.CheckExpr(cond, locals, mutLocals, curRet)
+				let ct = self.InferExpr(cond, locals)
+				if ct != "Bool" {
+					self.AddError("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
+				}
+				if expected != "" && he {
+					if self.ExprDiverges(tb) {
+						self.CheckBlock(tb, locals, mutLocals, curRet, false)
+					} else {
+						self.CheckExprExpected(tb, locals, mutLocals, curRet, expected)
+					}
+					if self.ExprDiverges(eb) {
+						self.CheckBlock(eb, locals, mutLocals, curRet, false)
+					} else {
+						self.CheckExprExpected(eb, locals, mutLocals, curRet, expected)
+					}
+				} else {
+					self.CheckBlock(tb, locals, mutLocals, curRet, false)
+					if he {
+						self.CheckBlock(eb, locals, mutLocals, curRet, false)
+					}
+				}
+			}
+			ExprNode.Match(scrut, arms) => {
+				self.CheckExpr(scrut, locals, mutLocals, curRet)
+				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
+				for arm in arms {
+					self.BindPatternLocals(arm.pat, st, locals)
+					if expected != "" && !self.ExprDiverges(arm.body) {
+						self.CheckExprExpected(arm.body, locals, mutLocals, curRet, expected)
+					} else {
+						self.CheckExpr(arm.body, locals, mutLocals, curRet)
+					}
+				}
+			}
+			ExprNode.Block(stmts, hasTail, tail) => {
+				for st in stmts {
+					self.CheckStmt(st, locals, mutLocals, curRet)
+				}
+				if hasTail {
+					if expected != "" && !self.ExprDiverges(tail) {
+						self.CheckExprExpected(tail, locals, mutLocals, curRet, expected)
+					} else {
+						self.CheckExpr(tail, locals, mutLocals, curRet)
 					}
 				}
 			}
@@ -3013,7 +3154,7 @@ func IsIntType(t: String) -> Bool {
 }
 
 func IsBuiltinFuncName(name: String) -> Bool {
-	if name == "Println" || name == "Print" || name == "Assert" { return true }
+	if name == "Println" || name == "Print" || name == "Assert" || name == "Panic" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
 	if name == "SizeOf" || name == "AlignOf" { return true }
 	if name == "asm" { return true }

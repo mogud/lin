@@ -268,6 +268,34 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	e19.CheckAll()
 	t.Assert(e19.errors.Len() >= 1)
 	t.Assert(e19.errors[0].Contains("SEM051"))
+
+	let badNoRetType = "@NoReturn\nfunc BadRet() -> I64 { Panic(\"x\") }\n"
+	let r20 = ParseSource(badNoRetType)
+	t.Equal(r20.errors.Len(), 0)
+	let f20 = List[FileNode].New()
+	f20.Push(r20.file)
+	let e20 = BuildTypeEnv(f20)
+	e20.CheckAll()
+	t.Assert(e20.errors.Len() >= 1)
+	t.Assert(e20.errors[0].Contains("SEM053"))
+
+	let badNoRetBody = "@NoReturn\nfunc BadBody(x: Bool) {\n\tif x { Panic(\"x\") }\n}\n"
+	let r21 = ParseSource(badNoRetBody)
+	t.Equal(r21.errors.Len(), 0)
+	let f21 = List[FileNode].New()
+	f21.Push(r21.file)
+	let e21 = BuildTypeEnv(f21)
+	e21.CheckAll()
+	t.Assert(e21.errors.Len() >= 1)
+	t.Assert(e21.errors[0].Contains("SEM054"))
+
+	let goodNoRet = "@NoReturn\nfunc Die(m: String) { Panic(m) }\nfunc Pick(c: Bool) -> I64 {\n\tif c { Die(\"bad\") } else { 7 }\n}\nfunc Main() { Println(I64ToString(Pick(false))) }\n"
+	let r22 = ParseSource(goodNoRet)
+	t.Equal(r22.errors.Len(), 0)
+	let f22 = List[FileNode].New()
+	f22.Push(r22.file)
+	let c22 = EmitCProgram(f22)
+	t.Assert(c22.Contains("_Noreturn void lin_fn_Die"))
 }
 
 @Test

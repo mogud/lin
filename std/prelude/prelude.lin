@@ -15,6 +15,9 @@ pub struct Bench {}
 @Attribute
 pub struct NoGC {}
 
+@Attribute
+pub struct NoReturn {}
+
 pub enum TargetOS {
 	Any
 	Windows
@@ -67,6 +70,50 @@ pub trait Hash {
 pub trait Close {
 	func Close(var self)
 }
+
+// --- Built-in Primitive Scalar Types ---
+
+@Intrinsic
+pub struct Bool {}
+
+@Intrinsic
+pub struct Unit {}
+
+@Intrinsic
+pub struct I8 {}
+
+@Intrinsic
+pub struct I16 {}
+
+@Intrinsic
+pub struct I32 {}
+
+@Intrinsic
+pub struct I64 {}
+
+@Intrinsic
+pub struct ISize {}
+
+@Intrinsic
+pub struct U8 {}
+
+@Intrinsic
+pub struct U16 {}
+
+@Intrinsic
+pub struct U32 {}
+
+@Intrinsic
+pub struct U64 {}
+
+@Intrinsic
+pub struct USize {}
+
+@Intrinsic
+pub struct F32 {}
+
+@Intrinsic
+pub struct F64 {}
 
 // --- Built-in Algebraic Types ---
 
@@ -360,6 +407,10 @@ pub func SizeOf[T]() -> I64
 @Intrinsic
 @NoGC
 pub func AlignOf[T]() -> I64
+
+@Intrinsic
+@NoReturn
+pub func Panic(msg: String)
 
 @Intrinsic
 pub func asm(template: String)

@@ -51,7 +51,7 @@ func TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 	t.Equal(impDef.Len(), 1)
 	t.Assert(impDef[0].Contains("std/time/time.lin"))
 
-	let preSrc = "func Hi() {\n\tPrintln(\"ok\")\n}\n"
+	let preSrc = "func Hi(x: I64) {\n\tPrintln(\"ok\")\n}\n"
 	let preOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(preSrc) + "\"}}}"
 	LspHandleRequest(st, preOpen)
 	let preHover = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":3}}}")
@@ -60,4 +60,10 @@ func TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 	let preDef = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":3}}}")
 	t.Equal(preDef.Len(), 1)
 	t.Assert(preDef[0].Contains("std/prelude/prelude.lin"))
+	let primHover = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":0,\"character\":12}}}")
+	t.Equal(primHover.Len(), 1)
+	t.Assert(primHover[0].Contains("pub struct I64 {}"))
+	let primDef = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":0,\"character\":12}}}")
+	t.Equal(primDef.Len(), 1)
+	t.Assert(primDef[0].Contains("std/prelude/prelude.lin"))
 }

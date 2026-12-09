@@ -19,6 +19,7 @@ func raw_read_stdin_bytes(n: I64) -> String
 func raw_write_stdout(s: String)
 
 @Extern("lin_os_exit")
+@NoReturn
 func raw_exit(code: I64)
 
 @Extern("lin_os_host_os")
@@ -51,6 +52,7 @@ pub func WriteStdout(s: String) {
 	unsafe { raw_write_stdout(s) }
 }
 
+@NoReturn
 pub func Exit(code: I64) {
 	unsafe { raw_exit(code) }
 }

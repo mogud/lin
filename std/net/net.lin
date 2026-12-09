@@ -78,7 +78,7 @@ unsafe var gWsaReady: Bool = false
 
 @When(os: .Windows)
 @Extern("WSAStartup", lib: "ws2_32")
-func win_wsa_startup(ver: U16, data: RawPtr[Void]) -> ffi.CInt
+func win_wsa_startup(ver: U16, data: RawPtr[ffi.CVoid]) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("socket", lib: "ws2_32")
@@ -86,7 +86,7 @@ func win_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> USize
 
 @When(os: .Windows)
 @Extern("bind", lib: "ws2_32")
-func win_bind(s: USize, addr: RawPtr[Void], namelen: ffi.CInt) -> ffi.CInt
+func win_bind(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("listen", lib: "ws2_32")
@@ -94,11 +94,11 @@ func win_listen(s: USize, backlog: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("accept", lib: "ws2_32")
-func win_accept(s: USize, addr: RawPtr[Void], addrlen: RawPtr[ffi.CInt]) -> USize
+func win_accept(s: USize, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[ffi.CInt]) -> USize
 
 @When(os: .Windows)
 @Extern("connect", lib: "ws2_32")
-func win_connect(s: USize, addr: RawPtr[Void], namelen: ffi.CInt) -> ffi.CInt
+func win_connect(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("send", lib: "ws2_32")
@@ -114,14 +114,14 @@ func win_closesocket(s: USize) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("getsockname", lib: "ws2_32")
-func win_getsockname(s: USize, addr: RawPtr[Void], namelen: RawPtr[ffi.CInt]) -> ffi.CInt
+func win_getsockname(s: USize, addr: RawPtr[ffi.CVoid], namelen: RawPtr[ffi.CInt]) -> ffi.CInt
 
 @When(os: .Windows)
 func ensureNetInit() -> Bool {
 	unsafe {
 		if gWsaReady { return true }
 		var wsa = WSAData{ raw: Array[U64, 64].Zero() }
-		let rc = win_wsa_startup(514 as U16, RawPtr.Of(wsa).Cast[Void]())
+		let rc = win_wsa_startup(514 as U16, RawPtr.Of(wsa).Cast[ffi.CVoid]())
 		if (rc as I64) == 0 {
 			gWsaReady = true
 			return true
@@ -137,7 +137,7 @@ func rawTcpSocket() -> I64 {
 }
 
 @When(os: .Windows)
-func rawBind(h: I64, addr: RawPtr[Void], len: I64) -> I64 {
+func rawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe win_bind(h as USize, addr, len as ffi.CInt)) as I64
 }
 
@@ -148,12 +148,12 @@ func rawListen(h: I64, backlog: I64) -> I64 {
 
 @When(os: .Windows)
 func rawAccept(h: I64) -> I64 {
-	let c = unsafe win_accept(h as USize, RawPtr[Void].Null(), RawPtr[ffi.CInt].Null())
+	let c = unsafe win_accept(h as USize, RawPtr[ffi.CVoid].Null(), RawPtr[ffi.CInt].Null())
 	c as I64
 }
 
 @When(os: .Windows)
-func rawConnect(h: I64, addr: RawPtr[Void], len: I64) -> I64 {
+func rawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe win_connect(h as USize, addr, len as ffi.CInt)) as I64
 }
 
@@ -178,7 +178,7 @@ func rawClose(h: I64) {
 func rawLocalPort(h: I64) -> I64 {
 	var sa = makeSockAddrIn(0 as U32, 0)
 	var slen: ffi.CInt = SizeOf[SockAddrIn]() as ffi.CInt
-	let rc = unsafe win_getsockname(h as USize, RawPtr.Of(sa).Cast[Void](), RawPtr.Of(slen))
+	let rc = unsafe win_getsockname(h as USize, RawPtr.Of(sa).Cast[ffi.CVoid](), RawPtr.Of(slen))
 	if (rc as I64) != 0 { return 0 }
 	ntohs16(sa.port)
 }
@@ -191,7 +191,7 @@ func unix_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("bind")
-func unix_bind(fd: ffi.CInt, addr: RawPtr[Void], namelen: U32) -> ffi.CInt
+func unix_bind(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("listen")
@@ -199,11 +199,11 @@ func unix_listen(fd: ffi.CInt, backlog: ffi.CInt) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("accept")
-func unix_accept(fd: ffi.CInt, addr: RawPtr[Void], addrlen: RawPtr[U32]) -> ffi.CInt
+func unix_accept(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("connect")
-func unix_connect(fd: ffi.CInt, addr: RawPtr[Void], namelen: U32) -> ffi.CInt
+func unix_connect(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("send")
@@ -219,7 +219,7 @@ func unix_close(fd: ffi.CInt) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("getsockname")
-func unix_getsockname(fd: ffi.CInt, addr: RawPtr[Void], addrlen: RawPtr[U32]) -> ffi.CInt
+func unix_getsockname(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
 
 @When(os: .Unix)
 func ensureNetInit() -> Bool {
@@ -232,7 +232,7 @@ func rawTcpSocket() -> I64 {
 }
 
 @When(os: .Unix)
-func rawBind(h: I64, addr: RawPtr[Void], len: I64) -> I64 {
+func rawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe unix_bind(h as ffi.CInt, addr, len as U32)) as I64
 }
 
@@ -243,11 +243,11 @@ func rawListen(h: I64, backlog: I64) -> I64 {
 
 @When(os: .Unix)
 func rawAccept(h: I64) -> I64 {
-	(unsafe unix_accept(h as ffi.CInt, RawPtr[Void].Null(), RawPtr[U32].Null())) as I64
+	(unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
 }
 
 @When(os: .Unix)
-func rawConnect(h: I64, addr: RawPtr[Void], len: I64) -> I64 {
+func rawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe unix_connect(h as ffi.CInt, addr, len as U32)) as I64
 }
 
@@ -272,7 +272,7 @@ func rawClose(h: I64) {
 func rawLocalPort(h: I64) -> I64 {
 	var sa = makeSockAddrIn(0 as U32, 0)
 	var slen: U32 = SizeOf[SockAddrIn]() as U32
-	let rc = unsafe unix_getsockname(h as ffi.CInt, RawPtr.Of(sa).Cast[Void](), RawPtr.Of(slen))
+	let rc = unsafe unix_getsockname(h as ffi.CInt, RawPtr.Of(sa).Cast[ffi.CVoid](), RawPtr.Of(slen))
 	if (rc as I64) != 0 { return 0 }
 	ntohs16(sa.port)
 }
@@ -333,7 +333,7 @@ impl TcpStream {
 			return .Err("failed to create tcp socket")
 		}
 		var sa = makeSockAddrIn(ipHost, port)
-		if rawConnect(fd, unsafe RawPtr.Of(sa).Cast[Void](), SizeOf[SockAddrIn]()) != 0 {
+		if rawConnect(fd, unsafe RawPtr.Of(sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
 			rawClose(fd)
 			return .Err("tcp connect failed")
 		}
@@ -401,7 +401,7 @@ impl TcpListener {
 			return .Err("failed to create tcp socket")
 		}
 		var sa = makeSockAddrIn(ipHost, port)
-		if rawBind(fd, unsafe RawPtr.Of(sa).Cast[Void](), SizeOf[SockAddrIn]()) != 0 {
+		if rawBind(fd, unsafe RawPtr.Of(sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
 			rawClose(fd)
 			return .Err("tcp bind failed")
 		}

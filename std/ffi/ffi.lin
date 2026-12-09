@@ -36,13 +36,16 @@ pub struct CSize {}
 @Intrinsic
 pub struct CSSize {}
 
+@Intrinsic
+pub struct CVoid {}
+
 // --- Raw Memory & C-String Primitives ---
 
 @Extern("lin_raw_alloc")
-pub func AllocBytes(bytes: I64) -> RawPtr[Void]
+pub func AllocBytes(bytes: I64) -> RawPtr[CVoid]
 
 @Extern("lin_raw_free")
-pub func Free(ptr: RawPtr[Void])
+pub func Free(ptr: RawPtr[CVoid])
 
 @Extern("lin_str_to_cstr")
 pub func ToCString(s: String) -> RawPtr[U8]

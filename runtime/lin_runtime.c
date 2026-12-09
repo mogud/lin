@@ -1382,9 +1382,16 @@ LinString lin_str_from_bytes(const uint8_t *p, int64_t len) {
     return lin_str_heap(buf, len);
 }
 
-void lin_os_exit(int64_t code) {
+_Noreturn void lin_os_exit(int64_t code) {
     lin_gc_shutdown();
     exit((int)code);
+}
+
+_Noreturn void lin_panic(LinString msg) {
+    fprintf(stderr, "panic: %.*s\n", (int)msg.len, msg.data ? msg.data : "");
+    fflush(stderr);
+    lin_gc_shutdown();
+    exit(1);
 }
 
 LinString lin_os_host_os(void) {

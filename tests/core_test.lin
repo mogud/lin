@@ -229,7 +229,7 @@ func TestNowNanosMonotonic(t: *testing.Test) {
 func c_strlen(s: RawPtr[U8]) -> I64
 
 @Extern("memcmp")
-func c_memcmp(a: RawPtr[Void], b: RawPtr[Void], n: I64) -> I32
+func c_memcmp(a: RawPtr[ffi.CVoid], b: RawPtr[ffi.CVoid], n: I64) -> I32
 
 @NoGC
 unsafe func SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
@@ -261,7 +261,7 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 		for i in 0..8 {
 			buf.Add(i).Write((i + 1) * 10)
 		}
-		let opaque = buf.Cast[Void]()
+		let opaque = buf.Cast[ffi.CVoid]()
 		let back = opaque.Cast[I64]()
 		let addr = back.Addr()
 		let viaAddr = RawPtr[I64].FromAddr(addr)
@@ -278,8 +278,8 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 	let subStr = unsafe ffi.StringFromBytes(cstr, 5)
 	t.Equal(subStr, "hello")
 	let cmpEq = unsafe {
-		let a = "abc".AsRawPtr().Cast[Void]()
-		let b = "abc".AsRawPtr().Cast[Void]()
+		let a = "abc".AsRawPtr().Cast[ffi.CVoid]()
+		let b = "abc".AsRawPtr().Cast[ffi.CVoid]()
 		c_memcmp(a, b, 3)
 	}
 	t.Equal(cmpEq, 0)
@@ -662,4 +662,39 @@ func TestStdStringsAndNetCrossModule(t: *testing.Test) {
 		_ => ""
 	}
 	t.Equal(lang, "lin")
+}
+
+@NoReturn
+func abortWithMsg(msg: String) {
+	Panic(msg)
+}
+
+func unwrapOrPanicFirstArm(opt: Maybe[I64]) -> I64 {
+	match opt {
+		.None => Panic("missing")
+		.Some(v) => v
+	}
+}
+
+func unwrapOrCustomAbortIf(ok: Bool, v: I64) -> I64 {
+	if !ok { abortWithMsg("failed") } else { v }
+}
+
+func pickWithEarlyReturn(opt: Maybe[I64]) -> I64 {
+	let val = match opt {
+		.None => { return -1 }
+		.Some(v) => v
+	}
+	val * 2
+}
+
+@Test
+func TestNoReturnPanicAndDivergence(t: *testing.Test) {
+	t.Equal(unwrapOrPanicFirstArm(.Some(42)), 42)
+	t.Equal(unwrapOrCustomAbortIf(true, 99), 99)
+	t.Equal(pickWithEarlyReturn(.Some(10)), 20)
+	t.Equal(pickWithEarlyReturn(.None), -1)
+
+	let v = if false { Panic("never") } else { 123 }
+	t.Equal(v, 123)
 }
