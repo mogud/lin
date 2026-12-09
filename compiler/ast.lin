@@ -37,7 +37,9 @@ pub struct FieldDeclNode {
 
 pub struct VariantDeclNode {
 	pub name: String
+	pub isNamed: Bool
 	pub fields: List[*TypeNode]
+	pub namedFields: List[FieldDeclNode]
 }
 
 pub struct FieldInitNode {
@@ -50,6 +52,7 @@ pub enum PatternNode {
 	Ident(String)
 	Lit(*ExprNode)
 	Variant(String, String, List[*PatternNode])
+	VariantNamed(String, String, List[String], List[*PatternNode])
 }
 
 pub struct MatchArmNode {
@@ -73,6 +76,8 @@ pub enum ExprNode {
 	Slice(*ExprNode, Bool, *ExprNode, Bool, *ExprNode, Bool)
 	Call(*ExprNode, List[*TypeNode], List[*ExprNode])
 	StructLit(String, List[*TypeNode], List[FieldInitNode])
+	VariantStructLit(String, String, List[*TypeNode], List[FieldInitNode])
+	ImplicitVariant(String, List[*ExprNode], List[FieldInitNode], Bool)
 	ListLit(List[*ExprNode])
 	Block(List[*StmtNode], Bool, *ExprNode)
 	If(*ExprNode, *ExprNode, Bool, *ExprNode)

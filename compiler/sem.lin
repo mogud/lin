@@ -1122,6 +1122,21 @@ impl TypeEnv {
 		v[fieldIdx]
 	}
 
+	pub func VariantFieldIndex(self, enumName: String, varIdx: I64, fieldName: String) -> I64 {
+		if !self.enums.Has(enumName) { return -1 }
+		let em = self.enums.GetOr(enumName, DummyEnumMeta())
+		if varIdx < 0 || varIdx >= em.variants.Len() { return -1 }
+		let v = em.variants[varIdx]
+		var i = 0
+		for i < v.namedFields.Len() {
+			if v.namedFields[i].name == fieldName {
+				return i
+			}
+			i += 1
+		}
+		-1
+	}
+
 	pub func InferExpr(self, e: *ExprNode, locals: Map[String, String]) -> String {
 		match *e {
 			ExprNode.IntLit(v) => "I64"
@@ -1220,6 +1235,20 @@ impl TypeEnv {
 				}
 				name
 			}
+			ExprNode.VariantStructLit(enName, vName, targs, fields) => {
+				if self.genericEnums.Has(enName) && targs.Len() > 0 {
+					let resArgs = List[String].New()
+					for ta in targs {
+						resArgs.Push(self.ResolveTypeStr(TypeNodeToStr(ta)))
+					}
+					return self.EnsureEnumInst(enName, resArgs)
+				}
+				if self.selectiveTypes.Has(enName) {
+					return self.selectiveTypes.GetOr(enName, enName)
+				}
+				enName
+			}
+			ExprNode.ImplicitVariant(vName, _, _, _) => "__implicit_enum__"
 			ExprNode.ListLit(elems) => {
 				if elems.Len() == 0 {
 					return "List[I64]"
@@ -1325,6 +1354,17 @@ impl TypeEnv {
 					i += 1
 				}
 			}
+			PatternNode.VariantNamed(enName, varName, fNames, fPats) => {
+				let targetEnum = if self.enums.Has(expected) { expected } else { enName }
+				let vi = self.VariantIndex(targetEnum, varName)
+				var i = 0
+				for i < fNames.Len() {
+					let fi = self.VariantFieldIndex(targetEnum, vi, fNames[i])
+					let ft = self.VariantFieldType(targetEnum, vi, fi)
+					self.BindPatternLocals(fPats[i], ft, locals)
+					i += 1
+				}
+			}
 			_ => {}
 		}
 	}
@@ -1355,6 +1395,32 @@ impl TypeEnv {
 				if self.genericFuncs.Has(name) {
 					let fm = self.ResolveGenericFuncCall(name, targs, args, locals)
 					return fm.retType
+				}
+				if self.structs.Has(name) {
+					return name
+				}
+				if self.selectiveTypes.Has(name) {
+					return self.selectiveTypes.GetOr(name, name)
+				}
+				if self.genericStructs.Has(name) {
+					let resArgs = List[String].New()
+					if targs.Len() > 0 {
+						for ta in targs {
+							resArgs.Push(self.ResolveTypeStr(TypeNodeToStr(ta)))
+						}
+					} else {
+						let tmpl = self.genericStructs.GetOr(name, DummyStructMeta())
+						let inferred = Map[String, String].New()
+						var ai = 0
+						for ai < args.Len() && ai < tmpl.fieldTypes.Len() {
+							inferred.Set(tmpl.fieldTypes[ai], self.InferExpr(args[ai], locals))
+							ai += 1
+						}
+						for tp in tmpl.typeParams {
+							resArgs.Push(self.ResolveTypeStr(inferred.GetOr(tp, "I64")))
+						}
+					}
+					return self.EnsureStructInst(name, resArgs)
 				}
 				"I64"
 			}
@@ -1541,6 +1607,7 @@ impl TypeEnv {
 	}
 
 	pub func TypesCompatible(self, expected: String, actual: String) -> Bool {
+		if actual == "__implicit_enum__" && self.enums.Has(self.ResolveTypeStr(expected)) { return true }
 		if expected == "" || actual == "" || expected == actual { return true }
 		if IsIntType(expected) && actual == "I64" { return true }
 		if expected == "F32" && actual == "F64" { return true }
@@ -1785,12 +1852,14 @@ impl TypeEnv {
 					self.CheckStmt(st, locals, mutLocals, curRet)
 				}
 				if hasTail {
-					self.CheckExpr(tail, locals, mutLocals, curRet)
 					if checkTailRet && curRet != "Unit" {
+						self.CheckExprExpected(tail, locals, mutLocals, curRet, curRet)
 						let tt = self.ResolveTypeStr(self.InferExpr(tail, locals))
 						if !self.TypesCompatible(curRet, tt) {
 							self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
 						}
+					} else {
+						self.CheckExpr(tail, locals, mutLocals, curRet)
 					}
 				}
 			}
@@ -1804,14 +1873,17 @@ impl TypeEnv {
 				self.curLine = ln
 			}
 			StmtNode.Binding(isVar, name, hasType, typ, val) => {
-				self.CheckExpr(val, locals, mutLocals, curRet)
-				let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
-				var bt = vt
+				var bt = ""
 				if hasType {
 					bt = self.ResolveTypeStr(TypeNodeToStr(typ))
+					self.CheckExprExpected(val, locals, mutLocals, curRet, bt)
+					let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
 					if !self.TypesCompatible(bt, vt) {
 						self.AddError("error[SEM010]: 变量 \"" + name + "\" 类型不匹配：期望 " + bt + "，实际 " + vt)
 					}
+				} else {
+					self.CheckExpr(val, locals, mutLocals, curRet)
+					bt = self.ResolveTypeStr(self.InferExpr(val, locals))
 				}
 				if name != "_" {
 					locals.Set(name, bt)
@@ -1820,7 +1892,8 @@ impl TypeEnv {
 			}
 			StmtNode.Assign(op, l, r) => {
 				self.CheckExpr(l, locals, mutLocals, curRet)
-				self.CheckExpr(r, locals, mutLocals, curRet)
+				let lt = self.ResolveTypeStr(self.InferExpr(l, locals))
+				self.CheckExprExpected(r, locals, mutLocals, curRet, lt)
 				match *l {
 					ExprNode.Ident(nm) => {
 						if locals.Has(nm) && !mutLocals.Has(nm) {
@@ -1832,18 +1905,53 @@ impl TypeEnv {
 			}
 			StmtNode.Return(hasVal, val) => {
 				if hasVal {
-					self.CheckExpr(val, locals, mutLocals, curRet)
 					if curRet != "Unit" {
+						self.CheckExprExpected(val, locals, mutLocals, curRet, curRet)
 						let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
 						if !self.TypesCompatible(curRet, vt) {
 							self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
 						}
+					} else {
+						self.CheckExpr(val, locals, mutLocals, curRet)
 					}
 				}
 			}
 			StmtNode.Defer(e) => self.CheckExpr(e, locals, mutLocals, curRet)
 			StmtNode.Expr(e) => self.CheckExpr(e, locals, mutLocals, curRet)
 			_ => {}
+		}
+	}
+
+	func CheckExprExpected(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
+		match *e {
+			ExprNode.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
+				let exp = self.ResolveTypeStr(expected)
+				if exp == "" || !self.enums.Has(exp) {
+					self.AddError("error[SEM048]: 无法推断隐式枚举成员 ." + vName + " 的目标枚举类型，请显式指定枚举名或类型注解")
+					return
+				}
+				let vi = self.VariantIndex(exp, vName)
+				if vi < 0 {
+					self.AddError("error[SEM049]: 枚举 \"" + exp + "\" 中不存在成员 \"" + vName + "\"")
+					return
+				}
+				var i = 0
+				for i < posArgs.Len() {
+					let ft = self.VariantFieldType(exp, vi, i)
+					self.CheckExprExpected(posArgs[i], locals, mutLocals, curRet, ft)
+					i += 1
+				}
+				for nf in namedFields {
+					let fi = self.VariantFieldIndex(exp, vi, nf.name)
+					if fi < 0 {
+						self.AddError("error[SEM049]: 枚举成员 \"" + exp + "." + vName + "\" 中不存在字段 \"" + nf.name + "\"")
+					} else {
+						let ft = self.VariantFieldType(exp, vi, fi)
+						self.CheckExprExpected(nf.value, locals, mutLocals, curRet, ft)
+					}
+				}
+			}
+			_ => self.CheckExpr(e, locals, mutLocals, curRet)
 		}
 	}
 
@@ -1864,8 +1972,26 @@ impl TypeEnv {
 				self.CheckExpr(sub, locals, mutLocals, curRet)
 			}
 			ExprNode.Binary(op, l, r) => {
-				self.CheckExpr(l, locals, mutLocals, curRet)
-				self.CheckExpr(r, locals, mutLocals, curRet)
+				let rIsImp = match *r {
+					ExprNode.ImplicitVariant(_, _, _, _) => true
+					_ => false
+				}
+				let lIsImp = match *l {
+					ExprNode.ImplicitVariant(_, _, _, _) => true
+					_ => false
+				}
+				if (op == "==" || op == "!=") && rIsImp && !lIsImp {
+					self.CheckExpr(l, locals, mutLocals, curRet)
+					let lt = self.ResolveTypeStr(self.InferExpr(l, locals))
+					self.CheckExprExpected(r, locals, mutLocals, curRet, lt)
+				} else if (op == "==" || op == "!=") && lIsImp && !rIsImp {
+					self.CheckExpr(r, locals, mutLocals, curRet)
+					let rt = self.ResolveTypeStr(self.InferExpr(r, locals))
+					self.CheckExprExpected(l, locals, mutLocals, curRet, rt)
+				} else {
+					self.CheckExpr(l, locals, mutLocals, curRet)
+					self.CheckExpr(r, locals, mutLocals, curRet)
+				}
 			}
 			ExprNode.Cast(sub, typ) => self.CheckExpr(sub, locals, mutLocals, curRet)
 			ExprNode.Field(base, fld) => {
@@ -1906,6 +2032,14 @@ impl TypeEnv {
 					self.CheckExpr(fi.value, locals, mutLocals, curRet)
 				}
 			}
+			ExprNode.VariantStructLit(enName, vName, targs, fields) => {
+				for fi in fields {
+					self.CheckExpr(fi.value, locals, mutLocals, curRet)
+				}
+			}
+			ExprNode.ImplicitVariant(vName, _, _, _) => {
+				self.AddError("error[SEM048]: 无法推断隐式枚举成员 ." + vName + " 的目标枚举类型，请显式指定枚举名或类型注解")
+			}
 			ExprNode.ListLit(elems) => {
 				if self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止构造 GC 列表字面量")
@@ -1938,8 +2072,40 @@ impl TypeEnv {
 					}
 					return
 				}
-				for a in args {
-					self.CheckExpr(a, locals, mutLocals, curRet)
+				let expParams = List[String].New()
+				match *callee {
+					ExprNode.Ident(nm) => {
+						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + nm) {
+							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + nm, self.LookupMethod("", ""))
+							for pt in fm.paramTypes { expParams.Push(pt) }
+						} else if self.funcs.Has(nm) {
+							let fm = self.funcs.GetOr(nm, self.LookupMethod("", ""))
+							for pt in fm.paramTypes { expParams.Push(pt) }
+						} else if self.structs.Has(nm) {
+							let sm = self.structs.GetOr(nm, DummyStructMeta())
+							for ft in sm.fieldTypes { expParams.Push(ft) }
+						}
+					}
+					ExprNode.Field(fBase, mname) => {
+						let fIdent = match *fBase {
+							ExprNode.Ident(nm) => nm
+							_ => ""
+						}
+						if fIdent != "" && !locals.Has(fIdent) && self.importedFuncs.Has(fIdent + "." + mname) {
+							let fm = self.importedFuncs.GetOr(fIdent + "." + mname, self.LookupMethod("", ""))
+							for pt in fm.paramTypes { expParams.Push(pt) }
+						}
+					}
+					_ => {}
+				}
+				var ai = 0
+				for ai < args.Len() {
+					if ai < expParams.Len() {
+						self.CheckExprExpected(args[ai], locals, mutLocals, curRet, expParams[ai])
+					} else {
+						self.CheckExpr(args[ai], locals, mutLocals, curRet)
+					}
+					ai += 1
 				}
 				match *callee {
 					ExprNode.Ident(name) => {
@@ -1980,6 +2146,7 @@ impl TypeEnv {
 							return
 						}
 						if self.genericFuncs.Has(name) { return }
+						if self.structs.Has(name) || self.genericStructs.Has(name) || self.selectiveTypes.Has(name) { return }
 						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
 					}
 					ExprNode.Field(base, mname) => {

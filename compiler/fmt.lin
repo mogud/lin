@@ -133,6 +133,22 @@ impl LinFormatter {
 			DeclNode.Struct(attrs, isPub, name, tps, fields) => {
 				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub struct " } else { "struct " }
+				if fields.Len() > 0 && fields[0].name == "0" {
+					let sb = StringBuilder.New()
+					sb.Append(pfx + name + self.FormatTypeParams(tps) + "(")
+					var i = 0
+					for i < fields.Len() {
+						if i > 0 { sb.Append(", ") }
+						sb.Append(self.FormatType(fields[i].typ))
+						if fields[i].hasDefault {
+							sb.Append(" = " + self.FormatExpr(fields[i].defaultVal))
+						}
+						i += 1
+					}
+					sb.Append(")")
+					self.Line(sb.Build())
+					return
+				}
 				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
 				self.indent += 1
 				for fld in fields {
@@ -150,7 +166,16 @@ impl LinFormatter {
 				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
 				self.indent += 1
 				for v in variants {
-					if v.fields.Len() == 0 {
+					if v.isNamed {
+						self.Line(v.name + " {")
+						self.indent += 1
+						for nf in v.namedFields {
+							let defStr = if nf.hasDefault { " = " + self.FormatExpr(nf.defaultVal) } else { "" }
+							self.Line(nf.name + ": " + self.FormatType(nf.typ) + defStr)
+						}
+						self.indent -= 1
+						self.Line("}")
+					} else if v.fields.Len() == 0 {
 						self.Line(v.name)
 					} else {
 						let sb = StringBuilder.New()

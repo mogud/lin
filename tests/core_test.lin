@@ -420,3 +420,58 @@ func TestStructDefaultsCustomAttrsAndSelectiveImport(t: *testing.Test) {
 	t.Equal(Join("std", "prelude"), "std/prelude")
 	t.Equal(Base("a/b/core_test.lin"), "core_test.lin")
 }
+
+struct UserId(I64)
+
+struct Pair(I64, String = "ok")
+
+enum UiEvent {
+	Quit
+	Resize(I64, I64)
+	Click {
+		x: I64
+		y: I64 = 100
+	}
+}
+
+func MakeClickEvent(x: I64) -> UiEvent {
+	if x < 0 {
+		return .Quit
+	}
+	.Click{ x: x }
+}
+
+func EvalEvent(ev: UiEvent) -> I64 {
+	match ev {
+		.Quit => -1
+		.Resize(w, h) => w * h
+		.Click { x; y: py } => x + py
+	}
+}
+
+@Test
+func TestTupleStructNamedEnumAndImplicitVariant(t: *testing.Test) {
+	let uid = UserId(42)
+	t.Equal(uid.0, 42)
+
+	let p1 = Pair(7)
+	t.Equal(p1.0, 7)
+	t.Equal(p1.1, "ok")
+
+	let p2 = Pair(9, "lin")
+	t.Equal(p2.0, 9)
+	t.Equal(p2.1, "lin")
+
+	let e1: UiEvent = .Quit
+	t.Assert(e1 == .Quit)
+	t.Assert(e1 != .Resize(1, 2))
+	t.Equal(EvalEvent(e1), -1)
+	t.Equal(EvalEvent(.Resize(3, 4)), 12)
+	t.Equal(EvalEvent(UiEvent.Click{ x: 5; y: 20 }), 25)
+	t.Equal(EvalEvent(MakeClickEvent(7)), 107)
+	t.Equal(EvalEvent(MakeClickEvent(-1)), -1)
+
+	var e2: UiEvent = .Quit
+	e2 = .Click{ x: 11 }
+	t.Equal(EvalEvent(e2), 111)
+}

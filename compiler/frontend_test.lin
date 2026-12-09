@@ -174,6 +174,22 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(hasSem045)
 	t.Assert(hasSem046)
 	t.Assert(sem047Count >= 3)
+
+	let badImplicit = "enum Color { Red; Blue }\nfunc F() -> Color {\n\tlet x = .Red\n\tlet y: Color = .Green\n\ty\n}\n"
+	let r12 = ParseSource(badImplicit)
+	t.Equal(r12.errors.Len(), 0)
+	let f12 = List[FileNode].New()
+	f12.Push(r12.file)
+	let e12 = BuildTypeEnv(f12)
+	e12.CheckAll()
+	var hasSem048 = false
+	var hasSem049 = false
+	for err in e12.errors {
+		if err.Contains("SEM048") { hasSem048 = true }
+		if err.Contains("SEM049") { hasSem049 = true }
+	}
+	t.Assert(hasSem048)
+	t.Assert(hasSem049)
 }
 
 @Test

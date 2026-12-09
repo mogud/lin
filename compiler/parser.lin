@@ -341,8 +341,36 @@ impl Parser {
 		let name = self.ExpectIdent("expected struct name")
 		let tps = self.ParseTypeParams()
 		self.SkipWhereClause()
-		self.ExpectPunct("{", "expected '{'")
 		let fields = List[FieldDeclNode].New()
+		if self.MatchPunct("(") {
+			self.SkipSeps()
+			var idx = 0
+			for !self.IsPunct(")") && !self.AtEOF() {
+				let fAttrs = self.ParseAttrs()
+				var fPub = true
+				if self.IsKw("pub") {
+					self.Next()
+					fPub = true
+				}
+				let fType = self.ParseType()
+				var hasDef = false
+				var defVal = DummyExpr()
+				if self.MatchOp("=") {
+					hasDef = true
+					defVal = self.ParseExpr(0)
+				}
+				fields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: fPub; name: I64ToString(idx); typ: fType; hasDefault: hasDef; defaultVal: defVal })
+				idx += 1
+				self.SkipSeps()
+				if !self.MatchPunct(",") {
+					break
+				}
+				self.SkipSeps()
+			}
+			self.ExpectPunct(")", "expected ')'")
+			return &DeclNode.Struct(attrs, isPub, name, tps, fields)
+		}
+		self.ExpectPunct("{", "expected '{'")
 		self.SkipSeps()
 		for !self.IsPunct("}") && !self.AtEOF() {
 			let fAttrs = self.ParseAttrs()
@@ -379,6 +407,8 @@ impl Parser {
 			self.ParseAttrs()
 			let vName = self.ExpectIdent("expected variant name")
 			let vFields = List[*TypeNode].New()
+			let vNamedFields = List[FieldDeclNode].New()
+			var vIsNamed = false
 			if self.MatchPunct("(") {
 				for !self.IsPunct(")") && !self.AtEOF() {
 					self.SkipSeps()
@@ -391,8 +421,27 @@ impl Parser {
 					}
 				}
 				self.ExpectPunct(")", "expected ')'")
+			} else if self.MatchPunct("{") {
+				vIsNamed = true
+				self.SkipSeps()
+				for !self.IsPunct("}") && !self.AtEOF() {
+					let fAttrs = self.ParseAttrs()
+					let fName = self.ExpectIdent("expected field name")
+					self.ExpectPunct(":", "expected ':'")
+					let fType = self.ParseType()
+					var hasDef = false
+					var defVal = DummyExpr()
+					if self.MatchOp("=") {
+						hasDef = true
+						defVal = self.ParseExpr(0)
+					}
+					vFields.Push(fType)
+					vNamedFields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: true; name: fName; typ: fType; hasDefault: hasDef; defaultVal: defVal })
+					self.ExpectBraceItemSep()
+				}
+				self.ExpectPunct("}", "expected '}'")
 			}
-			variants.Push(VariantDeclNode{ name: vName; fields: vFields })
+			variants.Push(VariantDeclNode{ name: vName; isNamed: vIsNamed; fields: vFields; namedFields: vNamedFields })
 			self.ExpectBraceItemSep()
 		}
 		self.ExpectPunct("}", "expected '}'")
@@ -675,7 +724,7 @@ impl Parser {
 		var left = self.ParsePrefix()
 		for {
 			if self.MatchOp(".") {
-				let field = self.ExpectIdent("expected field name")
+				let field = if self.Peek().kind == TOK_INT { self.Next().text } else { self.ExpectIdent("expected field name") }
 				left = &ExprNode.Field(left, field)
 				continue
 			}
@@ -701,6 +750,35 @@ impl Parser {
 				if isIdentBase != "" && self.LooksLikeStructLit() {
 					left = self.ParseStructLit(isIdentBase, List[*TypeNode].New())
 					continue
+				}
+				if self.LooksLikeStructLit() {
+					var matchedVarLit = false
+					match *left {
+						ExprNode.Field(fBase, vName) => {
+							var enName = ""
+							var enTargs = List[*TypeNode].New()
+							match *fBase {
+								ExprNode.Ident(nm) => { enName = nm }
+								ExprNode.GenericRef(gInner, gTargs) => {
+									match *gInner {
+										ExprNode.Ident(nm) => {
+											enName = nm
+											enTargs = gTargs
+										}
+										_ => {}
+									}
+								}
+								_ => {}
+							}
+							if enName != "" {
+								let vFields = self.ParseFieldInits()
+								left = &ExprNode.VariantStructLit(enName, vName, enTargs, vFields)
+								matchedVarLit = true
+							}
+						}
+						_ => {}
+					}
+					if matchedVarLit { continue }
 				}
 				if self.LooksLikeTrailingLambda() {
 					let tl = self.ParseTrailingLambda()
@@ -825,6 +903,26 @@ impl Parser {
 			}
 		}
 		if t.kind == TOK_OP {
+			if t.text == "." {
+				self.Next()
+				let vName = self.ExpectIdent("expected enum variant name after '.'")
+				if self.MatchPunct("(") {
+					let args = List[*ExprNode].New()
+					for !self.IsPunct(")") && !self.AtEOF() {
+						self.SkipSeps()
+						if self.IsPunct(")") { break }
+						args.Push(self.ParseExpr(0))
+						if !self.MatchPunct(",") { break }
+					}
+					self.ExpectPunct(")", "expected ')'")
+					return &ExprNode.ImplicitVariant(vName, args, List[FieldInitNode].New(), false)
+				}
+				if !self.suppressStructLit && self.IsPunct("{") && self.LooksLikeStructLit() {
+					let vFields = self.ParseFieldInits()
+					return &ExprNode.ImplicitVariant(vName, List[*ExprNode].New(), vFields, true)
+				}
+				return &ExprNode.ImplicitVariant(vName, List[*ExprNode].New(), List[FieldInitNode].New(), false)
+			}
 			if t.text == "-" || t.text == "!" || t.text == "~" || t.text == "&" || t.text == "*" {
 				let op = self.Next().text
 				return &ExprNode.Unary(op, self.ParseExpr(100))
@@ -900,6 +998,11 @@ impl Parser {
 		if t.kind == TOK_OP && t.text == "-" {
 			return &PatternNode.Lit(self.ParsePrefix())
 		}
+		if t.kind == TOK_OP && t.text == "." {
+			self.Next()
+			let vName = self.ExpectIdent("expected variant name")
+			return self.ParseVariantPatternTail("", vName)
+		}
 		if t.kind == TOK_IDENT {
 			if t.text == "_" {
 				self.Next()
@@ -908,23 +1011,45 @@ impl Parser {
 			let first = self.Next().text
 			if self.MatchOp(".") {
 				let vName = self.ExpectIdent("expected variant name")
-				let args = List[*PatternNode].New()
-				if self.MatchPunct("(") {
-					for !self.IsPunct(")") && !self.AtEOF() {
-						args.Push(self.ParsePattern())
-						if !self.MatchPunct(",") {
-							break
-						}
-					}
-					self.ExpectPunct(")", "expected ')'")
-				}
-				return &PatternNode.Variant(first, vName, args)
+				return self.ParseVariantPatternTail(first, vName)
 			}
 			return &PatternNode.Ident(first)
 		}
 		self.Error("expected pattern")
 		self.Next()
 		&PatternNode.Wildcard
+	}
+
+	func ParseVariantPatternTail(var self, enName: String, vName: String) -> *PatternNode {
+		if self.MatchPunct("{") {
+			let fNames = List[String].New()
+			let fPats = List[*PatternNode].New()
+			self.SkipSeps()
+			for !self.IsPunct("}") && !self.AtEOF() {
+				let fn = self.ExpectIdent("expected field name in variant pattern")
+				if self.MatchPunct(":") {
+					fNames.Push(fn)
+					fPats.Push(self.ParsePattern())
+				} else {
+					fNames.Push(fn)
+					fPats.Push(&PatternNode.Ident(fn))
+				}
+				self.ExpectBraceItemSep()
+			}
+			self.ExpectPunct("}", "expected '}'")
+			return &PatternNode.VariantNamed(enName, vName, fNames, fPats)
+		}
+		let args = List[*PatternNode].New()
+		if self.MatchPunct("(") {
+			for !self.IsPunct(")") && !self.AtEOF() {
+				args.Push(self.ParsePattern())
+				if !self.MatchPunct(",") {
+					break
+				}
+			}
+			self.ExpectPunct(")", "expected ')'")
+		}
+		&PatternNode.Variant(enName, vName, args)
 	}
 
 	func ParseListLit(var self) -> *ExprNode {
@@ -944,7 +1069,7 @@ impl Parser {
 		&ExprNode.ListLit(elems)
 	}
 
-	func ParseStructLit(var self, name: String, targs: List[*TypeNode]) -> *ExprNode {
+	func ParseFieldInits(var self) -> List[FieldInitNode] {
 		self.ExpectPunct("{", "expected '{'")
 		let fields = List[FieldInitNode].New()
 		self.SkipSeps()
@@ -956,6 +1081,11 @@ impl Parser {
 			self.ExpectBraceItemSep()
 		}
 		self.ExpectPunct("}", "expected '}'")
+		fields
+	}
+
+	func ParseStructLit(var self, name: String, targs: List[*TypeNode]) -> *ExprNode {
+		let fields = self.ParseFieldInits()
 		&ExprNode.StructLit(name, targs, fields)
 	}
 
