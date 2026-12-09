@@ -169,7 +169,7 @@ impl JsonParser {
 	}
 }
 
-func escapeJsonString(s: String) -> String {
+func EscapeJsonString(s: String) -> String {
 	let sb = StringBuilder.New()
 	var i = 0
 	for i < s.Len() {
@@ -192,7 +192,7 @@ func escapeJsonString(s: String) -> String {
 	sb.Build()
 }
 
-func writeJsonVal(sb: StringBuilder, v: JsonValue) {
+func WriteJsonVal(sb: StringBuilder, v: JsonValue) {
 	match v {
 		JsonValue.Null => sb.Append("null")
 		JsonValue.Bool(b) => {
@@ -201,7 +201,7 @@ func writeJsonVal(sb: StringBuilder, v: JsonValue) {
 		JsonValue.Int(n) => sb.AppendI64(n)
 		JsonValue.Str(s) => {
 			sb.Append("\"")
-			sb.Append(escapeJsonString(s))
+			sb.Append(EscapeJsonString(s))
 			sb.Append("\"")
 		}
 		JsonValue.Arr(items) => {
@@ -209,7 +209,7 @@ func writeJsonVal(sb: StringBuilder, v: JsonValue) {
 			var i = 0
 			for i < items.Len() {
 				if i > 0 { sb.Append(",") }
-				writeJsonVal(sb, *(items[i]))
+				WriteJsonVal(sb, *(items[i]))
 				i += 1
 			}
 			sb.Append("]")
@@ -220,9 +220,9 @@ func writeJsonVal(sb: StringBuilder, v: JsonValue) {
 			for i < entries.Len() {
 				if i > 0 { sb.Append(",") }
 				sb.Append("\"")
-				sb.Append(escapeJsonString(entries[i].key))
+				sb.Append(EscapeJsonString(entries[i].key))
 				sb.Append("\":")
-				writeJsonVal(sb, *(entries[i].val))
+				WriteJsonVal(sb, *(entries[i].val))
 				i += 1
 			}
 			sb.Append("}")
@@ -238,7 +238,7 @@ impl JsonValue {
 
 	pub func Stringify(self) -> String {
 		let sb = StringBuilder.New()
-		writeJsonVal(sb, self)
+		WriteJsonVal(sb, self)
 		sb.Build()
 	}
 

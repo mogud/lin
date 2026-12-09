@@ -1378,6 +1378,7 @@ impl TypeEnv {
 		}
 		let inst = &StructMeta{
 			name: mname
+			modAlias: tmpl.modAlias
 			attrs: tmpl.attrs
 			typeParams: List[String].New()
 			fields: tmpl.fields
@@ -2191,6 +2192,28 @@ impl TypeEnv {
 		false
 	}
 
+	pub func CheckStructLiteralAccess(self, structName: String) {
+		var sm = DummyStructMeta()
+		if self.structs.Has(structName) {
+			sm = self.structs.GetOr(structName, DummyStructMeta())
+		} else if self.genericStructs.Has(structName) {
+			sm = self.genericStructs.GetOr(structName, DummyStructMeta())
+		} else {
+			return
+		}
+		if sm.modAlias == self.curModAlias { return }
+		var hasPriv = false
+		for fl in sm.fields {
+			if !fl.pubFlag {
+				hasPriv = true
+				break
+			}
+		}
+		if hasPriv {
+			self.AddError("error[SEM031]: 无法跨模块直接构造包含非公开字段的 struct \"" + structName + "\"")
+		}
+	}
+
 	pub func StmtDiverges(self, s: *StmtNode) -> Bool {
 		match *s {
 			StmtNode.Return(_, _) => true
@@ -2875,10 +2898,26 @@ impl TypeEnv {
 				if self.TryResolveGenericEnumRef(base) != "" { return }
 				self.CheckExpr(base, locals, mutLocals, curRet)
 				let bt = StripPtr(self.ResolveTypeStr(self.InferExpr(base, locals)))
-				if self.structs.Has(bt) && !self.HasStructField(bt, fld) {
-					let fm = self.LookupMethod(bt, fld)
-					if fm.name == "" {
-						self.AddError("error[SEM019]: struct \"" + bt + "\" 没有字段 \"" + fld + "\"")
+				if self.structs.Has(bt) {
+					let sm = self.structs.GetOr(bt, DummyStructMeta())
+					var fieldFound = false
+					var fieldPub = false
+					for fl in sm.fields {
+						if fl.name == fld {
+							fieldFound = true
+							fieldPub = fl.pubFlag
+							break
+						}
+					}
+					if fieldFound {
+						if !fieldPub && sm.modAlias != self.curModAlias {
+							self.AddError("error[SEM031]: 无法访问非公开字段 \"" + bt + "." + fld + "\"")
+						}
+					} else {
+						let fm = self.LookupMethod(bt, fld)
+						if fm.name == "" {
+							self.AddError("error[SEM019]: struct \"" + bt + "\" 没有字段 \"" + fld + "\"")
+						}
 					}
 				}
 			}
@@ -2895,10 +2934,16 @@ impl TypeEnv {
 				for fi in fields {
 					self.CheckExpr(fi.value, locals, mutLocals, curRet)
 				}
+				let st = self.ResolveTypeStr(self.InferExpr(e, locals))
+				self.CheckStructLiteralAccess(st)
 			}
 			ExprNode.VariantStructLit(enName, vName, targs, fields) => {
 				for fi in fields {
 					self.CheckExpr(fi.value, locals, mutLocals, curRet)
+				}
+				let qkey = enName + "." + vName
+				if self.importedTypes.Has(qkey) {
+					self.CheckStructLiteralAccess(self.importedTypes.GetOr(qkey, ""))
 				}
 			}
 			ExprNode.ImplicitVariant(vName, _, _, _) => {
@@ -3016,7 +3061,11 @@ impl TypeEnv {
 							return
 						}
 						if self.genericFuncs.Has(name) { return }
-						if self.structs.Has(name) || self.genericStructs.Has(name) || self.selectiveTypes.Has(name) || (self.curModAlias != "" && self.structs.Has("mod_" + self.curModAlias + "_" + name)) { return }
+						if self.structs.Has(name) || self.genericStructs.Has(name) || (self.curModAlias != "" && self.structs.Has("mod_" + self.curModAlias + "_" + name)) { return }
+						if self.selectiveTypes.Has(name) {
+							self.CheckStructLiteralAccess(self.selectiveTypes.GetOr(name, name))
+							return
+						}
 						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
 					}
 					ExprNode.Field(base, mname) => {
@@ -3065,6 +3114,7 @@ impl TypeEnv {
 								return
 							}
 							if self.importedTypes.Has(qkey) {
+								self.CheckStructLiteralAccess(self.importedTypes.GetOr(qkey, ""))
 								return
 							}
 							if self.privateImported.Has(qkey) {

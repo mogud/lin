@@ -368,7 +368,7 @@ impl Parser {
 			var idx = 0
 			for !self.IsPunct(")") && !self.AtEOF() {
 				let fAttrs = self.ParseAttrs()
-				var fPub = true
+				var fPub = false
 				if self.IsKw("pub") {
 					self.Next()
 					fPub = true

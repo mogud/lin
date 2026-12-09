@@ -77,6 +77,10 @@
 - **分隔符规则**：所有 `{ ... }` 块内（语句块、`struct`、`enum`、`trait`、`impl`、`match`、结构体字面量）换行即分隔，同行使用 `;` 分隔，禁止使用 `,`；所有 `(...)` 与 `[...]` 内统一使用 `,` 分隔（允许尾逗号）。
 - **模块、包与测试组织**：
   - **目录即模块（Module）**：同目录内的 `.lin` 文件共同构成一个模块，模块名由目录名自动决定（要求为合法标识符），文件头**不写 `package` 声明**，`import` 声明必须全部位于文件顶部；支持命名空间导入（`import std.os`、`import std.os as o`）与显式选择性导入（`import std.os { Args; Exit }`，不支持通配符 `*`）；`package` 保留给未来的发布产物/包管理单元。
+  - **字段封装与命名规范（按角色分层，不随 `pub` 改变大小写）**：
+    - 类型、`trait`、`enum` 变体与函数/方法（无论是否 `pub`）统一使用 `PascalCase`（底层私有 `@Extern` C 符号桩除外）；
+    - 结构体字段（无论是否 `pub`）、形参、局部变量与函数值绑定统一使用 `camelCase`；`const` 统一使用 `SCREAMING_SNAKE_CASE`。
+    - 结构体字段默认模块私有（不引入 `property`，需要封装演进的类型通过私有字段 + `PascalCase` 方法暴露契约）；跨模块禁止读写非 `pub` 字段及直接字面量/位置构造包含非 `pub` 字段的结构体（`SEM031`）。
   - **测试与基准测试（`@Test` / `@Bench`）**：使用 `@Test`（`t: *testing.Test`）与 `@Bench`（`b: *testing.Bench`）注解标记测试与基准函数，推荐放在同目录 `*_test.lin` 文件中（非 `lin test` / `lin bench` 构建时自动剥离/跳过，零产物体积开销）。
 - **强类型注解（Attributes）**：统一使用 `@Attr` / `@Attr(args...)` / `@mod.Attr(args...)` 语法（支持位置参数与具名参数，参数须为编译期常量），通过 `@Attribute struct` 定义自定义注解（字段仅允许编译期常量标量、`String` 或无载荷 `enum`，支持默认值区分必填/可选）；内置注解（`@Attribute`、`@Test`、`@Bench`、`@NoGC`、`@Extern`、`@When`、`@ReprC`、`@Intrinsic`、`@Serialize`）与平台枚举（`TargetOS` / `TargetArch`）统一声明在 `std.prelude` 中，语义检查强制校验注解已声明且参数类型与必填项合法。
 - **平台条件编译（`@When`）**：统一使用显式声明级注解 `@When(os: .Windows, arch: .X86_64)`（不支持隐式文件名后缀魔法，避免新增平台时破坏已有文件名），在语义分析前 O(N) 线性剪枝，零 CTFE 与编译耗时负担。

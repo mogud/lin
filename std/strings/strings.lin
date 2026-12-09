@@ -1,13 +1,13 @@
 // std.strings: object-oriented UTF-8/ASCII string, Char, and I64 extensions (zero global functions).
 
-func isAsciiSpace(b: I64) -> Bool {
+func IsAsciiSpace(b: I64) -> Bool {
 	b == 32 || b == 9 || b == 10 || b == 13
 }
 
 impl String {
 	pub func TrimLeft(self) -> String {
 		var i = 0
-		for i < self.Len() && isAsciiSpace(self.ByteAt(i)) {
+		for i < self.Len() && IsAsciiSpace(self.ByteAt(i)) {
 			i += 1
 		}
 		self.Slice(i, self.Len())
@@ -15,7 +15,7 @@ impl String {
 
 	pub func TrimRight(self) -> String {
 		var end = self.Len()
-		for end > 0 && isAsciiSpace(self.ByteAt(end - 1)) {
+		for end > 0 && IsAsciiSpace(self.ByteAt(end - 1)) {
 			end -= 1
 		}
 		self.Slice(0, end)

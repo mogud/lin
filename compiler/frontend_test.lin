@@ -329,6 +329,39 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 
 	let fmtDefer = FormatSource("func F() {\n\tdefer {\n\t\tPrintln(\"a\")\n\t}\n}\n")
 	t.Assert(fmtDefer.Contains("defer {\n\t\tPrintln(\"a\")\n\t}"))
+
+	var modPriv = ParseSource("pub struct SecretBox {\n\tsecret: I64\n\tpub open: I64\n}\npub struct SecretTuple(I64)\n").file
+	modPriv.modAlias = "sec"
+	let f26 = List[FileNode].New()
+	f26.Push(modPriv)
+	let r26Imp = ParseSource("import sec { SecretBox }\nfunc UseBad(var b: SecretBox) -> I64 {\n\tlet x = b.secret\n\tb.secret = 1\n\tlet y = b.open\n\tb.open = y + 1\n\tlet _ = SecretBox{ secret: 1; open: 2 }\n\tlet _ = sec.SecretBox{ secret: 1; open: 2 }\n\tlet _ = sec.SecretTuple(9)\n\tx + y\n}\n")
+	t.Equal(r26Imp.errors.Len(), 0)
+	f26.Push(r26Imp.file)
+	let e26 = BuildTypeEnv(f26)
+	e26.CheckAll()
+	var privFieldReadWriteErrs = 0
+	var privCtorErrs = 0
+	for err in e26.errors {
+		if err.Contains("SEM031") && err.Contains("非公开字段 \"") {
+			privFieldReadWriteErrs += 1
+		}
+		if err.Contains("SEM031") && err.Contains("非公开字段的 struct") {
+			privCtorErrs += 1
+		}
+	}
+	t.Equal(privFieldReadWriteErrs, 2)
+	t.Equal(privCtorErrs, 3)
+
+	var modPub = ParseSource("pub struct OpenBox {\n\tpub x: I64\n}\n").file
+	modPub.modAlias = "pubm"
+	let r27 = ParseSource("import pubm { OpenBox }\nfunc UseGood() -> I64 {\n\tvar o = OpenBox{ x: 42 }\n\to.x += 1\n\to.x\n}\n")
+	t.Equal(r27.errors.Len(), 0)
+	let f27 = List[FileNode].New()
+	f27.Push(modPub)
+	f27.Push(r27.file)
+	let e27 = BuildTypeEnv(f27)
+	e27.CheckAll()
+	t.Equal(e27.errors.Len(), 0)
 }
 
 @Test

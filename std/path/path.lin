@@ -1,6 +1,6 @@
 // std.path: cross-platform object-oriented Path wrapper (pure Lin).
 
-func isSep(b: I64) -> Bool {
+func IsSep(b: I64) -> Bool {
 	b == 47 || b == 92
 }
 
@@ -23,7 +23,7 @@ impl Path {
 		var prevSep = false
 		for i < p.Len() {
 			let b = p.ByteAt(i)
-			if isSep(b) {
+			if IsSep(b) {
 				if !prevSep {
 					sb.Append("/")
 					prevSep = true
@@ -107,7 +107,7 @@ impl Path {
 	pub func IsAbs(self) -> Bool {
 		let p = self.0
 		if p.Len() == 0 { return false }
-		if isSep(p.ByteAt(0)) { return true }
+		if IsSep(p.ByteAt(0)) { return true }
 		p.Len() >= 2 && p.ByteAt(1) == 58
 	}
 }

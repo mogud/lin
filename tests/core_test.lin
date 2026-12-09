@@ -208,8 +208,8 @@ func TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
 
 @Test
 func TestStdPathImport(t: *testing.Test) {
-	t.Equal(Path("std").Join("path/path.lin").ToString(), "std/path/path.lin")
-	t.Equal(path.Path("compiler/main.lin").Stem(), "main")
+	t.Equal(Path.New("std").Join("path/path.lin").ToString(), "std/path/path.lin")
+	t.Equal(path.Path.New("compiler/main.lin").Stem(), "main")
 }
 
 @Test
@@ -420,8 +420,8 @@ func TestStructDefaultsCustomAttrsAndSelectiveImport(t: *testing.Test) {
 	t.Equal(customCfg.port, 9090)
 	t.Assert(customCfg.tls)
 
-	t.Equal(Path("std").Join("prelude").ToString(), "std/prelude")
-	t.Equal(Path("a/b/core_test.lin").Base(), "core_test.lin")
+	t.Equal(Path.New("std").Join("prelude").ToString(), "std/prelude")
+	t.Equal(Path.New("a/b/core_test.lin").Base(), "core_test.lin")
 }
 
 struct UserId(I64)
@@ -665,22 +665,22 @@ func TestStdStringsAndNetCrossModule(t: *testing.Test) {
 }
 
 @NoReturn
-func abortWithMsg(msg: String) {
+func AbortWithMsg(msg: String) {
 	panic msg
 }
 
-func unwrapOrPanicFirstArm(opt: Maybe[I64]) -> I64 {
+func UnwrapOrPanicFirstArm(opt: Maybe[I64]) -> I64 {
 	match opt {
 		.None => panic "missing"
 		.Some(v) => v
 	}
 }
 
-func unwrapOrCustomAbortIf(ok: Bool, v: I64) -> I64 {
-	if !ok { abortWithMsg("failed") } else { v }
+func UnwrapOrCustomAbortIf(ok: Bool, v: I64) -> I64 {
+	if !ok { AbortWithMsg("failed") } else { v }
 }
 
-func pickWithEarlyReturn(opt: Maybe[I64]) -> I64 {
+func PickWithEarlyReturn(opt: Maybe[I64]) -> I64 {
 	let val = match opt {
 		.None => { return -1 }
 		.Some(v) => v
@@ -688,24 +688,24 @@ func pickWithEarlyReturn(opt: Maybe[I64]) -> I64 {
 	val * 2
 }
 
-func innerDivWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
+func InnerDivWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
 	defer c.Add(10)
 	defer log.Push("inner")
 	100 / denom
 }
 
-func outerCallWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
+func OuterCallWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
 	defer c.Add(100)
 	defer log.Push("outer")
-	innerDivWithDefer(c, log, denom)
+	InnerDivWithDefer(c, log, denom)
 }
 
 @NoGC
-func safeNoGCDiv(a: I64, b: I64) -> Result[I64, String] {
+func SafeNoGCDiv(a: I64, b: I64) -> Result[I64, String] {
 	recover (a / b)
 }
 
-func runLoopDefer(out: List[I64], failAt: I64) {
+func RunLoopDefer(out: List[I64], failAt: I64) {
 	for i in 0..3 {
 		let cur = i
 		defer out.Push(cur)
@@ -717,10 +717,10 @@ func runLoopDefer(out: List[I64], failAt: I64) {
 
 @Test
 func TestNoReturnPanicAndDivergence(t: *testing.Test) {
-	t.Equal(unwrapOrPanicFirstArm(.Some(42)), 42)
-	t.Equal(unwrapOrCustomAbortIf(true, 99), 99)
-	t.Equal(pickWithEarlyReturn(.Some(10)), 20)
-	t.Equal(pickWithEarlyReturn(.None), -1)
+	t.Equal(UnwrapOrPanicFirstArm(.Some(42)), 42)
+	t.Equal(UnwrapOrCustomAbortIf(true, 99), 99)
+	t.Equal(PickWithEarlyReturn(.Some(10)), 20)
+	t.Equal(PickWithEarlyReturn(.None), -1)
 
 	let v = if false { panic "never" } else { 123 }
 	t.Equal(v, 123)
@@ -730,7 +730,7 @@ func TestNoReturnPanicAndDivergence(t: *testing.Test) {
 func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	let c = &Counter{ val: 0 }
 	let log = List[String].New()
-	let r1 = recover outerCallWithDefer(c, log, 0)
+	let r1 = recover OuterCallWithDefer(c, log, 0)
 	let msg1 = match r1 {
 		.Ok(_) => ""
 		.Err(e) => e
@@ -778,7 +778,7 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	}
 	t.Equal(okVal, 60)
 
-	match safeNoGCDiv(10, 0) {
+	match SafeNoGCDiv(10, 0) {
 		.Ok(_) => t.Error("expected NoGC recover err")
 		.Err(e) => t.Equal(e, "division by zero")
 	}
@@ -789,7 +789,7 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 
 	// Loop defer must push an independent snapshot per iteration (LIFO)
 	let loopOut = List[I64].New()
-	runLoopDefer(loopOut, -1)
+	RunLoopDefer(loopOut, -1)
 	t.Equal(loopOut.Len(), 3)
 	t.Equal(loopOut[0], 2)
 	t.Equal(loopOut[1], 1)
@@ -797,7 +797,7 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 
 	// Loop defer unwind on panic also preserves pushed snapshots in LIFO order
 	let loopPanicOut = List[I64].New()
-	let rLoop = recover runLoopDefer(loopPanicOut, 2)
+	let rLoop = recover RunLoopDefer(loopPanicOut, 2)
 	let msgLoop = match rLoop {
 		.Ok(_) => ""
 		.Err(e) => e
