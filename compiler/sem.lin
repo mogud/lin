@@ -71,6 +71,7 @@ pub struct TypeEnv {
 	pub moduleAliases: Set[String],
 	pub privateImported: Set[String],
 	pub curModAlias: String,
+	pub curLine: I64,
 	pub errors: List[String],
 }
 
@@ -467,6 +468,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		moduleAliases: NewSet[String](),
 		privateImported: NewSet[String](),
 		curModAlias: "",
+		curLine: 0,
 		errors: NewList[String](),
 	}
 
@@ -827,6 +829,7 @@ impl TypeEnv {
 			attrs: NewList[String](),
 			pubFlag: false,
 			name: "",
+			line: 0,
 			typeParams: NewList[String](),
 			params: NewList[ParamNode](),
 			hasRet: false,
@@ -892,6 +895,7 @@ impl TypeEnv {
 				attrs: NewList[String](),
 				pubFlag: false,
 				name: "",
+				line: 0,
 				typeParams: NewList[String](),
 				params: NewList[ParamNode](),
 				hasRet: false,
@@ -993,7 +997,7 @@ impl TypeEnv {
 						return self.importedConsts.GetOr(qkey, "I64")
 					}
 					if self.privateImported.Has(qkey) {
-						self.errors.Push("SEM031: 无法访问非公开符号 " + qkey)
+						self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
 						return "I64"
 					}
 				}
@@ -1220,7 +1224,7 @@ impl TypeEnv {
 						return fm.retType
 					}
 					if self.privateImported.Has(qkey) {
-						self.errors.Push("SEM031: 无法访问非公开符号 " + qkey)
+						self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
 						return "Unit"
 					}
 				}
@@ -1314,6 +1318,7 @@ impl TypeEnv {
 			attrs: NewList[String](),
 			pubFlag: false,
 			name: "",
+			line: 0,
 			typeParams: NewList[String](),
 			params: NewList[ParamNode](),
 			hasRet: false,
@@ -1369,6 +1374,14 @@ impl TypeEnv {
 		false
 	}
 
+	func AddError(self, msg: String) {
+		if self.curLine > 0 {
+			self.errors.Push("line " + I64ToString(self.curLine) + ": " + msg)
+		} else {
+			self.errors.Push(msg)
+		}
+	}
+
 	pub func CheckAll(var self) {
 		var i = 0
 		for i < self.funcOrder.Len() {
@@ -1376,6 +1389,7 @@ impl TypeEnv {
 			i += 1
 			if !fm.decl.hasBody { continue }
 			self.curModAlias = fm.modAlias
+			self.curLine = fm.decl.line
 			let locals = NewMap[String, String]()
 			let mutLocals = NewSet[String]()
 			var pi = 0
@@ -1401,7 +1415,7 @@ impl TypeEnv {
 					if checkTailRet && curRet != "Unit" {
 						let tt = self.ResolveTypeStr(self.InferExpr(tail, locals))
 						if !self.TypesCompatible(curRet, tt) {
-							self.errors.Push("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
+							self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
 						}
 					}
 				}
@@ -1410,8 +1424,11 @@ impl TypeEnv {
 		}
 	}
 
-	func CheckStmt(self, s: *StmtNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+	func CheckStmt(var self, s: *StmtNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
 		match *s {
+			StmtNode.LineMark(ln) => {
+				self.curLine = ln
+			},
 			StmtNode.Binding(isVar, name, hasType, typ, val) => {
 				self.CheckExpr(val, locals, mutLocals, curRet)
 				let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
@@ -1419,7 +1436,7 @@ impl TypeEnv {
 				if hasType {
 					bt = self.ResolveTypeStr(TypeNodeToStr(typ))
 					if !self.TypesCompatible(bt, vt) {
-						self.errors.Push("error[SEM010]: 变量 \"" + name + "\" 类型不匹配：期望 " + bt + "，实际 " + vt)
+						self.AddError("error[SEM010]: 变量 \"" + name + "\" 类型不匹配：期望 " + bt + "，实际 " + vt)
 					}
 				}
 				if name != "_" {
@@ -1433,7 +1450,7 @@ impl TypeEnv {
 				match *l {
 					ExprNode.Ident(nm) => {
 						if locals.Has(nm) && !mutLocals.Has(nm) {
-							self.errors.Push("error[SEM016]: 不能对不可变绑定 \"" + nm + "\" 赋值")
+							self.AddError("error[SEM016]: 不能对不可变绑定 \"" + nm + "\" 赋值")
 						}
 					},
 					_ => {},
@@ -1445,7 +1462,7 @@ impl TypeEnv {
 					if curRet != "Unit" {
 						let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
 						if !self.TypesCompatible(curRet, vt) {
-							self.errors.Push("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
+							self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
 						}
 					}
 				}
@@ -1456,7 +1473,7 @@ impl TypeEnv {
 		}
 	}
 
-	func CheckExpr(self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+	func CheckExpr(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
 		match *e {
 			ExprNode.Ident(name) => {
 				if name == "_" { return }
@@ -1464,7 +1481,7 @@ impl TypeEnv {
 				if self.enums.Has(name) || self.genericEnums.Has(name) || self.structs.Has(name) || self.genericStructs.Has(name) { return }
 				if self.moduleAliases.Has(name) || IsBuiltinFuncName(name) { return }
 				if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) { return }
-				self.errors.Push("error[SEM015]: 未定义的标识符 \"" + name + "\"")
+				self.AddError("error[SEM015]: 未定义的标识符 \"" + name + "\"")
 			},
 			ExprNode.Unary(op, sub) => self.CheckExpr(sub, locals, mutLocals, curRet),
 			ExprNode.Binary(op, l, r) => {
@@ -1482,7 +1499,7 @@ impl TypeEnv {
 					let qkey = baseIdent + "." + fld
 					if self.importedConsts.Has(qkey) || self.importedFuncs.Has(qkey) { return }
 					if self.privateImported.Has(qkey) {
-						self.errors.Push("error[SEM031]: 无法访问非公开符号 " + qkey)
+						self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
 						return
 					}
 				}
@@ -1492,7 +1509,7 @@ impl TypeEnv {
 				if self.structs.Has(bt) && !self.HasStructField(bt, fld) {
 					let fm = self.LookupMethod(bt, fld)
 					if fm.name == "" {
-						self.errors.Push("error[SEM019]: struct \"" + bt + "\" 没有字段 \"" + fld + "\"")
+						self.AddError("error[SEM019]: struct \"" + bt + "\" 没有字段 \"" + fld + "\"")
 					}
 				}
 			},
@@ -1525,19 +1542,19 @@ impl TypeEnv {
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
 							if args.Len() != fm.paramTypes.Len() {
-								self.errors.Push("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
 							return
 						}
 						if self.funcs.Has(name) {
 							let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
 							if args.Len() != fm.paramTypes.Len() {
-								self.errors.Push("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
 							return
 						}
 						if self.genericFuncs.Has(name) { return }
-						self.errors.Push("error[SEM015]: 未定义的函数 \"" + name + "\"")
+						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
 					},
 					ExprNode.Field(base, mname) => {
 						let baseIdent = match *base {
@@ -1550,12 +1567,12 @@ impl TypeEnv {
 							if self.importedFuncs.Has(qkey) {
 								let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
 								if args.Len() != fm.paramTypes.Len() {
-									self.errors.Push("error[SEM026]: 函数 \"" + qkey + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+									self.AddError("error[SEM026]: 函数 \"" + qkey + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 								}
 								return
 							}
 							if self.privateImported.Has(qkey) {
-								self.errors.Push("error[SEM031]: 无法访问非公开符号 " + qkey)
+								self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
 								return
 							}
 						}
@@ -1572,7 +1589,7 @@ impl TypeEnv {
 				self.CheckExpr(cond, locals, mutLocals, curRet)
 				let ct = self.InferExpr(cond, locals)
 				if ct != "Bool" {
-					self.errors.Push("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
+					self.AddError("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
 				}
 				self.CheckBlock(tb, locals, mutLocals, curRet, false)
 				if he {
@@ -1595,7 +1612,7 @@ impl TypeEnv {
 					self.CheckExpr(ce, locals, mutLocals, curRet)
 					let ct = self.InferExpr(ce, locals)
 					if ct != "Bool" {
-						self.errors.Push("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
+						self.AddError("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
 					}
 				}
 				self.CheckBlock(body, locals, mutLocals, curRet, false)

@@ -74,12 +74,14 @@ pub enum StmtNode {
 	Continue,
 	Defer(*ExprNode),
 	Expr(*ExprNode),
+	LineMark(I64),
 }
 
 pub struct FuncDeclNode {
 	pub attrs: List[String],
 	pub pubFlag: Bool,
 	pub name: String,
+	pub line: I64,
 	pub typeParams: List[String],
 	pub params: List[ParamNode],
 	pub hasRet: Bool,

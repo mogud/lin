@@ -19,7 +19,7 @@ seed:
 # 使用种子编译器构建当前最新的纯 Lin 自举编译器
 [windows]
 build: seed
-    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin-seed.exe build compiler -o .lin/bin/lin.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; if (Test-Path .lin\bin\lin.exe.old) { Remove-Item .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; if (Test-Path .lin\bin\lin.exe) { Move-Item .lin\bin\lin.exe .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; & .\.lin\bin\lin-seed.exe build compiler -o .lin/bin/lin.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
 build: seed
@@ -64,7 +64,7 @@ fmt file: build
 # 纯 C17 种子自举不动点校验：bootstrap/lin.c -> lin-seed -> stage1.c & lin -> stage2.c (stage1.c == stage2.c)
 [windows]
 bootstrap: seed
-    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin-seed.exe emit-c compiler -o .lin/bin/stage1.c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin-seed.exe build compiler -o .lin/bin/lin.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe emit-c compiler -o .lin/bin/stage2.c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; if ((Get-FileHash .lin/bin/stage1.c).Hash -ne (Get-FileHash .lin/bin/stage2.c).Hash) { throw 'bootstrap fixed-point mismatch (stage1.c != stage2.c)!' }; Write-Output 'Bootstrap fixed-point OK (stage1.c == stage2.c)'
+    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin-seed.exe emit-c compiler -o .lin/bin/stage1.c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; if (Test-Path .lin\bin\lin.exe.old) { Remove-Item .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; if (Test-Path .lin\bin\lin.exe) { Move-Item .lin\bin\lin.exe .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; & .\.lin\bin\lin-seed.exe build compiler -o .lin/bin/lin.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin.exe emit-c compiler -o .lin/bin/stage2.c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; if ((Get-FileHash .lin/bin/stage1.c).Hash -ne (Get-FileHash .lin/bin/stage2.c).Hash) { throw 'bootstrap fixed-point mismatch (stage1.c != stage2.c)!' }; Write-Output 'Bootstrap fixed-point OK (stage1.c == stage2.c)'
 
 [unix]
 bootstrap: seed

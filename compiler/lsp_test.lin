@@ -38,5 +38,6 @@ func TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 	let changeMsg = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(badSrc) + "\"}]}}"
 	let badDiags = LspHandleRequest(st, changeMsg)
 	t.Equal(badDiags.Len(), 1)
-	t.Assert(badDiags[0].Contains("SEM"))
+	t.Assert(badDiags[0].Contains("line 2: error[SEM010]"))
+	t.Assert(badDiags[0].Contains("\"line\":1"))
 }

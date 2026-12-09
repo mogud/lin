@@ -1002,6 +1002,7 @@ impl CEmitter {
 				self.curDefers.Push(e)
 			},
 			StmtNode.Expr(e) => self.EmitExprAsStmt(e, locals),
+			StmtNode.LineMark(_) => {},
 		}
 	}
 

@@ -391,6 +391,7 @@ impl Parser {
 	}
 
 	func ParseFunc(var self, attrs: List[String], isPub: Bool, requireBody: Bool) -> FuncDeclNode {
+		let fnLine = self.Peek().line
 		self.Next() // func
 		let name = self.ExpectIdent("expected func name")
 		let tps = self.ParseTypeParams()
@@ -414,6 +415,7 @@ impl Parser {
 			attrs: attrs,
 			pubFlag: isPub,
 			name: name,
+			line: fnLine,
 			typeParams: tps,
 			params: params,
 			hasRet: hasRet,
@@ -509,9 +511,13 @@ impl Parser {
 		self.SkipSeps()
 		for !self.IsPunct("}") && !self.AtEOF() && self.errors.Len() < 5 {
 			let before = self.pos
+			let stLine = self.Peek().line
 			let st = self.ParseStmt()
 			let hadSemi = self.Peek().kind == TOK_SEP && self.Peek().text == ";"
 			self.SkipSeps()
+			if stLine > 0 {
+				stmts.Push(&StmtNode.LineMark(stLine))
+			}
 			if self.IsPunct("}") && !hadSemi {
 				let isExpr = match *st {
 					StmtNode.Expr(e) => {
