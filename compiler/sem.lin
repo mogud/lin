@@ -1,6 +1,6 @@
 pub struct StructMeta {
 	pub name: String
-	pub attrs: List[String]
+	pub attrs: List[AttrNode]
 	pub typeParams: List[String]
 	pub fields: List[FieldDeclNode]
 	pub fieldTypes: List[String]
@@ -9,6 +9,7 @@ pub struct StructMeta {
 
 pub struct EnumMeta {
 	pub name: String
+	pub attrs: List[AttrNode]
 	pub typeParams: List[String]
 	pub variants: List[VariantDeclNode]
 	pub variantFieldTypes: List[List[String]]
@@ -68,6 +69,9 @@ pub struct TypeEnv {
 	pub importedConsts: Map[String, String]
 	pub importedFuncs: Map[String, *FuncMeta]
 	pub importedTypes: Map[String, String]
+	pub selectiveTypes: Map[String, String]
+	pub selectiveConsts: Map[String, String]
+	pub builtinAttrs: Map[String, *StructMeta]
 	pub moduleFuncs: Map[String, *FuncMeta]
 	pub moduleAliases: Set[String]
 	pub privateImported: Set[String]
@@ -81,7 +85,7 @@ pub struct TypeEnv {
 pub func DummyStructMeta() -> *StructMeta {
 	&StructMeta{
 		name: ""
-		attrs: List[String].New()
+		attrs: List[AttrNode].New()
 		typeParams: List[String].New()
 		fields: List[FieldDeclNode].New()
 		fieldTypes: List[String].New()
@@ -92,6 +96,7 @@ pub func DummyStructMeta() -> *StructMeta {
 pub func DummyEnumMeta() -> *EnumMeta {
 	&EnumMeta{
 		name: ""
+		attrs: List[AttrNode].New()
 		typeParams: List[String].New()
 		variants: List[VariantDeclNode].New()
 		variantFieldTypes: List[List[String]].New()
@@ -206,28 +211,76 @@ pub func RawPtrElemType(t: String) -> String {
 	t.Slice(7, t.Len() - 1)
 }
 
-pub func HasExternAttr(attrs: List[String]) -> Bool {
+pub func HasExternAttr(attrs: List[AttrNode]) -> Bool {
 	for a in attrs {
-		if a == "Extern" || a.StartsWith("Extern:") { return true }
+		if a.modAlias == "" && a.name == "Extern" { return true }
 	}
 	false
 }
 
-pub func ExternSymbolName(attrs: List[String], fallback: String) -> String {
+pub func ExternSymbolName(attrs: List[AttrNode], fallback: String) -> String {
 	for a in attrs {
-		if a.StartsWith("Extern:") {
-			return a.Slice(7, a.Len())
+		if a.modAlias == "" && a.name == "Extern" && a.args.Len() > 0 {
+			match *(a.args[0].value) {
+				ExprNode.StrLit(sv) => {
+					if sv != "" { return sv }
+				}
+				_ => {}
+			}
 		}
 	}
 	fallback
 }
 
-pub func IsNoGCFunc(attrs: List[String]) -> Bool {
+pub func IsNoGCFunc(attrs: List[AttrNode]) -> Bool {
 	if HasExternAttr(attrs) { return true }
 	for a in attrs {
-		if a == "NoGC" { return true }
+		if a.modAlias == "" && a.name == "NoGC" { return true }
 	}
 	false
+}
+
+pub func IsAttrConstType(t: String) -> Bool {
+	if t == "String" || t == "Bool" || t == "Char" || t == "F32" || t == "F64" { return true }
+	IsIntType(t)
+}
+
+func MakeBuiltinAttrMeta(name: String, fields: List[FieldDeclNode], fieldTypes: List[String]) -> *StructMeta {
+	let attrs = List[AttrNode].New()
+	attrs.Push(AttrNode{ modAlias: ""; name: "Attribute"; line: 0; args: List[AttrArgNode].New() })
+	&StructMeta{
+		name: name
+		attrs: attrs
+		typeParams: List[String].New()
+		fields: fields
+		fieldTypes: fieldTypes
+		methods: Map[String, *FuncMeta].New()
+	}
+}
+
+func RegisterBuiltinAttrs(env: *TypeEnv) {
+	let emptyFields = List[FieldDeclNode].New()
+	let emptyTypes = List[String].New()
+	env.builtinAttrs.Set("Attribute", MakeBuiltinAttrMeta("Attribute", emptyFields, emptyTypes))
+	env.builtinAttrs.Set("Test", MakeBuiltinAttrMeta("Test", emptyFields, emptyTypes))
+	env.builtinAttrs.Set("Bench", MakeBuiltinAttrMeta("Bench", emptyFields, emptyTypes))
+	env.builtinAttrs.Set("NoGC", MakeBuiltinAttrMeta("NoGC", emptyFields, emptyTypes))
+	env.builtinAttrs.Set("ReprC", MakeBuiltinAttrMeta("ReprC", emptyFields, emptyTypes))
+	env.builtinAttrs.Set("Intrinsic", MakeBuiltinAttrMeta("Intrinsic", emptyFields, emptyTypes))
+	env.builtinAttrs.Set("Serialize", MakeBuiltinAttrMeta("Serialize", emptyFields, emptyTypes))
+
+	let extFields = List[FieldDeclNode].New()
+	extFields.Push(FieldDeclNode{
+		attrs: List[AttrNode].New()
+		pubFlag: true
+		name: "symbol"
+		typ: &TypeNode.Named("String", List[*TypeNode].New())
+		hasDefault: true
+		defaultVal: &ExprNode.StrLit("")
+	})
+	let extTypes = List[String].New()
+	extTypes.Push("String")
+	env.builtinAttrs.Set("Extern", MakeBuiltinAttrMeta("Extern", extFields, extTypes))
 }
 
 pub func IsUnsafeFunc(decl: FuncDeclNode) -> Bool {
@@ -535,6 +588,9 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		importedConsts: Map[String, String].New()
 		importedFuncs: Map[String, *FuncMeta].New()
 		importedTypes: Map[String, String].New()
+		selectiveTypes: Map[String, String].New()
+		selectiveConsts: Map[String, String].New()
+		builtinAttrs: Map[String, *StructMeta].New()
 		moduleFuncs: Map[String, *FuncMeta].New()
 		moduleAliases: Set[String].New()
 		privateImported: Set[String].New()
@@ -544,6 +600,8 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		inNoGC: false
 		errors: List[String].New()
 	}
+
+	RegisterBuiltinAttrs(env)
 
 	// Pass 1: collect structs, enums, traits, consts
 	for f in files {
@@ -591,6 +649,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let em = &EnumMeta{
 						name: actualName
+						attrs: attrs
 						typeParams: tps
 						variants: variants
 						variantFieldTypes: vfts
@@ -695,6 +754,38 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		}
 	}
 
+	// Pass 2.5: bind selective imports `import mod { Sym1; Sym2 }`
+	for f in files {
+		if f.modAlias != "" { continue }
+		for d in f.decls {
+			match *d {
+				DeclNode.Import(impPath, aliasRaw, symbols) => {
+					if symbols.Len() == 0 { continue }
+					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
+					for sym in symbols {
+						let qkey = alias + "." + sym
+						if env.importedFuncs.Has(qkey) {
+							let fm = env.importedFuncs.GetOr(qkey, env.funcOrder[0])
+							env.funcs.Set(sym, fm)
+						} else if env.importedTypes.Has(qkey) {
+							let actualName = env.importedTypes.GetOr(qkey, "")
+							env.selectiveTypes.Set(sym, actualName)
+						} else if env.importedConsts.Has(qkey) {
+							let ct = env.importedConsts.GetOr(qkey, "I64")
+							env.consts.Set(sym, ct)
+							env.selectiveConsts.Set(sym, "mod_" + alias + "_" + sym)
+						} else if env.privateImported.Has(qkey) {
+							env.AddError("error[SEM031]: 无法选择性导入非公开符号 " + qkey)
+						} else {
+							env.AddError("error[SEM032]: 模块 " + alias + " 中不存在符号 " + sym)
+						}
+					}
+				}
+				_ => {}
+			}
+		}
+	}
+
 	// Pass 3: resolve any generic type instantiations in concrete struct fields, enum variants, and func signatures
 	for sName in env.structOrder {
 		let sm = env.structs.GetOr(sName, DummyStructMeta())
@@ -775,6 +866,7 @@ impl TypeEnv {
 
 	pub func ResolveTypeStr(self, t: String) -> String {
 		if self.importedTypes.Has(t) { return self.importedTypes.GetOr(t, t) }
+		if self.selectiveTypes.Has(t) { return self.selectiveTypes.GetOr(t, t) }
 		if IsPtrType(t) { return "*" + self.ResolveTypeStr(StripPtr(t)) }
 		if IsListType(t) { return "List[" + self.ResolveTypeStr(ListElemType(t)) + "]" }
 		if IsSliceType(t) { return "Slice[" + self.ResolveTypeStr(SliceElemType(t)) + "]" }
@@ -968,7 +1060,7 @@ impl TypeEnv {
 			modAlias: ""
 			mangled: ""
 			decl: FuncDeclNode{
-				attrs: List[String].New()
+				attrs: List[AttrNode].New()
 				pubFlag: false
 				isUnsafe: false
 				name: ""
@@ -1122,6 +1214,9 @@ impl TypeEnv {
 						}
 					}
 					return self.EnsureStructInst(name, resArgs)
+				}
+				if self.selectiveTypes.Has(name) {
+					return self.selectiveTypes.GetOr(name, name)
 				}
 				name
 			}
@@ -1482,9 +1577,149 @@ impl TypeEnv {
 		false
 	}
 
+	func LookupAttrSchema(self, a: AttrNode) -> *StructMeta {
+		if a.modAlias != "" {
+			let qkey = a.modAlias + "." + a.name
+			if self.importedTypes.Has(qkey) {
+				let actual = self.importedTypes.GetOr(qkey, "")
+				if self.structs.Has(actual) {
+					let sm = self.structs.GetOr(actual, DummyStructMeta())
+					if HasAttrName(sm.attrs, "Attribute") { return sm }
+				}
+			}
+			return DummyStructMeta()
+		}
+		if self.curModAlias != "" {
+			let modLocal = "mod_" + self.curModAlias + "_" + a.name
+			if self.structs.Has(modLocal) {
+				let sm = self.structs.GetOr(modLocal, DummyStructMeta())
+				if HasAttrName(sm.attrs, "Attribute") { return sm }
+			}
+		}
+		if self.structs.Has(a.name) {
+			let sm = self.structs.GetOr(a.name, DummyStructMeta())
+			if HasAttrName(sm.attrs, "Attribute") { return sm }
+		}
+		if self.selectiveTypes.Has(a.name) {
+			let actual = self.selectiveTypes.GetOr(a.name, "")
+			if self.structs.Has(actual) {
+				let sm = self.structs.GetOr(actual, DummyStructMeta())
+				if HasAttrName(sm.attrs, "Attribute") { return sm }
+			}
+		}
+		if self.builtinAttrs.Has(a.name) {
+			return self.builtinAttrs.GetOr(a.name, DummyStructMeta())
+		}
+		DummyStructMeta()
+	}
+
+	func IsConstAttrExpr(self, e: *ExprNode) -> Bool {
+		match *e {
+			ExprNode.IntLit(_) => true
+			ExprNode.FloatLit(_) => true
+			ExprNode.StrLit(_) => true
+			ExprNode.CharLit(_) => true
+			ExprNode.BoolLit(_) => true
+			ExprNode.Unary(op, sub) => {
+				if op == "-" {
+					return match *sub {
+						ExprNode.IntLit(_) => true
+						ExprNode.FloatLit(_) => true
+						_ => false
+					}
+				}
+				false
+			}
+			_ => false
+		}
+	}
+
+	func CheckAttrs(var self, attrs: List[AttrNode]) {
+		let emptyLocals = Map[String, String].New()
+		for a in attrs {
+			self.curLine = a.line
+			let attrDisplay = if a.modAlias != "" { "@" + a.modAlias + "." + a.name } else { "@" + a.name }
+			let sm = self.LookupAttrSchema(a)
+			if sm.name == "" {
+				self.AddError("error[SEM046]: 未定义或未标记 @Attribute 的注解 " + attrDisplay)
+				continue
+			}
+			let provided = Set[String].New()
+			var posIdx = 0
+			var seenNamed = false
+			for arg in a.args {
+				var fieldIdx = -1
+				if arg.name != "" {
+					seenNamed = true
+					var fi = 0
+					for fi < sm.fields.Len() {
+						if sm.fields[fi].name == arg.name {
+							fieldIdx = fi
+							break
+						}
+						fi += 1
+					}
+					if fieldIdx < 0 {
+						self.AddError("error[SEM047]: 注解 " + attrDisplay + " 不存在参数 \"" + arg.name + "\"")
+						continue
+					}
+				} else {
+					if seenNamed {
+						self.AddError("error[SEM047]: 注解 " + attrDisplay + " 的位置参数不能出现在具名参数之后")
+						continue
+					}
+					if posIdx >= sm.fields.Len() {
+						self.AddError("error[SEM047]: 注解 " + attrDisplay + " 参数过多")
+						continue
+					}
+					fieldIdx = posIdx
+					posIdx += 1
+				}
+				let fl = sm.fields[fieldIdx]
+				if provided.Has(fl.name) {
+					self.AddError("error[SEM047]: 注解 " + attrDisplay + " 重复指定参数 \"" + fl.name + "\"")
+					continue
+				}
+				provided.Add(fl.name)
+				if !self.IsConstAttrExpr(arg.value) {
+					self.AddError("error[SEM047]: 注解 " + attrDisplay + " 参数 \"" + fl.name + "\" 必须是编译期常量字面量")
+					continue
+				}
+				let vt = self.ResolveTypeStr(self.InferExpr(arg.value, emptyLocals))
+				let ft = self.ResolveTypeStr(sm.fieldTypes[fieldIdx])
+				if !self.TypesCompatible(ft, vt) {
+					self.AddError("error[SEM047]: 注解 " + attrDisplay + " 参数 \"" + fl.name + "\" 类型不匹配，期望 " + ft + "，实际为 " + vt)
+				}
+			}
+			var fi = 0
+			for fi < sm.fields.Len() {
+				let fl = sm.fields[fi]
+				if !provided.Has(fl.name) && !fl.hasDefault {
+					self.AddError("error[SEM047]: 注解 " + attrDisplay + " 缺少必填参数 \"" + fl.name + "\"")
+				}
+				fi += 1
+			}
+		}
+	}
+
 	pub func CheckAll(var self) {
 		for sName in self.structOrder {
 			let sm = self.structs.GetOr(sName, DummyStructMeta())
+			self.CheckAttrs(sm.attrs)
+			for fl in sm.fields {
+				self.CheckAttrs(fl.attrs)
+			}
+			if HasAttrName(sm.attrs, "Attribute") {
+				var fi = 0
+				for fi < sm.fieldTypes.Len() {
+					let ft = self.ResolveTypeStr(sm.fieldTypes[fi])
+					if !IsAttrConstType(ft) {
+						self.curLine = 0
+						self.AddError("error[SEM045]: @Attribute struct \"" + sm.name + "\" 的字段 \"" + sm.fields[fi].name + "\" 类型 \"" + ft + "\" 不是编译期常量标量或 String 类型")
+					}
+					fi += 1
+				}
+			}
 			if HasAttrName(sm.attrs, "ReprC") {
 				var fi = 0
 				for fi < sm.fieldTypes.Len() {
@@ -1497,10 +1732,16 @@ impl TypeEnv {
 				}
 			}
 		}
+		for eName in self.enumOrder {
+			let em = self.enums.GetOr(eName, DummyEnumMeta())
+			self.CheckAttrs(em.attrs)
+		}
 		var i = 0
 		for i < self.funcOrder.Len() {
 			let fm = self.funcOrder[i]
 			i += 1
+			self.curModAlias = fm.modAlias
+			self.CheckAttrs(fm.decl.attrs)
 			if HasExternAttr(fm.decl.attrs) {
 				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
 				if !sym.StartsWith("lin_") {

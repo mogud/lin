@@ -178,34 +178,37 @@ impl Parser {
 		FileNode{ modAlias: ""; decls: decls }
 	}
 
-	func ParseAttrs(var self) -> List[String] {
-		let attrs = List[String].New()
+	func ParseAttrs(var self) -> List[AttrNode] {
+		let attrs = List[AttrNode].New()
 		for self.IsPunct("@") {
+			let attrLine = self.Peek().line
 			self.Next()
-			let name = self.ExpectIdent("expected attr name")
-			var argStr = ""
+			var modAlias = ""
+			var name = self.ExpectIdent("expected attr name")
+			if self.MatchOp(".") {
+				modAlias = name
+				name = self.ExpectIdent("expected attr name")
+			}
+			let args = List[AttrArgNode].New()
 			if self.MatchPunct("(") {
-				var first = true
+				self.SkipSeps()
 				for !self.IsPunct(")") && !self.AtEOF() {
-					let ae = self.ParseExpr(0)
-					if first {
-						match *ae {
-							ExprNode.StrLit(sv) => { argStr = sv }
-							_ => {}
-						}
-						first = false
+					var argName = ""
+					if self.Peek().kind == TOK_IDENT && self.PeekN(1).kind == TOK_PUNCT && self.PeekN(1).text == ":" {
+						argName = self.Next().text
+						self.Next() // :
 					}
+					let ae = self.ParseExpr(0)
+					args.Push(AttrArgNode{ name: argName; value: ae })
+					self.SkipSeps()
 					if !self.MatchPunct(",") {
 						break
 					}
+					self.SkipSeps()
 				}
 				self.ExpectPunct(")", "expected ')'")
 			}
-			if argStr != "" {
-				attrs.Push(name + ":" + argStr)
-			} else {
-				attrs.Push(name)
-			}
+			attrs.Push(AttrNode{ modAlias: modAlias; name: name; line: attrLine; args: args })
 			self.SkipSeps()
 		}
 		attrs
@@ -244,7 +247,7 @@ impl Parser {
 		if self.IsKw("func") {
 			var bodyOptional = false
 			for a in attrs {
-				if a == "Extern" || a.StartsWith("Extern:") || a == "Intrinsic" || a.StartsWith("Intrinsic:") {
+				if a.modAlias == "" && (a.name == "Extern" || a.name == "Intrinsic") {
 					bodyOptional = true
 				}
 			}
@@ -253,7 +256,7 @@ impl Parser {
 		}
 		self.Error("expected top-level declaration")
 		self.Next()
-		&DeclNode.Import("", "")
+		&DeclNode.Import("", "", List[String].New())
 	}
 
 	func ParseImport(var self) -> *DeclNode {
@@ -269,7 +272,16 @@ impl Parser {
 			self.Next()
 			alias = self.ExpectIdent("expected import alias")
 		}
-		&DeclNode.Import(sb.Build(), alias)
+		let symbols = List[String].New()
+		if self.MatchPunct("{") {
+			self.SkipSeps()
+			for !self.IsPunct("}") && !self.AtEOF() {
+				symbols.Push(self.ExpectIdent("expected imported symbol name"))
+				self.ExpectBraceItemSep()
+			}
+			self.ExpectPunct("}", "expected '}'")
+		}
+		&DeclNode.Import(sb.Build(), alias, symbols)
 	}
 
 	func ParseConst(var self, isPub: Bool) -> *DeclNode {
@@ -324,7 +336,7 @@ impl Parser {
 		}
 	}
 
-	func ParseStruct(var self, attrs: List[String], isPub: Bool) -> *DeclNode {
+	func ParseStruct(var self, attrs: List[AttrNode], isPub: Bool) -> *DeclNode {
 		self.Next() // struct
 		let name = self.ExpectIdent("expected struct name")
 		let tps = self.ParseTypeParams()
@@ -333,7 +345,7 @@ impl Parser {
 		let fields = List[FieldDeclNode].New()
 		self.SkipSeps()
 		for !self.IsPunct("}") && !self.AtEOF() {
-			self.ParseAttrs()
+			let fAttrs = self.ParseAttrs()
 			var fPub = false
 			if self.IsKw("pub") {
 				self.Next()
@@ -342,14 +354,20 @@ impl Parser {
 			let fName = self.ExpectIdent("expected field name")
 			self.ExpectPunct(":", "expected ':'")
 			let fType = self.ParseType()
-			fields.Push(FieldDeclNode{ pubFlag: fPub; name: fName; typ: fType })
+			var hasDef = false
+			var defVal = DummyExpr()
+			if self.MatchOp("=") {
+				hasDef = true
+				defVal = self.ParseExpr(0)
+			}
+			fields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: fPub; name: fName; typ: fType; hasDefault: hasDef; defaultVal: defVal })
 			self.ExpectBraceItemSep()
 		}
 		self.ExpectPunct("}", "expected '}'")
 		&DeclNode.Struct(attrs, isPub, name, tps, fields)
 	}
 
-	func ParseEnum(var self, attrs: List[String], isPub: Bool) -> *DeclNode {
+	func ParseEnum(var self, attrs: List[AttrNode], isPub: Bool) -> *DeclNode {
 		self.Next() // enum
 		let name = self.ExpectIdent("expected enum name")
 		let tps = self.ParseTypeParams()
@@ -441,7 +459,7 @@ impl Parser {
 			}
 			var mBodyOptional = false
 			for a in mAttrs {
-				if a == "Intrinsic" || a.StartsWith("Intrinsic:") || a == "Extern" || a.StartsWith("Extern:") {
+				if a.modAlias == "" && (a.name == "Intrinsic" || a.name == "Extern") {
 					mBodyOptional = true
 				}
 			}
@@ -452,7 +470,7 @@ impl Parser {
 		&DeclNode.Impl(tps, hasTrait, traitName, targetName, methods)
 	}
 
-	func ParseFunc(var self, attrs: List[String], isPub: Bool, isUnsafe: Bool, requireBody: Bool) -> FuncDeclNode {
+	func ParseFunc(var self, attrs: List[AttrNode], isPub: Bool, isUnsafe: Bool, requireBody: Bool) -> FuncDeclNode {
 		let fnLine = self.Peek().line
 		self.Next() // func
 		let name = self.ExpectIdent("expected func name")

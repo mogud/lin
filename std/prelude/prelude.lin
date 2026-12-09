@@ -1,5 +1,33 @@
-// std.prelude: compiler-builtin types, traits, methods, associated functions,
+// std.prelude: compiler-builtin attributes, types, traits, methods, associated functions,
 // and minimal global prelude declarations (implemented via @Intrinsic).
+
+// --- Built-in Attributes ---
+
+@Attribute
+pub struct Attribute {}
+
+@Attribute
+pub struct Test {}
+
+@Attribute
+pub struct Bench {}
+
+@Attribute
+pub struct NoGC {}
+
+@Attribute
+pub struct Extern {
+	pub symbol: String = ""
+}
+
+@Attribute
+pub struct ReprC {}
+
+@Attribute
+pub struct Intrinsic {}
+
+@Attribute
+pub struct Serialize {}
 
 // --- Core Traits ---
 

@@ -155,6 +155,25 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e10.errors.Len() >= 1)
 	t.Assert(e10.errors[0].Contains("line 2:"))
 	t.Assert(e10.errors[0].Contains("SEM040"))
+
+	let badAttrs = "@Attribute\nstruct BadSchema {\n\titems: List[I64]\n}\n@Attribute\nstruct Tag {\n\tkey: String\n\tweight: I64 = 1\n}\n@UnknownAttr\nstruct S1 {\n\t@Tag\n\tx: I64\n\t@Tag(key: 123)\n\ty: I64\n\t@Tag(\"ok\", nope: true)\n\tz: I64\n}\n"
+	let r11 = ParseSource(badAttrs)
+	t.Equal(r11.errors.Len(), 0)
+	let f11 = List[FileNode].New()
+	f11.Push(r11.file)
+	let e11 = BuildTypeEnv(f11)
+	e11.CheckAll()
+	var hasSem045 = false
+	var hasSem046 = false
+	var sem047Count = 0
+	for err in e11.errors {
+		if err.Contains("SEM045") { hasSem045 = true }
+		if err.Contains("SEM046") { hasSem046 = true }
+		if err.Contains("SEM047") { sem047Count += 1 }
+	}
+	t.Assert(hasSem045)
+	t.Assert(hasSem046)
+	t.Assert(sem047Count >= 3)
 }
 
 @Test

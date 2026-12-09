@@ -214,6 +214,11 @@ impl CEmitter {
 			for ft in sm.fieldTypes {
 				self.RegisterType(ft)
 			}
+			for fl in sm.fields {
+				if fl.hasDefault {
+					self.ScanExpr(fl.defaultVal, Map[String, String].New())
+				}
+			}
 		}
 		for eName in self.env.enumOrder {
 			let em = self.env.enums.GetOr(eName, DummyEnumMeta())
@@ -475,6 +480,11 @@ impl CEmitter {
 			let sm = self.env.structs.GetOr(sName, DummyStructMeta())
 			for ft in sm.fieldTypes {
 				self.RegisterType(ft)
+			}
+			for fl in sm.fields {
+				if fl.hasDefault {
+					self.ScanExpr(fl.defaultVal, Map[String, String].New())
+				}
 			}
 		}
 		for eName in self.env.enumOrder {
@@ -1336,6 +1346,9 @@ impl CEmitter {
 					}
 					return "v_" + name
 				}
+				if self.env.selectiveConsts.Has(name) {
+					return "lin_c_" + self.env.selectiveConsts.GetOr(name, name)
+				}
 				if self.env.consts.Has(name) {
 					return "lin_c_" + name
 				}
@@ -1428,15 +1441,32 @@ impl CEmitter {
 			}
 			ExprNode.StructLit(name, targs, fields) => {
 				let resolvedName = self.env.InferExpr(e, locals)
-				if fields.Len() == 0 {
+				let initNames = List[String].New()
+				let initExprs = List[*ExprNode].New()
+				let provided = Set[String].New()
+				for fi in fields {
+					initNames.Push(fi.name)
+					initExprs.Push(fi.value)
+					provided.Add(fi.name)
+				}
+				if self.env.structs.Has(resolvedName) {
+					let sm = self.env.structs.GetOr(resolvedName, DummyStructMeta())
+					for fl in sm.fields {
+						if !provided.Has(fl.name) && fl.hasDefault {
+							initNames.Push(fl.name)
+							initExprs.Push(fl.defaultVal)
+						}
+					}
+				}
+				if initNames.Len() == 0 {
 					return "((lin_T_" + resolvedName + "){0})"
 				}
 				let vals = List[String].New()
 				var vi = 0
-				for vi < fields.Len() {
-					var fv = self.EmitExpr(fields[vi].value, locals)
-					if fields.Len() > 1 {
-						fv = self.SpillGC(fv, self.env.InferExpr(fields[vi].value, locals))
+				for vi < initExprs.Len() {
+					var fv = self.EmitExpr(initExprs[vi], locals)
+					if initExprs.Len() > 1 {
+						fv = self.SpillGC(fv, self.env.InferExpr(initExprs[vi], locals))
 					}
 					vals.Push(fv)
 					vi += 1
@@ -1444,9 +1474,9 @@ impl CEmitter {
 				let sb = StringBuilder.New()
 				sb.Append("((lin_T_" + resolvedName + "){ ")
 				var i = 0
-				for i < fields.Len() {
+				for i < initNames.Len() {
 					if i > 0 { sb.Append(", ") }
-					sb.Append(".f_" + fields[i].name + " = " + vals[i])
+					sb.Append(".f_" + initNames[i] + " = " + vals[i])
 					i += 1
 				}
 				sb.Append(" })")
@@ -2272,9 +2302,9 @@ impl CEmitter {
 	}
 }
 
-func HasAttrName(attrs: List[String], name: String) -> Bool {
+func HasAttrName(attrs: List[AttrNode], name: String) -> Bool {
 	for a in attrs {
-		if a == name { return true }
+		if a.modAlias == "" && a.name == name { return true }
 	}
 	false
 }

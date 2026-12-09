@@ -14,10 +14,25 @@ pub struct ParamNode {
 	pub isSelf: Bool
 }
 
+pub struct AttrArgNode {
+	pub name: String
+	pub value: *ExprNode
+}
+
+pub struct AttrNode {
+	pub modAlias: String
+	pub name: String
+	pub line: I64
+	pub args: List[AttrArgNode]
+}
+
 pub struct FieldDeclNode {
+	pub attrs: List[AttrNode]
 	pub pubFlag: Bool
 	pub name: String
 	pub typ: *TypeNode
+	pub hasDefault: Bool
+	pub defaultVal: *ExprNode
 }
 
 pub struct VariantDeclNode {
@@ -80,7 +95,7 @@ pub enum StmtNode {
 }
 
 pub struct FuncDeclNode {
-	pub attrs: List[String]
+	pub attrs: List[AttrNode]
 	pub pubFlag: Bool
 	pub isUnsafe: Bool
 	pub name: String
@@ -94,10 +109,10 @@ pub struct FuncDeclNode {
 }
 
 pub enum DeclNode {
-	Import(String, String)
+	Import(String, String, List[String])
 	Const(Bool, String, Bool, *TypeNode, *ExprNode)
-	Struct(List[String], Bool, String, List[String], List[FieldDeclNode])
-	Enum(List[String], Bool, String, List[String], List[VariantDeclNode])
+	Struct(List[AttrNode], Bool, String, List[String], List[FieldDeclNode])
+	Enum(List[AttrNode], Bool, String, List[String], List[VariantDeclNode])
 	Trait(Bool, String, List[FuncDeclNode])
 	Impl(List[String], Bool, String, String, List[FuncDeclNode])
 	Func(FuncDeclNode)

@@ -1,4 +1,4 @@
-import std.path
+import std.path { Join; Base }
 import std.testing
 import std.time
 import std.ffi
@@ -389,4 +389,34 @@ func TestPinAndInlineAsm(t: *testing.Test) {
 		}
 	}
 	t.Equal(listSum, 66)
+}
+
+@Attribute
+struct JsonField {
+	name: String
+	omitEmpty: Bool = false
+}
+
+struct ServerConfig {
+	host: String = "127.0.0.1"
+	@JsonField("server_port", omitEmpty: true)
+	port: I64 = 8080
+	@JsonField(name: "tls_enabled")
+	tls: Bool = false
+}
+
+@Test
+func TestStructDefaultsCustomAttrsAndSelectiveImport(t: *testing.Test) {
+	let defCfg = ServerConfig{}
+	t.Equal(defCfg.host, "127.0.0.1")
+	t.Equal(defCfg.port, 8080)
+	t.Assert(!defCfg.tls)
+
+	let customCfg = ServerConfig{ port: 9090; tls: true }
+	t.Equal(customCfg.host, "127.0.0.1")
+	t.Equal(customCfg.port, 9090)
+	t.Assert(customCfg.tls)
+
+	t.Equal(Join("std", "prelude"), "std/prelude")
+	t.Equal(Base("a/b/core_test.lin"), "core_test.lin")
 }

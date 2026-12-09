@@ -498,7 +498,7 @@ func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, St
 	let selfRes = ParseSource(text)
 	for d in selfRes.file.decls {
 		match *d {
-			DeclNode.Import(impPath, alias) => {
+			DeclNode.Import(impPath, alias, _) => {
 				let modDir = LspResolveImportDir(impPath, dir)
 				if modDir == "" { continue }
 				let modFiles = ResolveInputFiles(modDir, false)
@@ -581,7 +581,7 @@ func LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String])
 		fi += 1
 		for d in f.decls {
 			match *d {
-				DeclNode.Import(impPath, alias) => {
+				DeclNode.Import(impPath, alias, _) => {
 					let modAlias = if alias != "" { alias } else { DefaultImportAlias(impPath) }
 					if seenAliases.Has(modAlias) { continue }
 					seenAliases.Add(modAlias)

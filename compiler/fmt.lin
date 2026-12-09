@@ -82,14 +82,48 @@ impl LinFormatter {
 		sb.Build()
 	}
 
+	func FormatAttr(self, a: AttrNode) -> String {
+		let sb = StringBuilder.New()
+		sb.Append("@")
+		if a.modAlias != "" {
+			sb.Append(a.modAlias + ".")
+		}
+		sb.Append(a.name)
+		if a.args.Len() > 0 {
+			sb.Append("(")
+			var i = 0
+			for i < a.args.Len() {
+				if i > 0 { sb.Append(", ") }
+				if a.args[i].name != "" {
+					sb.Append(a.args[i].name + ": ")
+				}
+				sb.Append(self.FormatExpr(a.args[i].value))
+				i += 1
+			}
+			sb.Append(")")
+		}
+		sb.Build()
+	}
+
 	func FormatDecl(var self, d: *DeclNode) {
 		match *d {
-			DeclNode.Import(path, alias) => {
+			DeclNode.Import(path, alias, symbols) => {
+				let sb = StringBuilder.New()
+				sb.Append("import " + path)
 				if alias != "" {
-					self.Line("import " + path + " as " + alias)
-				} else {
-					self.Line("import " + path)
+					sb.Append(" as " + alias)
 				}
+				if symbols.Len() > 0 {
+					sb.Append(" { ")
+					var i = 0
+					for i < symbols.Len() {
+						if i > 0 { sb.Append("; ") }
+						sb.Append(symbols[i])
+						i += 1
+					}
+					sb.Append(" }")
+				}
+				self.Line(sb.Build())
 			}
 			DeclNode.Const(isPub, name, hasType, typ, val) => {
 				let pfx = if isPub { "pub const " } else { "const " }
@@ -97,19 +131,21 @@ impl LinFormatter {
 				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
 			}
 			DeclNode.Struct(attrs, isPub, name, tps, fields) => {
-				for a in attrs { self.Line("@" + a) }
+				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub struct " } else { "struct " }
 				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
 				self.indent += 1
 				for fld in fields {
+					for fa in fld.attrs { self.Line(self.FormatAttr(fa)) }
 					let fp = if fld.pubFlag { "pub " } else { "" }
-					self.Line(fp + fld.name + ": " + self.FormatType(fld.typ))
+					let defStr = if fld.hasDefault { " = " + self.FormatExpr(fld.defaultVal) } else { "" }
+					self.Line(fp + fld.name + ": " + self.FormatType(fld.typ) + defStr)
 				}
 				self.indent -= 1
 				self.Line("}")
 			}
 			DeclNode.Enum(attrs, isPub, name, tps, variants) => {
-				for a in attrs { self.Line("@" + a) }
+				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub enum " } else { "enum " }
 				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
 				self.indent += 1
@@ -186,7 +222,7 @@ impl LinFormatter {
 	}
 
 	func FormatFunc(var self, fn: FuncDeclNode) {
-		for a in fn.attrs { self.Line("@" + a) }
+		for a in fn.attrs { self.Line(self.FormatAttr(a)) }
 		let pfx = (if fn.pubFlag { "pub " } else { "" }) + (if fn.isUnsafe { "unsafe func " } else { "func " })
 		let retStr = if fn.hasRet { " -> " + self.FormatType(fn.retType) } else { "" }
 		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatParams(fn.params) + retStr

@@ -259,7 +259,7 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 		out.Push(res.file)
 		for d in res.file.decls {
 			match *d {
-				DeclNode.Import(impPath, aliasRaw) => {
+				DeclNode.Import(impPath, aliasRaw, _) => {
 					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
 					if !seenAliases.Has(alias) {
 						seenAliases.Add(alias)
