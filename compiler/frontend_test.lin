@@ -990,6 +990,121 @@ func TestFmtCompletenessAndComments(t: *testing.Test) {
 	t.Equal(FormatSource(out), out)
 }
 
+@Test
+func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
+	let src = #"""
+		@ThreadLocal
+		@Export("rt_tls_slot")
+		unsafe var tlsVal: I64 = 10
+
+		unsafe var gCounter: AtomicI64 = AtomicI64.New(0)
+
+		@ReprC
+		struct CbHolder {
+			cb: CFn[(I64) -> I64]
+		}
+
+		@NoGC
+		@Export("rt_double")
+		func DoubleNoGC(x: I64) -> I64 {
+			x * 2
+		}
+
+		@NoGC
+		func ApplyHolder(h: CbHolder, v: I64) -> I64 {
+			unsafe {
+				let c1 = h.cb.Call(v)
+				let fnPtr = CFn.Of(DoubleNoGC)
+				let c2 = fnPtr(v + 1)
+				let prev = gCounter.FetchAdd(1)
+				AtomicFence()
+				tlsVal += prev
+				c1 + c2 + tlsVal
+			}
+		}
+		"""#
+	let parseRes = ParseSource(src)
+	t.Equal(parseRes.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(parseRes.file)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	if env.errors.Len() > 0 {
+		t.Log("unexpected sem error: " + env.errors[0])
+	}
+	t.Equal(env.errors.Len(), 0)
+
+	let cNormal = EmitCProgram(files)
+	t.Assert(cNormal.Contains("_Thread_local int64_t rt_tls_slot = ((int64_t)10);"), "exported threadlocal global: " + cNormal)
+	t.Assert(cNormal.Contains("int64_t rt_double(int64_t v_x);"), "exported non-static forward decl: " + cNormal)
+	t.Assert(!cNormal.Contains("static int64_t rt_double("), "exported def must not be static: " + cNormal)
+	t.Assert(cNormal.Contains("typedef int64_t (*lin_CF_"), "bare CFn typedef: " + cNormal)
+	t.Assert(cNormal.Contains("#include <stdatomic.h>"), "stdatomic include: " + cNormal)
+	t.Assert(cNormal.Contains("atomic_fetch_add_explicit"), "atomic fetch add: " + cNormal)
+	t.Assert(cNormal.Contains("atomic_thread_fence(memory_order_seq_cst)"), "atomic fence: " + cNormal)
+	// @NoGC functions must not emit lin_gc_top_frame prologue
+	let dblStart = cNormal.Contains("int64_t rt_double(int64_t v_x) {\n\treturn")
+	t.Assert(dblStart || cNormal.Contains("int64_t rt_double(int64_t v_x) {\n\tLinGcRootFrame") == false, "NoGC omits GC frame: " + cNormal)
+
+	let noRtSrc = #"""
+		@ThreadLocal
+		unsafe var tlsTicks: I64 = 1
+
+		@NoGC
+		@Export("rt_raw_calc")
+		func RawCalc(a: I64, b: I64) -> I64 {
+			unsafe {
+				let p: RawPtr[I64] = RawPtr.Alloc(1)
+				p.Write(a / b + tlsTicks)
+				let r = p.Read()
+				p.Free()
+				r
+			}
+		}
+		"""#
+	let nrFiles = List[FileNode].New()
+	nrFiles.Push(ParseSource(noRtSrc).file)
+	let cNoRt = EmitCProgramNoRuntime(nrFiles)
+	t.Assert(!cNoRt.Contains("#include \"lin_runtime.h\""), "noRuntime omits lin_runtime.h")
+	t.Assert(!cNoRt.Contains("int main("), "noRuntime omits main()")
+	t.Assert(!cNoRt.Contains("lin_gc_top_frame"), "noRuntime emits zero GC frame refs")
+	t.Assert(cNoRt.Contains("malloc(") && cNoRt.Contains("free("), "noRuntime RawPtr uses malloc/free")
+	t.Assert(!cNoRt.Contains("lin_i64_div"), "noRuntime uses raw C div")
+
+	// Negative diagnostics
+	let badSrc = #"""
+		@ThreadLocal
+		func BadTLS() {}
+
+		@Export("bad_gen")
+		func BadGen[T](x: T) -> T { x }
+
+		@Export("bad_str")
+		func BadStr(s: String) -> I64 { 0 }
+
+		func BadCall() {
+			let f = CFn.Of(BadStr)
+			let _ = f(1)
+			let a = AtomicI64.New(0)
+			let _ = a.Load()
+		}
+		"""#
+	let badFiles = List[FileNode].New()
+	badFiles.Push(ParseSource(badSrc).file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let joined = StringBuilder.New()
+	for err in badEnv.errors {
+		joined.Append(err + "\n")
+	}
+	let jstr = joined.Build()
+	t.Assert(jstr.Contains("SEM046"), "ThreadLocal on func rejected: " + jstr)
+	t.Assert(jstr.Contains("SEM060"), "Export on generic rejected: " + jstr)
+	t.Assert(jstr.Contains("SEM043"), "Export non-FFI-safe rejected: " + jstr)
+	t.Assert(jstr.Contains("SEM040"), "CFn call outside unsafe rejected: " + jstr)
+	t.Assert(jstr.Contains("SEM016"), "Atomic let mutation rejected: " + jstr)
+}
+
 @Bench
 func BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"

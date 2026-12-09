@@ -1022,6 +1022,7 @@ impl ToString for InterpCoord {
 }
 
 struct InterpBox {
+
 	pub label: String
 }
 
@@ -1209,6 +1210,7 @@ trait VarCollector {
 }
 
 struct ScaleCollector {
+
 	bias: I64
 }
 
@@ -1367,5 +1369,117 @@ func TestCollectionLiteralsAndContainerMethodsE2E(t: *testing.Test) {
 		p.Write(123)
 		t.Equal(p.Read(), 123)
 		p.Free()
+	}
+}
+
+@ThreadLocal
+unsafe var gTlsAccum: I64 = 7
+unsafe var gAtomicCounter: AtomicI64 = AtomicI64.New(0)
+
+unsafe var gAtomicFlag: AtomicBool = AtomicBool.New(false)
+unsafe var gAtomicPtr: AtomicPtr[I64] = AtomicPtr.Null()
+
+@ReprC
+struct CallbackBox {
+	cb: CFn[(I64, I64) -> I64]
+	tag: I64
+}
+
+@NoGC
+func RawAddNoGC(a: I64, b: I64) -> I64 {
+	a + b
+}
+
+@NoGC
+func RawMulNoGC(a: I64, b: I64) -> I64 {
+	a * b
+}
+
+@NoGC
+@Export("lin_test_exported_scale")
+func ExportedScaleNoGC(x: I64) -> I64 {
+	x * 10
+}
+
+@Extern("lin_test_exported_scale")
+func c_call_exported_scale(x: I64) -> I64
+
+@NoGC
+func RunCallbackNoGC(box: CallbackBox, x: I64, y: I64) -> I64 {
+	unsafe {
+		let f = box.cb
+		f(x, y) + box.cb.Call(y, x) + box.tag
+	}
+}
+
+@Test
+func TestRuntimePrerequisitesE2E(t: *testing.Test) {
+	// 1. @NoGC + CFn bare C function pointers + @ReprC + @Export/@Extern roundtrip
+	let addFn: CFn[(I64, I64) -> I64] = CFn.Of(RawAddNoGC)
+	let mulFn = CFn.Of(RawMulNoGC)
+	t.Assert(!addFn.IsNull())
+	t.Assert(addFn.Addr() != 0)
+	let nilFn: CFn[(I64, I64) -> I64] = CFn.Null()
+	t.Assert(nilFn.IsNull())
+
+	let box = CallbackBox{ cb: mulFn; tag: 5 }
+	t.Equal(RunCallbackNoGC(box, 3, 4), 29)
+	unsafe {
+		let rebound: CFn[(I64, I64) -> I64] = CFn.FromAddr(addFn.Addr())
+		t.Equal(rebound(10, 20), 30)
+		t.Equal(c_call_exported_scale(6), 60)
+	}
+
+	// 2. AtomicI64, AtomicBool, AtomicPtr[T], AtomicFence across Spawn tasks
+	unsafe {
+		gAtomicCounter.Store(0)
+		gAtomicFlag.Store(false)
+		var targetVal: I64 = 42
+		let pTarget = RawPtr.Of(var targetVal)
+		gAtomicPtr.Store(pTarget)
+		t.Assert(!gAtomicPtr.Load().IsNull())
+		t.Equal(gAtomicPtr.Load().Read(), 42)
+		t.Assert(gAtomicPtr.CompareExchange(pTarget, RawPtr.Null()))
+		t.Assert(gAtomicPtr.Load().IsNull())
+
+		t.Assert(gAtomicFlag.CompareExchange(false, true))
+		t.Assert(!gAtomicFlag.CompareExchange(false, true))
+		t.Assert(gAtomicFlag.Swap(false))
+		t.Assert(!gAtomicFlag.Load())
+		AtomicFence()
+	}
+
+	// 3. @ThreadLocal isolation + multi-thread atomic FetchAdd
+	unsafe {
+		gTlsAccum = 100
+	}
+	let ch: Channel[I64] = Channel.New(2)
+	let t1 = Spawn(() => { unsafe {
+		gTlsAccum += 11
+		var k = 0
+		for k < 200 {
+			gAtomicCounter.FetchAdd(1)
+			k += 1
+		}
+		ch.Send(gTlsAccum)
+	} })
+	let t2 = Spawn(() => { unsafe {
+		gTlsAccum += 22
+		var k = 0
+		for k < 200 {
+			gAtomicCounter.FetchAdd(1)
+			k += 1
+		}
+		ch.Send(gTlsAccum)
+	} })
+	t1.Join()
+	t2.Join()
+	let s1 = ch.Recv()
+	let s2 = ch.Recv()
+	// Each spawned thread starts with fresh @ThreadLocal init value (7)
+	t.Equal(s1 + s2, 7 + 11 + (7 + 22))
+	unsafe {
+		t.Equal(gTlsAccum, 100)
+		t.Equal(gAtomicCounter.Load(), 400)
 	}
 }

@@ -511,11 +511,15 @@ pub func Main() -> I64 {
 	if cmd == "emit-c" {
 		var target = ""
 		var outC = ""
+		var noRuntime = false
 		var i = 2
 		for i < args.Len() {
 			if args[i] == "-o" && i + 1 < args.Len() {
 				outC = args[i + 1]
 				i += 2
+			} else if args[i] == "--no-runtime" {
+				noRuntime = true
+				i += 1
 			} else {
 				target = args[i]
 				i += 1
@@ -523,11 +527,11 @@ pub func Main() -> I64 {
 		}
 		let ctx = ResolveTargetContext(target)
 		if ctx.entry == "" || outC == "" {
-			Println("用法: lin emit-c [file.lin | dir] -o <out.c>")
+			Println("用法: lin emit-c [file.lin | dir] [--no-runtime] -o <out.c>")
 			return 2
 		}
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
-		let csrc = EmitCProgram(files)
+		let csrc = if noRuntime { EmitCProgramNoRuntime(files) } else { EmitCProgram(files) }
 		let outDir = DirOfPath(outC)
 		if outDir != "." { fs.EnsureDir(outDir) }
 		if !fs.WriteText(outC, csrc) {

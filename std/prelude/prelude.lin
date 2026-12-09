@@ -18,6 +18,14 @@ pub struct NoGC {}
 @Attribute
 pub struct NoReturn {}
 
+@Attribute
+pub struct Export {
+	pub symbol: String = ""
+}
+
+@Attribute
+pub struct ThreadLocal {}
+
 pub enum TargetOS {
 	Any
 	Windows
@@ -363,6 +371,114 @@ impl[T] RawPtr[T] {
 	pub unsafe func Of(var target: T) -> RawPtr[T]
 }
 
+// --- Bare C Function Pointer (NoGC / FFI) ---
+
+@Intrinsic
+pub struct CFn[F] {}
+
+impl[F] CFn[F] {
+	@Intrinsic
+	@NoGC
+	pub func Null() -> CFn[F]
+
+	@Intrinsic
+	@NoGC
+	pub unsafe func FromAddr(addr: I64) -> CFn[F]
+
+	@Intrinsic
+	@NoGC
+	pub func Addr(self) -> I64
+
+	@Intrinsic
+	@NoGC
+	pub func IsNull(self) -> Bool
+}
+
+// --- Atomics (C17 stdatomic / NoGC) ---
+
+@Intrinsic
+pub struct AtomicI64 {}
+
+impl AtomicI64 {
+	@Intrinsic
+	@NoGC
+	pub func New(val: I64) -> AtomicI64
+
+	@Intrinsic
+	@NoGC
+	pub func Load(var self) -> I64
+
+	@Intrinsic
+	@NoGC
+	pub func Store(var self, val: I64)
+
+	@Intrinsic
+	@NoGC
+	pub func FetchAdd(var self, delta: I64) -> I64
+
+	@Intrinsic
+	@NoGC
+	pub func Swap(var self, val: I64) -> I64
+
+	@Intrinsic
+	@NoGC
+	pub func CompareExchange(var self, expected: I64, desired: I64) -> Bool
+}
+
+@Intrinsic
+pub struct AtomicBool {}
+
+impl AtomicBool {
+	@Intrinsic
+	@NoGC
+	pub func New(val: Bool) -> AtomicBool
+
+	@Intrinsic
+	@NoGC
+	pub func Load(var self) -> Bool
+
+	@Intrinsic
+	@NoGC
+	pub func Store(var self, val: Bool)
+
+	@Intrinsic
+	@NoGC
+	pub func Swap(var self, val: Bool) -> Bool
+
+	@Intrinsic
+	@NoGC
+	pub func CompareExchange(var self, expected: Bool, desired: Bool) -> Bool
+}
+
+@Intrinsic
+pub struct AtomicPtr[T] {}
+
+impl[T] AtomicPtr[T] {
+	@Intrinsic
+	@NoGC
+	pub func Null() -> AtomicPtr[T]
+
+	@Intrinsic
+	@NoGC
+	pub func New(ptr: RawPtr[T]) -> AtomicPtr[T]
+
+	@Intrinsic
+	@NoGC
+	pub func Load(var self) -> RawPtr[T]
+
+	@Intrinsic
+	@NoGC
+	pub func Store(var self, ptr: RawPtr[T])
+
+	@Intrinsic
+	@NoGC
+	pub func Swap(var self, ptr: RawPtr[T]) -> RawPtr[T]
+
+	@Intrinsic
+	@NoGC
+	pub func CompareExchange(var self, expected: RawPtr[T], desired: RawPtr[T]) -> Bool
+}
+
 @Intrinsic
 pub struct Array[T, N] {}
 
@@ -411,6 +527,10 @@ pub func SizeOf[T]() -> I64
 @Intrinsic
 @NoGC
 pub func AlignOf[T]() -> I64
+
+@Intrinsic
+@NoGC
+pub func AtomicFence()
 
 @Intrinsic
 pub func asm(template: String)
