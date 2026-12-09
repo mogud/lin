@@ -6,6 +6,7 @@ struct CEmitter {
 	indent: I64
 	tmpSeq: I64
 	rootSeq: I64
+	resSeq: I64
 	closureSeq: I64
 	allocList: List[String]
 	allocSet: Set[String]
@@ -34,6 +35,7 @@ struct CEmitter {
 	curRet: String
 	curVarParams: Set[String]
 	curVarLocals: Set[String]
+	curRootedLocals: Set[String]
 	curHasDefer: Bool
 	funcDeferDecls: List[String]
 	curTypeSubst: Map[String, String]
@@ -177,6 +179,146 @@ impl CEmitter {
 	func NextTmp(var self) -> String {
 		self.tmpSeq += 1
 		"_lin_t" + I64ToString(self.tmpSeq)
+	}
+
+	func NextRes(var self) -> String {
+		self.resSeq += 1
+		"_lin_b" + I64ToString(self.resSeq)
+	}
+
+	func IsStaticOrRootedExpr(self, e: *ExprNode, locals: Map[String, String]) -> Bool {
+		match *e {
+			.IntLit(_, _, _) => true
+			.FloatLit(_, _, _) => true
+			.StrLit(_) => true
+			.CharLit(_) => true
+			.BoolLit(_) => true
+			.Ident(name) => {
+				if !locals.Has(name) { return false }
+				if self.curVarLocals.Has(name) { return false }
+				if self.curVarParams.Has(name) { return false }
+				self.curRootedLocals.Has(name)
+			}
+			_ => false
+		}
+	}
+
+	func IsBuiltinNoAllocMethodTarget(self, rt: String) -> Bool {
+		if rt == "String" || rt == "StringBuilder" { return true }
+		IsListType(rt) || IsSliceType(rt) || IsArrayType(rt) || IsMapType(rt) || IsSetType(rt) || IsRawPtrType(rt) || IsChannelType(rt)
+	}
+
+	func TailMayAllocate(self, exprs: List[*ExprNode], startIdx: I64, locals: Map[String, String]) -> Bool {
+		var j = startIdx
+		for j < exprs.Len() {
+			if self.ExprMayAllocate(exprs[j], locals) { return true }
+			j += 1
+		}
+		false
+	}
+
+	func TailFieldInitsMayAllocate(self, fields: List[FieldInitNode], startIdx: I64, locals: Map[String, String]) -> Bool {
+		var j = startIdx
+		for j < fields.Len() {
+			if self.ExprMayAllocate(fields[j].value, locals) { return true }
+			j += 1
+		}
+		false
+	}
+
+	func ExprMayAllocate(self, e: *ExprNode, locals: Map[String, String]) -> Bool {
+		match *e {
+			.IntLit(_, _, _) => false
+			.FloatLit(_, _, _) => false
+			.StrLit(_) => false
+			.CharLit(_) => false
+			.BoolLit(_) => false
+			.Ident(_) => false
+			.Unary(op, sub) => {
+				if op == "&" { return true }
+				self.ExprMayAllocate(sub, locals)
+			}
+			.Binary(op, l, r) => {
+				if op == "+" {
+					let lt = self.env.ResolveTypeStr(self.env.InferExpr(l, locals))
+					if lt == "String" { return true }
+				}
+				if self.ExprMayAllocate(l, locals) { return true }
+				self.ExprMayAllocate(r, locals)
+			}
+			.Cast(sub, targetT) => {
+				let dt = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(targetT), self.curTypeSubst))
+				if IsDynType(dt) { return true }
+				self.ExprMayAllocate(sub, locals)
+			}
+			.Field(base, _) => self.ExprMayAllocate(base, locals)
+			.GenericRef(base, _) => self.ExprMayAllocate(base, locals)
+			.Index(base, idx) => {
+				if self.ExprMayAllocate(base, locals) { return true }
+				self.ExprMayAllocate(idx, locals)
+			}
+			.Slice(base, hs, s, he, en, _) => {
+				let bt = self.env.ResolveTypeStr(self.env.InferExpr(base, locals))
+				if bt == "String" { return true }
+				if self.ExprMayAllocate(base, locals) { return true }
+				if hs {
+					if self.ExprMayAllocate(s, locals) { return true }
+				}
+				if he {
+					if self.ExprMayAllocate(en, locals) { return true }
+				}
+				false
+			}
+			.VarArg(sub) => self.ExprMayAllocate(sub, locals)
+			.Spread(sub) => self.ExprMayAllocate(sub, locals)
+			.Unsafe(sub) => self.ExprMayAllocate(sub, locals)
+			.StructLit(_, _, fields) => self.TailFieldInitsMayAllocate(fields, 0, locals)
+			.VariantStructLit(_, _, _, fields) => self.TailFieldInitsMayAllocate(fields, 0, locals)
+			.ImplicitVariant(_, posArgs, namedFields, _) => {
+				if self.TailMayAllocate(posArgs, 0, locals) { return true }
+				self.TailFieldInitsMayAllocate(namedFields, 0, locals)
+			}
+			.AnonStructLit(_, posArgs, namedFields) => {
+				if self.TailMayAllocate(posArgs, 0, locals) { return true }
+				self.TailFieldInitsMayAllocate(namedFields, 0, locals)
+			}
+			.Call(callee, _, args) => {
+				match *callee {
+					.Ident(nm) => {
+						if nm == "SizeOf" || nm == "AlignOf" { return false }
+						true
+					}
+					.Field(base, mname) => {
+						if mname == "Len" || mname == "ByteAt" || mname == "Contains" || mname == "StartsWith" || mname == "IsNull" || mname == "Addr" || mname == "Has" {
+							let rt = self.env.ResolveTypeStr(self.env.InferExpr(base, locals))
+							if self.IsBuiltinNoAllocMethodTarget(rt) {
+								if self.ExprMayAllocate(base, locals) { return true }
+								return self.TailMayAllocate(args, 0, locals)
+							}
+						}
+						true
+					}
+					_ => true
+				}
+			}
+			_ => true
+		}
+	}
+
+	func SpillArgIfNeeded(var self, val: String, typ: String, expr: *ExprNode, tailExprs: List[*ExprNode], nextIdx: I64, locals: Map[String, String]) -> String {
+		if self.IsStaticOrRootedExpr(expr, locals) { return val }
+		if !self.TailMayAllocate(tailExprs, nextIdx, locals) { return val }
+		self.SpillGC(val, typ)
+	}
+
+	func EmitScopedBlock(var self, blk: *ExprNode, locals: Map[String, String], retTail: Bool, assignTarget: String) {
+		let prevTmp = self.tmpSeq
+		let prevRoot = self.rootSeq
+		self.tmpSeq = 0
+		self.rootSeq = 0
+		self.EmitBlock(blk, locals, retTail, assignTarget)
+		self.tmpSeq = prevTmp
+		self.rootSeq = prevRoot
 	}
 
 	func SpillGC(var self, expr: String, t: String) -> String {
@@ -1193,8 +1335,10 @@ impl CEmitter {
 		let prevRet = self.curRet
 		let prevRootSeq = self.rootSeq
 		let prevTmpSeq = self.tmpSeq
+		let prevResSeq = self.resSeq
 		let prevVarParams = self.curVarParams
 		let prevVarLocals = self.curVarLocals
+		let prevRootedLocals = self.curRootedLocals
 		let prevHasDefer = self.curHasDefer
 
 		self.sb = StringBuilder.New()
@@ -1202,8 +1346,10 @@ impl CEmitter {
 		self.curRet = "Unit"
 		self.rootSeq = 0
 		self.tmpSeq = 0
+		self.resSeq = 0
 		self.curVarParams = Set[String].New()
 		self.curVarLocals = Set[String].New()
+		self.curRootedLocals = Set[String].New()
 		self.curHasDefer = HasDeferInExpr(e)
 
 		var hasByValTrace = false
@@ -1258,6 +1404,7 @@ impl CEmitter {
 				} else if ct != "Unit" && ct != "CVoid" {
 					self.Line(CTypeOf(self.env, ct) + " v_" + cn + " = _e->f_" + cn + ";")
 					self.EmitRootPush("v_" + cn, ct)
+					self.curRootedLocals.Add(cn)
 				} else {
 					self.Line("uint8_t v_" + cn + " = _e->f_" + cn + "; (void)v_" + cn + ";")
 				}
@@ -1286,8 +1433,10 @@ impl CEmitter {
 		self.curRet = prevRet
 		self.rootSeq = prevRootSeq
 		self.tmpSeq = prevTmpSeq
+		self.resSeq = prevResSeq
 		self.curVarParams = prevVarParams
 		self.curVarLocals = prevVarLocals
+		self.curRootedLocals = prevRootedLocals
 		self.curHasDefer = prevHasDefer
 
 		if caps.Len() > 0 {
@@ -1330,8 +1479,10 @@ impl CEmitter {
 		let prevRet = self.curRet
 		let prevRootSeq = self.rootSeq
 		let prevTmpSeq = self.tmpSeq
+		let prevResSeq = self.resSeq
 		let prevVarParams = self.curVarParams
 		let prevVarLocals = self.curVarLocals
+		let prevRootedLocals = self.curRootedLocals
 		let prevHasDefer = self.curHasDefer
 		let prevDeferDecls = self.funcDeferDecls
 
@@ -1340,8 +1491,10 @@ impl CEmitter {
 		self.curRet = "Unit"
 		self.rootSeq = 0
 		self.tmpSeq = 0
+		self.resSeq = 0
 		self.curVarParams = Set[String].New()
 		self.curVarLocals = Set[String].New()
+		self.curRootedLocals = Set[String].New()
 		self.curHasDefer = HasDeferInExpr(blk)
 		self.funcDeferDecls = List[String].New()
 
@@ -1385,6 +1538,7 @@ impl CEmitter {
 			} else if ct != "Unit" && ct != "CVoid" {
 				self.Line(CTypeOf(self.env, ct) + " v_" + cn + " = _e->f_" + cn + ";")
 				self.EmitRootPush("v_" + cn, ct)
+				self.curRootedLocals.Add(cn)
 			} else {
 				self.Line("uint8_t v_" + cn + " = _e->f_" + cn + "; (void)v_" + cn + ";")
 			}
@@ -1423,8 +1577,10 @@ impl CEmitter {
 		self.curRet = prevRet
 		self.rootSeq = prevRootSeq
 		self.tmpSeq = prevTmpSeq
+		self.resSeq = prevResSeq
 		self.curVarParams = prevVarParams
 		self.curVarLocals = prevVarLocals
+		self.curRootedLocals = prevRootedLocals
 		self.curHasDefer = prevHasDefer
 		self.funcDeferDecls = prevDeferDecls
 
@@ -1465,12 +1621,14 @@ impl CEmitter {
 		self.curRet = fm.retType
 		self.curVarParams = Set[String].New()
 		self.curVarLocals = Set[String].New()
+		self.curRootedLocals = Set[String].New()
 		self.curHasDefer = HasDeferInExpr(fm.decl.body)
 		self.funcDeferDecls = List[String].New()
 		self.curTypeSubst = fm.typeSubst
 		self.env.curModAlias = fm.modAlias
 		self.rootSeq = 0
 		self.tmpSeq = 0
+		self.resSeq = 0
 		let locals = Map[String, String].New()
 		self.Line("static " + self.FuncHeader(fm) + " {")
 		self.indent += 1
@@ -1489,6 +1647,7 @@ impl CEmitter {
 				self.curVarParams.Add(pn)
 			} else if pn != "self" || pt == "String" {
 				self.EmitRootPush("v_" + pn, pt)
+				self.curRootedLocals.Add(pn)
 			}
 			i += 1
 		}
@@ -1597,7 +1756,15 @@ impl CEmitter {
 				}
 				self.RegisterType(bt)
 				locals.Set(name, bt)
-				if isVar { self.curVarLocals.Add(name) }
+				if isVar {
+					self.curVarLocals.Add(name)
+					self.curRootedLocals.Delete(name)
+				} else {
+					self.curVarLocals.Delete(name)
+					if bt != "Unit" && !self.env.ExprDiverges(val) {
+						self.curRootedLocals.Add(name)
+					}
+				}
 				if self.env.ExprDiverges(val) {
 					self.EmitExprAsStmt(val, locals)
 					if bt != "Unit" {
@@ -1679,7 +1846,7 @@ impl CEmitter {
 				self.Line("if (" + cs + ") {")
 				self.indent += 1
 				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
-				self.EmitBlock(thenBlk, locals, false, "")
+				self.EmitScopedBlock(thenBlk, locals, false, "")
 				self.Line("lin_gc_top_frame = _lin_blk_frame;")
 				self.indent -= 1
 				if hasElse {
@@ -1691,9 +1858,15 @@ impl CEmitter {
 						_ => false
 					}
 					if isElseIf {
+						let prevTmp = self.tmpSeq
+						let prevRoot = self.rootSeq
+						self.tmpSeq = 0
+						self.rootSeq = 0
 						self.EmitExprAsStmt(elseBlk, locals)
+						self.tmpSeq = prevTmp
+						self.rootSeq = prevRoot
 					} else {
-						self.EmitBlock(elseBlk, locals, false, "")
+						self.EmitScopedBlock(elseBlk, locals, false, "")
 					}
 					self.Line("lin_gc_top_frame = _lin_blk_frame;")
 					self.indent -= 1
@@ -1717,7 +1890,7 @@ impl CEmitter {
 								self.indent += 1
 								self.Line("LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;")
 								self.Line("(void)_lin_loop_frame;")
-								self.EmitBlock(body, locals, false, "")
+								self.EmitScopedBlock(body, locals, false, "")
 								self.Line("lin_gc_top_frame = _lin_loop_frame;")
 								self.indent -= 1
 								self.Line("}")
@@ -1729,10 +1902,14 @@ impl CEmitter {
 						let is = self.EmitExpr(iterExpr, locals)
 						let elemT = if IsListType(it) { ListElemType(it) } else { SliceElemType(it) }
 						let elemCT = CTypeOf(self.env, elemT)
-						let itVar = self.NextTmp()
-						let idxVar = self.NextTmp()
+						let itVar = self.NextRes()
+						let idxVar = self.NextRes()
 						self.Line("{")
 						self.indent += 1
+						let prevIterTmp = self.tmpSeq
+						let prevIterRoot = self.rootSeq
+						self.tmpSeq = 0
+						self.rootSeq = 0
 						self.Line("LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;")
 						self.Line(CTypeOf(self.env, it) + " " + itVar + " = " + is + ";")
 						self.EmitRootPush(itVar, it)
@@ -1746,13 +1923,24 @@ impl CEmitter {
 							self.Line(elemCT + " v_" + vname + " = ((" + elemCT + " *)" + itVar + ".data)[" + idxVar + "];")
 						}
 						locals.Set(vname, elemT)
+						let prevBodyTmp = self.tmpSeq
+						let prevBodyRoot = self.rootSeq
+						self.tmpSeq = 0
+						self.rootSeq = 0
 						self.Line("LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;")
 						self.Line("(void)_lin_loop_frame;")
 						self.EmitRootPush("v_" + vname, elemT)
+						let wasRooted = self.curRootedLocals.Has(vname)
+						self.curRootedLocals.Add(vname)
 						self.EmitBlock(body, locals, false, "")
+						if !wasRooted { self.curRootedLocals.Delete(vname) }
+						self.tmpSeq = prevBodyTmp
+						self.rootSeq = prevBodyRoot
 						self.Line("lin_gc_top_frame = _lin_loop_frame;")
 						self.indent -= 1
 						self.Line("}")
+						self.tmpSeq = prevIterTmp
+						self.rootSeq = prevIterRoot
 						self.Line("lin_gc_top_frame = _lin_iter_frame;")
 						self.indent -= 1
 						self.Line("}")
@@ -1763,7 +1951,7 @@ impl CEmitter {
 					self.indent += 1
 					self.Line("LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;")
 					self.Line("(void)_lin_loop_frame;")
-					self.EmitBlock(body, locals, false, "")
+					self.EmitScopedBlock(body, locals, false, "")
 					self.Line("lin_gc_top_frame = _lin_loop_frame;")
 					self.indent -= 1
 					self.Line("}")
@@ -1772,7 +1960,7 @@ impl CEmitter {
 					self.indent += 1
 					self.Line("LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;")
 					self.Line("(void)_lin_loop_frame;")
-					self.EmitBlock(body, locals, false, "")
+					self.EmitScopedBlock(body, locals, false, "")
 					self.Line("lin_gc_top_frame = _lin_loop_frame;")
 					self.indent -= 1
 					self.Line("}")
@@ -1788,7 +1976,7 @@ impl CEmitter {
 					self.Line("{")
 					self.indent += 1
 					self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
-					self.EmitBlock(inner, locals, false, "")
+					self.EmitScopedBlock(inner, locals, false, "")
 					self.Line("lin_gc_top_frame = _lin_blk_frame;")
 					self.indent -= 1
 					self.Line("}")
@@ -1799,11 +1987,15 @@ impl CEmitter {
 			.Pin(targets, inner) => {
 				self.Line("{")
 				self.indent += 1
+				let prevTmp = self.tmpSeq
+				let prevRoot = self.rootSeq
+				self.tmpSeq = 0
+				self.rootSeq = 0
 				self.Line("LinGcRootFrame *_lin_pin_frame = lin_gc_top_frame;")
 				for tg in targets {
 					let tt = self.env.ResolveTypeStr(self.env.InferExpr(tg, locals))
 					let tv = self.EmitExpr(tg, locals)
-					let objTmp = self.NextTmp()
+					let objTmp = self.NextRes()
 					self.Line(CTypeOf(self.env, tt) + " " + objTmp + " = " + tv + ";")
 					self.EmitRootPush(objTmp, tt)
 				}
@@ -1816,6 +2008,8 @@ impl CEmitter {
 				} else {
 					self.EmitExprAsStmt(inner, locals)
 				}
+				self.tmpSeq = prevTmp
+				self.rootSeq = prevRoot
 				self.Line("lin_gc_top_frame = _lin_pin_frame;")
 				self.indent -= 1
 				self.Line("}")
@@ -1824,7 +2018,7 @@ impl CEmitter {
 				self.Line("{")
 				self.indent += 1
 				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
-				self.EmitBlock(e, locals, false, "")
+				self.EmitScopedBlock(e, locals, false, "")
 				self.Line("lin_gc_top_frame = _lin_blk_frame;")
 				self.indent -= 1
 				self.Line("}")
@@ -1839,7 +2033,7 @@ impl CEmitter {
 	func EmitMatchStmt(var self, scrut: *ExprNode, arms: List[MatchArmNode], locals: Map[String, String], targetVar: String) {
 		let st = self.env.InferExpr(scrut, locals)
 		let sv = self.EmitExpr(scrut, locals)
-		let scrutTmp = self.NextTmp()
+		let scrutTmp = self.NextRes()
 		self.Line("{")
 		self.indent += 1
 		self.Line(CTypeOf(self.env, st) + " " + scrutTmp + " = " + sv + ";")
@@ -1847,6 +2041,7 @@ impl CEmitter {
 		for ai < arms.Len() {
 			let arm = arms[ai]
 			let prefix = if ai == 0 { "if (" } else { "} else if (" }
+			let shadowed = List[String].New()
 			match *arm.pat {
 				.Wildcard => {
 					if ai == 0 {
@@ -1866,8 +2061,13 @@ impl CEmitter {
 					}
 					self.indent += 1
 					locals.Set(nm, st)
+					if self.curRootedLocals.Has(nm) {
+						self.curRootedLocals.Delete(nm)
+						shadowed.Push(nm)
+					}
 					self.Line(CTypeOf(self.env, st) + " v_" + nm + " = " + scrutTmp + ";")
 					self.EmitMatchArmBody(arm.body, locals, targetVar)
+					for sn in shadowed { self.curRootedLocals.Add(sn) }
 					self.indent -= 1
 				}
 				.Lit(le) => {
@@ -1889,6 +2089,10 @@ impl CEmitter {
 						match *patArgs[fi] {
 							.Ident(bn) => {
 								locals.Set(bn, ft)
+								if self.curRootedLocals.Has(bn) {
+									self.curRootedLocals.Delete(bn)
+									shadowed.Push(bn)
+								}
 								self.Line(CFieldTypeOf(self.env, ft) + " v_" + bn + " = " + scrutTmp + ".payload.v_" + varName + ".f_" + I64ToString(fi) + ";")
 							}
 							_ => {}
@@ -1896,6 +2100,7 @@ impl CEmitter {
 						fi += 1
 					}
 					self.EmitMatchArmBody(arm.body, locals, targetVar)
+					for sn in shadowed { self.curRootedLocals.Add(sn) }
 					self.indent -= 1
 				}
 				.VariantNamed(enName, varName, fNames, fPats) => {
@@ -1910,6 +2115,10 @@ impl CEmitter {
 						match *fPats[i] {
 							.Ident(bn) => {
 								locals.Set(bn, ft)
+								if self.curRootedLocals.Has(bn) {
+									self.curRootedLocals.Delete(bn)
+									shadowed.Push(bn)
+								}
 								self.Line(CFieldTypeOf(self.env, ft) + " v_" + bn + " = " + scrutTmp + ".payload.v_" + varName + ".f_" + I64ToString(fi) + ";")
 							}
 							_ => {}
@@ -1917,6 +2126,7 @@ impl CEmitter {
 						i += 1
 					}
 					self.EmitMatchArmBody(arm.body, locals, targetVar)
+					for sn in shadowed { self.curRootedLocals.Add(sn) }
 					self.indent -= 1
 				}
 			}
@@ -1931,6 +2141,10 @@ impl CEmitter {
 
 	func EmitMatchArmBody(var self, body: *ExprNode, locals: Map[String, String], targetVar: String) {
 		self.Line("LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;")
+		let prevTmp = self.tmpSeq
+		let prevRoot = self.rootSeq
+		self.tmpSeq = 0
+		self.rootSeq = 0
 		let isBlk = match *body {
 			.Block(s, h, t) => true
 			_ => false
@@ -1943,6 +2157,8 @@ impl CEmitter {
 		} else {
 			self.EmitExprAsStmt(body, locals)
 		}
+		self.tmpSeq = prevTmp
+		self.rootSeq = prevRoot
 		self.Line("lin_gc_top_frame = _lin_arm_frame;")
 	}
 
@@ -1963,9 +2179,9 @@ impl CEmitter {
 			.FloatLit(_, v, typ) => if typ == "F32" { "((float)" + v + ")" } else { "((double)" + v + ")" }
 			.StrLit(v) => "lin_str_lit(" + QuoteCString(v) + ", " + I64ToString(v.Len()) + ")"
 			.StrInterp(parts, exprs) => {
-				let sbVar = self.NextTmp()
+				let sbVar = self.NextRes()
 				self.Line("LinStringBuilder *" + sbVar + " = lin_sb_new();")
-				let frameVar = self.NextTmp()
+				let frameVar = self.NextRes()
 				self.Line("LinGcRootFrame *" + frameVar + " = lin_gc_top_frame;")
 				self.EmitRootPush(sbVar, "StringBuilder")
 				var i = 0
@@ -2009,7 +2225,7 @@ impl CEmitter {
 					}
 					i += 1
 				}
-				let outVar = self.NextTmp()
+				let outVar = self.NextRes()
 				self.Line("LinString " + outVar + " = lin_sb_build(" + sbVar + ");")
 				self.Line("lin_gc_top_frame = " + frameVar + ";")
 				outVar
@@ -2080,9 +2296,10 @@ impl CEmitter {
 				} else {
 					lt = self.env.ResolveTypeStr(self.env.InferExpr(l, locals))
 					ls = self.EmitExpr(l, locals)
-					if lt == "String" { ls = self.SpillGC(ls, "String") }
+					if lt == "String" && !self.IsStaticOrRootedExpr(l, locals) && self.ExprMayAllocate(r, locals) {
+						ls = self.SpillGC(ls, "String")
+					}
 					rs = self.EmitExpr(r, locals)
-					if lt == "String" { rs = self.SpillGC(rs, "String") }
 				}
 				if op == "+" && lt == "String" {
 					return "lin_str_concat(" + ls + ", " + rs + ")"
@@ -2221,7 +2438,7 @@ impl CEmitter {
 				for vi < initExprs.Len() {
 					var fv = self.EmitExpr(initExprs[vi], locals)
 					if initExprs.Len() > 1 {
-						fv = self.SpillGC(fv, self.env.InferExpr(initExprs[vi], locals))
+						fv = self.SpillArgIfNeeded(fv, self.env.InferExpr(initExprs[vi], locals), initExprs[vi], initExprs, vi + 1, locals)
 					}
 					vals.Push(fv)
 					vi += 1
@@ -2264,7 +2481,7 @@ impl CEmitter {
 						si += 1
 					}
 					var fv = self.EmitExprExpected(namedFields[fi].value, locals, fType)
-					if namedFields.Len() > 1 {
+					if !self.IsStaticOrRootedExpr(namedFields[fi].value, locals) && self.TailFieldInitsMayAllocate(namedFields, fi + 1, locals) {
 						fv = self.SpillGC(fv, fType)
 					}
 					vals.Push(fv)
@@ -2319,12 +2536,12 @@ impl CEmitter {
 					self.Line("}")
 					return "(void)0"
 				}
-				let tmp = self.NextTmp()
+				let tmp = self.NextRes()
 				self.Line(CTypeOf(self.env, rt) + " " + tmp + " = {0};")
 				self.Line("{")
 				self.indent += 1
 				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
-				self.EmitBlock(blk, locals, false, tmp)
+				self.EmitScopedBlock(blk, locals, false, tmp)
 				self.Line("lin_gc_top_frame = _lin_blk_frame;")
 				self.indent -= 1
 				self.Line("}")
@@ -2339,11 +2556,15 @@ impl CEmitter {
 				if rt == "Unit" {
 					self.Line("{")
 					self.indent += 1
+					let prevTmp = self.tmpSeq
+					let prevRoot = self.rootSeq
+					self.tmpSeq = 0
+					self.rootSeq = 0
 					self.Line("LinGcRootFrame *_lin_pin_frame = lin_gc_top_frame;")
 					for tg in targets {
 						let tt = self.env.ResolveTypeStr(self.env.InferExpr(tg, locals))
 						let tv = self.EmitExpr(tg, locals)
-						let objTmp = self.NextTmp()
+						let objTmp = self.NextRes()
 						self.Line(CTypeOf(self.env, tt) + " " + objTmp + " = " + tv + ";")
 						self.EmitRootPush(objTmp, tt)
 					}
@@ -2352,20 +2573,26 @@ impl CEmitter {
 					} else {
 						self.EmitExprAsStmt(blk, locals)
 					}
+					self.tmpSeq = prevTmp
+					self.rootSeq = prevRoot
 					self.Line("lin_gc_top_frame = _lin_pin_frame;")
 					self.indent -= 1
 					self.Line("}")
 					return "(void)0"
 				}
-				let tmp = self.NextTmp()
+				let tmp = self.NextRes()
 				self.Line(CTypeOf(self.env, rt) + " " + tmp + " = {0};")
 				self.Line("{")
 				self.indent += 1
+				let prevTmp = self.tmpSeq
+				let prevRoot = self.rootSeq
+				self.tmpSeq = 0
+				self.rootSeq = 0
 				self.Line("LinGcRootFrame *_lin_pin_frame = lin_gc_top_frame;")
 				for tg in targets {
 					let tt = self.env.ResolveTypeStr(self.env.InferExpr(tg, locals))
 					let tv = self.EmitExpr(tg, locals)
-					let objTmp = self.NextTmp()
+					let objTmp = self.NextRes()
 					self.Line(CTypeOf(self.env, tt) + " " + objTmp + " = " + tv + ";")
 					self.EmitRootPush(objTmp, tt)
 				}
@@ -2377,6 +2604,8 @@ impl CEmitter {
 					let pv = self.EmitExpr(blk, locals)
 					self.Line(tmp + " = " + pv + ";")
 				}
+				self.tmpSeq = prevTmp
+				self.rootSeq = prevRoot
 				self.Line("lin_gc_top_frame = _lin_pin_frame;")
 				self.indent -= 1
 				self.Line("}")
@@ -2398,19 +2627,19 @@ impl CEmitter {
 					self.EmitExprAsStmt(e, locals)
 					return "(void)0"
 				}
-				let tmp = self.NextTmp()
+				let tmp = self.NextRes()
 				self.Line(CTypeOf(self.env, rt) + " " + tmp + " = {0};")
 				let cs = self.EmitExpr(cond, locals)
 				self.Line("if (" + cs + ") {")
 				self.indent += 1
 				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
-				self.EmitBlock(thenBlk, locals, false, tmp)
+				self.EmitScopedBlock(thenBlk, locals, false, tmp)
 				self.Line("lin_gc_top_frame = _lin_blk_frame;")
 				self.indent -= 1
 				self.Line("} else {")
 				self.indent += 1
 				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
-				self.EmitBlock(elseBlk, locals, false, tmp)
+				self.EmitScopedBlock(elseBlk, locals, false, tmp)
 				self.Line("lin_gc_top_frame = _lin_blk_frame;")
 				self.indent -= 1
 				self.Line("}")
@@ -2422,7 +2651,7 @@ impl CEmitter {
 					self.EmitMatchStmt(scrut, arms, locals, "")
 					return "(void)0"
 				}
-				let tmp = self.NextTmp()
+				let tmp = self.NextRes()
 				self.Line(CTypeOf(self.env, rt) + " " + tmp + " = {0};")
 				self.EmitMatchStmt(scrut, arms, locals, tmp)
 				tmp
@@ -2468,7 +2697,7 @@ impl CEmitter {
 			let ft = self.env.VariantFieldType(targetEnum, vi, idxs[i])
 			var fv = self.EmitExprExpected(exprs[i], locals, ft)
 			if exprs.Len() > 1 {
-				fv = self.SpillGC(fv, ft)
+				fv = self.SpillArgIfNeeded(fv, ft, exprs[i], exprs, i + 1, locals)
 			}
 			vals.Push(fv)
 			i += 1
@@ -2517,7 +2746,7 @@ impl CEmitter {
 							si += 1
 						}
 						var fv = self.EmitExprExpected(namedFields[fi].value, locals, fType)
-						if namedFields.Len() > 1 {
+						if !self.IsStaticOrRootedExpr(namedFields[fi].value, locals) && self.TailFieldInitsMayAllocate(namedFields, fi + 1, locals) {
 							fv = self.SpillGC(fv, fType)
 						}
 						vals.Push(fv)
@@ -2559,7 +2788,7 @@ impl CEmitter {
 					let ft = self.env.VariantFieldType(targetEnum, vi, ai)
 					var av = self.EmitExprExpected(posArgs[ai], locals, ft)
 					if posArgs.Len() > 1 {
-						av = self.SpillGC(av, ft)
+						av = self.SpillArgIfNeeded(av, ft, posArgs[ai], posArgs, ai + 1, locals)
 					}
 					vals.Push(av)
 					ai += 1
@@ -2800,8 +3029,10 @@ impl CEmitter {
 		let prevRet = self.curRet
 		let prevRootSeq = self.rootSeq
 		let prevTmpSeq = self.tmpSeq
+		let prevResSeq = self.resSeq
 		let prevVarParams = self.curVarParams
 		let prevVarLocals = self.curVarLocals
+		let prevRootedLocals = self.curRootedLocals
 		let prevHasDefer = self.curHasDefer
 		let prevDeferDecls = self.funcDeferDecls
 
@@ -2810,8 +3041,10 @@ impl CEmitter {
 		self.curRet = retType
 		self.rootSeq = 0
 		self.tmpSeq = 0
+		self.resSeq = 0
 		self.curVarParams = Set[String].New()
 		self.curVarLocals = Set[String].New()
+		self.curRootedLocals = Set[String].New()
 		self.curHasDefer = HasDeferInExpr(body)
 		self.funcDeferDecls = List[String].New()
 
@@ -2860,11 +3093,13 @@ impl CEmitter {
 				let ct = outerLocals.GetOr(cn, "I64")
 				self.Line(CFieldTypeOf(self.env, ct) + " v_" + cn + " = _env->f_" + cn + ";")
 				self.EmitRootPush("v_" + cn, ct)
+				self.curRootedLocals.Add(cn)
 			}
 		}
 		var ri = 0
 		for ri < params.Len() {
 			self.EmitRootPush("v_" + params[ri].name, paramTypes[ri])
+			self.curRootedLocals.Add(params[ri].name)
 			ri += 1
 		}
 		let clHeaderSb = self.sb
@@ -2941,8 +3176,10 @@ impl CEmitter {
 		self.curRet = prevRet
 		self.rootSeq = prevRootSeq
 		self.tmpSeq = prevTmpSeq
+		self.resSeq = prevResSeq
 		self.curVarParams = prevVarParams
 		self.curVarLocals = prevVarLocals
+		self.curRootedLocals = prevRootedLocals
 		self.curHasDefer = prevHasDefer
 		self.funcDeferDecls = prevDeferDecls
 
@@ -2992,7 +3229,7 @@ impl CEmitter {
 		for vi < initExprs.Len() {
 			var fv = self.EmitExprExpected(initExprs[vi], locals, initTypes[vi])
 			if initExprs.Len() > 1 {
-				fv = self.SpillGC(fv, initTypes[vi])
+				fv = self.SpillArgIfNeeded(fv, initTypes[vi], initExprs[vi], initExprs, vi + 1, locals)
 			}
 			vals.Push(fv)
 			vi += 1
@@ -3021,7 +3258,7 @@ impl CEmitter {
 					if (ai + paramOffset) < fm.paramIsVar.Len() && fm.paramIsVar[ai + paramOffset] {
 						av = "&(" + av + ")"
 					} else if args.Len() > 1 {
-						av = self.SpillGC(av, expT)
+						av = self.SpillArgIfNeeded(av, expT, args[ai], args, ai + 1, locals)
 					}
 					argVals.Push(av)
 				} else {
@@ -3044,7 +3281,7 @@ impl CEmitter {
 				if pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx] {
 					av = "&(" + av + ")"
 				} else if args.Len() > 1 {
-					av = self.SpillGC(av, expT)
+					av = self.SpillArgIfNeeded(av, expT, args[ai], args, ai + 1, locals)
 				}
 				argVals.Push(av)
 				ai += 1
@@ -3064,11 +3301,7 @@ impl CEmitter {
 						.Spread(s) => s
 						_ => args[fixedCount]
 					}
-					var sv = self.EmitExprExpected(spSub, locals, sliceT)
-					if fixedCount > 0 {
-						sv = self.SpillGC(sv, sliceT)
-					}
-					argVals.Push(sv)
+					argVals.Push(self.EmitExprExpected(spSub, locals, sliceT))
 					return argVals
 				}
 			}
@@ -3076,7 +3309,9 @@ impl CEmitter {
 			var ei = fixedCount
 			for ei < args.Len() {
 				var ev = self.EmitExprExpected(args[ei], locals, elemT)
-				ev = self.SpillGC(ev, elemT)
+				if !self.IsStaticOrRootedExpr(args[ei], locals) {
+					ev = self.SpillGC(ev, elemT)
+				}
 				elems.Push(ev)
 				ei += 1
 			}
@@ -3101,7 +3336,8 @@ impl CEmitter {
 			if pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx] {
 				av = "&(" + av + ")"
 			} else if args.Len() > 1 {
-				av = self.SpillGC(av, if expT != "" { expT } else { self.env.InferExpr(args[ai], locals) })
+				let argT = if expT != "" { expT } else { self.env.InferExpr(args[ai], locals) }
+				av = self.SpillArgIfNeeded(av, argT, args[ai], args, ai + 1, locals)
 			}
 			argVals.Push(av)
 			ai += 1
@@ -3217,7 +3453,7 @@ impl CEmitter {
 						for ai < args.Len() {
 							var av = self.EmitExpr(args[ai], locals)
 							if args.Len() > 1 {
-								av = self.SpillGC(av, self.env.VariantFieldType(enumBase, vi, ai))
+								av = self.SpillArgIfNeeded(av, self.env.VariantFieldType(enumBase, vi, ai), args[ai], args, ai + 1, locals)
 							}
 							vals.Push(av)
 							ai += 1
@@ -3447,12 +3683,18 @@ impl CEmitter {
 					let kt = MapKeyType(rt)
 					let vt = MapValType(rt)
 					if mname == "Set" {
-						let a0 = self.SpillGC(self.EmitExprExpected(args[0], locals, kt), kt)
+						var a0 = self.EmitExprExpected(args[0], locals, kt)
+						if !self.IsStaticOrRootedExpr(args[0], locals) && self.ExprMayAllocate(args[1], locals) {
+							a0 = self.SpillGC(a0, kt)
+						}
 						let a1 = self.EmitExprExpected(args[1], locals, vt)
 						return "lin_map_set_" + mk + "(" + rv + ", " + a0 + ", " + a1 + ")"
 					}
 					if mname == "GetOr" {
-						let a0 = self.SpillGC(self.EmitExprExpected(args[0], locals, kt), kt)
+						var a0 = self.EmitExprExpected(args[0], locals, kt)
+						if !self.IsStaticOrRootedExpr(args[0], locals) && self.ExprMayAllocate(args[1], locals) {
+							a0 = self.SpillGC(a0, kt)
+						}
 						let a1 = self.EmitExprExpected(args[1], locals, vt)
 						return "lin_map_get_or_" + mk + "(" + rv + ", " + a0 + ", " + a1 + ")"
 					}
@@ -3534,7 +3776,7 @@ impl CEmitter {
 					}
 				}
 				let fm = self.env.LookupMethodOrExt(target, mname, false)
-				if args.Len() > 0 && rt == "String" {
+				if args.Len() > 0 && rt == "String" && !self.IsStaticOrRootedExpr(base, locals) && self.TailMayAllocate(args, 0, locals) {
 					rv = self.SpillGC(rv, "String")
 				}
 				let argVals = self.EmitCallArgList(fm, 1, args, locals)
@@ -3613,6 +3855,7 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		indent: 0
 		tmpSeq: 0
 		rootSeq: 0
+		resSeq: 0
 		closureSeq: 0
 		allocList: List[String].New()
 		allocSet: Set[String].New()
@@ -3641,6 +3884,7 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		curRet: "Unit"
 		curVarParams: Set[String].New()
 		curVarLocals: Set[String].New()
+		curRootedLocals: Set[String].New()
 		curHasDefer: false
 		funcDeferDecls: List[String].New()
 		curTypeSubst: Map[String, String].New()
