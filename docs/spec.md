@@ -99,7 +99,12 @@
 ## 5. 标准库核心命名
 
 - 文本：`String`、`StringBuilder`
-- 容器：`List[T]`（动态增长列表，引用语义，序列字面量默认类型）、`Array[T, N]`（字面量定长值数组，栈/内联分配、满足 `@NoGC`、可 `.AsSlice()` 零拷贝视图或 `unsafe` `.AsRawPtr()`，不做 const generics）、`Slice[T]`（2 字 `{data, len}` 零拷贝连续视图，无 `cap` 不可扩容）、`Map[K, V]`、`Set[T]`
+- 容器：`List[T]`（动态增长列表，引用语义）、`Array[T, N]`（字面量定长值数组，栈/内联分配、满足 `@NoGC`、可 `.AsSlice()` 零拷贝视图或 `unsafe` `.AsRawPtr()`，不做 const generics）、`Slice[T]`（2 字 `{data, len}` 零拷贝连续视图，无 `cap` 不可扩容）、`Map[K, V]`、`Set[T]`
+- 统一集合字面量与关联构造：
+  - 序列字面量 `[e1, e2, ...]`（及空 `[]`）：无上下文非空默认构造 `List[T]`；在拥有局部期望类型（`let` 注解、函数实参、结构体字段、`return`、`if`/`match` 分支）时按 O(1) 目标类型下推构造 `List[T]`、`Set[T]`、`Slice[T]`（栈上零拷贝，`@NoGC` 兼容）或 `Array[T, N]`（栈上值数组，编译期校验长度等于 `N`，`@NoGC` 兼容）；空 `[]` 必须有明确目标容器元素类型（否则报 `SEM059`）。
+  - 映射字面量 `["k1": v1, ...]`（及空 `[:]`）：构造 `Map[K, V]`，无上下文非空由首对键值定型，空 `[:]` 须有 `Map[K, V]` 上下文（`SEM059`）。
+  - 局部变量右值为集合字面量时，类型注解允许省略可推导的泛参或长度（如 `let s: Set = [1, 2]`、`let sl: Slice = [1, 2]`、`let arr: Array = [1, 2]`、`let buf: Array[U8, _] = [1, 2]`、`let empty: Array[I64, _] = []`、`let mp: Map = ["a": 1]`）；无字面量右值或声明签名位置禁止省略（`SEM059`）。
+  - 容器关联方法按目标/实参省略泛参：`Array.Zero()`、`List.New()`、`Map.New()`、`Set.New()`、`Channel.New(...)`、`RawPtr.Null()`/`Alloc(...)`/`FromAddr(...)`（按期望类型补全），`Mutex.New(val)` 与 `RawPtr.Of(var x)`（按实参正向推导）；已取消冗余的 `Array[T, N].Of(...)` 写法，统一使用 `[...]` 与 `Array.Zero()`。
 - 基础类型：`Option[T]`、`Result[T, E]`、`Unit`
 - 元数据：`std.reflect`（极简只读 `TypeInfo`，服务通用打印、测试发现等少量动态场景）
 

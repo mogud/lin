@@ -503,7 +503,7 @@ func WriteOutNoGC(out: RawPtr[I64], v: I64) {
 
 @Test
 func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
-	var arr = Array[I64, 4].Of(10, 20, 30, 40)
+	var arr: Array = [10, 20, 30, 40]
 	t.Equal(arr.Len(), 4)
 	t.Equal(arr[0], 10)
 	t.Equal(arr[3], 40)
@@ -512,7 +512,7 @@ func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 	let firstViaRaw = unsafe arr.AsRawPtr().Add(1).Read()
 	t.Equal(firstViaRaw, 25)
 
-	var zeroArr = Array[U8, 8].Zero()
+	var zeroArr: Array[U8, 8] = Array.Zero()
 	t.Equal(zeroArr.Len(), 8)
 	t.Equal(zeroArr[0] as I64, 0)
 
@@ -1044,7 +1044,7 @@ func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
 	let rawEsc = #"lit \x41 \u{4E2D} vs \#x41 \#u{4E2D}"#
 	t.Equal(rawEsc, "lit \\x41 \\u{4E2D} vs A 中")
 
-	let arr = Array[I64, 0b100].Of(1, 2, 3, 4)
+	let arr: Array[I64, 0b100] = [1, 2, 3, 4]
 	let sameArr: Array[I64, 4] = arr
 	t.Equal(sameArr[3], 4)
 }
@@ -1146,7 +1146,7 @@ func TestVariadicAndCVarArgsE2E(t: *testing.Test) {
 	t.Equal(VarSumNoGC(1, 2, 3, 4), 10)
 	t.Equal(ForwardVarSum(100, 10, 20, 30), 160)
 
-	let arr = Array[I64, 4].Of(5, 6, 7, 8)
+	let arr: Array = [5, 6, 7, 8]
 	t.Equal(VarSumNoGC(...arr.AsSlice()), 26)
 	t.Equal(ForwardVarSum(1000, ...arr.AsSlice()), 1026)
 
@@ -1155,12 +1155,12 @@ func TestVariadicAndCVarArgsE2E(t: *testing.Test) {
 
 	t.Equal(FirstOrHead(9), 9)
 	t.Equal(FirstOrHead(9, 8, 7), 7)
-	let sl = List[String].New()
+	let sl: List[String] = List.New()
 	t.Equal(PushAllTo(sl, "a", "b", "c"), 3)
 	t.Equal(sl.Len(), 3)
 	t.Equal(sl[0] + sl[2], "ac")
-	let sArr = Array[String, 2].Of("x", "y")
-	let sl2 = List[String].New()
+	let sArr: Array = ["x", "y"]
+	let sl2: List[String] = []
 	t.Equal(PushAllTo(sl2, ...sArr.AsSlice()), 2)
 	t.Equal(sl2.Len(), 2)
 	t.Equal(sl2[0] + sl2[1], "xy")
@@ -1194,5 +1194,93 @@ func TestVariadicAndCVarArgsE2E(t: *testing.Test) {
 		t.Assert((n as I64) > 0)
 		let res = ffi.StringFromC(buf.AsRawPtr().Cast[U8]())
 		t.Equal(res, "lin:7:9876543210")
+	}
+}
+
+struct LitConfig {
+	ports: Set[I64]
+	tags: Map[String, VarTag]
+	buf: Array[U8, 4]
+}
+
+@NoGC
+func NoGCStackCollections(flag: Bool) -> I64 {
+	let s: Slice = [10, 20, 30]
+	let bytes: Array[U8, _] = [1, 2, 3]
+	let emptyA: Array[I64, _] = []
+	let emptyS: Slice[I64] = []
+	let picked: Array[I64, 2] = if flag { [4, 5] } else { [6, 7] }
+	s[0] + (bytes[2] as I64) + emptyA.Len() + emptyS.Len() + picked[1]
+}
+
+func ReturnTags() -> List[VarTag] {
+	[.Alpha, .Gamma]
+}
+
+@Test
+func TestCollectionLiteralsAndContainerMethodsE2E(t: *testing.Test) {
+	let xs = [1, 2, 3]
+	t.Equal(xs.Len(), 3)
+	let emptyList: List[String] = []
+	t.Equal(emptyList.Len(), 0)
+
+	let condList: List[String] = if xs[0] == 1 { ["hit"] } else { [] }
+	t.Equal(condList[0], "hit")
+
+	let st: Set = ["a", "b", "a"]
+	t.Equal(st.Len(), 2)
+	t.Assert(st.Has("b"))
+	let emptySet: Set[I64] = []
+	t.Equal(emptySet.Len(), 0)
+
+	let sl: Slice = [7, 8, 9]
+	t.Equal(SumSliceNoGC(sl), 24)
+	t.Equal(SumSliceNoGC([1, 2, 3, 4]), 10)
+	t.Equal(NoGCStackCollections(true), 18)
+
+	let a0: Array[I64, _] = []
+	t.Equal(a0.Len(), 0)
+	t.Equal(a0.AsSlice().Len(), 0)
+
+	let mp = ["x": 10, "y": 20]
+	t.Equal(mp.GetOr("x", 0) + mp.GetOr("z", 5), 15)
+	let emptyMp: Map[String, I64] = [:]
+	t.Equal(emptyMp.Len(), 0)
+
+	let cfg = LitConfig{
+		ports: [80, 443]
+		tags: ["main": .Beta]
+		buf: Array.Zero()
+	}
+	t.Assert(cfg.ports.Has(443))
+	t.Equal(SumVarTags(cfg.tags.GetOr("main", .Alpha)), 10)
+	t.Equal(cfg.buf[3] as I64, 0)
+
+	let rtags = ReturnTags()
+	t.Equal(SumVarTags(rtags[0], rtags[1]), 101)
+
+	let mu = Mutex.New(41)
+	mu.With { p => *p += 1 }
+	t.Equal(mu.Get(), 42)
+
+	let ch: Channel[String] = Channel.New(2)
+	ch.Send("ok")
+	t.Equal(ch.Recv(), "ok")
+
+	let dynSet: Set[I64] = Set.New()
+	dynSet.Add(99)
+	t.Assert(dynSet.Has(99))
+
+	let dynMap: Map[String, I64] = Map.New()
+	dynMap.Set("k", 7)
+	t.Equal(dynMap.GetOr("k", 0), 7)
+
+	unsafe {
+		let np: RawPtr[U8] = RawPtr.Null()
+		t.Assert(np.IsNull())
+		let p: RawPtr[I64] = RawPtr.Alloc(2)
+		p.Write(123)
+		t.Equal(p.Read(), 123)
+		p.Free()
 	}
 }

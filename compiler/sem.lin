@@ -108,6 +108,7 @@ pub struct TypeEnv {
 	pub recoverLoopDepth: I64
 	pub inDefer: Bool
 	pub deferLoopDepth: I64
+	pub sliceLitAllowed: Bool
 	pub errors: List[String]
 }
 
@@ -306,6 +307,16 @@ pub func ResolveGenericTypeRef(base: *ExprNode) -> String {
 
 pub func RawPtrElemType(t: String) -> String {
 	t.Slice(7, t.Len() - 1)
+}
+
+pub func IsIncompleteContainerType(t: String) -> Bool {
+	if t == "List" || t == "Set" || t == "Slice" || t == "Map" || t == "Array" { return true }
+	if IsListType(t) && ListElemType(t) == "_" { return true }
+	if IsSetType(t) && SetElemType(t) == "_" { return true }
+	if IsSliceType(t) && SliceElemType(t) == "_" { return true }
+	if IsMapType(t) && (MapKeyType(t) == "_" || MapValType(t) == "_") { return true }
+	if IsArrayType(t) && (ArrayElemType(t) == "_" || ArrayLenStr(t) == "_") { return true }
+	false
 }
 
 pub func HasExternAttr(attrs: List[AttrNode]) -> Bool {
@@ -993,6 +1004,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		recoverLoopDepth: 0
 		inDefer: false
 		deferLoopDepth: 0
+		sliceLitAllowed: false
 		errors: List[String].New()
 	}
 
@@ -1615,7 +1627,7 @@ impl TypeEnv {
 			return self.funcs.GetOr(mname, self.LookupMethod("", ""))
 		}
 		let dummyDecl = FuncDeclNode{
-			attrs: List[String].New()
+			attrs: List[AttrNode].New()
 			pubFlag: false
 			isUnsafe: false
 			name: ""
@@ -1988,9 +2000,15 @@ impl TypeEnv {
 			}
 			.ListLit(elems) => {
 				if elems.Len() == 0 {
-					return "List[I64]"
+					return "__untyped_empty_list__"
 				}
 				"List[" + self.ResolveTypeStr(self.InferExpr(elems[0], locals)) + "]"
+			}
+			.MapLit(keys, vals) => {
+				if keys.Len() == 0 {
+					return "__untyped_empty_map__"
+				}
+				"Map[" + self.ResolveTypeStr(self.InferExpr(keys[0], locals)) + "," + self.ResolveTypeStr(self.InferExpr(vals[0], locals)) + "]"
 			}
 			.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals)
 			.If(cond, thenBlk, hasElse, elseBlk) => {
@@ -2018,7 +2036,8 @@ impl TypeEnv {
 					match *st {
 						.Binding(isVar, bname, hasType, btyp, bval) => {
 							if hasType {
-								locals.Set(bname, TypeNodeToStr(btyp))
+								let declBt = self.ResolveTypeStr(TypeNodeToStr(btyp))
+								locals.Set(bname, self.ResolveBindingContainerType(declBt, bval, locals))
 							} else {
 								locals.Set(bname, self.InferExpr(bval, locals))
 							}
@@ -2195,6 +2214,9 @@ impl TypeEnv {
 				if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
 					return "RawPtr[" + self.ResolveTypeStr(self.InferExpr(args[0], locals)) + "]"
 				}
+				if baseIdent == "Mutex" && mname == "New" && args.Len() == 1 {
+					return "Mutex[" + self.ResolveTypeStr(self.InferExpr(args[0], locals)) + "]"
+				}
 				if baseIdent == "Char" && mname == "FromCodeUnchecked" {
 					return "Char"
 				}
@@ -2213,7 +2235,7 @@ impl TypeEnv {
 						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" || mname == "Of" { return genTypeRef }
 						if mname == "Free" { return "Unit" }
 					} else if IsArrayType(genTypeRef) {
-						if mname == "Zero" || mname == "Of" { return genTypeRef }
+						if mname == "Zero" { return genTypeRef }
 					} else if mname == "New" {
 						return genTypeRef
 					}
@@ -2339,9 +2361,149 @@ impl TypeEnv {
 		}
 	}
 
+	pub func ResolveBindingContainerType(self, bt: String, val: *ExprNode, locals: Map[String, String]) -> String {
+		if !IsIncompleteContainerType(bt) { return bt }
+		match *val {
+			.ListLit(elems) => {
+				let nStr = I64ToString(elems.Len())
+				var elem0 = "_"
+				if elems.Len() > 0 {
+					let t0 = self.ResolveTypeStr(self.InferExpr(elems[0], locals))
+					if t0 != "__implicit_enum__" && t0 != "__untyped_empty_list__" && t0 != "__untyped_empty_map__" {
+						elem0 = t0
+					}
+				}
+				if bt == "List" || bt == "List[_]" {
+					if elem0 != "_" { return "List[" + elem0 + "]" }
+					return bt
+				}
+				if bt == "Set" || bt == "Set[_]" {
+					if elem0 != "_" { return "Set[" + elem0 + "]" }
+					return bt
+				}
+				if bt == "Slice" || bt == "Slice[_]" {
+					if elem0 != "_" { return "Slice[" + elem0 + "]" }
+					return bt
+				}
+				if bt == "Array" {
+					if elem0 != "_" { return "Array[" + elem0 + "," + nStr + "]" }
+					return bt
+				}
+				if IsArrayType(bt) {
+					let et = ArrayElemType(bt)
+					let ls = ArrayLenStr(bt)
+					let resEt = if et == "_" { elem0 } else { et }
+					let resLen = if ls == "_" { nStr } else { ls }
+					if resEt != "_" && resLen != "_" {
+						return "Array[" + resEt + "," + resLen + "]"
+					}
+				}
+				bt
+			}
+			.MapLit(keys, vals) => {
+				if bt == "Map" || IsMapType(bt) {
+					let kt = if bt == "Map" { "_" } else { MapKeyType(bt) }
+					let vt = if bt == "Map" { "_" } else { MapValType(bt) }
+					var rk = kt
+					var rv = vt
+					if rk == "_" && keys.Len() > 0 {
+						let k0 = self.ResolveTypeStr(self.InferExpr(keys[0], locals))
+						if k0 != "__implicit_enum__" { rk = k0 }
+					}
+					if rv == "_" && vals.Len() > 0 {
+						let v0 = self.ResolveTypeStr(self.InferExpr(vals[0], locals))
+						if v0 != "__implicit_enum__" { rv = v0 }
+					}
+					if rk != "_" && rv != "_" {
+						return "Map[" + rk + "," + rv + "]"
+					}
+				}
+				bt
+			}
+			_ => bt
+		}
+	}
+
+	pub func BareContainerCallMatches(self, callee: *ExprNode, targs: List[*TypeNode], expected: String) -> Bool {
+		if targs.Len() != 0 { return false }
+		let exp = self.ResolveTypeStr(expected)
+		if exp == "" { return false }
+		match *callee {
+			.Field(base, mname) => {
+				let bn = match *base {
+					.Ident(nm) => nm
+					_ => ""
+				}
+				if bn == "Array" && mname == "Zero" && IsArrayType(exp) { return true }
+				if bn == "List" && mname == "New" && IsListType(exp) { return true }
+				if bn == "Map" && mname == "New" && IsMapType(exp) { return true }
+				if bn == "Set" && mname == "New" && IsSetType(exp) { return true }
+				if bn == "Channel" && mname == "New" && IsChannelType(exp) { return true }
+				if bn == "Mutex" && mname == "New" && IsMutexType(exp) { return true }
+				if bn == "RawPtr" && (mname == "Null" || mname == "Alloc" || mname == "FromAddr") && IsRawPtrType(exp) { return true }
+				false
+			}
+			_ => false
+		}
+	}
+
+	pub func InferExprExpected(self, e: *ExprNode, locals: Map[String, String], expected: String) -> String {
+		let exp = self.ResolveTypeStr(expected)
+		if exp == "" {
+			return self.InferExpr(e, locals)
+		}
+		match *e {
+			.ListLit(_) => {
+				if IsListType(exp) || IsSetType(exp) || IsSliceType(exp) || IsArrayType(exp) {
+					return exp
+				}
+				self.InferExpr(e, locals)
+			}
+			.MapLit(_, _) => {
+				if IsMapType(exp) {
+					return exp
+				}
+				self.InferExpr(e, locals)
+			}
+			.Call(callee, targs, args) => {
+				if self.BareContainerCallMatches(callee, targs, exp) {
+					return exp
+				}
+				self.InferExpr(e, locals)
+			}
+			.Unsafe(blk) => self.InferExprExpected(blk, locals, exp)
+			.Pin(_, blk) => self.InferExprExpected(blk, locals, exp)
+			.If(cond, tb, he, eb) => {
+				if !he { return "Unit" }
+				if self.ExprDiverges(tb) && !self.ExprDiverges(eb) {
+					return self.InferExprExpected(eb, locals, exp)
+				}
+				self.InferExprExpected(tb, locals, exp)
+			}
+			.Block(stmts, hasTail, tail) => {
+				if !hasTail { return "Unit" }
+				for st in stmts {
+					match *st {
+						.Binding(_, bname, hasType, btyp, bval) => {
+							if hasType {
+								let declBt = self.ResolveTypeStr(TypeNodeToStr(btyp))
+								locals.Set(bname, self.ResolveBindingContainerType(declBt, bval, locals))
+							} else {
+								locals.Set(bname, self.InferExpr(bval, locals))
+							}
+						}
+						_ => {}
+					}
+				}
+				self.InferExprExpected(tail, locals, exp)
+			}
+			_ => self.InferExpr(e, locals)
+		}
+	}
+
 	pub func ResolveGenericFuncCall(self, name: String, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> *FuncMeta {
 		let dummyDecl = FuncDeclNode{
-			attrs: List[String].New()
+			attrs: List[AttrNode].New()
 			pubFlag: false
 			isUnsafe: false
 			name: ""
@@ -2693,12 +2855,12 @@ impl TypeEnv {
 							.Spread(s) => s
 							_ => args[ai]
 						}
-						let at = self.ResolveTypeStr(self.InferExpr(sub, locals))
+						let at = self.ResolveTypeStr(self.InferExprExpected(sub, locals, sliceT))
 						if !self.ExprDiverges(sub) && !self.TypesCompatible(sliceT, at) {
 							self.AddError("error[SEM010]: '...' 展开实参类型不匹配：期望 " + sliceT + "，实际 " + at)
 						}
 					} else {
-						let at = self.ResolveTypeStr(self.InferExpr(args[ai], locals))
+						let at = self.ResolveTypeStr(self.InferExprExpected(args[ai], locals, elemT))
 						if !self.ExprDiverges(args[ai]) && !self.TypesCompatible(elemT, at) {
 							self.AddError("error[SEM010]: 可变参数实参类型不匹配：期望 " + elemT + "，实际 " + at)
 						}
@@ -3015,6 +3177,12 @@ impl TypeEnv {
 			for fl in sm.fields {
 				self.CheckAttrs(fl.attrs)
 			}
+			for ft in sm.fieldTypes {
+				if IsIncompleteContainerType(ft) {
+					self.curLine = 0
+					self.AddError("error[SEM059]: struct 字段类型 \"" + ft + "\" 缺少泛型或长度参数")
+				}
+			}
 			if HasAttrName(sm.attrs, "Attribute") {
 				var fi = 0
 				for fi < sm.fieldTypes.Len() {
@@ -3080,6 +3248,19 @@ impl TypeEnv {
 					self.AddError("error[SEM054]: @NoReturn 函数 \"" + fm.name + "\" 必须在所有控制流路径上发散")
 				}
 			}
+			var cpi = 0
+			for cpi < fm.paramTypes.Len() {
+				let pt = fm.paramTypes[cpi]
+				if IsIncompleteContainerType(pt) {
+					self.curLine = fm.decl.line
+					self.AddError("error[SEM059]: 函数 \"" + fm.name + "\" 的参数类型 \"" + pt + "\" 缺少泛型或长度参数")
+				}
+				cpi += 1
+			}
+			if IsIncompleteContainerType(fm.retType) {
+				self.curLine = fm.decl.line
+				self.AddError("error[SEM059]: 函数 \"" + fm.name + "\" 的返回类型 \"" + fm.retType + "\" 缺少泛型或长度参数")
+			}
 			if !fm.decl.hasBody { continue }
 			self.curModAlias = fm.modAlias
 			self.curLine = fm.decl.line
@@ -3089,6 +3270,7 @@ impl TypeEnv {
 			self.recoverLoopDepth = 0
 			self.inDefer = false
 			self.deferLoopDepth = 0
+			self.sliceLitAllowed = false
 			let locals = Map[String, String].New()
 			let mutLocals = Set[String].New()
 			var pi = 0
@@ -3114,8 +3296,11 @@ impl TypeEnv {
 						if self.ExprDiverges(tail) {
 							self.CheckExpr(tail, locals, mutLocals, curRet)
 						} else {
+							let prevSA = self.sliceLitAllowed
+							self.sliceLitAllowed = false
 							self.CheckExprExpected(tail, locals, mutLocals, curRet, curRet)
-							let tt = self.ResolveTypeStr(self.InferExpr(tail, locals))
+							self.sliceLitAllowed = prevSA
+							let tt = self.ResolveTypeStr(self.InferExprExpected(tail, locals, curRet))
 							if !self.TypesCompatible(curRet, tt) {
 								self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
 							}
@@ -3137,9 +3322,18 @@ impl TypeEnv {
 			.Binding(isVar, name, hasType, typ, val) => {
 				var bt = ""
 				if hasType {
-					bt = self.ResolveTypeStr(TypeNodeToStr(typ))
+					let declBt = self.ResolveTypeStr(TypeNodeToStr(typ))
+					bt = self.ResolveBindingContainerType(declBt, val, locals)
+					if IsIncompleteContainerType(bt) {
+						self.AddError("error[SEM059]: 容器类型 \"" + declBt + "\" 缺少泛型或长度参数（仅允许在右值为可推导元素的集合字面量时省略）")
+						if name != "_" { locals.Set(name, bt) }
+						return
+					}
+					let prevSA = self.sliceLitAllowed
+					self.sliceLitAllowed = true
 					self.CheckExprExpected(val, locals, mutLocals, curRet, bt)
-					let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
+					self.sliceLitAllowed = prevSA
+					let vt = self.ResolveTypeStr(self.InferExprExpected(val, locals, bt))
 					let recDivCompat = match *val {
 						.Recover(rblk) => bt.StartsWith("Result__") && EndsWith(bt, "__String") && self.ExprDiverges(rblk)
 						_ => false
@@ -3177,8 +3371,11 @@ impl TypeEnv {
 						if self.ExprDiverges(val) {
 							self.CheckExpr(val, locals, mutLocals, curRet)
 						} else {
+							let prevSA = self.sliceLitAllowed
+							self.sliceLitAllowed = false
 							self.CheckExprExpected(val, locals, mutLocals, curRet, curRet)
-							let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
+							self.sliceLitAllowed = prevSA
+							let vt = self.ResolveTypeStr(self.InferExprExpected(val, locals, curRet))
 							if !recDivCompat && !self.TypesCompatible(curRet, vt) {
 								self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
 							}
@@ -3237,6 +3434,67 @@ impl TypeEnv {
 		false
 	}
 
+	func CheckSeqLitWithTarget(var self, elems: List[*ExprNode], targetType: String, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+		if IsListType(targetType) || IsSetType(targetType) {
+			if self.inNoGC {
+				self.AddError("error[SEM041]: @NoGC 函数内禁止构造 GC 集合字面量 (" + targetType + ")")
+			}
+		}
+		var elemT = ""
+		if IsListType(targetType) {
+			elemT = ListElemType(targetType)
+		} else if IsSetType(targetType) {
+			elemT = SetElemType(targetType)
+		} else if IsSliceType(targetType) {
+			elemT = SliceElemType(targetType)
+			if elems.Len() > 0 && !self.sliceLitAllowed {
+				self.AddError("error[SEM059]: 非空 Slice[T] 栈字面量仅允许用于局部绑定初始化或函数实参（禁止从函数、分支或构造体逃逸返回，请改用 Array[T, N] 或 List[T]）")
+			}
+		} else if IsArrayType(targetType) {
+			elemT = ArrayElemType(targetType)
+			let expLen = ArrayLenStr(targetType)
+			let actLen = I64ToString(elems.Len())
+			if expLen != actLen {
+				self.AddError("error[SEM059]: 定长数组字面量元素个数不匹配：期望 " + expLen + " 个，实际 " + actLen + " 个")
+			}
+		}
+		let prevSA = self.sliceLitAllowed
+		self.sliceLitAllowed = false
+		for el in elems {
+			self.CheckExprExpected(el, locals, mutLocals, curRet, elemT)
+			let et = self.ResolveTypeStr(self.InferExprExpected(el, locals, elemT))
+			if !self.ExprDiverges(el) && !self.TypesCompatible(elemT, et) {
+				self.AddError("error[SEM010]: 集合元素类型不匹配：期望 " + elemT + "，实际 " + et)
+			}
+		}
+		self.sliceLitAllowed = prevSA
+	}
+
+	func CheckMapLitWithTarget(var self, keys: List[*ExprNode], vals: List[*ExprNode], targetType: String, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+		if self.inNoGC {
+			self.AddError("error[SEM041]: @NoGC 函数内禁止构造 GC 映射字面量")
+		}
+		let kt = MapKeyType(targetType)
+		let vt = MapValType(targetType)
+		let prevSA = self.sliceLitAllowed
+		self.sliceLitAllowed = false
+		var i = 0
+		for i < keys.Len() {
+			self.CheckExprExpected(keys[i], locals, mutLocals, curRet, kt)
+			let ak = self.ResolveTypeStr(self.InferExprExpected(keys[i], locals, kt))
+			if !self.ExprDiverges(keys[i]) && !self.TypesCompatible(kt, ak) {
+				self.AddError("error[SEM010]: Map 键类型不匹配：期望 " + kt + "，实际 " + ak)
+			}
+			self.CheckExprExpected(vals[i], locals, mutLocals, curRet, vt)
+			let av = self.ResolveTypeStr(self.InferExprExpected(vals[i], locals, vt))
+			if !self.ExprDiverges(vals[i]) && !self.TypesCompatible(vt, av) {
+				self.AddError("error[SEM010]: Map 值类型不匹配：期望 " + vt + "，实际 " + av)
+			}
+			i += 1
+		}
+		self.sliceLitAllowed = prevSA
+	}
+
 	func CheckExprExpected(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
 		match *e {
 			.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
@@ -3274,6 +3532,8 @@ impl TypeEnv {
 					self.AddError("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
 				}
 				if expected != "" && he {
+					let prevSA = self.sliceLitAllowed
+					self.sliceLitAllowed = false
 					if self.ExprDiverges(tb) {
 						self.CheckBlock(tb, locals, mutLocals, curRet, false)
 					} else {
@@ -3284,6 +3544,7 @@ impl TypeEnv {
 					} else {
 						self.CheckExprExpected(eb, locals, mutLocals, curRet, expected)
 					}
+					self.sliceLitAllowed = prevSA
 				} else {
 					self.CheckBlock(tb, locals, mutLocals, curRet, false)
 					if he {
@@ -3297,7 +3558,10 @@ impl TypeEnv {
 				for arm in arms {
 					self.BindPatternLocals(arm.pat, st, locals)
 					if expected != "" && !self.ExprDiverges(arm.body) {
+						let prevSA = self.sliceLitAllowed
+						self.sliceLitAllowed = false
 						self.CheckExprExpected(arm.body, locals, mutLocals, curRet, expected)
+						self.sliceLitAllowed = prevSA
 					} else {
 						self.CheckExpr(arm.body, locals, mutLocals, curRet)
 					}
@@ -3309,7 +3573,10 @@ impl TypeEnv {
 				}
 				if hasTail {
 					if expected != "" && !self.ExprDiverges(tail) {
+						let prevSA = self.sliceLitAllowed
+						self.sliceLitAllowed = false
 						self.CheckExprExpected(tail, locals, mutLocals, curRet, expected)
+						self.sliceLitAllowed = prevSA
 					} else {
 						self.CheckExpr(tail, locals, mutLocals, curRet)
 					}
@@ -3350,6 +3617,86 @@ impl TypeEnv {
 				} else {
 					self.CheckExpr(e, locals, mutLocals, curRet)
 				}
+			}
+			.ListLit(elems) => {
+				let exp = self.ResolveTypeStr(expected)
+				if IsListType(exp) || IsSetType(exp) || IsSliceType(exp) || IsArrayType(exp) {
+					self.CheckSeqLitWithTarget(elems, exp, locals, mutLocals, curRet)
+				} else {
+					self.CheckExpr(e, locals, mutLocals, curRet)
+				}
+			}
+			.MapLit(keys, vals) => {
+				let exp = self.ResolveTypeStr(expected)
+				if IsMapType(exp) {
+					self.CheckMapLitWithTarget(keys, vals, exp, locals, mutLocals, curRet)
+				} else {
+					self.CheckExpr(e, locals, mutLocals, curRet)
+				}
+			}
+			.Call(callee, targs, args) => {
+				let exp = self.ResolveTypeStr(expected)
+				if self.BareContainerCallMatches(callee, targs, exp) {
+					self.RejectUnexpectedSpecialArgs(args)
+					match *callee {
+						.Field(base, mname) => {
+							let bn = match *base {
+								.Ident(nm) => nm
+								_ => ""
+							}
+							if bn == "Array" && mname == "Zero" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: Array.Zero 不接受参数") }
+								return
+							}
+							if bn == "RawPtr" {
+								if !self.inUnsafe {
+									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
+								}
+								if mname == "Null" && args.Len() != 0 {
+									self.AddError("error[SEM026]: RawPtr.Null 不接受参数")
+								} else if (mname == "Alloc" || mname == "FromAddr") && args.Len() != 1 {
+									self.AddError("error[SEM026]: RawPtr." + mname + " 期望 1 个参数")
+								}
+								for a in args { self.CheckExpr(a, locals, mutLocals, curRet) }
+								return
+							}
+							if self.inNoGC {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的容器构造 \"" + bn + "." + mname + "\"")
+							}
+							if bn == "Mutex" {
+								if args.Len() != 1 {
+									self.AddError("error[SEM026]: Mutex.New 期望 1 个初始值参数")
+								} else {
+									self.CheckExprExpected(args[0], locals, mutLocals, curRet, MutexElemType(exp))
+								}
+								return
+							}
+							if bn == "Channel" {
+								if args.Len() > 1 {
+									self.AddError("error[SEM026]: Channel.New 最多期望 1 个容量参数")
+								}
+								for a in args { self.CheckExpr(a, locals, mutLocals, curRet) }
+								return
+							}
+							if args.Len() != 0 {
+								self.AddError("error[SEM026]: " + bn + "." + mname + " 不接受参数")
+							}
+							return
+						}
+						_ => {}
+					}
+				}
+				self.CheckExpr(e, locals, mutLocals, curRet)
+			}
+			.Unsafe(blk) => {
+				let prev = self.inUnsafe
+				self.inUnsafe = true
+				if expected != "" {
+					self.CheckExprExpected(blk, locals, mutLocals, curRet, expected)
+				} else {
+					self.CheckBlock(blk, locals, mutLocals, curRet, false)
+				}
+				self.inUnsafe = prev
 			}
 			.Spread(sub) => {
 				if expected != "" {
@@ -3483,11 +3830,35 @@ impl TypeEnv {
 				if he { self.CheckExpr(en, locals, mutLocals, curRet) }
 			}
 			.StructLit(name, targs, fields) => {
-				for fi in fields {
-					self.CheckExpr(fi.value, locals, mutLocals, curRet)
-				}
 				let st = self.ResolveTypeStr(self.InferExpr(e, locals))
 				self.CheckStructLiteralAccess(st)
+				var sm = DummyStructMeta()
+				if st != "" && self.structs.Has(st) {
+					sm = self.structs.GetOr(st, DummyStructMeta())
+				}
+				for fi in fields {
+					var fType = ""
+					var si = 0
+					for si < sm.fields.Len() {
+						if sm.fields[si].name == fi.name {
+							fType = sm.fieldTypes[si]
+							break
+						}
+						si += 1
+					}
+					if fType != "" {
+						let prevSA = self.sliceLitAllowed
+						self.sliceLitAllowed = false
+						self.CheckExprExpected(fi.value, locals, mutLocals, curRet, fType)
+						self.sliceLitAllowed = prevSA
+						let vt = self.ResolveTypeStr(self.InferExprExpected(fi.value, locals, fType))
+						if !self.ExprDiverges(fi.value) && !self.TypesCompatible(fType, vt) {
+							self.AddError("error[SEM010]: struct 字段 \"" + fi.name + "\" 类型不匹配：期望 " + fType + "，实际 " + vt)
+						}
+					} else {
+						self.CheckExpr(fi.value, locals, mutLocals, curRet)
+					}
+				}
 			}
 			.VariantStructLit(enName, vName, targs, fields) => {
 				for fi in fields {
@@ -3532,12 +3903,41 @@ impl TypeEnv {
 				self.EnsureAnonStructFields(isNamed, names, types)
 			}
 			.ListLit(elems) => {
-				if self.inNoGC {
-					self.AddError("error[SEM041]: @NoGC 函数内禁止构造 GC 列表字面量")
+				if elems.Len() == 0 {
+					self.AddError("error[SEM059]: 空序列字面量 [] 必须有明确的目标容器类型上下文（如 let xs: List[String] = []）")
+					return
 				}
-				for el in elems {
-					self.CheckExpr(el, locals, mutLocals, curRet)
+				let elem0 = self.ResolveTypeStr(self.InferExpr(elems[0], locals))
+				if elem0 == "__implicit_enum__" {
+					self.AddError("error[SEM048]: 无法推断隐式枚举成员在序列字面量中的目标类型，请显式指定容器元素类型")
+					return
 				}
+				if elem0 == "__untyped_empty_list__" || elem0 == "__untyped_empty_map__" {
+					self.CheckExpr(elems[0], locals, mutLocals, curRet)
+					return
+				}
+				self.CheckSeqLitWithTarget(elems, "List[" + elem0 + "]", locals, mutLocals, curRet)
+			}
+			.MapLit(keys, vals) => {
+				if keys.Len() == 0 {
+					self.AddError("error[SEM059]: 空映射字面量 [:] 必须有明确的目标 Map[K, V] 类型上下文")
+					return
+				}
+				let k0 = self.ResolveTypeStr(self.InferExpr(keys[0], locals))
+				let v0 = self.ResolveTypeStr(self.InferExpr(vals[0], locals))
+				if k0 == "__implicit_enum__" || v0 == "__implicit_enum__" {
+					self.AddError("error[SEM048]: 无法推断隐式枚举成员在映射字面量中的目标类型，请显式指定 Map[K, V] 类型")
+					return
+				}
+				if k0 == "__untyped_empty_list__" || k0 == "__untyped_empty_map__" {
+					self.CheckExpr(keys[0], locals, mutLocals, curRet)
+					return
+				}
+				if v0 == "__untyped_empty_list__" || v0 == "__untyped_empty_map__" {
+					self.CheckExpr(vals[0], locals, mutLocals, curRet)
+					return
+				}
+				self.CheckMapLitWithTarget(keys, vals, "Map[" + k0 + "," + v0 + "]", locals, mutLocals, curRet)
 			}
 			.Call(callee, targs, args) => {
 				let directName = match *callee {
@@ -3604,6 +4004,21 @@ impl TypeEnv {
 									let mfm = self.LookupMethodOrExt(StripPtr(rtPre), mname, false)
 									if mfm.name != "" {
 										self.FillCallExpectedParams(mfm, 1, args, expParams)
+									} else if IsListType(rtPre) && mname == "Push" {
+										expParams.Push(ListElemType(rtPre))
+									} else if IsSetType(rtPre) && (mname == "Add" || mname == "Has" || mname == "Delete") {
+										expParams.Push(SetElemType(rtPre))
+									} else if IsMapType(rtPre) {
+										if mname == "Set" || mname == "GetOr" {
+											expParams.Push(MapKeyType(rtPre))
+											expParams.Push(MapValType(rtPre))
+										} else if mname == "Has" || mname == "Delete" {
+											expParams.Push(MapKeyType(rtPre))
+										}
+									} else if IsChannelType(rtPre) && mname == "Send" {
+										expParams.Push(ChannelElemType(rtPre))
+									} else if IsMutexType(rtPre) && mname == "Set" {
+										expParams.Push(MutexElemType(rtPre))
 									}
 								}
 							}
@@ -3615,7 +4030,10 @@ impl TypeEnv {
 				for ai < args.Len() {
 					let expT = if ai < expParams.Len() { expParams[ai] } else { "" }
 					if expT != "" {
+						let prevSA = self.sliceLitAllowed
+						self.sliceLitAllowed = true
 						self.CheckExprExpected(args[ai], locals, mutLocals, curRet, expT)
+						self.sliceLitAllowed = prevSA
 					} else {
 						self.CheckExpr(args[ai], locals, mutLocals, curRet)
 					}
@@ -3724,6 +4142,21 @@ impl TypeEnv {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
+							if baseIdent == "Mutex" && mname == "New" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用 Mutex.New")
+								}
+								if args.Len() != 1 {
+									self.AddError("error[SEM026]: Mutex.New 期望 1 个初始值参数")
+								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
+							if baseIdent == "Array" || baseIdent == "List" || baseIdent == "Map" || baseIdent == "Set" || baseIdent == "Channel" || baseIdent == "RawPtr" {
+								self.AddError("error[SEM059]: 容器关联调用 \"" + baseIdent + "." + mname + "\" 缺少类型参数或目标类型上下文")
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
 							let qkey = baseIdent + "." + mname
 							if self.importedFuncs.Has(qkey) {
 								let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
@@ -3777,6 +4210,9 @@ impl TypeEnv {
 									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 								}
 							} else if IsArrayType(genTypeRef) {
+								if mname != "Zero" {
+									self.AddError("error[SEM015]: 类型 \"" + genTypeRef + "\" 中不存在关联方法 \"" + mname + "\"")
+								}
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if self.inNoGC {

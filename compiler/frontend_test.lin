@@ -758,6 +758,110 @@ func Caller(fmt: RawPtr[U8], s: Slice[I64]) {
 }
 
 @Test
+func TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
+	let goodSrc = """
+@NoGC
+func TakeSlice(s: Slice[I64]) -> I64 {
+	s.Len()
+}
+
+@NoGC
+func OkNoGC() -> I64 {
+	let s: Slice = [1, 2, 3]
+	let a: Array[U8, _] = [4, 5]
+	let e: Array[I64, _] = []
+	let z: Array[U8, 4] = Array.Zero()
+	TakeSlice(s) + (a[0] as I64) + e.Len() + (z[0] as I64)
+}
+
+func Collections() -> I64 {
+	let xs = [1, 2, 3]
+	let ys: List[String] = []
+	let st: Set = ["a", "b"]
+	let mp = ["k": 10, "v": 20]
+	let m2: Map[String, I64] = [:]
+	let mu = Mutex.New(9)
+	xs.Len() + ys.Len() + st.Len() + mp.Len() + m2.Len() + mu.Get()
+}
+"""
+	let pGood = ParseSource(goodSrc)
+	t.Equal(pGood.errors.Len(), 0)
+	let formatted = FormatSource(goodSrc)
+	t.Assert(formatted.Contains("let st: Set = [\"a\", \"b\"]"), formatted)
+	t.Assert(formatted.Contains("let m2: Map[String, I64] = [:]"), formatted)
+	t.Assert(formatted.Contains("let mp = [\"k\": 10, \"v\": 20]"), formatted)
+	let fg = List[FileNode].New()
+	fg.Push(pGood.file)
+	let eg = BuildTypeEnv(fg)
+	eg.CheckAll()
+	if eg.errors.Len() > 0 {
+		t.Log("unexpected collection err: " + eg.errors[0])
+	}
+	t.Equal(eg.errors.Len(), 0)
+
+	let mixedParse = ParseSource("func M() { let x = [1, \"a\": 2] }")
+	t.Assert(mixedParse.errors.Len() >= 1)
+
+	let badSrc = """
+func BadParam(s: Set) -> I64 { 0 }
+
+@NoGC
+func BadNoGC() -> I64 {
+	let xs = [1, 2]
+	let mp = ["a": 1]
+	xs.Len() + mp.Len()
+}
+
+func BadRetSlice() -> Slice[I64] {
+	[1, 2]
+}
+
+func BadAll() {
+	let a = []
+	let b = [:]
+	let c: Set = Set.New()
+	let d: Array = []
+	let e: Array[I64, 3] = [1, 2]
+	let f = Array.Zero()
+	let escSlice: Slice[I64] = if true { [1, 2] } else { [3, 4] }
+	let g: Set[I64] = [1, "bad"]
+	let h: Map[String, I64] = ["ok": "bad"]
+	let oldArr = Array[I64, 2].Of(1, 2)
+	let _ = a
+	let _ = b
+	let _ = c
+	let _ = d
+	let _ = e
+	let _ = f
+	let _ = escSlice
+	let _ = g
+	let _ = h
+	let _ = oldArr
+}
+"""
+	let pBad = ParseSource(badSrc)
+	t.Equal(pBad.errors.Len(), 0)
+	let fb = List[FileNode].New()
+	fb.Push(pBad.file)
+	let eb = BuildTypeEnv(fb)
+	eb.CheckAll()
+	var c059 = 0
+	var c041 = 0
+	var c010 = 0
+	var c015 = 0
+	for err in eb.errors {
+		if err.Contains("SEM059") { c059 += 1 }
+		if err.Contains("SEM041") { c041 += 1 }
+		if err.Contains("SEM010") { c010 += 1 }
+		if err.Contains("SEM015") { c015 += 1 }
+	}
+	t.Assert(c059 >= 10, "expected >= 10 SEM059, got " + I64ToString(c059))
+	t.Equal(c041, 2)
+	t.Equal(c010, 2)
+	t.Equal(c015, 1)
+}
+
+@Test
 func TestPreludeParsesCleanly(t: *testing.Test) {
 	let src = fs.ReadText("std/prelude/prelude.lin")
 	t.Assert(src.Len() > 0, "failed to read std/prelude/prelude.lin")

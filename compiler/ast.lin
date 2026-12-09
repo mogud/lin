@@ -83,6 +83,7 @@ pub enum ExprNode {
 	VariantStructLit(String, String, List[*TypeNode], List[FieldInitNode])
 	ImplicitVariant(String, List[*ExprNode], List[FieldInitNode], Bool)
 	ListLit(List[*ExprNode])
+	MapLit(List[*ExprNode], List[*ExprNode])
 	Block(List[*StmtNode], Bool, *ExprNode)
 	If(*ExprNode, *ExprNode, Bool, *ExprNode)
 	For(String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode)

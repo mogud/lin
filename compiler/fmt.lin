@@ -579,6 +579,21 @@ impl LinFormatter {
 				sb.Append("]")
 				sb.Build()
 			}
+			.MapLit(keys, vals) => {
+				if keys.Len() == 0 {
+					return "[:]"
+				}
+				let sb = StringBuilder.New()
+				sb.Append("[")
+				var i = 0
+				for i < keys.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatExpr(keys[i]) + ": " + self.FormatExpr(vals[i]))
+					i += 1
+				}
+				sb.Append("]")
+				sb.Build()
+			}
 			.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
 			.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
 			.VarArg(inner) => "var " + self.FormatExpr(inner)

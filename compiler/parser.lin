@@ -1280,17 +1280,63 @@ impl Parser {
 
 	func ParseListLit(var self) -> *ExprNode {
 		self.Next() // [
+		self.SkipSeps()
+		if self.MatchPunct("]") {
+			return &ExprNode.ListLit(List[*ExprNode].New())
+		}
+		if self.MatchPunct(":") {
+			self.SkipSeps()
+			self.ExpectPunct("]", "expected ']' after '[:'")
+			return &ExprNode.MapLit(List[*ExprNode].New(), List[*ExprNode].New())
+		}
+		let first = self.ParseExpr(0)
+		self.SkipSeps()
+		if self.MatchPunct(":") {
+			let keys = List[*ExprNode].New()
+			let vals = List[*ExprNode].New()
+			self.SkipSeps()
+			keys.Push(first)
+			vals.Push(self.ParseExpr(0))
+			for !self.IsPunct("]") && !self.AtEOF() {
+				self.SkipSeps()
+				if !self.MatchPunct(",") {
+					break
+				}
+				self.SkipSeps()
+				if self.IsPunct("]") {
+					break
+				}
+				keys.Push(self.ParseExpr(0))
+				self.SkipSeps()
+				self.ExpectPunct(":", "expected ':' in map literal")
+				self.SkipSeps()
+				vals.Push(self.ParseExpr(0))
+			}
+			self.SkipSeps()
+			self.ExpectPunct("]", "expected ']'")
+			return &ExprNode.MapLit(keys, vals)
+		}
 		let elems = List[*ExprNode].New()
+		elems.Push(first)
 		for !self.IsPunct("]") && !self.AtEOF() {
+			self.SkipSeps()
+			if !self.MatchPunct(",") {
+				break
+			}
 			self.SkipSeps()
 			if self.IsPunct("]") {
 				break
 			}
-			elems.Push(self.ParseExpr(0))
-			if !self.MatchPunct(",") {
-				break
+			let item = self.ParseExpr(0)
+			self.SkipSeps()
+			if self.MatchPunct(":") {
+				self.Error("列表字面量与映射字面量禁止混用 ':'")
+				let _ = self.ParseExpr(0)
+			} else {
+				elems.Push(item)
 			}
 		}
+		self.SkipSeps()
 		self.ExpectPunct("]", "expected ']'")
 		&ExprNode.ListLit(elems)
 	}
