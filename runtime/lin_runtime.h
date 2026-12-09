@@ -24,6 +24,11 @@ typedef struct LinGcRootFrame {
     LinTraceFn traced_fn;
 } LinGcRootFrame;
 
+typedef void (*LinDeferFn)(void *env);
+size_t lin_defer_mark(void);
+void lin_defer_push(LinDeferFn fn, LinTraceFn trace, const void *env, size_t env_size);
+void lin_defer_run_until(size_t mark);
+
 typedef struct LinString {
     const char *data;
     int64_t len;
@@ -159,6 +164,30 @@ LinString lin_str_from_cstr(const uint8_t *p);
 LinString lin_str_from_bytes(const uint8_t *p, int64_t len);
 _Noreturn void lin_os_exit(int64_t code);
 _Noreturn void lin_panic(LinString msg);
+typedef void (*LinRecoverFn)(void *env);
+bool lin_recover_run(LinRecoverFn fn, void *env, LinString *out_err);
+
+static inline int64_t lin_i64_div(int64_t a, int64_t b) {
+    if (b == 0) lin_panic(lin_str_lit("division by zero", 16));
+    if (a == INT64_MIN && b == -1) lin_panic(lin_str_lit("integer overflow in division", 28));
+    return a / b;
+}
+
+static inline int64_t lin_i64_mod(int64_t a, int64_t b) {
+    if (b == 0) lin_panic(lin_str_lit("modulo by zero", 14));
+    if (a == INT64_MIN && b == -1) return 0;
+    return a % b;
+}
+
+static inline uint64_t lin_u64_div(uint64_t a, uint64_t b) {
+    if (b == 0) lin_panic(lin_str_lit("division by zero", 16));
+    return a / b;
+}
+
+static inline uint64_t lin_u64_mod(uint64_t a, uint64_t b) {
+    if (b == 0) lin_panic(lin_str_lit("modulo by zero", 14));
+    return a % b;
+}
 LinString lin_os_host_os(void);
 LinString lin_os_host_arch(void);
 

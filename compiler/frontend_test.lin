@@ -269,7 +269,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e19.errors.Len() >= 1)
 	t.Assert(e19.errors[0].Contains("SEM051"))
 
-	let badNoRetType = "@NoReturn\nfunc BadRet() -> I64 { Panic(\"x\") }\n"
+	let badNoRetType = "@NoReturn\nfunc BadRet() -> I64 { panic \"x\" }\n"
 	let r20 = ParseSource(badNoRetType)
 	t.Equal(r20.errors.Len(), 0)
 	let f20 = List[FileNode].New()
@@ -279,7 +279,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e20.errors.Len() >= 1)
 	t.Assert(e20.errors[0].Contains("SEM053"))
 
-	let badNoRetBody = "@NoReturn\nfunc BadBody(x: Bool) {\n\tif x { Panic(\"x\") }\n}\n"
+	let badNoRetBody = "@NoReturn\nfunc BadBody(x: Bool) {\n\tif x { panic \"x\" }\n}\n"
 	let r21 = ParseSource(badNoRetBody)
 	t.Equal(r21.errors.Len(), 0)
 	let f21 = List[FileNode].New()
@@ -289,13 +289,46 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e21.errors.Len() >= 1)
 	t.Assert(e21.errors[0].Contains("SEM054"))
 
-	let goodNoRet = "@NoReturn\nfunc Die(m: String) { Panic(m) }\nfunc Pick(c: Bool) -> I64 {\n\tif c { Die(\"bad\") } else { 7 }\n}\nfunc Main() { Println(I64ToString(Pick(false))) }\n"
+	let goodNoRet = "@NoReturn\nfunc Die(m: String) { panic m }\nfunc Pick(c: Bool) -> I64 {\n\tif c { Die(\"bad\") } else { 7 }\n}\nfunc Main() { Println(I64ToString(Pick(false))) }\n"
 	let r22 = ParseSource(goodNoRet)
 	t.Equal(r22.errors.Len(), 0)
 	let f22 = List[FileNode].New()
 	f22.Push(r22.file)
 	let c22 = EmitCProgram(f22)
 	t.Assert(c22.Contains("_Noreturn void lin_fn_Die"))
+
+	let badPanicType = "func BadPanic() { panic 123 }\n"
+	let r23 = ParseSource(badPanicType)
+	t.Equal(r23.errors.Len(), 0)
+	let f23 = List[FileNode].New()
+	f23.Push(r23.file)
+	let e23 = BuildTypeEnv(f23)
+	e23.CheckAll()
+	t.Assert(e23.errors.Len() >= 1)
+	t.Assert(e23.errors[0].Contains("SEM011"))
+
+	let badRecoverEscape = "func BadEsc() -> I64 {\n\tlet _ = recover {\n\t\treturn 1\n\t}\n\t0\n}\n"
+	let r24 = ParseSource(badRecoverEscape)
+	t.Equal(r24.errors.Len(), 0)
+	let f24 = List[FileNode].New()
+	f24.Push(r24.file)
+	let e24 = BuildTypeEnv(f24)
+	e24.CheckAll()
+	t.Assert(e24.errors.Len() >= 1)
+	t.Assert(e24.errors[0].Contains("SEM055"))
+
+	let badDeferReturn = "func BadDef() -> I64 {\n\tdefer { return 1 }\n\t0\n}\n"
+	let r25 = ParseSource(badDeferReturn)
+	t.Equal(r25.errors.Len(), 0)
+	let f25 = List[FileNode].New()
+	f25.Push(r25.file)
+	let e25 = BuildTypeEnv(f25)
+	e25.CheckAll()
+	t.Assert(e25.errors.Len() >= 1)
+	t.Assert(e25.errors[0].Contains("SEM055"))
+
+	let fmtDefer = FormatSource("func F() {\n\tdefer {\n\t\tPrintln(\"a\")\n\t}\n}\n")
+	t.Assert(fmtDefer.Contains("defer {\n\t\tPrintln(\"a\")\n\t}"))
 }
 
 @Test

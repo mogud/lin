@@ -27,6 +27,103 @@ typedef struct LinGcHeader {
 _Thread_local LinGcRootFrame *lin_gc_top_frame = NULL;
 static _Thread_local int lin_gc_inhibit = 0;
 
+typedef struct LinDeferEntry {
+    LinDeferFn fn;
+    LinTraceFn trace;
+    size_t prev_top_off;
+    size_t prev_used;
+    size_t env_size;
+    size_t _pad;
+} LinDeferEntry;
+
+static _Thread_local uint8_t lin_defer_inline[4096];
+static _Thread_local uint8_t *lin_defer_buf = NULL;
+static _Thread_local size_t lin_defer_cap = 0;
+static _Thread_local size_t lin_defer_used = 0;
+static _Thread_local size_t lin_defer_top_off = 0;
+
+size_t lin_defer_mark(void) {
+    return lin_defer_top_off;
+}
+
+void lin_defer_push(LinDeferFn fn, LinTraceFn trace, const void *env, size_t env_size) {
+    if (lin_defer_buf == NULL) {
+        lin_defer_buf = lin_defer_inline;
+        lin_defer_cap = sizeof(lin_defer_inline);
+        lin_defer_used = 16;
+        lin_defer_top_off = 0;
+    } else if (lin_defer_used < 16) {
+        lin_defer_used = 16;
+    }
+    size_t aligned_env = (env_size + 15) & ~(size_t)15;
+    size_t stride = sizeof(LinDeferEntry) + aligned_env;
+    if (lin_defer_used + stride > lin_defer_cap) {
+        size_t ncap = lin_defer_cap * 2;
+        while (ncap < lin_defer_used + stride) ncap *= 2;
+        if (lin_defer_buf == lin_defer_inline) {
+            uint8_t *nbuf = (uint8_t *)malloc(ncap);
+            if (nbuf == NULL) {
+                fprintf(stderr, "lin runtime: out of defer stack memory\n");
+                abort();
+            }
+            memcpy(nbuf, lin_defer_inline, lin_defer_used);
+            lin_defer_buf = nbuf;
+        } else {
+            uint8_t *nbuf = (uint8_t *)realloc(lin_defer_buf, ncap);
+            if (nbuf == NULL) {
+                fprintf(stderr, "lin runtime: out of defer stack memory\n");
+                abort();
+            }
+            lin_defer_buf = nbuf;
+        }
+        lin_defer_cap = ncap;
+    }
+    size_t off = lin_defer_used;
+    LinDeferEntry *e = (LinDeferEntry *)(lin_defer_buf + off);
+    e->fn = fn;
+    e->trace = trace;
+    e->prev_top_off = lin_defer_top_off;
+    e->prev_used = off;
+    e->env_size = env_size;
+    e->_pad = 0;
+    if (env != NULL && env_size > 0) {
+        memcpy((uint8_t *)(e + 1), env, env_size);
+    }
+    lin_defer_top_off = off;
+    lin_defer_used = off + stride;
+}
+
+void lin_defer_run_until(size_t mark) {
+    while (lin_defer_top_off != mark && lin_defer_top_off != 0) {
+        size_t off = lin_defer_top_off;
+        LinDeferEntry *cur = (LinDeferEntry *)(lin_defer_buf + off);
+        LinDeferFn fn = cur->fn;
+        size_t prev_top = cur->prev_top_off;
+        size_t prev_used = cur->prev_used;
+        void *env_ptr = cur->env_size > 0 ? (void *)(cur + 1) : NULL;
+        lin_defer_top_off = prev_top;
+        if (fn != NULL) {
+            fn(env_ptr);
+        }
+        if (lin_defer_top_off == prev_top) {
+            lin_defer_used = prev_used;
+        }
+    }
+}
+
+typedef struct LinRecoverFrame {
+    struct LinRecoverFrame *prev;
+    jmp_buf jmp;
+    LinGcRootFrame *saved_gc_top;
+    size_t saved_defer_top;
+    size_t saved_defer_used;
+    int saved_gc_inhibit;
+    char msg_buf[512];
+    size_t msg_len;
+} LinRecoverFrame;
+
+static _Thread_local LinRecoverFrame *lin_recover_top = NULL;
+
 static LinGcHeader *lin_gc_head = NULL;
 static size_t lin_gc_live_bytes = 0;
 static size_t lin_gc_live_count = 0;
@@ -226,6 +323,17 @@ static void lin_gc_collect_locked(void) {
             }
         }
     }
+    // Mark captured values inside active defer stack entries.
+    if (lin_defer_buf != NULL) {
+        size_t off = lin_defer_top_off;
+        while (off != 0) {
+            LinDeferEntry *de = (LinDeferEntry *)(lin_defer_buf + off);
+            if (de->trace != NULL && de->env_size > 0) {
+                de->trace((void *)(de + 1));
+            }
+            off = de->prev_top_off;
+        }
+    }
 
     // Sweep unmarked objects.
     LinGcHeader **cursor = &lin_gc_head;
@@ -300,6 +408,13 @@ void lin_gc_shutdown(void) {
     lin_gc_head = NULL;
     lin_gc_live_bytes = 0;
     lin_gc_live_count = 0;
+    if (lin_defer_buf != NULL && lin_defer_buf != lin_defer_inline) {
+        free(lin_defer_buf);
+    }
+    lin_defer_buf = NULL;
+    lin_defer_cap = 0;
+    lin_defer_used = 0;
+    lin_defer_top_off = 0;
 }
 
 size_t lin_gc_live_objects(void) {
@@ -353,8 +468,9 @@ int64_t lin_str_len(LinString s) {
 
 int64_t lin_str_byte_at(LinString s, int64_t idx) {
     if (idx < 0 || idx >= s.len) {
-        fprintf(stderr, "lin runtime: string index %lld out of bounds (len %lld)\n", (long long)idx, (long long)s.len);
-        exit(1);
+        char buf[128];
+        int len = snprintf(buf, sizeof(buf), "string index %lld out of bounds (len %lld)", (long long)idx, (long long)s.len);
+        lin_panic(lin_str_lit(buf, len));
     }
     return (int64_t)(unsigned char)s.data[idx];
 }
@@ -497,8 +613,9 @@ void lin_list_ensure(LinList *l, int64_t need) {
 
 void lin_list_check_bounds(int64_t idx, int64_t len) {
     if (idx < 0 || idx >= len) {
-        fprintf(stderr, "lin runtime: index %lld out of bounds (len %lld)\n", (long long)idx, (long long)len);
-        exit(1);
+        char buf[128];
+        int n = snprintf(buf, sizeof(buf), "index %lld out of bounds (len %lld)", (long long)idx, (long long)len);
+        lin_panic(lin_str_lit(buf, n));
     }
 }
 
@@ -568,6 +685,9 @@ void lin_print_str(LinString s, bool nl) {
 typedef struct LinTestFrame {
     jmp_buf jmp;
     LinGcRootFrame *saved_top;
+    size_t saved_defer_top;
+    size_t saved_defer_used;
+    LinRecoverFrame *saved_recover_top;
     char fail_buf[512];
     char log_buf[2048];
     size_t log_len;
@@ -592,6 +712,9 @@ void lin_test_fail(LinString msg) {
             memcpy(f->fail_buf, msg.data, n);
         }
         f->fail_buf[n] = '\0';
+        lin_defer_run_until(f->saved_defer_top);
+        if (lin_defer_buf != NULL) lin_defer_used = f->saved_defer_used >= 16 ? f->saved_defer_used : 16;
+        lin_recover_top = f->saved_recover_top;
         lin_gc_top_frame = f->saved_top;
         lin_gc_inhibit = 0;
         longjmp(f->jmp, 1);
@@ -627,6 +750,9 @@ void lin_test_skip(LinString reason) {
         if (n >= sizeof(f->fail_buf)) n = sizeof(f->fail_buf) - 1;
         if (n > 0 && reason.data != NULL) memcpy(f->fail_buf, reason.data, n);
         f->fail_buf[n] = '\0';
+        lin_defer_run_until(f->saved_defer_top);
+        if (lin_defer_buf != NULL) lin_defer_used = f->saved_defer_used >= 16 ? f->saved_defer_used : 16;
+        lin_recover_top = f->saved_recover_top;
         lin_gc_top_frame = f->saved_top;
         lin_gc_inhibit = 0;
         longjmp(f->jmp, 2);
@@ -760,6 +886,9 @@ void lin_test_run(const char *name, void (*fn)(void)) {
     if (lin_test_depth >= LIN_TEST_MAX_DEPTH) return;
     LinTestFrame *f = &lin_test_frames[lin_test_depth++];
     f->saved_top = lin_gc_top_frame;
+    f->saved_defer_top = lin_defer_top_off;
+    f->saved_defer_used = lin_defer_used;
+    f->saved_recover_top = lin_recover_top;
     f->fail_buf[0] = '\0';
     f->log_buf[0] = '\0';
     f->log_len = 0;
@@ -776,6 +905,9 @@ void lin_test_run_ctx(const char *name, void (*fn)(void *), void *ctx) {
     if (lin_test_depth >= LIN_TEST_MAX_DEPTH) return;
     LinTestFrame *f = &lin_test_frames[lin_test_depth++];
     f->saved_top = lin_gc_top_frame;
+    f->saved_defer_top = lin_defer_top_off;
+    f->saved_defer_used = lin_defer_used;
+    f->saved_recover_top = lin_recover_top;
     f->fail_buf[0] = '\0';
     f->log_buf[0] = '\0';
     f->log_len = 0;
@@ -798,6 +930,9 @@ void lin_test_subrun(LinString parent, LinString sub, void (*fn)(void *, void *)
         slen, sub.data ? sub.data : "");
     LinTestFrame *f = &lin_test_frames[lin_test_depth++];
     f->saved_top = lin_gc_top_frame;
+    f->saved_defer_top = lin_defer_top_off;
+    f->saved_defer_used = lin_defer_used;
+    f->saved_recover_top = lin_recover_top;
     f->fail_buf[0] = '\0';
     f->log_buf[0] = '\0';
     f->log_len = 0;
@@ -1388,10 +1523,48 @@ _Noreturn void lin_os_exit(int64_t code) {
 }
 
 _Noreturn void lin_panic(LinString msg) {
+    if (lin_recover_top != NULL) {
+        LinRecoverFrame *rf = lin_recover_top;
+        size_t n = msg.len > 0 ? (size_t)msg.len : 0;
+        if (n >= sizeof(rf->msg_buf)) n = sizeof(rf->msg_buf) - 1;
+        if (n > 0 && msg.data != NULL) memcpy(rf->msg_buf, msg.data, n);
+        rf->msg_buf[n] = '\0';
+        rf->msg_len = n;
+        lin_defer_run_until(rf->saved_defer_top);
+        if (lin_defer_buf != NULL) lin_defer_used = rf->saved_defer_used >= 16 ? rf->saved_defer_used : 16;
+        lin_recover_top = rf->prev;
+        lin_gc_top_frame = rf->saved_gc_top;
+        lin_gc_inhibit = rf->saved_gc_inhibit;
+        longjmp(rf->jmp, 1);
+    }
+    if (lin_test_depth > 0) {
+        lin_test_fail(msg);
+        exit(1);
+    }
+    lin_defer_run_until(0);
     fprintf(stderr, "panic: %.*s\n", (int)msg.len, msg.data ? msg.data : "");
     fflush(stderr);
     lin_gc_shutdown();
     exit(1);
+}
+
+bool lin_recover_run(LinRecoverFn fn, void *env, LinString *out_err) {
+    LinRecoverFrame rf;
+    rf.prev = lin_recover_top;
+    rf.saved_gc_top = lin_gc_top_frame;
+    rf.saved_defer_top = lin_defer_top_off;
+    rf.saved_defer_used = lin_defer_used;
+    rf.saved_gc_inhibit = lin_gc_inhibit;
+    rf.msg_len = 0;
+    rf.msg_buf[0] = '\0';
+    lin_recover_top = &rf;
+    if (setjmp(rf.jmp) == 0) {
+        fn(env);
+        lin_recover_top = rf.prev;
+        return true;
+    }
+    *out_err = lin_str_from_bytes((const uint8_t *)rf.msg_buf, (int64_t)rf.msg_len);
+    return false;
 }
 
 LinString lin_os_host_os(void) {
@@ -1498,8 +1671,7 @@ void lin_chan_send(LinChannel *ch, const void *val) {
     }
     if (ch->closed) {
         LeaveCriticalSection(&ch->cs);
-        fprintf(stderr, "lin runtime: send on closed Channel\n");
-        exit(1);
+        lin_panic(lin_str_lit("send on closed Channel", 22));
     }
     int64_t tail = (ch->head + ch->count) % ch->cap;
     memcpy(ch->buf + ch->elem_size * (size_t)tail, val, ch->elem_size);
@@ -1513,8 +1685,7 @@ void lin_chan_send(LinChannel *ch, const void *val) {
     }
     if (ch->closed) {
         pthread_mutex_unlock(&ch->mu);
-        fprintf(stderr, "lin runtime: send on closed Channel\n");
-        exit(1);
+        lin_panic(lin_str_lit("send on closed Channel", 22));
     }
     int64_t tail = (ch->head + ch->count) % ch->cap;
     memcpy(ch->buf + ch->elem_size * (size_t)tail, val, ch->elem_size);
@@ -1624,8 +1795,20 @@ static const LinTypeDesc lin_task_desc = { "Task", sizeof(LinTask), 1, lin_task_
 static DWORD WINAPI lin_task_trampoline(LPVOID arg) {
     LinTask *t = (LinTask *)arg;
     lin_gc_top_frame = NULL;
+    lin_defer_buf = NULL;
+    lin_defer_cap = 0;
+    lin_defer_used = 0;
+    lin_defer_top_off = 0;
+    lin_recover_top = NULL;
     lin_gc_inhibit = 0;
     t->fn(t->env);
+    if (lin_defer_buf != NULL && lin_defer_buf != lin_defer_inline) {
+        free(lin_defer_buf);
+    }
+    lin_defer_buf = NULL;
+    lin_defer_cap = 0;
+    lin_defer_used = 0;
+    lin_defer_top_off = 0;
     lin_gc_lock();
     lin_active_threads--;
     lin_gc_unlock();
@@ -1635,8 +1818,20 @@ static DWORD WINAPI lin_task_trampoline(LPVOID arg) {
 static void *lin_task_trampoline(void *arg) {
     LinTask *t = (LinTask *)arg;
     lin_gc_top_frame = NULL;
+    lin_defer_buf = NULL;
+    lin_defer_cap = 0;
+    lin_defer_used = 0;
+    lin_defer_top_off = 0;
+    lin_recover_top = NULL;
     lin_gc_inhibit = 0;
     t->fn(t->env);
+    if (lin_defer_buf != NULL && lin_defer_buf != lin_defer_inline) {
+        free(lin_defer_buf);
+    }
+    lin_defer_buf = NULL;
+    lin_defer_cap = 0;
+    lin_defer_used = 0;
+    lin_defer_top_off = 0;
     lin_gc_lock();
     lin_active_threads--;
     lin_gc_unlock();

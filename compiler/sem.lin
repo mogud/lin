@@ -104,6 +104,10 @@ pub struct TypeEnv {
 	pub curLine: I64
 	pub inUnsafe: Bool
 	pub inNoGC: Bool
+	pub inRecover: Bool
+	pub recoverLoopDepth: I64
+	pub inDefer: Bool
+	pub deferLoopDepth: I64
 	pub errors: List[String]
 }
 
@@ -898,6 +902,10 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		curLine: 0
 		inUnsafe: false
 		inNoGC: false
+		inRecover: false
+		recoverLoopDepth: 0
+		inDefer: false
+		deferLoopDepth: 0
 		errors: List[String].New()
 	}
 
@@ -1803,6 +1811,14 @@ impl TypeEnv {
 			}
 			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals)
 			ExprNode.Pin(targets, blk) => self.InferExpr(blk, locals)
+			ExprNode.Panic(_) => "Unit"
+			ExprNode.Recover(blk) => {
+				let okT = self.ResolveTypeStr(self.InferExpr(blk, locals))
+				let rArgs = List[String].New()
+				rArgs.Push(okT)
+				rArgs.Push("String")
+				self.EnsureEnumInst("Result", rArgs)
+			}
 			ExprNode.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
 				for st in stmts {
@@ -1921,7 +1937,7 @@ impl TypeEnv {
 				if name == "Spawn" { return "Task" }
 				if name == "SizeOf" || name == "AlignOf" { return "I64" }
 				if name == "I64ToString" || name == "TypeName" || name == "DebugString" { return "String" }
-				if name == "Println" || name == "Print" || name == "Assert" || name == "Panic" || name == "asm" { return "Unit" }
+				if name == "Println" || name == "Print" || name == "Assert" || name == "asm" { return "Unit" }
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
@@ -2195,6 +2211,8 @@ impl TypeEnv {
 			}
 			ExprNode.Unsafe(blk) => self.ExprDiverges(blk)
 			ExprNode.Pin(_, blk) => self.ExprDiverges(blk)
+			ExprNode.Panic(_) => true
+			ExprNode.Recover(_) => false
 			ExprNode.If(_, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
 			ExprNode.Match(_, arms) => {
 				if arms.Len() == 0 { return false }
@@ -2206,7 +2224,6 @@ impl TypeEnv {
 			ExprNode.Call(callee, _, _) => {
 				match *callee {
 					ExprNode.Ident(name) => {
-						if name == "Panic" { return true }
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
 							return HasAttrName(fm.decl.attrs, "NoReturn")
@@ -2505,6 +2522,10 @@ impl TypeEnv {
 			self.curLine = fm.decl.line
 			self.inUnsafe = false
 			self.inNoGC = IsNoGCFunc(fm.decl.attrs)
+			self.inRecover = false
+			self.recoverLoopDepth = 0
+			self.inDefer = false
+			self.deferLoopDepth = 0
 			let locals = Map[String, String].New()
 			let mutLocals = Set[String].New()
 			var pi = 0
@@ -2556,7 +2577,11 @@ impl TypeEnv {
 					bt = self.ResolveTypeStr(TypeNodeToStr(typ))
 					self.CheckExprExpected(val, locals, mutLocals, curRet, bt)
 					let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
-					if !self.ExprDiverges(val) && !self.TypesCompatible(bt, vt) {
+					let recDivCompat = match *val {
+						ExprNode.Recover(rblk) => bt.StartsWith("Result__") && EndsWith(bt, "__String") && self.ExprDiverges(rblk)
+						_ => false
+					}
+					if !recDivCompat && !self.ExprDiverges(val) && !self.TypesCompatible(bt, vt) {
 						self.AddError("error[SEM010]: 变量 \"" + name + "\" 类型不匹配：期望 " + bt + "，实际 " + vt)
 					}
 				} else {
@@ -2607,14 +2632,23 @@ impl TypeEnv {
 				}
 			}
 			StmtNode.Return(hasVal, val) => {
+				if self.inDefer {
+					self.AddError("error[SEM055]: defer 块内禁止使用 return 跳出清理作用域")
+				} else if self.inRecover {
+					self.AddError("error[SEM055]: recover 块内禁止使用 return 跳出恢复边界")
+				}
 				if hasVal {
 					if curRet != "Unit" {
+						let recDivCompat = match *val {
+							ExprNode.Recover(rblk) => curRet.StartsWith("Result__") && EndsWith(curRet, "__String") && self.ExprDiverges(rblk)
+							_ => false
+						}
 						if self.ExprDiverges(val) {
 							self.CheckExpr(val, locals, mutLocals, curRet)
 						} else {
 							self.CheckExprExpected(val, locals, mutLocals, curRet, curRet)
 							let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
-							if !self.TypesCompatible(curRet, vt) {
+							if !recDivCompat && !self.TypesCompatible(curRet, vt) {
 								self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
 							}
 						}
@@ -2623,7 +2657,29 @@ impl TypeEnv {
 					}
 				}
 			}
-			StmtNode.Defer(e) => self.CheckExpr(e, locals, mutLocals, curRet)
+			StmtNode.Break => {
+				if self.inDefer && self.deferLoopDepth == 0 {
+					self.AddError("error[SEM055]: defer 块内禁止使用 break 跳出清理作用域")
+				} else if self.inRecover && self.recoverLoopDepth == 0 {
+					self.AddError("error[SEM055]: recover 块内禁止使用 break 跳出恢复边界")
+				}
+			}
+			StmtNode.Continue => {
+				if self.inDefer && self.deferLoopDepth == 0 {
+					self.AddError("error[SEM055]: defer 块内禁止使用 continue 跳出清理作用域")
+				} else if self.inRecover && self.recoverLoopDepth == 0 {
+					self.AddError("error[SEM055]: recover 块内禁止使用 continue 跳出恢复边界")
+				}
+			}
+			StmtNode.Defer(e) => {
+				let prevDef = self.inDefer
+				let prevDld = self.deferLoopDepth
+				self.inDefer = true
+				self.deferLoopDepth = 0
+				self.CheckExpr(e, locals, mutLocals, curRet)
+				self.inDefer = prevDef
+				self.deferLoopDepth = prevDld
+			}
 			StmtNode.Expr(e) => self.CheckExpr(e, locals, mutLocals, curRet)
 			_ => {}
 		}
@@ -3107,7 +3163,11 @@ impl TypeEnv {
 						self.AddError("error[SEM012]: 条件表达式必须是 Bool，实际为 " + ct)
 					}
 				}
+				if self.inRecover { self.recoverLoopDepth += 1 }
+				if self.inDefer { self.deferLoopDepth += 1 }
 				self.CheckBlock(body, locals, mutLocals, curRet, false)
+				if self.inRecover { self.recoverLoopDepth -= 1 }
+				if self.inDefer { self.deferLoopDepth -= 1 }
 			}
 			ExprNode.Match(scrut, arms) => {
 				self.CheckExpr(scrut, locals, mutLocals, curRet)
@@ -3125,7 +3185,19 @@ impl TypeEnv {
 					let pt = if p.hasType { self.ResolveTypeStr(TypeNodeToStr(p.typ)) } else { "I64" }
 					locals.Set(p.name, pt)
 				}
+				let prevRec = self.inRecover
+				let prevLoopD = self.recoverLoopDepth
+				let prevDef = self.inDefer
+				let prevDld = self.deferLoopDepth
+				self.inRecover = false
+				self.recoverLoopDepth = 0
+				self.inDefer = false
+				self.deferLoopDepth = 0
 				self.CheckExpr(body, locals, mutLocals, "Unit")
+				self.inRecover = prevRec
+				self.recoverLoopDepth = prevLoopD
+				self.inDefer = prevDef
+				self.deferLoopDepth = prevDld
 			}
 			ExprNode.Unsafe(blk) => {
 				let prev = self.inUnsafe
@@ -3138,6 +3210,27 @@ impl TypeEnv {
 					self.CheckExpr(tg, locals, mutLocals, curRet)
 				}
 				self.CheckBlock(blk, locals, mutLocals, curRet, false)
+			}
+			ExprNode.Panic(arg) => {
+				self.CheckExprExpected(arg, locals, mutLocals, curRet, "String")
+				let at = self.ResolveTypeStr(self.InferExpr(arg, locals))
+				if !self.ExprDiverges(arg) && at != "String" {
+					self.AddError("error[SEM011]: panic 表达式必须为 String 类型，实际为 " + at)
+				}
+			}
+			ExprNode.Recover(blk) => {
+				let prevRec = self.inRecover
+				let prevLoopD = self.recoverLoopDepth
+				self.inRecover = true
+				self.recoverLoopDepth = 0
+				self.CheckBlock(blk, locals, mutLocals, curRet, false)
+				self.inRecover = prevRec
+				self.recoverLoopDepth = prevLoopD
+				let okT = self.ResolveTypeStr(self.InferExpr(blk, locals))
+				let rArgs = List[String].New()
+				rArgs.Push(okT)
+				rArgs.Push("String")
+				self.EnsureEnumInst("Result", rArgs)
 			}
 			_ => {}
 		}
@@ -3154,7 +3247,7 @@ func IsIntType(t: String) -> Bool {
 }
 
 func IsBuiltinFuncName(name: String) -> Bool {
-	if name == "Println" || name == "Print" || name == "Assert" || name == "Panic" { return true }
+	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
 	if name == "SizeOf" || name == "AlignOf" { return true }
 	if name == "asm" { return true }

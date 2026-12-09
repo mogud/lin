@@ -409,8 +409,4 @@ pub func SizeOf[T]() -> I64
 pub func AlignOf[T]() -> I64
 
 @Intrinsic
-@NoReturn
-pub func Panic(msg: String)
-
-@Intrinsic
 pub func asm(template: String)

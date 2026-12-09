@@ -300,7 +300,21 @@ impl LinFormatter {
 			}
 			StmtNode.Break => self.Line("break")
 			StmtNode.Continue => self.Line("continue")
-			StmtNode.Defer(e) => self.Line("defer " + self.FormatExpr(e))
+			StmtNode.Defer(e) => {
+				let isBlk = match *e {
+					ExprNode.Block(_, _, _) => true
+					_ => false
+				}
+				if isBlk {
+					self.Line("defer {")
+					self.indent += 1
+					self.FormatBlockBody(e)
+					self.indent -= 1
+					self.Line("}")
+				} else {
+					self.Line("defer " + self.FormatExpr(e))
+				}
+			}
 			StmtNode.Expr(e) => self.FormatExprStmt(e)
 		}
 	}
@@ -346,6 +360,45 @@ impl LinFormatter {
 					self.Line("}")
 				} else {
 					self.Line("unsafe " + self.FormatExpr(inner))
+				}
+			}
+			ExprNode.Recover(inner) => {
+				let isBlock = match *inner {
+					ExprNode.Block(_, _, _) => true
+					_ => false
+				}
+				if isBlock {
+					self.Line("recover {")
+					self.indent += 1
+					self.FormatBlockBody(inner)
+					self.indent -= 1
+					self.Line("}")
+				} else {
+					self.Line("recover " + self.FormatExpr(inner))
+				}
+			}
+			ExprNode.Pin(targets, inner) => {
+				let sb = StringBuilder.New()
+				sb.Append("pin (")
+				var i = 0
+				for i < targets.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatExpr(targets[i]))
+					i += 1
+				}
+				sb.Append(")")
+				let isBlock = match *inner {
+					ExprNode.Block(_, _, _) => true
+					_ => false
+				}
+				if isBlock {
+					self.Line(sb.Build() + " {")
+					self.indent += 1
+					self.FormatBlockBody(inner)
+					self.indent -= 1
+					self.Line("}")
+				} else {
+					self.Line(sb.Build() + " " + self.FormatExpr(inner))
 				}
 			}
 			_ => self.Line(self.FormatExpr(e))
@@ -443,6 +496,20 @@ impl LinFormatter {
 			}
 			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
 			ExprNode.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
+			ExprNode.Recover(inner) => "recover " + self.FormatExpr(inner)
+			ExprNode.Panic(inner) => "panic " + self.FormatExpr(inner)
+			ExprNode.Pin(targets, inner) => {
+				let sb = StringBuilder.New()
+				sb.Append("pin (")
+				var i = 0
+				for i < targets.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatExpr(targets[i]))
+					i += 1
+				}
+				sb.Append(") " + self.FormatExpr(inner))
+				sb.Build()
+			}
 			_ => ""
 		}
 	}

@@ -86,6 +86,8 @@ pub enum ExprNode {
 	Lambda(List[ParamNode], *ExprNode)
 	Unsafe(*ExprNode)
 	Pin(List[*ExprNode], *ExprNode)
+	Panic(*ExprNode)
+	Recover(*ExprNode)
 }
 
 pub enum StmtNode {

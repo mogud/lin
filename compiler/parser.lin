@@ -901,6 +901,17 @@ impl Parser {
 				}
 				return &ExprNode.Unsafe(self.ParseExpr(100))
 			}
+			if t.text == "recover" {
+				self.Next()
+				if self.IsPunct("{") {
+					return &ExprNode.Recover(self.ParseBlock())
+				}
+				return &ExprNode.Recover(self.ParseExpr(100))
+			}
+			if t.text == "panic" {
+				self.Next()
+				return &ExprNode.Panic(self.ParseExpr(0))
+			}
 			if t.text == "pin" {
 				self.Next()
 				self.ExpectPunct("(", "expected '(' after pin")
@@ -915,7 +926,8 @@ impl Parser {
 					self.SkipSeps()
 				}
 				self.ExpectPunct(")", "expected ')'")
-				return &ExprNode.Pin(targets, self.ParseBlock())
+				let pinBody = if self.IsPunct("{") { self.ParseBlock() } else { self.ParseExpr(100) }
+				return &ExprNode.Pin(targets, pinBody)
 			}
 		}
 		if t.kind == TOK_PUNCT {
