@@ -23,7 +23,7 @@ func ToExecPath(p: String) -> String {
 	let sb = StringBuilder.New()
 	var i = 0
 	for i < p.Len() {
-		if p.ByteAt(i) == ('/' as I64) {
+		if p.ByteAt(i) == '/' as I64 {
 			sb.Append("\\")
 		} else {
 			sb.Append(p.Slice(i, i + 1))
@@ -43,7 +43,7 @@ func DirOfPath(p: String) -> String {
 	var i = 0
 	for i < p.Len() {
 		let b = p.ByteAt(i)
-		if b == ('/' as I64) || b == ('\\' as I64) {
+		if b == '/' as I64 || b == '\\' as I64 {
 			lastSep = i
 		}
 		i += 1
@@ -53,9 +53,7 @@ func DirOfPath(p: String) -> String {
 }
 
 func StripExt(p: String) -> String {
-	if EndsWith(p, ".lin") {
-		return p.Slice(0, p.Len() - 4)
-	}
+	if EndsWith(p, ".lin") { return p.Slice(0, p.Len() - 4) }
 	p
 }
 
@@ -64,7 +62,7 @@ func ImportRelDir(impPath: String) -> String {
 	var i = 0
 	for i < impPath.Len() {
 		let b = impPath.ByteAt(i)
-		if b == ('.' as I64) {
+		if b == '.' as I64 {
 			sb.Append("/")
 		} else {
 			sb.Append(impPath.Slice(i, i + 1))
@@ -78,7 +76,7 @@ func DefaultImportAlias(impPath: String) -> String {
 	var lastDot = -1
 	var i = 0
 	for i < impPath.Len() {
-		if impPath.ByteAt(i) == ('.' as I64) {
+		if impPath.ByteAt(i) == '.' as I64 {
 			lastDot = i
 		}
 		i += 1
@@ -114,9 +112,7 @@ func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 		let entries = fs.ListEntries(entry)
 		for name in entries {
 			if EndsWith(name, ".lin") {
-				if !includeTests && EndsWith(name, "_test.lin") {
-					continue
-				}
+				if !includeTests && EndsWith(name, "_test.lin") { continue }
 				out.Push(entry + "/" + name)
 			}
 		}
@@ -159,9 +155,7 @@ func HasMatchingAttrFunc(files: List[FileNode], attrName: String, filter: String
 			match *d {
 				.Func(fd) => {
 					if HasAttrName(fd.attrs, attrName) {
-						if filter == "" || fd.name.Contains(filter) {
-							return true
-						}
+						if filter == "" || fd.name.Contains(filter) { return true }
 					}
 				}
 				_ => {}
@@ -177,9 +171,9 @@ func TempWorkDir(entry: String) -> String {
 	var i = 0
 	for i < baseDir.Len() {
 		let b = baseDir.ByteAt(i)
-		if b == ('\\' as I64) {
+		if b == '\\' as I64 {
 			sb.Append("/")
-		} else if b == (':' as I64) {
+		} else if b == ':' as I64 {
 			sb.Append("_")
 		} else {
 			sb.Append(baseDir.Slice(i, i + 1))
@@ -228,11 +222,9 @@ func CollectExternLinkFlags(files: List[FileNode]) -> String {
 func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, skipIfEmpty: Bool) -> I64 {
 	let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
 	let attrName = if isBench { "Bench" } else { "Test" }
-	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
-		return 0
-	}
+	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) { return 0 }
 	let tmpDir = TempWorkDir(ctx.entry)
-	let outExe = tmpDir + "/" + (if isBench { "lin_bench_tmp" } else { "lin_test_tmp" }) + ExeSuffix()
+	let outExe = tmpDir + "/" + if isBench { "lin_bench_tmp" } else { "lin_test_tmp" } + ExeSuffix()
 	let tmpC = outExe + ".c"
 	let csrc = if isBench { EmitCBenchProgram(files, filter) } else { EmitCTestProgram(files, filter) }
 	if !fs.WriteText(tmpC, csrc) {
@@ -240,7 +232,11 @@ func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtD
 		return 1
 	}
 	let optFlags = if isBench {
-		if os.Env("OS") == "Windows_NT" { "-std=c17 -O2" } else { "-std=c17 -O2 -pthread" }
+		if os.Env("OS") == "Windows_NT" {
+			"-std=c17 -O2"
+		} else {
+			"-std=c17 -O2 -pthread"
+		}
 	} else {
 		CcFlags()
 	}
@@ -377,9 +373,7 @@ pub func Main() -> I64 {
 		PrintUsage()
 		return 0
 	}
-	if cmd == "lsp" {
-		return RunLspServer()
-	}
+	if cmd == "lsp" { return RunLspServer() }
 	if cmd == "init" {
 		var dir = "."
 		var pkgName = "app"
@@ -455,7 +449,9 @@ pub func Main() -> I64 {
 			let src = fs.ReadText(p)
 			let res = ParseSource(src)
 			if res.errors.Len() > 0 {
-				for e in res.errors { Println(p + ": " + e) }
+				for e in res.errors {
+					Println(p + ": " + e)
+				}
 				return 1
 			}
 			rawFiles.Push(res.file)
@@ -488,7 +484,9 @@ pub func Main() -> I64 {
 				let env = BuildTypeEnv(files)
 				env.CheckAll()
 				if env.errors.Len() > 0 {
-					for e in env.errors { Println(e) }
+					for e in env.errors {
+						Println(e)
+					}
 					return 1
 				}
 			}
@@ -503,7 +501,9 @@ pub func Main() -> I64 {
 		let env = BuildTypeEnv(files)
 		env.CheckAll()
 		if env.errors.Len() > 0 {
-			for e in env.errors { Println(e) }
+			for e in env.errors {
+				Println(e)
+			}
 			return 1
 		}
 		return 0
@@ -529,7 +529,9 @@ pub func Main() -> I64 {
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		let csrc = EmitCProgram(files)
 		let outDir = DirOfPath(outC)
-		if outDir != "." { fs.EnsureDir(outDir) }
+		if outDir != "." {
+			fs.EnsureDir(outDir)
+		}
 		if !fs.WriteText(outC, csrc) {
 			Println("error: failed to write " + outC)
 			return 1
@@ -571,7 +573,9 @@ pub func Main() -> I64 {
 			}
 		}
 		let outDir = DirOfPath(outExe)
-		if outDir != "." { fs.EnsureDir(outDir) }
+		if outDir != "." {
+			fs.EnsureDir(outDir)
+		}
 		let tmpC = TempWorkDir(ctx.entry) + "/lin_build_tmp.c"
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		let csrc = EmitCProgram(files)

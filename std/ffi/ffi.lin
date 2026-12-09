@@ -2,7 +2,6 @@
 // C-string conversion, and GC control primitives.
 
 // --- C17 Platform-Dependent ABI Types ---
-
 @Intrinsic
 pub struct CChar {}
 
@@ -40,7 +39,6 @@ pub struct CSSize {}
 pub struct CVoid {}
 
 // --- Raw Memory & C-String Primitives ---
-
 @Extern("lin_raw_alloc")
 pub func AllocBytes(bytes: I64) -> RawPtr[CVoid]
 
@@ -60,5 +58,7 @@ pub func StringFromBytes(ptr: RawPtr[U8], len: I64) -> String
 func raw_gc_collect()
 
 pub func GcCollect() {
-	unsafe { raw_gc_collect() }
+	unsafe {
+		raw_gc_collect()
+	}
 }

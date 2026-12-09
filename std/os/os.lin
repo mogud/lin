@@ -1,5 +1,4 @@
 // std.os: process arguments, environment, stdio, and subprocess helpers.
-
 @Extern("lin_os_args")
 func raw_args() -> List[String]
 
@@ -29,32 +28,46 @@ func raw_host_os() -> String
 func raw_host_arch() -> String
 
 pub func Args() -> List[String] {
-	unsafe { raw_args() }
+	unsafe {
+		raw_args()
+	}
 }
 
 pub func Env(name: String) -> String {
-	unsafe { raw_env(name) }
+	unsafe {
+		raw_env(name)
+	}
 }
 
 pub func RunCmd(cmd: String) -> I64 {
-	unsafe { raw_run_cmd(cmd) }
+	unsafe {
+		raw_run_cmd(cmd)
+	}
 }
 
 pub func ReadStdinLine() -> String {
-	unsafe { raw_read_stdin_line() }
+	unsafe {
+		raw_read_stdin_line()
+	}
 }
 
 pub func ReadStdinBytes(n: I64) -> String {
-	unsafe { raw_read_stdin_bytes(n) }
+	unsafe {
+		raw_read_stdin_bytes(n)
+	}
 }
 
 pub func WriteStdout(s: String) {
-	unsafe { raw_write_stdout(s) }
+	unsafe {
+		raw_write_stdout(s)
+	}
 }
 
 @NoReturn
 pub func Exit(code: I64) {
-	unsafe { raw_exit(code) }
+	unsafe {
+		raw_exit(code)
+	}
 }
 
 pub func HostOS() -> String {

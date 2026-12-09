@@ -1,6 +1,5 @@
 // std.net: cross-platform TCP networking built directly in Lin using
 // @When, @Extern(lib), @ReprC, Array[T, N], RawPtr.Of, and std.ffi.
-
 import std.ffi
 
 @When(os: .NotMacOS)
@@ -45,28 +44,27 @@ func MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 
 func Htons16(v: I64) -> U16 {
 	let lo = v & 255
-	let hi = (v >> 8) & 255
-	((lo << 8) | hi) as U16
+	let hi = v >> 8 & 255
+	(lo << 8 | hi) as U16
 }
 
 func Ntohs16(v: U16) -> I64 {
 	let n = v as I64
 	let lo = n & 255
-	let hi = (n >> 8) & 255
-	(lo << 8) | hi
+	let hi = n >> 8 & 255
+	lo << 8 | hi
 }
 
 func Htonl32(v: U32) -> U32 {
 	let n = v as U64
-	let b0 = n & (255 as U64)
-	let b1 = (n >> (8 as U64)) & (255 as U64)
-	let b2 = (n >> (16 as U64)) & (255 as U64)
-	let b3 = (n >> (24 as U64)) & (255 as U64)
-	((b0 << (24 as U64)) | (b1 << (16 as U64)) | (b2 << (8 as U64)) | b3) as U32
+	let b0 = n & 255 as U64
+	let b1 = n >> 8 as U64 & 255 as U64
+	let b2 = n >> 16 as U64 & 255 as U64
+	let b3 = n >> 24 as U64 & 255 as U64
+	(b0 << 24 as U64 | b1 << 16 as U64 | b2 << 8 as U64 | b3) as U32
 }
 
 // --- Windows WinSock2 Bindings ---
-
 @When(os: .Windows)
 @ReprC
 struct WSAData {
@@ -122,7 +120,7 @@ func EnsureNetInit() -> Bool {
 		if gWsaReady { return true }
 		var wsa = WSAData{ raw: Array[U64, 64].Zero() }
 		let rc = win_wsa_startup(514 as U16, RawPtr.Of(var wsa).Cast[ffi.CVoid]())
-		if (rc as I64) == 0 {
+		if rc as I64 == 0 {
 			gWsaReady = true
 			return true
 		}
@@ -138,12 +136,12 @@ func RawTcpSocket() -> I64 {
 
 @When(os: .Windows)
 func RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
-	(unsafe win_bind(h as USize, addr, len as ffi.CInt)) as I64
+	unsafe win_bind(h as USize, addr, len as ffi.CInt) as I64
 }
 
 @When(os: .Windows)
 func RawListen(h: I64, backlog: I64) -> I64 {
-	(unsafe win_listen(h as USize, backlog as ffi.CInt)) as I64
+	unsafe win_listen(h as USize, backlog as ffi.CInt) as I64
 }
 
 @When(os: .Windows)
@@ -154,17 +152,17 @@ func RawAccept(h: I64) -> I64 {
 
 @When(os: .Windows)
 func RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
-	(unsafe win_connect(h as USize, addr, len as ffi.CInt)) as I64
+	unsafe win_connect(h as USize, addr, len as ffi.CInt) as I64
 }
 
 @When(os: .Windows)
 func RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
-	(unsafe win_send(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
+	unsafe win_send(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt) as I64
 }
 
 @When(os: .Windows)
 func RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
-	(unsafe win_recv(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
+	unsafe win_recv(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt) as I64
 }
 
 @When(os: .Windows)
@@ -179,12 +177,11 @@ func RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: ffi.CInt = SizeOf[SockAddrIn]() as ffi.CInt
 	let rc = unsafe win_getsockname(h as USize, RawPtr.Of(var sa).Cast[ffi.CVoid](), RawPtr.Of(var slen))
-	if (rc as I64) != 0 { return 0 }
+	if rc as I64 != 0 { return 0 }
 	Ntohs16(sa.port)
 }
 
 // --- POSIX (Linux / macOS) Socket Bindings ---
-
 @When(os: .Unix)
 @Extern("socket")
 func unix_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> ffi.CInt
@@ -228,37 +225,37 @@ func EnsureNetInit() -> Bool {
 
 @When(os: .Unix)
 func RawTcpSocket() -> I64 {
-	(unsafe unix_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt)) as I64
+	unsafe unix_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt) as I64
 }
 
 @When(os: .Unix)
 func RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
-	(unsafe unix_bind(h as ffi.CInt, addr, len as U32)) as I64
+	unsafe unix_bind(h as ffi.CInt, addr, len as U32) as I64
 }
 
 @When(os: .Unix)
 func RawListen(h: I64, backlog: I64) -> I64 {
-	(unsafe unix_listen(h as ffi.CInt, backlog as ffi.CInt)) as I64
+	unsafe unix_listen(h as ffi.CInt, backlog as ffi.CInt) as I64
 }
 
 @When(os: .Unix)
 func RawAccept(h: I64) -> I64 {
-	(unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
+	unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null()) as I64
 }
 
 @When(os: .Unix)
 func RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
-	(unsafe unix_connect(h as ffi.CInt, addr, len as U32)) as I64
+	unsafe unix_connect(h as ffi.CInt, addr, len as U32) as I64
 }
 
 @When(os: .Unix)
 func RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
-	(unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
+	unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt) as I64
 }
 
 @When(os: .Unix)
 func RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
-	(unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
+	unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt) as I64
 }
 
 @When(os: .Unix)
@@ -273,19 +270,14 @@ func RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: U32 = SizeOf[SockAddrIn]() as U32
 	let rc = unsafe unix_getsockname(h as ffi.CInt, RawPtr.Of(var sa).Cast[ffi.CVoid](), RawPtr.Of(var slen))
-	if (rc as I64) != 0 { return 0 }
+	if rc as I64 != 0 { return 0 }
 	Ntohs16(sa.port)
 }
 
 // --- Pure Lin IPv4 Parsing & High-Level TCP API ---
-
 func ParseIPv4Host(host: String) -> Option[U32] {
-	if host == "localhost" {
-		return .Some(((127 << 24) | 1) as U32)
-	}
-	if host == "" || host == "0.0.0.0" {
-		return .Some(0 as U32)
-	}
+	if host == "localhost" { return .Some((127 << 24 | 1) as U32) }
+	if host == "" || host == "0.0.0.0" { return .Some(0 as U32) }
 	var acc: I64 = 0
 	var octet: I64 = 0
 	var digits = 0
@@ -294,17 +286,17 @@ func ParseIPv4Host(host: String) -> Option[U32] {
 	for i <= host.Len() {
 		let atEnd = i == host.Len()
 		let b = if atEnd { '.' as I64 } else { host.ByteAt(i) }
-		if b == ('.' as I64) {
+		if b == '.' as I64 {
 			if digits == 0 || octet > 255 { return .None }
 			if !atEnd {
 				dots += 1
 				if dots > 3 { return .None }
 			}
-			acc = (acc << 8) | octet
+			acc = acc << 8 | octet
 			octet = 0
 			digits = 0
 		} else {
-			let d = b - ('0' as I64)
+			let d = b - '0' as I64
 			if d < 0 || d > 9 { return .None }
 			octet = octet * 10 + d
 			digits += 1
@@ -321,17 +313,15 @@ pub struct TcpStream {
 
 impl TcpStream {
 	pub func Connect(host: String, port: I64) -> Result[TcpStream, String] {
-		if !EnsureNetInit() {
-			return .Err("network initialization failed")
-		}
+		if !EnsureNetInit() { return .Err("network initialization failed") }
 		let ipHost = match ParseIPv4Host(host) {
 			.Some(v) => v
-			.None => { return .Err("invalid IPv4 host: " + host) }
+			.None => {
+				return .Err("invalid IPv4 host: " + host)
+			}
 		}
 		let fd = RawTcpSocket()
-		if fd == -1 {
-			return .Err("failed to create tcp socket")
-		}
+		if fd == -1 { return .Err("failed to create tcp socket") }
 		var sa = MakeSockAddrIn(ipHost, port)
 		if RawConnect(fd, unsafe RawPtr.Of(var sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
 			RawClose(fd)
@@ -341,16 +331,10 @@ impl TcpStream {
 	}
 
 	pub func Send(self, data: String) -> Result[I64, String] {
-		if self.handle < 0 && self.handle == -1 {
-			return .Err("socket is closed")
-		}
+		if self.handle < 0 && self.handle == -1 { return .Err("socket is closed") }
 		if data.Len() == 0 { return .Ok(0) }
-		let sent = pin (data) {
-			RawSend(self.handle, unsafe data.AsRawPtr(), data.Len())
-		}
-		if sent < 0 {
-			return .Err("tcp send failed")
-		}
+		let sent = pin (data) { RawSend(self.handle, unsafe data.AsRawPtr(), data.Len()) }
+		if sent < 0 { return .Err("tcp send failed") }
 		.Ok(sent)
 	}
 
@@ -389,17 +373,15 @@ pub struct TcpListener {
 
 impl TcpListener {
 	pub func Listen(host: String, port: I64) -> Result[TcpListener, String] {
-		if !EnsureNetInit() {
-			return .Err("network initialization failed")
-		}
+		if !EnsureNetInit() { return .Err("network initialization failed") }
 		let ipHost = match ParseIPv4Host(host) {
 			.Some(v) => v
-			.None => { return .Err("invalid IPv4 host: " + host) }
+			.None => {
+				return .Err("invalid IPv4 host: " + host)
+			}
 		}
 		let fd = RawTcpSocket()
-		if fd == -1 {
-			return .Err("failed to create tcp socket")
-		}
+		if fd == -1 { return .Err("failed to create tcp socket") }
 		var sa = MakeSockAddrIn(ipHost, port)
 		if RawBind(fd, unsafe RawPtr.Of(var sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
 			RawClose(fd)
@@ -419,9 +401,7 @@ impl TcpListener {
 
 	pub func Accept(self) -> Result[TcpStream, String] {
 		let client = RawAccept(self.handle)
-		if client == -1 {
-			return .Err("tcp accept failed")
-		}
+		if client == -1 { return .Err("tcp accept failed") }
 		.Ok(TcpStream{ handle: client })
 	}
 
