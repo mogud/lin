@@ -917,8 +917,8 @@ func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 
 	let res: Result[Unit, String] = Result[Unit, String].Ok(struct())
 	let okCode = match res {
-		Result.Ok(_) => 1
-		Result.Err(_) => 0
+		.Ok(_) => 1
+		.Err(_) => 0
 	}
 	t.Equal(okCode, 1)
 

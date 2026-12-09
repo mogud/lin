@@ -1,7 +1,7 @@
 // std.strings: object-oriented UTF-8/ASCII string, Char, and I64 extensions (zero global functions).
 
 func IsAsciiSpace(b: I64) -> Bool {
-	b == 32 || b == 9 || b == 10 || b == 13
+	b == (' ' as I64) || b == ('\t' as I64) || b == ('\n' as I64) || b == ('\r' as I64)
 }
 
 impl String {
@@ -114,8 +114,8 @@ impl String {
 		var i = 0
 		for i < self.Len() {
 			let b = self.ByteAt(i)
-			if b >= 65 && b <= 90 {
-				sb.AppendChar(b + 32)
+			if b >= ('A' as I64) && b <= ('Z' as I64) {
+				sb.AppendChar(b + (('a' as I64) - ('A' as I64)))
 			} else {
 				sb.AppendChar(b)
 			}
@@ -129,8 +129,8 @@ impl String {
 		var i = 0
 		for i < self.Len() {
 			let b = self.ByteAt(i)
-			if b >= 97 && b <= 122 {
-				sb.AppendChar(b - 32)
+			if b >= ('a' as I64) && b <= ('z' as I64) {
+				sb.AppendChar(b - (('a' as I64) - ('A' as I64)))
 			} else {
 				sb.AppendChar(b)
 			}
@@ -142,7 +142,7 @@ impl String {
 
 impl Char {
 	pub func FromCode(code: I64) -> Option[Char] {
-		if code < 0 || code > 1114111 || (code >= 55296 && code <= 57343) {
+		if code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) {
 			return .None
 		}
 		.Some(unsafe Char.FromCodeUnchecked(code as U32))
@@ -156,17 +156,17 @@ impl I64 {
 		var i = 0
 		var neg = false
 		let first = t.ByteAt(0)
-		if first == 45 {
+		if first == ('-' as I64) {
 			neg = true
 			i = 1
-		} else if first == 43 {
+		} else if first == ('+' as I64) {
 			i = 1
 		}
 		if i >= t.Len() { return .None }
 		var acc: I64 = 0
 		let maxDiv10: I64 = 922337203685477580
 		for i < t.Len() {
-			let d = t.ByteAt(i) - 48
+			let d = t.ByteAt(i) - ('0' as I64)
 			if d < 0 || d > 9 { return .None }
 			if neg {
 				if acc < -maxDiv10 || (acc == -maxDiv10 && d > 8) { return .None }

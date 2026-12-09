@@ -1818,6 +1818,7 @@ static lin_T_StructMeta * lin_fn_MakeBuiltinAttrMeta(LinString v_name, LinList *
 static void lin_fn_RegisterBuiltinEnum(lin_T_TypeEnv * v_env, LinString v_name, LinList * v_names);
 static void lin_fn_RegisterBuiltinAttrs(lin_T_TypeEnv * v_env);
 static bool lin_fn_IsUnsafeFunc(lin_T_FuncDeclNode v_decl);
+static int64_t lin_fn_FindTopLevelComma(LinString v_inner);
 static bool lin_fn_IsArrayType(LinString v_t);
 static LinString lin_fn_ArrayElemType(LinString v_t);
 static LinString lin_fn_ArrayLenStr(LinString v_t);
@@ -2760,37 +2761,37 @@ static LinString lin_fn_QuoteCString(LinString v_s) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if ((v_b == ((int64_t)10))) {
+        if ((v_b == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("\\n", 2));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)13))) {
+            if ((v_b == ((int64_t)(((uint32_t)13))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("\\r", 2));
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((v_b == ((int64_t)9))) {
+                if ((v_b == ((int64_t)(((uint32_t)9))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_sb_append(v_sb, lin_str_lit("\\t", 2));
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if ((v_b == ((int64_t)92))) {
+                    if ((v_b == ((int64_t)(((uint32_t)92))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_sb_append(v_sb, lin_str_lit("\\\\", 2));
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_b == ((int64_t)34))) {
+                        if ((v_b == ((int64_t)(((uint32_t)34))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_sb_append(v_sb, lin_str_lit("\\\"", 2));
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_b == ((int64_t)0))) {
+                            if ((v_b == ((int64_t)(((uint32_t)0))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_sb_append(v_sb, lin_str_lit("\\0", 2));
                                 lin_gc_top_frame = _lin_blk_frame;
@@ -27773,30 +27774,30 @@ static int64_t lin_fn_DecodeUTF8CharCodepoint(LinString v_v) {
         lin_gc_top_frame = _lin_blk_frame;
     }
     int64_t v_b0 = lin_str_byte_at(v_v, ((int64_t)0));
-    if ((v_b0 < ((int64_t)128))) {
+    if ((v_b0 < ((int64_t)0x80))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         int64_t _lin_ret = v_b0;
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if (((v_b0 < ((int64_t)224)) && (lin_str_len(v_v) >= ((int64_t)2)))) {
+    if (((v_b0 < ((int64_t)0xE0)) && (lin_str_len(v_v) >= ((int64_t)2)))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        int64_t _lin_ret = (((v_b0 - ((int64_t)192)) * ((int64_t)64)) + (lin_str_byte_at(v_v, ((int64_t)1)) - ((int64_t)128)));
+        int64_t _lin_ret = (((v_b0 - ((int64_t)0xC0)) * ((int64_t)64)) + (lin_str_byte_at(v_v, ((int64_t)1)) - ((int64_t)0x80)));
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if (((v_b0 < ((int64_t)240)) && (lin_str_len(v_v) >= ((int64_t)3)))) {
+    if (((v_b0 < ((int64_t)0xF0)) && (lin_str_len(v_v) >= ((int64_t)3)))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        int64_t _lin_ret = ((((v_b0 - ((int64_t)224)) * ((int64_t)4096)) + ((lin_str_byte_at(v_v, ((int64_t)1)) - ((int64_t)128)) * ((int64_t)64))) + (lin_str_byte_at(v_v, ((int64_t)2)) - ((int64_t)128)));
+        int64_t _lin_ret = ((((v_b0 - ((int64_t)0xE0)) * ((int64_t)4096)) + ((lin_str_byte_at(v_v, ((int64_t)1)) - ((int64_t)0x80)) * ((int64_t)64))) + (lin_str_byte_at(v_v, ((int64_t)2)) - ((int64_t)0x80)));
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
     if ((lin_str_len(v_v) >= ((int64_t)4))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        int64_t _lin_ret = (((((v_b0 - ((int64_t)240)) * ((int64_t)262144)) + ((lin_str_byte_at(v_v, ((int64_t)1)) - ((int64_t)128)) * ((int64_t)4096))) + ((lin_str_byte_at(v_v, ((int64_t)2)) - ((int64_t)128)) * ((int64_t)64))) + (lin_str_byte_at(v_v, ((int64_t)3)) - ((int64_t)128)));
+        int64_t _lin_ret = (((((v_b0 - ((int64_t)0xF0)) * ((int64_t)262144)) + ((lin_str_byte_at(v_v, ((int64_t)1)) - ((int64_t)0x80)) * ((int64_t)4096))) + ((lin_str_byte_at(v_v, ((int64_t)2)) - ((int64_t)0x80)) * ((int64_t)64))) + (lin_str_byte_at(v_v, ((int64_t)3)) - ((int64_t)0x80)));
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
@@ -30626,49 +30627,49 @@ static LinString lin_fn_FormatCharLit(LinString v_v) {
     if ((lin_str_len(v_v) == ((int64_t)1))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         int64_t v_b = lin_str_byte_at(v_v, ((int64_t)0));
-        if ((v_b == ((int64_t)10))) {
+        if ((v_b == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = lin_str_lit("'\\n'", 4);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)13))) {
+        if ((v_b == ((int64_t)(((uint32_t)13))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = lin_str_lit("'\\r'", 4);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)9))) {
+        if ((v_b == ((int64_t)(((uint32_t)9))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = lin_str_lit("'\\t'", 4);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)92))) {
+        if ((v_b == ((int64_t)(((uint32_t)92))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = lin_str_lit("'\\\\'", 4);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)39))) {
+        if ((v_b == ((int64_t)(((uint32_t)39))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = lin_str_lit("'\\''", 4);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)0))) {
+        if ((v_b == ((int64_t)(((uint32_t)0))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = lin_str_lit("'\\0'", 4);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b < ((int64_t)32)) || (v_b == ((int64_t)127)))) {
+        if (((v_b < ((int64_t)(((uint32_t)32)))) || (v_b == ((int64_t)0x7F)))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString v_hex = lin_str_lit("0123456789abcdef", 16);
             LinGcRootFrame _lin_rf_2;
@@ -30727,7 +30728,7 @@ static int64_t lin_fn_CountNewlines(LinString v_s) {
     while ((v_i < lin_str_len(v_s))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_s, v_i) == ((int64_t)10))) {
+        if ((lin_str_byte_at(v_s, v_i) == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_c += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -30774,43 +30775,43 @@ static LinString lin_fn_EscapeInterpInlinePart(LinString v_s) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if ((v_b == ((int64_t)10))) {
+        if ((v_b == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("\\n", 2));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)13))) {
+            if ((v_b == ((int64_t)(((uint32_t)13))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("\\r", 2));
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((v_b == ((int64_t)9))) {
+                if ((v_b == ((int64_t)(((uint32_t)9))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_sb_append(v_sb, lin_str_lit("\\t", 2));
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if ((v_b == ((int64_t)92))) {
+                    if ((v_b == ((int64_t)(((uint32_t)92))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_sb_append(v_sb, lin_str_lit("\\\\", 2));
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_b == ((int64_t)34))) {
+                        if ((v_b == ((int64_t)(((uint32_t)34))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_sb_append(v_sb, lin_str_lit("\\\"", 2));
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_b == ((int64_t)0))) {
+                            if ((v_b == ((int64_t)(((uint32_t)0))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_sb_append(v_sb, lin_str_lit("\\0", 2));
                                 lin_gc_top_frame = _lin_blk_frame;
                             } else {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                if ((((v_b == ((int64_t)36)) && ((v_i + ((int64_t)1)) < lin_str_len(v_s))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)1))) == ((int64_t)123)))) {
+                                if ((((v_b == ((int64_t)(((uint32_t)36)))) && ((v_i + ((int64_t)1)) < lin_str_len(v_s))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)1))) == ((int64_t)(((uint32_t)123)))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                     lin_sb_append(v_sb, lin_str_lit("\\$", 2));
                                     lin_gc_top_frame = _lin_blk_frame;
@@ -30849,7 +30850,7 @@ static void lin_fn_AppendMultilineText(LinStringBuilder * v_sb, LinString v_s, L
     lin_gc_push_traced(&_lin_rf_2, &v_s, lin_gc_trace_str);
     LinGcRootFrame _lin_rf_3;
     lin_gc_push_traced(&_lin_rf_3, &v_indentTabs, lin_gc_trace_str);
-    if ((v_isFirstPart && ((lin_str_len(v_s) == ((int64_t)0)) || (lin_str_byte_at(v_s, ((int64_t)0)) != ((int64_t)10))))) {
+    if ((v_isFirstPart && ((lin_str_len(v_s) == ((int64_t)0)) || (lin_str_byte_at(v_s, ((int64_t)0)) != ((int64_t)(((uint32_t)10))))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_sb_append(v_sb, v_indentTabs);
         lin_gc_top_frame = _lin_blk_frame;
@@ -30859,12 +30860,12 @@ static void lin_fn_AppendMultilineText(LinStringBuilder * v_sb, LinString v_s, L
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if ((v_b == ((int64_t)10))) {
+        if ((v_b == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("\n", 1));
             if (((v_i + ((int64_t)1)) < lin_str_len(v_s))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((lin_str_byte_at(v_s, (v_i + ((int64_t)1))) != ((int64_t)10))) {
+                if ((lin_str_byte_at(v_s, (v_i + ((int64_t)1))) != ((int64_t)(((uint32_t)10))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_sb_append(v_sb, v_indentTabs);
                     lin_gc_top_frame = _lin_blk_frame;
@@ -30882,19 +30883,19 @@ static void lin_fn_AppendMultilineText(LinStringBuilder * v_sb, LinString v_s, L
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)92))) {
+            if ((v_b == ((int64_t)(((uint32_t)92))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("\\\\", 2));
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((((v_b == ((int64_t)36)) && ((v_i + ((int64_t)1)) < lin_str_len(v_s))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)1))) == ((int64_t)123)))) {
+                if ((((v_b == ((int64_t)(((uint32_t)36)))) && ((v_i + ((int64_t)1)) < lin_str_len(v_s))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)1))) == ((int64_t)(((uint32_t)123)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_sb_append(v_sb, lin_str_lit("\\$", 2));
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if (((((v_b == ((int64_t)34)) && ((v_i + ((int64_t)2)) < lin_str_len(v_s))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)1))) == ((int64_t)34))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)2))) == ((int64_t)34)))) {
+                    if (((((v_b == ((int64_t)(((uint32_t)34)))) && ((v_i + ((int64_t)2)) < lin_str_len(v_s))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)1))) == ((int64_t)(((uint32_t)34))))) && (lin_str_byte_at(v_s, (v_i + ((int64_t)2))) == ((int64_t)(((uint32_t)34)))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_sb_append(v_sb, lin_str_lit("\\\"\\\"\\\"", 6));
                         v_i += ((int64_t)2);
@@ -31379,7 +31380,7 @@ static LinList * lin_fn_ApplySourceGenerators(LinList * v_files) {
 static bool lin_fn_IsDigit(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    bool _lin_ret = ((v_b >= ((int64_t)48)) && (v_b <= ((int64_t)57)));
+    bool _lin_ret = ((v_b >= ((int64_t)(((uint32_t)48)))) && (v_b <= ((int64_t)(((uint32_t)57)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -31387,7 +31388,7 @@ static bool lin_fn_IsDigit(int64_t v_b) {
 static bool lin_fn_IsHexDigit(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    bool _lin_ret = ((((v_b >= ((int64_t)48)) && (v_b <= ((int64_t)57))) || ((v_b >= ((int64_t)65)) && (v_b <= ((int64_t)70)))) || ((v_b >= ((int64_t)97)) && (v_b <= ((int64_t)102))));
+    bool _lin_ret = ((((v_b >= ((int64_t)(((uint32_t)48)))) && (v_b <= ((int64_t)(((uint32_t)57))))) || ((v_b >= ((int64_t)(((uint32_t)65)))) && (v_b <= ((int64_t)(((uint32_t)70)))))) || ((v_b >= ((int64_t)(((uint32_t)97)))) && (v_b <= ((int64_t)(((uint32_t)102))))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -31395,23 +31396,23 @@ static bool lin_fn_IsHexDigit(int64_t v_b) {
 static int64_t lin_fn_HexDigitVal(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    if (((v_b >= ((int64_t)48)) && (v_b <= ((int64_t)57)))) {
+    if (((v_b >= ((int64_t)(((uint32_t)48)))) && (v_b <= ((int64_t)(((uint32_t)57)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        int64_t _lin_ret = (v_b - ((int64_t)48));
+        int64_t _lin_ret = (v_b - ((int64_t)(((uint32_t)48))));
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if (((v_b >= ((int64_t)65)) && (v_b <= ((int64_t)70)))) {
+    if (((v_b >= ((int64_t)(((uint32_t)65)))) && (v_b <= ((int64_t)(((uint32_t)70)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        int64_t _lin_ret = (v_b - ((int64_t)55));
+        int64_t _lin_ret = ((v_b - ((int64_t)(((uint32_t)65)))) + ((int64_t)10));
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if (((v_b >= ((int64_t)97)) && (v_b <= ((int64_t)102)))) {
+    if (((v_b >= ((int64_t)(((uint32_t)97)))) && (v_b <= ((int64_t)(((uint32_t)102)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        int64_t _lin_ret = (v_b - ((int64_t)87));
+        int64_t _lin_ret = ((v_b - ((int64_t)(((uint32_t)97)))) + ((int64_t)10));
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
@@ -31431,7 +31432,7 @@ static LinString lin_fn_StripUnderscores(LinString v_s) {
     while ((v_i < lin_str_len(v_s))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_s, v_i) == ((int64_t)95))) {
+        if ((lin_str_byte_at(v_s, v_i) == ((int64_t)(((uint32_t)95))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_hasUs = true;
             lin_gc_top_frame = _lin_loop_frame;
@@ -31457,7 +31458,7 @@ static LinString lin_fn_StripUnderscores(LinString v_s) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if ((v_b != ((int64_t)95))) {
+        if ((v_b != ((int64_t)(((uint32_t)95))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append_char(v_sb, v_b);
             lin_gc_top_frame = _lin_blk_frame;
@@ -31501,7 +31502,7 @@ static LinString lin_fn_U64ToDecStr(uint64_t v_n) {
     while ((v_i >= ((int64_t)0))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        lin_sb_append_char(v_sb, (((int64_t)48) + (*lin_list_at_I64(v_digits, v_i))));
+        lin_sb_append_char(v_sb, (((int64_t)(((uint32_t)48))) + (*lin_list_at_I64(v_digits, v_i))));
         v_i -= ((int64_t)1);
         lin_gc_top_frame = _lin_loop_frame;
     }
@@ -31516,31 +31517,31 @@ static void lin_fn_AppendUTF8Rune(LinStringBuilder * v_sb, int64_t v_cp) {
     void **_lin_rs_1[] = { (void **)&v_sb };
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
-    if ((v_cp <= ((int64_t)127))) {
+    if ((v_cp <= ((int64_t)0x7F))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_sb_append_char(v_sb, v_cp);
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if ((v_cp <= ((int64_t)2047))) {
+        if ((v_cp <= ((int64_t)0x7FF))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            lin_sb_append_char(v_sb, (((int64_t)192) + ((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
-            lin_sb_append_char(v_sb, (((int64_t)128) + ((int64_t)lin_i64_mod((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
+            lin_sb_append_char(v_sb, (((int64_t)0xC0) + ((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
+            lin_sb_append_char(v_sb, (((int64_t)0x80) + ((int64_t)lin_i64_mod((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_cp <= ((int64_t)65535))) {
+            if ((v_cp <= ((int64_t)0xFFFF))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                lin_sb_append_char(v_sb, (((int64_t)224) + ((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)4096))))));
-                lin_sb_append_char(v_sb, (((int64_t)128) + ((int64_t)lin_i64_mod((int64_t)(((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)64))))), (int64_t)(((int64_t)64))))));
-                lin_sb_append_char(v_sb, (((int64_t)128) + ((int64_t)lin_i64_mod((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
+                lin_sb_append_char(v_sb, (((int64_t)0xE0) + ((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)4096))))));
+                lin_sb_append_char(v_sb, (((int64_t)0x80) + ((int64_t)lin_i64_mod((int64_t)(((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)64))))), (int64_t)(((int64_t)64))))));
+                lin_sb_append_char(v_sb, (((int64_t)0x80) + ((int64_t)lin_i64_mod((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                lin_sb_append_char(v_sb, (((int64_t)240) + ((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)262144))))));
-                lin_sb_append_char(v_sb, (((int64_t)128) + ((int64_t)lin_i64_mod((int64_t)(((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)4096))))), (int64_t)(((int64_t)64))))));
-                lin_sb_append_char(v_sb, (((int64_t)128) + ((int64_t)lin_i64_mod((int64_t)(((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)64))))), (int64_t)(((int64_t)64))))));
-                lin_sb_append_char(v_sb, (((int64_t)128) + ((int64_t)lin_i64_mod((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
+                lin_sb_append_char(v_sb, (((int64_t)0xF0) + ((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)262144))))));
+                lin_sb_append_char(v_sb, (((int64_t)0x80) + ((int64_t)lin_i64_mod((int64_t)(((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)4096))))), (int64_t)(((int64_t)64))))));
+                lin_sb_append_char(v_sb, (((int64_t)0x80) + ((int64_t)lin_i64_mod((int64_t)(((int64_t)lin_i64_div((int64_t)(v_cp), (int64_t)(((int64_t)64))))), (int64_t)(((int64_t)64))))));
+                lin_sb_append_char(v_sb, (((int64_t)0x80) + ((int64_t)lin_i64_mod((int64_t)(v_cp), (int64_t)(((int64_t)64))))));
                 lin_gc_top_frame = _lin_blk_frame;
             }
             lin_gc_top_frame = _lin_blk_frame;
@@ -31553,7 +31554,7 @@ static void lin_fn_AppendUTF8Rune(LinStringBuilder * v_sb, int64_t v_cp) {
 static bool lin_fn_IsIdentStart(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    bool _lin_ret = ((((v_b == ((int64_t)95)) || ((v_b >= ((int64_t)65)) && (v_b <= ((int64_t)90)))) || ((v_b >= ((int64_t)97)) && (v_b <= ((int64_t)122)))) || (v_b >= ((int64_t)128)));
+    bool _lin_ret = ((((v_b == ((int64_t)(((uint32_t)95)))) || ((v_b >= ((int64_t)(((uint32_t)65)))) && (v_b <= ((int64_t)(((uint32_t)90)))))) || ((v_b >= ((int64_t)(((uint32_t)97)))) && (v_b <= ((int64_t)(((uint32_t)122)))))) || (v_b >= ((int64_t)0x80)));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -31569,7 +31570,7 @@ static bool lin_fn_IsIdentCont(int64_t v_b) {
 static bool lin_fn_IsPunctByte(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    bool _lin_ret = (((((((((v_b == ((int64_t)40)) || (v_b == ((int64_t)41))) || (v_b == ((int64_t)123))) || (v_b == ((int64_t)125))) || (v_b == ((int64_t)91))) || (v_b == ((int64_t)93))) || (v_b == ((int64_t)44))) || (v_b == ((int64_t)58))) || (v_b == ((int64_t)64)));
+    bool _lin_ret = (((((((((v_b == ((int64_t)(((uint32_t)40)))) || (v_b == ((int64_t)(((uint32_t)41))))) || (v_b == ((int64_t)(((uint32_t)123))))) || (v_b == ((int64_t)(((uint32_t)125))))) || (v_b == ((int64_t)(((uint32_t)91))))) || (v_b == ((int64_t)(((uint32_t)93))))) || (v_b == ((int64_t)(((uint32_t)44))))) || (v_b == ((int64_t)(((uint32_t)58))))) || (v_b == ((int64_t)(((uint32_t)64)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -31577,7 +31578,7 @@ static bool lin_fn_IsPunctByte(int64_t v_b) {
 static bool lin_fn_IsSingleOpByte(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    bool _lin_ret = (((((((((((((((v_b == ((int64_t)43)) || (v_b == ((int64_t)45))) || (v_b == ((int64_t)42))) || (v_b == ((int64_t)47))) || (v_b == ((int64_t)37))) || (v_b == ((int64_t)61))) || (v_b == ((int64_t)60))) || (v_b == ((int64_t)62))) || (v_b == ((int64_t)33))) || (v_b == ((int64_t)38))) || (v_b == ((int64_t)124))) || (v_b == ((int64_t)94))) || (v_b == ((int64_t)126))) || (v_b == ((int64_t)46))) || (v_b == ((int64_t)63)));
+    bool _lin_ret = (((((((((((((((v_b == ((int64_t)(((uint32_t)43)))) || (v_b == ((int64_t)(((uint32_t)45))))) || (v_b == ((int64_t)(((uint32_t)42))))) || (v_b == ((int64_t)(((uint32_t)47))))) || (v_b == ((int64_t)(((uint32_t)37))))) || (v_b == ((int64_t)(((uint32_t)61))))) || (v_b == ((int64_t)(((uint32_t)60))))) || (v_b == ((int64_t)(((uint32_t)62))))) || (v_b == ((int64_t)(((uint32_t)33))))) || (v_b == ((int64_t)(((uint32_t)38))))) || (v_b == ((int64_t)(((uint32_t)124))))) || (v_b == ((int64_t)(((uint32_t)94))))) || (v_b == ((int64_t)(((uint32_t)126))))) || (v_b == ((int64_t)(((uint32_t)46))))) || (v_b == ((int64_t)(((uint32_t)63)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -31585,168 +31586,168 @@ static bool lin_fn_IsSingleOpByte(int64_t v_b) {
 static LinString lin_fn_StaticByteStr(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    if ((v_b == ((int64_t)40))) {
+    if ((v_b == ((int64_t)(((uint32_t)40))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("(", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)41))) {
+    if ((v_b == ((int64_t)(((uint32_t)41))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit(")", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)123))) {
+    if ((v_b == ((int64_t)(((uint32_t)123))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("{", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)125))) {
+    if ((v_b == ((int64_t)(((uint32_t)125))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("}", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)91))) {
+    if ((v_b == ((int64_t)(((uint32_t)91))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("[", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)93))) {
+    if ((v_b == ((int64_t)(((uint32_t)93))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("]", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)44))) {
+    if ((v_b == ((int64_t)(((uint32_t)44))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit(",", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)58))) {
+    if ((v_b == ((int64_t)(((uint32_t)58))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit(":", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)64))) {
+    if ((v_b == ((int64_t)(((uint32_t)64))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("@", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)43))) {
+    if ((v_b == ((int64_t)(((uint32_t)43))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("+", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)45))) {
+    if ((v_b == ((int64_t)(((uint32_t)45))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("-", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)42))) {
+    if ((v_b == ((int64_t)(((uint32_t)42))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("*", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)47))) {
+    if ((v_b == ((int64_t)(((uint32_t)47))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("/", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)37))) {
+    if ((v_b == ((int64_t)(((uint32_t)37))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("%", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)61))) {
+    if ((v_b == ((int64_t)(((uint32_t)61))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("=", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)60))) {
+    if ((v_b == ((int64_t)(((uint32_t)60))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("<", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)62))) {
+    if ((v_b == ((int64_t)(((uint32_t)62))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit(">", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)33))) {
+    if ((v_b == ((int64_t)(((uint32_t)33))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("!", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)38))) {
+    if ((v_b == ((int64_t)(((uint32_t)38))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("&", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)124))) {
+    if ((v_b == ((int64_t)(((uint32_t)124))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("|", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)94))) {
+    if ((v_b == ((int64_t)(((uint32_t)94))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("^", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)126))) {
+    if ((v_b == ((int64_t)(((uint32_t)126))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("~", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)46))) {
+    if ((v_b == ((int64_t)(((uint32_t)46))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit(".", 1);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((v_b == ((int64_t)63))) {
+    if ((v_b == ((int64_t)(((uint32_t)63))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("?", 1);
         lin_gc_top_frame = _lin_entry_frame;
@@ -31924,18 +31925,18 @@ static void lin_m_Lexer_SkipSpacesAndComments(lin_T_Lexer * v_self) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at((v_self)->f_src, (v_self)->f_pos);
-        if ((((v_b == ((int64_t)32)) || (v_b == ((int64_t)9))) || (v_b == ((int64_t)13)))) {
+        if ((((v_b == ((int64_t)(((uint32_t)32)))) || (v_b == ((int64_t)(((uint32_t)9))))) || (v_b == ((int64_t)(((uint32_t)13)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             lin_gc_top_frame = _lin_loop_frame;
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)47)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)47)))) {
+        if (((v_b == ((int64_t)(((uint32_t)47)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)47)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             lin_m_Lexer_Advance(v_self);
-            while ((((v_self)->f_pos < v_slen) && (lin_str_byte_at((v_self)->f_src, (v_self)->f_pos) != ((int64_t)10)))) {
+            while ((((v_self)->f_pos < v_slen) && (lin_str_byte_at((v_self)->f_src, (v_self)->f_pos) != ((int64_t)(((uint32_t)10)))))) {
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 lin_m_Lexer_Advance(v_self);
@@ -31945,7 +31946,7 @@ static void lin_m_Lexer_SkipSpacesAndComments(lin_T_Lexer * v_self) {
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)47)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)42)))) {
+        if (((v_b == ((int64_t)(((uint32_t)47)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)42)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             lin_m_Lexer_Advance(v_self);
@@ -31953,7 +31954,7 @@ static void lin_m_Lexer_SkipSpacesAndComments(lin_T_Lexer * v_self) {
             while ((((v_self)->f_pos < v_slen) && (v_depth > ((int64_t)0)))) {
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
-                if (((lin_str_byte_at((v_self)->f_src, (v_self)->f_pos) == ((int64_t)47)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)42)))) {
+                if (((lin_str_byte_at((v_self)->f_src, (v_self)->f_pos) == ((int64_t)(((uint32_t)47)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)42)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_m_Lexer_Advance(v_self);
                     lin_m_Lexer_Advance(v_self);
@@ -31962,7 +31963,7 @@ static void lin_m_Lexer_SkipSpacesAndComments(lin_T_Lexer * v_self) {
                     continue;
                     lin_gc_top_frame = _lin_blk_frame;
                 }
-                if (((lin_str_byte_at((v_self)->f_src, (v_self)->f_pos) == ((int64_t)42)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)47)))) {
+                if (((lin_str_byte_at((v_self)->f_src, (v_self)->f_pos) == ((int64_t)(((uint32_t)42)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)47)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_m_Lexer_Advance(v_self);
                     lin_m_Lexer_Advance(v_self);
@@ -32061,7 +32062,7 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
     LinString v_valStr = lin_str_lit("", 0);
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_valStr, lin_gc_trace_str);
-    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)48)) && (((lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)66)) || (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)79))) || (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)88))))) {
+    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)48)))) && (((lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)66)))) || (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)79))))) || (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)88))))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_m_Lexer_Advance(v_self);
         lin_m_Lexer_Advance(v_self);
@@ -32090,7 +32091,7 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)48)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)98)))) {
+        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)48)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)98)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_isBin = true;
             lin_m_Lexer_Advance(v_self);
@@ -32098,12 +32099,12 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
             uint64_t v_acc = ((uint64_t)(((int64_t)0)));
             bool v_hasDigit = false;
             bool v_overflow = false;
-            uint64_t v_maxDiv2 = ((uint64_t)(((int64_t)9223372036854775807)));
-            while ((((v_self)->f_pos < v_slen) && (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)48)) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)49))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+            uint64_t v_maxDiv2 = ((uint64_t)(((int64_t)0x7FFFFFFFFFFFFFFF)));
+            while ((((v_self)->f_pos < v_slen) && (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)48)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)49))))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 int64_t v_b = lin_m_Lexer_Advance(v_self);
-                if ((v_b != ((int64_t)95))) {
+                if ((v_b != ((int64_t)(((uint32_t)95))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     v_hasDigit = true;
                     if ((v_acc > v_maxDiv2)) {
@@ -32111,7 +32112,7 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                         v_overflow = true;
                         lin_gc_top_frame = _lin_blk_frame;
                     }
-                    v_acc = ((v_acc * ((uint64_t)(((int64_t)2)))) + ((uint64_t)((v_b - ((int64_t)48)))));
+                    v_acc = ((v_acc * ((uint64_t)(((int64_t)2)))) + ((uint64_t)((v_b - ((int64_t)(((uint32_t)48)))))));
                     lin_gc_top_frame = _lin_blk_frame;
                 }
                 lin_gc_top_frame = _lin_loop_frame;
@@ -32125,7 +32126,7 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                 LinGcRootFrame _lin_rf_7;
                 lin_gc_push_traced(&_lin_rf_7, &_lin_t6, lin_gc_trace_str);
                 lin_list_push_String((v_self)->f_errors, lin_str_concat(_lin_t5, _lin_t6));
-                while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     lin_m_Lexer_Advance(v_self);
@@ -32162,7 +32163,7 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)48)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)111)))) {
+            if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)48)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)111)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_isOct = true;
                 lin_m_Lexer_Advance(v_self);
@@ -32170,12 +32171,12 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                 uint64_t v_acc = ((uint64_t)(((int64_t)0)));
                 bool v_hasDigit = false;
                 bool v_overflow = false;
-                uint64_t v_maxDiv8 = ((uint64_t)(((int64_t)2305843009213693951)));
-                while ((((v_self)->f_pos < v_slen) && (((lin_m_Lexer_Peek((*(v_self))) >= ((int64_t)48)) && (lin_m_Lexer_Peek((*(v_self))) <= ((int64_t)55))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                uint64_t v_maxDiv8 = ((uint64_t)(((int64_t)0x1FFFFFFFFFFFFFFF)));
+                while ((((v_self)->f_pos < v_slen) && (((lin_m_Lexer_Peek((*(v_self))) >= ((int64_t)(((uint32_t)48)))) && (lin_m_Lexer_Peek((*(v_self))) <= ((int64_t)(((uint32_t)55))))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     int64_t v_b = lin_m_Lexer_Advance(v_self);
-                    if ((v_b != ((int64_t)95))) {
+                    if ((v_b != ((int64_t)(((uint32_t)95))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         v_hasDigit = true;
                         if ((v_acc > v_maxDiv8)) {
@@ -32183,7 +32184,7 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                             v_overflow = true;
                             lin_gc_top_frame = _lin_blk_frame;
                         }
-                        v_acc = ((v_acc * ((uint64_t)(((int64_t)8)))) + ((uint64_t)((v_b - ((int64_t)48)))));
+                        v_acc = ((v_acc * ((uint64_t)(((int64_t)8)))) + ((uint64_t)((v_b - ((int64_t)(((uint32_t)48)))))));
                         lin_gc_top_frame = _lin_blk_frame;
                     }
                     lin_gc_top_frame = _lin_loop_frame;
@@ -32197,7 +32198,7 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                     LinGcRootFrame _lin_rf_13;
                     lin_gc_push_traced(&_lin_rf_13, &_lin_t12, lin_gc_trace_str);
                     lin_list_push_String((v_self)->f_errors, lin_str_concat(_lin_t11, _lin_t12));
-                    while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                    while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         lin_m_Lexer_Advance(v_self);
@@ -32234,27 +32235,27 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)48)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)120)))) {
+                if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)48)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)120)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     v_isHex = true;
                     lin_m_Lexer_Advance(v_self);
                     lin_m_Lexer_Advance(v_self);
                     bool v_hasDigit = false;
-                    while ((((v_self)->f_pos < v_slen) && (lin_fn_IsHexDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                    while ((((v_self)->f_pos < v_slen) && (lin_fn_IsHexDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
-                        if ((lin_m_Lexer_Advance(v_self) != ((int64_t)95))) {
+                        if ((lin_m_Lexer_Advance(v_self) != ((int64_t)(((uint32_t)95))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             v_hasDigit = true;
                             lin_gc_top_frame = _lin_blk_frame;
                         }
                         lin_gc_top_frame = _lin_loop_frame;
                     }
-                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)46)) && lin_fn_IsHexDigit(lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1))))) {
+                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)46)))) && lin_fn_IsHexDigit(lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         v_isFloat = true;
                         lin_m_Lexer_Advance(v_self);
-                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsHexDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsHexDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                             (void)_lin_loop_frame;
                             lin_m_Lexer_Advance(v_self);
@@ -32262,20 +32263,20 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                         }
                         lin_gc_top_frame = _lin_blk_frame;
                     }
-                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)112)) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)80)))) {
+                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)112)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)80)))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         v_isFloat = true;
                         lin_m_Lexer_Advance(v_self);
-                        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)43)) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)45)))) {
+                        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)43)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)45)))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_m_Lexer_Advance(v_self);
                             lin_gc_top_frame = _lin_blk_frame;
                         }
                         int64_t v_expDigits = ((int64_t)0);
-                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                             (void)_lin_loop_frame;
-                            if ((lin_m_Lexer_Advance(v_self) != ((int64_t)95))) {
+                            if ((lin_m_Lexer_Advance(v_self) != ((int64_t)(((uint32_t)95))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 v_expDigits += ((int64_t)1);
                                 lin_gc_top_frame = _lin_blk_frame;
@@ -32324,17 +32325,17 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                    while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         lin_m_Lexer_Advance(v_self);
                         lin_gc_top_frame = _lin_loop_frame;
                     }
-                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)46)) && lin_fn_IsDigit(lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1))))) {
+                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)46)))) && lin_fn_IsDigit(lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         v_isFloat = true;
                         lin_m_Lexer_Advance(v_self);
-                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                             (void)_lin_loop_frame;
                             lin_m_Lexer_Advance(v_self);
@@ -32342,20 +32343,20 @@ static void lin_m_Lexer_LexNumber(lin_T_Lexer * v_self) {
                         }
                         lin_gc_top_frame = _lin_blk_frame;
                     }
-                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)101)) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)69)))) {
+                    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)101)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)69)))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         v_isFloat = true;
                         lin_m_Lexer_Advance(v_self);
-                        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)43)) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)45)))) {
+                        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)43)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)45)))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_m_Lexer_Advance(v_self);
                             lin_gc_top_frame = _lin_blk_frame;
                         }
                         int64_t v_expDigits = ((int64_t)0);
-                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)95))))) {
+                        while ((((v_self)->f_pos < v_slen) && (lin_fn_IsDigit(lin_m_Lexer_Peek((*(v_self)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)95))))))) {
                             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                             (void)_lin_loop_frame;
-                            if ((lin_m_Lexer_Advance(v_self) != ((int64_t)95))) {
+                            if ((lin_m_Lexer_Advance(v_self) != ((int64_t)(((uint32_t)95))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 v_expDigits += ((int64_t)1);
                                 lin_gc_top_frame = _lin_blk_frame;
@@ -32501,7 +32502,7 @@ static bool lin_m_Lexer_MatchesHashesAt(lin_T_Lexer v_self, int64_t v_pos, int64
     while ((v_i < v_n)) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at((v_self).f_src, (v_pos + v_i)) != ((int64_t)35))) {
+        if ((lin_str_byte_at((v_self).f_src, (v_pos + v_i)) != ((int64_t)(((uint32_t)35))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             bool _lin_ret = false;
             lin_gc_top_frame = _lin_entry_frame;
@@ -32541,7 +32542,7 @@ static bool lin_m_Lexer_MatchesCloseAt(lin_T_Lexer v_self, int64_t v_pos, bool v
     while ((v_i < v_qLen)) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at((v_self).f_src, (v_pos + v_i)) != ((int64_t)34))) {
+        if ((lin_str_byte_at((v_self).f_src, (v_pos + v_i)) != ((int64_t)(((uint32_t)34))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             bool _lin_ret = false;
             lin_gc_top_frame = _lin_entry_frame;
@@ -32564,55 +32565,55 @@ static void lin_m_Lexer_AppendDecodedEscape(lin_T_Lexer * v_self, LinStringBuild
     lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
     int64_t v_escPos = (v_self)->f_pos;
     int64_t v_esc = lin_m_Lexer_Advance(v_self);
-    if ((v_esc == ((int64_t)110))) {
+    if ((v_esc == ((int64_t)(((uint32_t)110))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_sb_append(v_sb, lin_str_lit("\n", 1));
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if ((v_esc == ((int64_t)114))) {
+        if ((v_esc == ((int64_t)(((uint32_t)114))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("\r", 1));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_esc == ((int64_t)116))) {
+            if ((v_esc == ((int64_t)(((uint32_t)116))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("\t", 1));
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((v_esc == ((int64_t)92))) {
+                if ((v_esc == ((int64_t)(((uint32_t)92))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_sb_append(v_sb, lin_str_lit("\\", 1));
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if ((v_esc == ((int64_t)34))) {
+                    if ((v_esc == ((int64_t)(((uint32_t)34))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_sb_append(v_sb, lin_str_lit("\"", 1));
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_esc == ((int64_t)39))) {
+                        if ((v_esc == ((int64_t)(((uint32_t)39))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_sb_append(v_sb, lin_str_lit("'", 1));
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_esc == ((int64_t)36))) {
+                            if ((v_esc == ((int64_t)(((uint32_t)36))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_sb_append(v_sb, lin_str_lit("$", 1));
                                 lin_gc_top_frame = _lin_blk_frame;
                             } else {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                if ((v_esc == ((int64_t)48))) {
+                                if ((v_esc == ((int64_t)(((uint32_t)48))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                     lin_sb_append_char(v_sb, ((int64_t)0));
                                     lin_gc_top_frame = _lin_blk_frame;
                                 } else {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                    if ((v_esc == ((int64_t)120))) {
+                                    if ((v_esc == ((int64_t)(((uint32_t)120))))) {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                         int64_t v_h1 = lin_fn_HexDigitVal(lin_m_Lexer_Advance(v_self));
                                         int64_t v_h2 = lin_fn_HexDigitVal(lin_m_Lexer_Advance(v_self));
@@ -32646,9 +32647,9 @@ static void lin_m_Lexer_AppendDecodedEscape(lin_T_Lexer * v_self, LinStringBuild
                                         lin_gc_top_frame = _lin_blk_frame;
                                     } else {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                        if ((v_esc == ((int64_t)117))) {
+                                        if ((v_esc == ((int64_t)(((uint32_t)117))))) {
                                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                            if ((lin_m_Lexer_Peek((*(v_self))) != ((int64_t)123))) {
+                                            if ((lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)123))))) {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                 LinString _lin_t4 = lin_str_lit("expected '{' after \\u escape at line ", 37);
                                                 LinGcRootFrame _lin_rf_5;
@@ -32665,7 +32666,7 @@ static void lin_m_Lexer_AppendDecodedEscape(lin_T_Lexer * v_self, LinStringBuild
                                             int64_t v_cp = ((int64_t)0);
                                             int64_t v_digits = ((int64_t)0);
                                             bool v_bad = false;
-                                            while (((((v_self)->f_pos < lin_str_len((v_self)->f_src)) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)125))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)10)))) {
+                                            while (((((v_self)->f_pos < lin_str_len((v_self)->f_src)) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)125))))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)10)))))) {
                                                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                                 (void)_lin_loop_frame;
                                                 int64_t v_hv = lin_fn_HexDigitVal(lin_m_Lexer_Advance(v_self));
@@ -32684,7 +32685,7 @@ static void lin_m_Lexer_AppendDecodedEscape(lin_T_Lexer * v_self, LinStringBuild
                                                 }
                                                 lin_gc_top_frame = _lin_loop_frame;
                                             }
-                                            if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)125))) {
+                                            if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)125))))) {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                 lin_m_Lexer_Advance(v_self);
                                                 lin_gc_top_frame = _lin_blk_frame;
@@ -32693,7 +32694,7 @@ static void lin_m_Lexer_AppendDecodedEscape(lin_T_Lexer * v_self, LinStringBuild
                                                 v_bad = true;
                                                 lin_gc_top_frame = _lin_blk_frame;
                                             }
-                                            if (((((v_bad || (v_digits == ((int64_t)0))) || (v_digits > ((int64_t)6))) || (v_cp > ((int64_t)1114111))) || ((v_cp >= ((int64_t)55296)) && (v_cp <= ((int64_t)57343))))) {
+                                            if (((((v_bad || (v_digits == ((int64_t)0))) || (v_digits > ((int64_t)6))) || (v_cp > ((int64_t)0x10FFFF))) || ((v_cp >= ((int64_t)0xD800)) && (v_cp <= ((int64_t)0xDFFF))))) {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                 LinString _lin_t6 = lin_str_lit("invalid \\u{...} unicode escape sequence at line ", 48);
                                                 LinGcRootFrame _lin_rf_7;
@@ -32762,7 +32763,7 @@ static void lin_m_Lexer_SkipInnerStringForInterp(lin_T_Lexer * v_self, int64_t v
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_m_Lexer_Peek((*(v_self)));
-        if (((!(v_innerMulti)) && ((v_b == ((int64_t)10)) || ((v_b == ((int64_t)13)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)10)))))) {
+        if (((!(v_innerMulti)) && ((v_b == ((int64_t)(((uint32_t)10)))) || ((v_b == ((int64_t)(((uint32_t)13)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)10)))))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_gc_top_frame = _lin_entry_frame;
             return;
@@ -32785,7 +32786,7 @@ static void lin_m_Lexer_SkipInnerStringForInterp(lin_T_Lexer * v_self, int64_t v
             return;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)92)) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_innerHashes))) {
+        if (((v_b == ((int64_t)(((uint32_t)92)))) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_innerHashes))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             (v_self)->f_pos += (((int64_t)1) + v_innerHashes);
             if (((v_self)->f_pos < v_slen)) {
@@ -32797,7 +32798,7 @@ static void lin_m_Lexer_SkipInnerStringForInterp(lin_T_Lexer * v_self, int64_t v
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((((v_b == ((int64_t)36)) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_innerHashes)) && (lin_m_Lexer_PeekAt((*(v_self)), (((int64_t)1) + v_innerHashes)) == ((int64_t)123)))) {
+        if ((((v_b == ((int64_t)(((uint32_t)36)))) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_innerHashes)) && (lin_m_Lexer_PeekAt((*(v_self)), (((int64_t)1) + v_innerHashes)) == ((int64_t)(((uint32_t)123)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             (v_self)->f_pos += ((((int64_t)1) + v_innerHashes) + ((int64_t)1));
             LinString v__ = lin_m_Lexer_ScanInterpExpr(v_self);
@@ -32824,14 +32825,14 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_m_Lexer_Peek((*(v_self)));
-        if ((v_b == ((int64_t)123))) {
+        if ((v_b == ((int64_t)(((uint32_t)123))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_depth += ((int64_t)1);
             lin_m_Lexer_Advance(v_self);
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)125))) {
+            if ((v_b == ((int64_t)(((uint32_t)125))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_depth -= ((int64_t)1);
                 if ((v_depth == ((int64_t)0))) {
@@ -32849,11 +32850,11 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if (((v_b == ((int64_t)47)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)47)))) {
+                if (((v_b == ((int64_t)(((uint32_t)47)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)47)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_m_Lexer_Advance(v_self);
                     lin_m_Lexer_Advance(v_self);
-                    while ((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)10)))) {
+                    while ((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)10)))))) {
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         lin_m_Lexer_Advance(v_self);
@@ -32862,7 +32863,7 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if (((v_b == ((int64_t)47)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)42)))) {
+                    if (((v_b == ((int64_t)(((uint32_t)47)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)42)))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_m_Lexer_Advance(v_self);
                         lin_m_Lexer_Advance(v_self);
@@ -32870,7 +32871,7 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
                         while ((((v_self)->f_pos < v_slen) && (v_cdepth > ((int64_t)0)))) {
                             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                             (void)_lin_loop_frame;
-                            if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)47)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)42)))) {
+                            if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)47)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)42)))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_m_Lexer_Advance(v_self);
                                 lin_m_Lexer_Advance(v_self);
@@ -32878,7 +32879,7 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
                                 lin_gc_top_frame = _lin_blk_frame;
                             } else {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)42)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)47)))) {
+                                if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)42)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)47)))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                     lin_m_Lexer_Advance(v_self);
                                     lin_m_Lexer_Advance(v_self);
@@ -32896,16 +32897,16 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_b == ((int64_t)39))) {
+                        if ((v_b == ((int64_t)(((uint32_t)39))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_m_Lexer_Advance(v_self);
-                            while (((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)39))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)10)))) {
+                            while (((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)39))))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)10)))))) {
                                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                 (void)_lin_loop_frame;
-                                if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)92))) {
+                                if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)92))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                     lin_m_Lexer_Advance(v_self);
-                                    if ((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)10)))) {
+                                    if ((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)10)))))) {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                         lin_m_Lexer_Advance(v_self);
                                         lin_gc_top_frame = _lin_blk_frame;
@@ -32918,7 +32919,7 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
                                 }
                                 lin_gc_top_frame = _lin_loop_frame;
                             }
-                            if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)39))) {
+                            if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)39))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_m_Lexer_Advance(v_self);
                                 lin_gc_top_frame = _lin_blk_frame;
@@ -32926,22 +32927,22 @@ static LinString lin_m_Lexer_ScanInterpExpr(lin_T_Lexer * v_self) {
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_b == ((int64_t)34))) {
+                            if ((v_b == ((int64_t)(((uint32_t)34))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_m_Lexer_SkipInnerStringForInterp(v_self, ((int64_t)0));
                                 lin_gc_top_frame = _lin_blk_frame;
                             } else {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                if ((v_b == ((int64_t)35))) {
+                                if ((v_b == ((int64_t)(((uint32_t)35))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                     int64_t v_hc = ((int64_t)0);
-                                    while (((((v_self)->f_pos + v_hc) < v_slen) && (lin_str_byte_at((v_self)->f_src, ((v_self)->f_pos + v_hc)) == ((int64_t)35)))) {
+                                    while (((((v_self)->f_pos + v_hc) < v_slen) && (lin_str_byte_at((v_self)->f_src, ((v_self)->f_pos + v_hc)) == ((int64_t)(((uint32_t)35)))))) {
                                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                         (void)_lin_loop_frame;
                                         v_hc += ((int64_t)1);
                                         lin_gc_top_frame = _lin_loop_frame;
                                     }
-                                    if (((((v_self)->f_pos + v_hc) < v_slen) && (lin_str_byte_at((v_self)->f_src, ((v_self)->f_pos + v_hc)) == ((int64_t)34)))) {
+                                    if (((((v_self)->f_pos + v_hc) < v_slen) && (lin_str_byte_at((v_self)->f_src, ((v_self)->f_pos + v_hc)) == ((int64_t)(((uint32_t)34)))))) {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                         (v_self)->f_pos += v_hc;
                                         lin_m_Lexer_SkipInnerStringForInterp(v_self, v_hc);
@@ -33115,7 +33116,7 @@ static void lin_m_Lexer_LexSingleLineString(lin_T_Lexer * v_self, int64_t v_star
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_m_Lexer_Peek((*(v_self)));
-        if (((v_b == ((int64_t)10)) || ((v_b == ((int64_t)13)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)10))))) {
+        if (((v_b == ((int64_t)(((uint32_t)10)))) || ((v_b == ((int64_t)(((uint32_t)13)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)10))))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_t1 = lin_str_lit("unterminated string at line ", 28);
             LinGcRootFrame _lin_rf_5;
@@ -33149,10 +33150,10 @@ static void lin_m_Lexer_LexSingleLineString(lin_T_Lexer * v_self, int64_t v_star
             return;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)92)) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount))) {
+        if (((v_b == ((int64_t)(((uint32_t)92)))) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             (v_self)->f_pos += (((int64_t)1) + v_hashCount);
-            if (((((v_self)->f_pos >= v_slen) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)10))) || ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)13)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)10))))) {
+            if (((((v_self)->f_pos >= v_slen) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)10))))) || ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)13)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)10))))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 LinString _lin_t6 = lin_str_lit("unterminated string at line ", 28);
                 LinGcRootFrame _lin_rf_10;
@@ -33174,7 +33175,7 @@ static void lin_m_Lexer_LexSingleLineString(lin_T_Lexer * v_self, int64_t v_star
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((((v_b == ((int64_t)36)) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount)) && (lin_m_Lexer_PeekAt((*(v_self)), (((int64_t)1) + v_hashCount)) == ((int64_t)123)))) {
+        if ((((v_b == ((int64_t)(((uint32_t)36)))) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount)) && (lin_m_Lexer_PeekAt((*(v_self)), (((int64_t)1) + v_hashCount)) == ((int64_t)(((uint32_t)123)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_list_push_String(v_parts, lin_sb_build(v_curSb));
             v_curSb = lin_sb_new();
@@ -33191,7 +33192,7 @@ static void lin_m_Lexer_LexSingleLineString(lin_T_Lexer * v_self, int64_t v_star
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             int64_t v_nb = lin_str_byte_at((v_self)->f_src, (v_self)->f_pos);
-            if ((((((v_nb == ((int64_t)10)) || (v_nb == ((int64_t)13))) || (v_nb == ((int64_t)34))) || (v_nb == ((int64_t)92))) || (v_nb == ((int64_t)36)))) {
+            if ((((((v_nb == ((int64_t)(((uint32_t)10)))) || (v_nb == ((int64_t)(((uint32_t)13))))) || (v_nb == ((int64_t)(((uint32_t)34))))) || (v_nb == ((int64_t)(((uint32_t)92))))) || (v_nb == ((int64_t)(((uint32_t)36)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_gc_top_frame = _lin_loop_frame;
                 break;
@@ -33227,14 +33228,14 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
     (void)_lin_entry_frame;
     int64_t v_slen = lin_str_len((v_self)->f_src);
     (v_self)->f_pos += ((int64_t)3);
-    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)13)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)10)))) {
+    if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)13)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)10)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         (v_self)->f_pos += ((int64_t)2);
         (v_self)->f_line += ((int64_t)1);
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)10))) {
+        if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             lin_gc_top_frame = _lin_blk_frame;
@@ -33272,7 +33273,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
         (void)_lin_loop_frame;
         int64_t v_lineNum = (v_self)->f_line;
         int64_t v_wsStart = (v_self)->f_pos;
-        while ((((v_self)->f_pos < v_slen) && ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)32)) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)9))))) {
+        while ((((v_self)->f_pos < v_slen) && ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)32)))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)9))))))) {
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             (v_self)->f_pos += ((int64_t)1);
@@ -33297,7 +33298,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
             break;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)13)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)10)))) {
+        if (((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)13)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)10)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             (v_self)->f_pos += ((int64_t)2);
             (v_self)->f_line += ((int64_t)1);
@@ -33308,7 +33309,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)10))) {
+        if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             lin_list_push_I64(v_segKinds, ((int64_t)2));
@@ -33329,7 +33330,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             int64_t v_c = lin_m_Lexer_Peek((*(v_self)));
-            if (((v_c == ((int64_t)13)) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)10)))) {
+            if (((v_c == ((int64_t)(((uint32_t)13)))) && (lin_m_Lexer_PeekAt((*(v_self)), ((int64_t)1)) == ((int64_t)(((uint32_t)10)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 if ((lin_sb_len(v_lineSb) > ((int64_t)0))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -33347,7 +33348,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
                 break;
                 lin_gc_top_frame = _lin_blk_frame;
             }
-            if ((v_c == ((int64_t)10))) {
+            if ((v_c == ((int64_t)(((uint32_t)10))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 if ((lin_sb_len(v_lineSb) > ((int64_t)0))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -33364,7 +33365,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
                 break;
                 lin_gc_top_frame = _lin_blk_frame;
             }
-            if (((v_c == ((int64_t)34)) && lin_m_Lexer_MatchesCloseAt((*(v_self)), (v_self)->f_pos, true, v_hashCount))) {
+            if (((v_c == ((int64_t)(((uint32_t)34)))) && lin_m_Lexer_MatchesCloseAt((*(v_self)), (v_self)->f_pos, true, v_hashCount))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 if ((lin_sb_len(v_lineSb) > ((int64_t)0))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -33386,17 +33387,17 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
                 break;
                 lin_gc_top_frame = _lin_blk_frame;
             }
-            if (((v_c == ((int64_t)92)) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount))) {
+            if (((v_c == ((int64_t)(((uint32_t)92)))) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 (v_self)->f_pos += (((int64_t)1) + v_hashCount);
                 int64_t v_look = (v_self)->f_pos;
-                while (((v_look < v_slen) && ((lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)32)) || (lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)9))))) {
+                while (((v_look < v_slen) && ((lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)(((uint32_t)32)))) || (lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)(((uint32_t)9))))))) {
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     v_look += ((int64_t)1);
                     lin_gc_top_frame = _lin_loop_frame;
                 }
-                if (((((v_look < v_slen) && (lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)13))) && ((v_look + ((int64_t)1)) < v_slen)) && (lin_str_byte_at((v_self)->f_src, (v_look + ((int64_t)1))) == ((int64_t)10)))) {
+                if (((((v_look < v_slen) && (lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)(((uint32_t)13))))) && ((v_look + ((int64_t)1)) < v_slen)) && (lin_str_byte_at((v_self)->f_src, (v_look + ((int64_t)1))) == ((int64_t)(((uint32_t)10)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     if ((lin_sb_len(v_lineSb) > ((int64_t)0))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -33411,7 +33412,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
                     break;
                     lin_gc_top_frame = _lin_blk_frame;
                 }
-                if (((v_look < v_slen) && (lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)10)))) {
+                if (((v_look < v_slen) && (lin_str_byte_at((v_self)->f_src, v_look) == ((int64_t)(((uint32_t)10)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     if ((lin_sb_len(v_lineSb) > ((int64_t)0))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -33439,7 +33440,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
                 continue;
                 lin_gc_top_frame = _lin_blk_frame;
             }
-            if ((((v_c == ((int64_t)36)) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount)) && (lin_m_Lexer_PeekAt((*(v_self)), (((int64_t)1) + v_hashCount)) == ((int64_t)123)))) {
+            if ((((v_c == ((int64_t)(((uint32_t)36)))) && lin_m_Lexer_MatchesHashesAt((*(v_self)), ((v_self)->f_pos + ((int64_t)1)), v_hashCount)) && (lin_m_Lexer_PeekAt((*(v_self)), (((int64_t)1) + v_hashCount)) == ((int64_t)(((uint32_t)123)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 if ((lin_sb_len(v_lineSb) > ((int64_t)0))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -33463,7 +33464,7 @@ static void lin_m_Lexer_LexMultilineString(lin_T_Lexer * v_self, int64_t v_start
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 int64_t v_nb = lin_str_byte_at((v_self)->f_src, (v_self)->f_pos);
-                if ((((((v_nb == ((int64_t)10)) || (v_nb == ((int64_t)13))) || (v_nb == ((int64_t)34))) || (v_nb == ((int64_t)92))) || (v_nb == ((int64_t)36)))) {
+                if ((((((v_nb == ((int64_t)(((uint32_t)10)))) || (v_nb == ((int64_t)(((uint32_t)13))))) || (v_nb == ((int64_t)(((uint32_t)34))))) || (v_nb == ((int64_t)(((uint32_t)92))))) || (v_nb == ((int64_t)(((uint32_t)36)))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_gc_top_frame = _lin_loop_frame;
                     break;
@@ -33643,7 +33644,7 @@ static void lin_m_Lexer_LexChar(lin_T_Lexer * v_self) {
     void **_lin_rs_1[] = { (void **)&v_sb };
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
-    if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)39))) {
+    if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)39))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_m_Lexer_Advance(v_self);
         LinString _lin_t1 = lin_str_lit("empty character literal at line ", 32);
@@ -33664,7 +33665,7 @@ static void lin_m_Lexer_LexChar(lin_T_Lexer * v_self) {
         return;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if (((((v_self)->f_pos >= v_slen) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)10))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)13)))) {
+    if (((((v_self)->f_pos >= v_slen) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)10))))) || (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)13)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_t5 = lin_str_lit("unterminated character literal at line ", 39);
         LinGcRootFrame _lin_rf_6;
@@ -33684,7 +33685,7 @@ static void lin_m_Lexer_LexChar(lin_T_Lexer * v_self) {
         return;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)92))) {
+    if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)92))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_m_Lexer_Advance(v_self);
         LinStringBuilder * _lin_t9 = v_sb;
@@ -33696,26 +33697,26 @@ static void lin_m_Lexer_LexChar(lin_T_Lexer * v_self) {
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         int64_t v_b0 = lin_m_Lexer_Peek((*(v_self)));
-        if ((v_b0 < ((int64_t)128))) {
+        if ((v_b0 < ((int64_t)0x80))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append_char(v_sb, lin_m_Lexer_Advance(v_self));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             int64_t v_need = ((int64_t)1);
-            if (((v_b0 >= ((int64_t)192)) && (v_b0 < ((int64_t)224)))) {
+            if (((v_b0 >= ((int64_t)0xC0)) && (v_b0 < ((int64_t)0xE0)))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_need = ((int64_t)2);
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if (((v_b0 >= ((int64_t)224)) && (v_b0 < ((int64_t)240)))) {
+                if (((v_b0 >= ((int64_t)0xE0)) && (v_b0 < ((int64_t)0xF0)))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     v_need = ((int64_t)3);
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if (((v_b0 >= ((int64_t)240)) && (v_b0 < ((int64_t)248)))) {
+                    if (((v_b0 >= ((int64_t)0xF0)) && (v_b0 < ((int64_t)0xF8)))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         v_need = ((int64_t)4);
                         lin_gc_top_frame = _lin_blk_frame;
@@ -33735,11 +33736,11 @@ static void lin_m_Lexer_LexChar(lin_T_Lexer * v_self) {
                 lin_gc_top_frame = _lin_blk_frame;
             }
             int64_t v_k = ((int64_t)0);
-            while (((((v_k < v_need) && ((v_self)->f_pos < v_slen)) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)10))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)13)))) {
+            while (((((v_k < v_need) && ((v_self)->f_pos < v_slen)) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)10))))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)13)))))) {
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 int64_t v_cb = lin_m_Lexer_Advance(v_self);
-                if (((v_k > ((int64_t)0)) && ((v_cb < ((int64_t)128)) || (v_cb >= ((int64_t)192))))) {
+                if (((v_k > ((int64_t)0)) && ((v_cb < ((int64_t)0x80)) || (v_cb >= ((int64_t)0xC0))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     LinString _lin_t12 = lin_str_lit("invalid UTF-8 character literal at line ", 40);
                     LinGcRootFrame _lin_rf_13;
@@ -33758,7 +33759,7 @@ static void lin_m_Lexer_LexChar(lin_T_Lexer * v_self) {
         }
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)39))) {
+    if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)39))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_m_Lexer_Advance(v_self);
         lin_gc_top_frame = _lin_blk_frame;
@@ -33771,13 +33772,13 @@ static void lin_m_Lexer_LexChar(lin_T_Lexer * v_self) {
         LinGcRootFrame _lin_rf_16;
         lin_gc_push_traced(&_lin_rf_16, &_lin_t15, lin_gc_trace_str);
         lin_list_push_String((v_self)->f_errors, lin_str_concat(_lin_t14, _lin_t15));
-        while (((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)39))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)10)))) {
+        while (((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)39))))) && (lin_m_Lexer_Peek((*(v_self))) != ((int64_t)(((uint32_t)10)))))) {
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             lin_m_Lexer_Advance(v_self);
             lin_gc_top_frame = _lin_loop_frame;
         }
-        if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)39))) {
+        if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)39))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             lin_gc_top_frame = _lin_blk_frame;
@@ -33808,9 +33809,9 @@ static bool lin_m_Lexer_TryTwoOrThreeOp(lin_T_Lexer * v_self) {
     }
     int64_t v_b0 = lin_str_byte_at((v_self)->f_src, (v_self)->f_pos);
     int64_t v_b1 = lin_str_byte_at((v_self)->f_src, ((v_self)->f_pos + ((int64_t)1)));
-    if (((v_b0 == ((int64_t)46)) && (v_b1 == ((int64_t)46)))) {
+    if (((v_b0 == ((int64_t)(((uint32_t)46)))) && (v_b1 == ((int64_t)(((uint32_t)46)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if (((v_rem >= ((int64_t)3)) && (lin_str_byte_at((v_self)->f_src, ((v_self)->f_pos + ((int64_t)2))) == ((int64_t)61)))) {
+        if (((v_rem >= ((int64_t)3)) && (lin_str_byte_at((v_self)->f_src, ((v_self)->f_pos + ((int64_t)2))) == ((int64_t)(((uint32_t)61)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             (v_self)->f_pos += ((int64_t)3);
             LinString _lin_t1 = lin_str_lit("..=", 3);
@@ -33841,15 +33842,15 @@ static bool lin_m_Lexer_TryTwoOrThreeOp(lin_T_Lexer * v_self) {
     LinString v_s2 = lin_str_lit("", 0);
     LinGcRootFrame _lin_rf_5;
     lin_gc_push_traced(&_lin_rf_5, &v_s2, lin_gc_trace_str);
-    if ((v_b0 == ((int64_t)61))) {
+    if ((v_b0 == ((int64_t)(((uint32_t)61))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if ((v_b1 == ((int64_t)62))) {
+        if ((v_b1 == ((int64_t)(((uint32_t)62))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_s2 = lin_str_lit("=>", 2);
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b1 == ((int64_t)61))) {
+            if ((v_b1 == ((int64_t)(((uint32_t)61))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_s2 = lin_str_lit("==", 2);
                 lin_gc_top_frame = _lin_blk_frame;
@@ -33859,15 +33860,15 @@ static bool lin_m_Lexer_TryTwoOrThreeOp(lin_T_Lexer * v_self) {
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if ((v_b0 == ((int64_t)45))) {
+        if ((v_b0 == ((int64_t)(((uint32_t)45))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b1 == ((int64_t)62))) {
+            if ((v_b1 == ((int64_t)(((uint32_t)62))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_s2 = lin_str_lit("->", 2);
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((v_b1 == ((int64_t)61))) {
+                if ((v_b1 == ((int64_t)(((uint32_t)61))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     v_s2 = lin_str_lit("-=", 2);
                     lin_gc_top_frame = _lin_blk_frame;
@@ -33877,21 +33878,21 @@ static bool lin_m_Lexer_TryTwoOrThreeOp(lin_T_Lexer * v_self) {
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if (((v_b0 == ((int64_t)33)) && (v_b1 == ((int64_t)61)))) {
+            if (((v_b0 == ((int64_t)(((uint32_t)33)))) && (v_b1 == ((int64_t)(((uint32_t)61)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_s2 = lin_str_lit("!=", 2);
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((v_b0 == ((int64_t)60))) {
+                if ((v_b0 == ((int64_t)(((uint32_t)60))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if ((v_b1 == ((int64_t)61))) {
+                    if ((v_b1 == ((int64_t)(((uint32_t)61))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         v_s2 = lin_str_lit("<=", 2);
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_b1 == ((int64_t)60))) {
+                        if ((v_b1 == ((int64_t)(((uint32_t)60))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             v_s2 = lin_str_lit("<<", 2);
                             lin_gc_top_frame = _lin_blk_frame;
@@ -33901,15 +33902,15 @@ static bool lin_m_Lexer_TryTwoOrThreeOp(lin_T_Lexer * v_self) {
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if ((v_b0 == ((int64_t)62))) {
+                    if ((v_b0 == ((int64_t)(((uint32_t)62))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_b1 == ((int64_t)61))) {
+                        if ((v_b1 == ((int64_t)(((uint32_t)61))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             v_s2 = lin_str_lit(">=", 2);
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_b1 == ((int64_t)62))) {
+                            if ((v_b1 == ((int64_t)(((uint32_t)62))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 v_s2 = lin_str_lit(">>", 2);
                                 lin_gc_top_frame = _lin_blk_frame;
@@ -33919,39 +33920,39 @@ static bool lin_m_Lexer_TryTwoOrThreeOp(lin_T_Lexer * v_self) {
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if (((v_b0 == ((int64_t)38)) && (v_b1 == ((int64_t)38)))) {
+                        if (((v_b0 == ((int64_t)(((uint32_t)38)))) && (v_b1 == ((int64_t)(((uint32_t)38)))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             v_s2 = lin_str_lit("&&", 2);
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if (((v_b0 == ((int64_t)124)) && (v_b1 == ((int64_t)124)))) {
+                            if (((v_b0 == ((int64_t)(((uint32_t)124)))) && (v_b1 == ((int64_t)(((uint32_t)124)))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 v_s2 = lin_str_lit("||", 2);
                                 lin_gc_top_frame = _lin_blk_frame;
                             } else {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                if ((v_b1 == ((int64_t)61))) {
+                                if ((v_b1 == ((int64_t)(((uint32_t)61))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                    if ((v_b0 == ((int64_t)43))) {
+                                    if ((v_b0 == ((int64_t)(((uint32_t)43))))) {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                         v_s2 = lin_str_lit("+=", 2);
                                         lin_gc_top_frame = _lin_blk_frame;
                                     } else {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                        if ((v_b0 == ((int64_t)42))) {
+                                        if ((v_b0 == ((int64_t)(((uint32_t)42))))) {
                                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                             v_s2 = lin_str_lit("*=", 2);
                                             lin_gc_top_frame = _lin_blk_frame;
                                         } else {
                                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                            if ((v_b0 == ((int64_t)47))) {
+                                            if ((v_b0 == ((int64_t)(((uint32_t)47))))) {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                 v_s2 = lin_str_lit("/=", 2);
                                                 lin_gc_top_frame = _lin_blk_frame;
                                             } else {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                                if ((v_b0 == ((int64_t)37))) {
+                                                if ((v_b0 == ((int64_t)(((uint32_t)37))))) {
                                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                     v_s2 = lin_str_lit("%=", 2);
                                                     lin_gc_top_frame = _lin_blk_frame;
@@ -34020,7 +34021,7 @@ static void lin_m_Lexer_Run(lin_T_Lexer * v_self) {
         }
         int64_t v_b = lin_str_byte_at((v_self)->f_src, (v_self)->f_pos);
         int64_t v_ln = (v_self)->f_line;
-        if ((v_b == ((int64_t)10))) {
+        if ((v_b == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             if (lin_m_Lexer_CanEndStmt((*(v_self)))) {
@@ -34035,7 +34036,7 @@ static void lin_m_Lexer_Run(lin_T_Lexer * v_self) {
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)59))) {
+        if ((v_b == ((int64_t)(((uint32_t)59))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_Advance(v_self);
             LinString _lin_t2 = lin_str_lit(";", 1);
@@ -34046,14 +34047,14 @@ static void lin_m_Lexer_Run(lin_T_Lexer * v_self) {
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)34))) {
+        if ((v_b == ((int64_t)(((uint32_t)34))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_LexStringWithHashes(v_self, (v_self)->f_pos, ((int64_t)0));
             lin_gc_top_frame = _lin_loop_frame;
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)39))) {
+        if ((v_b == ((int64_t)(((uint32_t)39))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Lexer_LexChar(v_self);
             lin_gc_top_frame = _lin_loop_frame;
@@ -34114,18 +34115,18 @@ static void lin_m_Lexer_Run(lin_T_Lexer * v_self) {
             continue;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if ((v_b == ((int64_t)35))) {
+        if ((v_b == ((int64_t)(((uint32_t)35))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             int64_t v_sPos = (v_self)->f_pos;
             int64_t v_hc = ((int64_t)0);
-            while ((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)35)))) {
+            while ((((v_self)->f_pos < v_slen) && (lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)35)))))) {
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 (v_self)->f_pos += ((int64_t)1);
                 v_hc += ((int64_t)1);
                 lin_gc_top_frame = _lin_loop_frame;
             }
-            if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)34))) {
+            if ((lin_m_Lexer_Peek((*(v_self))) == ((int64_t)(((uint32_t)34))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_m_Lexer_LexStringWithHashes(v_self, v_sPos, v_hc);
                 lin_gc_top_frame = _lin_blk_frame;
@@ -34248,37 +34249,37 @@ static LinString lin_fn_LspEscapeJson(LinString v_s) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if ((v_b == ((int64_t)34))) {
+        if ((v_b == ((int64_t)(((uint32_t)34))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("\\\"", 2));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)92))) {
+            if ((v_b == ((int64_t)(((uint32_t)92))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("\\\\", 2));
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((v_b == ((int64_t)10))) {
+                if ((v_b == ((int64_t)(((uint32_t)10))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_sb_append(v_sb, lin_str_lit("\\n", 2));
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if ((v_b == ((int64_t)13))) {
+                    if ((v_b == ((int64_t)(((uint32_t)13))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_sb_append(v_sb, lin_str_lit("\\r", 2));
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_b == ((int64_t)9))) {
+                        if ((v_b == ((int64_t)(((uint32_t)9))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_sb_append(v_sb, lin_str_lit("\\t", 2));
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_b < ((int64_t)32))) {
+                            if ((v_b < ((int64_t)(((uint32_t)32))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_sb_append(v_sb, lin_str_lit(" ", 1));
                                 lin_gc_top_frame = _lin_blk_frame;
@@ -34315,7 +34316,7 @@ static int64_t lin_fn_LspSkipWs(LinString v_s, int64_t v_start) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if (((((v_b == ((int64_t)32)) || (v_b == ((int64_t)9))) || (v_b == ((int64_t)10))) || (v_b == ((int64_t)13)))) {
+        if (((((v_b == ((int64_t)(((uint32_t)32)))) || (v_b == ((int64_t)(((uint32_t)9))))) || (v_b == ((int64_t)(((uint32_t)10))))) || (v_b == ((int64_t)(((uint32_t)13)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_i += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -34346,16 +34347,16 @@ static LinString lin_fn_LspReadQuotedAt(LinString v_s, int64_t v_quotePos) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if ((v_b == ((int64_t)34))) {
+        if ((v_b == ((int64_t)(((uint32_t)34))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_gc_top_frame = _lin_loop_frame;
             break;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)92)) && ((v_i + ((int64_t)1)) < lin_str_len(v_s)))) {
+        if (((v_b == ((int64_t)(((uint32_t)92)))) && ((v_i + ((int64_t)1)) < lin_str_len(v_s)))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             int64_t v_n = lin_str_byte_at(v_s, (v_i + ((int64_t)1)));
-            if ((v_n == ((int64_t)110))) {
+            if ((v_n == ((int64_t)(((uint32_t)110))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("\n", 1));
                 v_i += ((int64_t)2);
@@ -34364,7 +34365,7 @@ static LinString lin_fn_LspReadQuotedAt(LinString v_s, int64_t v_quotePos) {
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                if ((v_n == ((int64_t)114))) {
+                if ((v_n == ((int64_t)(((uint32_t)114))))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     lin_sb_append(v_sb, lin_str_lit("\r", 1));
                     v_i += ((int64_t)2);
@@ -34373,7 +34374,7 @@ static LinString lin_fn_LspReadQuotedAt(LinString v_s, int64_t v_quotePos) {
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    if ((v_n == ((int64_t)116))) {
+                    if ((v_n == ((int64_t)(((uint32_t)116))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_sb_append(v_sb, lin_str_lit("\t", 1));
                         v_i += ((int64_t)2);
@@ -34382,7 +34383,7 @@ static LinString lin_fn_LspReadQuotedAt(LinString v_s, int64_t v_quotePos) {
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        if ((v_n == ((int64_t)34))) {
+                        if ((v_n == ((int64_t)(((uint32_t)34))))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                             lin_sb_append(v_sb, lin_str_lit("\"", 1));
                             v_i += ((int64_t)2);
@@ -34391,7 +34392,7 @@ static LinString lin_fn_LspReadQuotedAt(LinString v_s, int64_t v_quotePos) {
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_n == ((int64_t)92))) {
+                            if ((v_n == ((int64_t)(((uint32_t)92))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                 lin_sb_append(v_sb, lin_str_lit("\\", 1));
                                 v_i += ((int64_t)2);
@@ -34400,7 +34401,7 @@ static LinString lin_fn_LspReadQuotedAt(LinString v_s, int64_t v_quotePos) {
                                 lin_gc_top_frame = _lin_blk_frame;
                             } else {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                if ((v_n == ((int64_t)47))) {
+                                if ((v_n == ((int64_t)(((uint32_t)47))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                     lin_sb_append(v_sb, lin_str_lit("/", 1));
                                     v_i += ((int64_t)2);
@@ -34409,26 +34410,26 @@ static LinString lin_fn_LspReadQuotedAt(LinString v_s, int64_t v_quotePos) {
                                     lin_gc_top_frame = _lin_blk_frame;
                                 } else {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                    if (((v_n == ((int64_t)117)) && ((v_i + ((int64_t)5)) < lin_str_len(v_s)))) {
+                                    if (((v_n == ((int64_t)(((uint32_t)117)))) && ((v_i + ((int64_t)5)) < lin_str_len(v_s)))) {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                         int64_t v_h2 = lin_fn_LspHexVal(lin_str_byte_at(v_s, (v_i + ((int64_t)4))));
                                         int64_t v_h3 = lin_fn_LspHexVal(lin_str_byte_at(v_s, (v_i + ((int64_t)5))));
                                         if (((v_h2 >= ((int64_t)0)) && (v_h3 >= ((int64_t)0)))) {
                                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                             int64_t v_code = ((v_h2 * ((int64_t)16)) + v_h3);
-                                            if (((v_code >= ((int64_t)32)) && (v_code < ((int64_t)127)))) {
+                                            if (((v_code >= ((int64_t)(((uint32_t)32)))) && (v_code < ((int64_t)0x7F)))) {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                 lin_sb_append_char(v_sb, v_code);
                                                 lin_gc_top_frame = _lin_blk_frame;
                                             } else {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                                if ((v_code == ((int64_t)10))) {
+                                                if ((v_code == ((int64_t)(((uint32_t)10))))) {
                                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                     lin_sb_append(v_sb, lin_str_lit("\n", 1));
                                                     lin_gc_top_frame = _lin_blk_frame;
                                                 } else {
                                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                                    if ((v_code == ((int64_t)9))) {
+                                                    if ((v_code == ((int64_t)(((uint32_t)9))))) {
                                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                         lin_sb_append(v_sb, lin_str_lit("\t", 1));
                                                         lin_gc_top_frame = _lin_blk_frame;
@@ -34526,7 +34527,7 @@ static int64_t lin_fn_LspFindKeyValuePos(LinString v_json, LinString v_key) {
         int64_t v_b = lin_str_byte_at(v_json, v_i);
         if ((!(v_inStr))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)34))) {
+            if ((v_b == ((int64_t)(((uint32_t)34))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 LinString _lin_t5 = lin_str_slice(v_json, v_i, (v_i + lin_str_len(v_needle)));
                 LinGcRootFrame _lin_rf_8;
@@ -34540,7 +34541,7 @@ static int64_t lin_fn_LspFindKeyValuePos(LinString v_json, LinString v_key) {
                     LinGcRootFrame _lin_rf_10;
                     lin_gc_push_traced(&_lin_rf_10, &_lin_t7, lin_gc_trace_str);
                     int64_t v_afterKey = lin_fn_LspSkipWs(_lin_t7, (v_i + lin_str_len(v_needle)));
-                    if (((v_afterKey < lin_str_len(v_json)) && (lin_str_byte_at(v_json, v_afterKey) == ((int64_t)58)))) {
+                    if (((v_afterKey < lin_str_len(v_json)) && (lin_str_byte_at(v_json, v_afterKey) == ((int64_t)(((uint32_t)58)))))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         LinString _lin_t8 = v_json;
                         LinGcRootFrame _lin_rf_11;
@@ -34561,14 +34562,14 @@ static int64_t lin_fn_LspFindKeyValuePos(LinString v_json, LinString v_key) {
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if (((v_b == ((int64_t)92)) && ((v_i + ((int64_t)1)) < lin_str_len(v_json)))) {
+            if (((v_b == ((int64_t)(((uint32_t)92)))) && ((v_i + ((int64_t)1)) < lin_str_len(v_json)))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_i += ((int64_t)2);
                 lin_gc_top_frame = _lin_loop_frame;
                 continue;
                 lin_gc_top_frame = _lin_blk_frame;
             }
-            if ((v_b == ((int64_t)34))) {
+            if ((v_b == ((int64_t)(((uint32_t)34))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_inStr = false;
                 lin_gc_top_frame = _lin_blk_frame;
@@ -34604,7 +34605,7 @@ static LinString lin_fn_LspJsonExtractString(LinString v_json, LinString v_key) 
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((lin_str_byte_at(v_json, v_pos) != ((int64_t)34))) {
+    if ((lin_str_byte_at(v_json, v_pos) != ((int64_t)(((uint32_t)34))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("", 0);
         lin_gc_top_frame = _lin_entry_frame;
@@ -34642,7 +34643,7 @@ static int64_t lin_fn_LspJsonExtractInt(LinString v_json, LinString v_key, int64
     }
     int64_t v_i = v_pos;
     bool v_neg = false;
-    if ((lin_str_byte_at(v_json, v_i) == ((int64_t)45))) {
+    if ((lin_str_byte_at(v_json, v_i) == ((int64_t)(((uint32_t)45))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         v_neg = true;
         v_i += ((int64_t)1);
@@ -34654,9 +34655,9 @@ static int64_t lin_fn_LspJsonExtractInt(LinString v_json, LinString v_key, int64
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_json, v_i);
-        if (((v_b >= ((int64_t)48)) && (v_b <= ((int64_t)57)))) {
+        if (((v_b >= ((int64_t)(((uint32_t)48)))) && (v_b <= ((int64_t)(((uint32_t)57)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_val = ((v_val * ((int64_t)10)) + (v_b - ((int64_t)48)));
+            v_val = ((v_val * ((int64_t)10)) + (v_b - ((int64_t)(((uint32_t)48)))));
             v_digits += ((int64_t)1);
             v_i += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -34706,21 +34707,21 @@ static LinString lin_fn_LspJsonExtractId(LinString v_json) {
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if ((lin_str_byte_at(v_json, v_pos) == ((int64_t)34))) {
+    if ((lin_str_byte_at(v_json, v_pos) == ((int64_t)(((uint32_t)34))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         int64_t v_j = (v_pos + ((int64_t)1));
         while ((v_j < lin_str_len(v_json))) {
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             int64_t v_b = lin_str_byte_at(v_json, v_j);
-            if (((v_b == ((int64_t)92)) && ((v_j + ((int64_t)1)) < lin_str_len(v_json)))) {
+            if (((v_b == ((int64_t)(((uint32_t)92)))) && ((v_j + ((int64_t)1)) < lin_str_len(v_json)))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_j += ((int64_t)2);
                 lin_gc_top_frame = _lin_loop_frame;
                 continue;
                 lin_gc_top_frame = _lin_blk_frame;
             }
-            if ((v_b == ((int64_t)34))) {
+            if ((v_b == ((int64_t)(((uint32_t)34))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 LinString _lin_ret = lin_str_slice(v_json, v_pos, (v_j + ((int64_t)1)));
                 lin_gc_top_frame = _lin_entry_frame;
@@ -34740,7 +34741,7 @@ static LinString lin_fn_LspJsonExtractId(LinString v_json) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_json, v_j);
-        if ((((v_b >= ((int64_t)48)) && (v_b <= ((int64_t)57))) || (v_b == ((int64_t)45)))) {
+        if ((((v_b >= ((int64_t)(((uint32_t)48)))) && (v_b <= ((int64_t)(((uint32_t)57))))) || (v_b == ((int64_t)(((uint32_t)45)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_j += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -34794,7 +34795,7 @@ static LinString lin_fn_LspUriToPath(LinString v_uri) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_raw, v_i);
-        if (((v_b == ((int64_t)37)) && ((v_i + ((int64_t)2)) < lin_str_len(v_raw)))) {
+        if (((v_b == ((int64_t)(((uint32_t)37)))) && ((v_i + ((int64_t)2)) < lin_str_len(v_raw)))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             int64_t v_hi = lin_fn_LspHexVal(lin_str_byte_at(v_raw, (v_i + ((int64_t)1))));
             int64_t v_lo = lin_fn_LspHexVal(lin_str_byte_at(v_raw, (v_i + ((int64_t)2))));
@@ -34815,7 +34816,7 @@ static LinString lin_fn_LspUriToPath(LinString v_uri) {
     LinString v_decoded = lin_sb_build(v_sb);
     LinGcRootFrame _lin_rf_4;
     lin_gc_push_traced(&_lin_rf_4, &v_decoded, lin_gc_trace_str);
-    if ((lin_str_starts_with(v_uri, lin_str_lit("file:///", 8)) && (!(((lin_str_len(v_decoded) >= ((int64_t)2)) && (lin_str_byte_at(v_decoded, ((int64_t)1)) == ((int64_t)58))))))) {
+    if ((lin_str_starts_with(v_uri, lin_str_lit("file:///", 8)) && (!(((lin_str_len(v_decoded) >= ((int64_t)2)) && (lin_str_byte_at(v_decoded, ((int64_t)1)) == ((int64_t)(((uint32_t)58))))))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_t1 = lin_str_lit("/", 1);
         LinGcRootFrame _lin_rf_5;
@@ -34847,13 +34848,13 @@ static LinString lin_fn_LspPathToUri(LinString v_p) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_p, v_i);
-        if ((v_b == ((int64_t)92))) {
+        if ((v_b == ((int64_t)(((uint32_t)92))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("/", 1));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)32))) {
+            if ((v_b == ((int64_t)(((uint32_t)32))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("%20", 3));
                 lin_gc_top_frame = _lin_blk_frame;
@@ -34917,7 +34918,7 @@ static int64_t lin_fn_LspParseHeaderContentLength(LinString v_line) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_line, v_i);
-        if (((v_b == ((int64_t)32)) || (v_b == ((int64_t)9)))) {
+        if (((v_b == ((int64_t)(((uint32_t)32)))) || (v_b == ((int64_t)(((uint32_t)9)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_i += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -34935,9 +34936,9 @@ static int64_t lin_fn_LspParseHeaderContentLength(LinString v_line) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_line, v_i);
-        if (((v_b >= ((int64_t)48)) && (v_b <= ((int64_t)57)))) {
+        if (((v_b >= ((int64_t)(((uint32_t)48)))) && (v_b <= ((int64_t)(((uint32_t)57)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_n = ((v_n * ((int64_t)10)) + (v_b - ((int64_t)48)));
+            v_n = ((v_n * ((int64_t)10)) + (v_b - ((int64_t)(((uint32_t)48)))));
             v_digits += ((int64_t)1);
             v_i += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -34975,9 +34976,9 @@ static LinString lin_fn_LspAsciiLower(LinString v_s) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_s, v_i);
-        if (((v_b >= ((int64_t)65)) && (v_b <= ((int64_t)90)))) {
+        if (((v_b >= ((int64_t)(((uint32_t)65)))) && (v_b <= ((int64_t)(((uint32_t)90)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            lin_sb_append_char(v_sb, (v_b + ((int64_t)32)));
+            lin_sb_append_char(v_sb, (v_b + (((int64_t)(((uint32_t)97))) - ((int64_t)(((uint32_t)65))))));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -35091,9 +35092,9 @@ static int64_t lin_fn_LspExtractDiagLine(LinString v_msg) {
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             int64_t v_b = lin_str_byte_at(v_msg, v_i);
-            if (((v_b >= ((int64_t)48)) && (v_b <= ((int64_t)57)))) {
+            if (((v_b >= ((int64_t)(((uint32_t)48)))) && (v_b <= ((int64_t)(((uint32_t)57)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                v_n = ((v_n * ((int64_t)10)) + (v_b - ((int64_t)48)));
+                v_n = ((v_n * ((int64_t)10)) + (v_b - ((int64_t)(((uint32_t)48)))));
                 v_digits += ((int64_t)1);
                 v_i += ((int64_t)1);
                 lin_gc_top_frame = _lin_blk_frame;
@@ -35129,7 +35130,7 @@ static int64_t lin_fn_LspCountLines(LinString v_text) {
     while ((v_i < lin_str_len(v_text))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_text, v_i) == ((int64_t)10))) {
+        if ((lin_str_byte_at(v_text, v_i) == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_lines += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -35152,7 +35153,7 @@ static LinString lin_fn_LspWordAt(LinString v_text, int64_t v_targetLine, int64_
     while (((v_i < lin_str_len(v_text)) && (v_line < v_targetLine))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_text, v_i) == ((int64_t)10))) {
+        if ((lin_str_byte_at(v_text, v_i) == ((int64_t)(((uint32_t)10))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_line += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -35169,7 +35170,7 @@ static LinString lin_fn_LspWordAt(LinString v_text, int64_t v_targetLine, int64_
     }
     int64_t v_lineStart = v_i;
     int64_t v_lineEnd = v_lineStart;
-    while ((((v_lineEnd < lin_str_len(v_text)) && (lin_str_byte_at(v_text, v_lineEnd) != ((int64_t)10))) && (lin_str_byte_at(v_text, v_lineEnd) != ((int64_t)13)))) {
+    while ((((v_lineEnd < lin_str_len(v_text)) && (lin_str_byte_at(v_text, v_lineEnd) != ((int64_t)(((uint32_t)10))))) && (lin_str_byte_at(v_text, v_lineEnd) != ((int64_t)(((uint32_t)13)))))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         v_lineEnd += ((int64_t)1);
@@ -35242,7 +35243,7 @@ static lin_T_LspSymbolMatch lin_fn_LspScanDeclInText(LinString v_word, LinString
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_nl = v_pos;
-        while (((v_nl < lin_str_len(v_text)) && (lin_str_byte_at(v_text, v_nl) != ((int64_t)10)))) {
+        while (((v_nl < lin_str_len(v_text)) && (lin_str_byte_at(v_text, v_nl) != ((int64_t)(((uint32_t)10)))))) {
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             v_nl += ((int64_t)1);
@@ -35294,7 +35295,7 @@ static LinString lin_fn_LspCleanSignature(LinString v_line) {
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_line, lin_gc_trace_str);
     int64_t v_end = lin_str_len(v_line);
-    if (((v_end > ((int64_t)0)) && (lin_str_byte_at(v_line, (v_end - ((int64_t)1))) == ((int64_t)123)))) {
+    if (((v_end > ((int64_t)0)) && (lin_str_byte_at(v_line, (v_end - ((int64_t)1))) == ((int64_t)(((uint32_t)123)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         v_end -= ((int64_t)1);
         lin_gc_top_frame = _lin_blk_frame;
@@ -37069,7 +37070,7 @@ static LinString lin_fn_ToExecPath(LinString v_p) {
     while ((v_i < lin_str_len(v_p))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_p, v_i) == ((int64_t)47))) {
+        if ((lin_str_byte_at(v_p, v_i) == ((int64_t)(((uint32_t)47))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("\\", 1));
             lin_gc_top_frame = _lin_blk_frame;
@@ -37122,7 +37123,7 @@ static LinString lin_fn_DirOfPath(LinString v_p) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_p, v_i);
-        if (((v_b == ((int64_t)47)) || (v_b == ((int64_t)92)))) {
+        if (((v_b == ((int64_t)(((uint32_t)47)))) || (v_b == ((int64_t)(((uint32_t)92)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_lastSep = v_i;
             lin_gc_top_frame = _lin_blk_frame;
@@ -37179,7 +37180,7 @@ static LinString lin_fn_ImportRelDir(LinString v_impPath) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_impPath, v_i);
-        if ((v_b == ((int64_t)46))) {
+        if ((v_b == ((int64_t)(((uint32_t)46))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("/", 1));
             lin_gc_top_frame = _lin_blk_frame;
@@ -37206,7 +37207,7 @@ static LinString lin_fn_DefaultImportAlias(LinString v_impPath) {
     while ((v_i < lin_str_len(v_impPath))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_impPath, v_i) == ((int64_t)46))) {
+        if ((lin_str_byte_at(v_impPath, v_i) == ((int64_t)(((uint32_t)46))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_lastDot = v_i;
             lin_gc_top_frame = _lin_blk_frame;
@@ -37708,13 +37709,13 @@ static LinString lin_fn_TempWorkDir(LinString v_entry) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_baseDir, v_i);
-        if ((v_b == ((int64_t)92))) {
+        if ((v_b == ((int64_t)(((uint32_t)92))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_sb_append(v_sb, lin_str_lit("/", 1));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if ((v_b == ((int64_t)58))) {
+            if ((v_b == ((int64_t)(((uint32_t)58))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_sb_append(v_sb, lin_str_lit("_", 1));
                 lin_gc_top_frame = _lin_blk_frame;
@@ -47705,12 +47706,48 @@ static bool lin_fn_IsUnsafeFunc(lin_T_FuncDeclNode v_decl) {
     return _lin_ret;
 }
 
+static int64_t lin_fn_FindTopLevelComma(LinString v_inner) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LinGcRootFrame _lin_rf_1;
+    lin_gc_push_traced(&_lin_rf_1, &v_inner, lin_gc_trace_str);
+    int64_t v_depth = ((int64_t)0);
+    int64_t v_i = ((int64_t)0);
+    while ((v_i < lin_str_len(v_inner))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        int64_t v_b = lin_str_byte_at(v_inner, v_i);
+        if (((v_b == ((int64_t)(((uint32_t)91)))) || (v_b == ((int64_t)(((uint32_t)40)))))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            v_depth += ((int64_t)1);
+            lin_gc_top_frame = _lin_blk_frame;
+        }
+        if (((v_b == ((int64_t)(((uint32_t)93)))) || (v_b == ((int64_t)(((uint32_t)41)))))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            v_depth -= ((int64_t)1);
+            lin_gc_top_frame = _lin_blk_frame;
+        }
+        if (((v_b == ((int64_t)(((uint32_t)44)))) && (v_depth == ((int64_t)0)))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            int64_t _lin_ret = v_i;
+            lin_gc_top_frame = _lin_entry_frame;
+            return _lin_ret;
+            lin_gc_top_frame = _lin_blk_frame;
+        }
+        v_i += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    int64_t _lin_ret = (-(((int64_t)1)));
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
 static bool lin_fn_IsArrayType(LinString v_t) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Array[", 6)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)93)));
+    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Array[", 6)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)93)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -47723,31 +47760,13 @@ static LinString lin_fn_ArrayElemType(LinString v_t) {
     LinString v_inner = lin_str_slice(v_t, ((int64_t)6), (lin_str_len(v_t) - ((int64_t)1)));
     LinGcRootFrame _lin_rf_2;
     lin_gc_push_traced(&_lin_rf_2, &v_inner, lin_gc_trace_str);
-    int64_t v_depth = ((int64_t)0);
-    int64_t v_i = ((int64_t)0);
-    while ((v_i < lin_str_len(v_inner))) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        int64_t v_b = lin_str_byte_at(v_inner, v_i);
-        if (((v_b == ((int64_t)91)) || (v_b == ((int64_t)40)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth += ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)93)) || (v_b == ((int64_t)41)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth -= ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)44)) && (v_depth == ((int64_t)0)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            LinString _lin_ret = lin_str_slice(v_inner, ((int64_t)0), v_i);
-            lin_gc_top_frame = _lin_entry_frame;
-            return _lin_ret;
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        v_i += ((int64_t)1);
-        lin_gc_top_frame = _lin_loop_frame;
+    int64_t v_idx = lin_fn_FindTopLevelComma(v_inner);
+    if ((v_idx >= ((int64_t)0))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString _lin_ret = lin_str_slice(v_inner, ((int64_t)0), v_idx);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
     }
     LinString _lin_ret = v_inner;
     lin_gc_top_frame = _lin_entry_frame;
@@ -47762,31 +47781,13 @@ static LinString lin_fn_ArrayLenStr(LinString v_t) {
     LinString v_inner = lin_str_slice(v_t, ((int64_t)6), (lin_str_len(v_t) - ((int64_t)1)));
     LinGcRootFrame _lin_rf_2;
     lin_gc_push_traced(&_lin_rf_2, &v_inner, lin_gc_trace_str);
-    int64_t v_depth = ((int64_t)0);
-    int64_t v_i = ((int64_t)0);
-    while ((v_i < lin_str_len(v_inner))) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        int64_t v_b = lin_str_byte_at(v_inner, v_i);
-        if (((v_b == ((int64_t)91)) || (v_b == ((int64_t)40)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth += ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)93)) || (v_b == ((int64_t)41)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth -= ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)44)) && (v_depth == ((int64_t)0)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            LinString _lin_ret = lin_str_slice(v_inner, (v_i + ((int64_t)1)), lin_str_len(v_inner));
-            lin_gc_top_frame = _lin_entry_frame;
-            return _lin_ret;
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        v_i += ((int64_t)1);
-        lin_gc_top_frame = _lin_loop_frame;
+    int64_t v_idx = lin_fn_FindTopLevelComma(v_inner);
+    if ((v_idx >= ((int64_t)0))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString _lin_ret = lin_str_slice(v_inner, (v_idx + ((int64_t)1)), lin_str_len(v_inner));
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
     }
     LinString _lin_ret = lin_str_lit("0", 1);
     lin_gc_top_frame = _lin_entry_frame;
@@ -47798,7 +47799,7 @@ static bool lin_fn_IsSliceType(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Slice[", 6)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)93)));
+    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Slice[", 6)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)93)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -47818,7 +47819,7 @@ static bool lin_fn_IsMapType(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Map[", 4)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)93)));
+    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Map[", 4)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)93)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -47831,31 +47832,13 @@ static LinString lin_fn_MapKeyType(LinString v_t) {
     LinString v_inner = lin_str_slice(v_t, ((int64_t)4), (lin_str_len(v_t) - ((int64_t)1)));
     LinGcRootFrame _lin_rf_2;
     lin_gc_push_traced(&_lin_rf_2, &v_inner, lin_gc_trace_str);
-    int64_t v_depth = ((int64_t)0);
-    int64_t v_i = ((int64_t)0);
-    while ((v_i < lin_str_len(v_inner))) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        int64_t v_b = lin_str_byte_at(v_inner, v_i);
-        if (((v_b == ((int64_t)91)) || (v_b == ((int64_t)40)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth += ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)93)) || (v_b == ((int64_t)41)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth -= ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)44)) && (v_depth == ((int64_t)0)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            LinString _lin_ret = lin_str_slice(v_inner, ((int64_t)0), v_i);
-            lin_gc_top_frame = _lin_entry_frame;
-            return _lin_ret;
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        v_i += ((int64_t)1);
-        lin_gc_top_frame = _lin_loop_frame;
+    int64_t v_idx = lin_fn_FindTopLevelComma(v_inner);
+    if ((v_idx >= ((int64_t)0))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString _lin_ret = lin_str_slice(v_inner, ((int64_t)0), v_idx);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
     }
     LinString _lin_ret = lin_str_lit("String", 6);
     lin_gc_top_frame = _lin_entry_frame;
@@ -47870,31 +47853,13 @@ static LinString lin_fn_MapValType(LinString v_t) {
     LinString v_inner = lin_str_slice(v_t, ((int64_t)4), (lin_str_len(v_t) - ((int64_t)1)));
     LinGcRootFrame _lin_rf_2;
     lin_gc_push_traced(&_lin_rf_2, &v_inner, lin_gc_trace_str);
-    int64_t v_depth = ((int64_t)0);
-    int64_t v_i = ((int64_t)0);
-    while ((v_i < lin_str_len(v_inner))) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        int64_t v_b = lin_str_byte_at(v_inner, v_i);
-        if (((v_b == ((int64_t)91)) || (v_b == ((int64_t)40)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth += ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)93)) || (v_b == ((int64_t)41)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth -= ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)44)) && (v_depth == ((int64_t)0)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            LinString _lin_ret = lin_str_slice(v_inner, (v_i + ((int64_t)1)), lin_str_len(v_inner));
-            lin_gc_top_frame = _lin_entry_frame;
-            return _lin_ret;
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        v_i += ((int64_t)1);
-        lin_gc_top_frame = _lin_loop_frame;
+    int64_t v_idx = lin_fn_FindTopLevelComma(v_inner);
+    if ((v_idx >= ((int64_t)0))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString _lin_ret = lin_str_slice(v_inner, (v_idx + ((int64_t)1)), lin_str_len(v_inner));
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
     }
     LinString _lin_ret = lin_str_lit("I64", 3);
     lin_gc_top_frame = _lin_entry_frame;
@@ -47906,7 +47871,7 @@ static bool lin_fn_IsSetType(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Set[", 4)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)93)));
+    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Set[", 4)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)93)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -47926,7 +47891,7 @@ static bool lin_fn_IsChannelType(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Channel[", 8)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)93)));
+    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Channel[", 8)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)93)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -47946,7 +47911,7 @@ static bool lin_fn_IsMutexType(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Mutex[", 6)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)93)));
+    bool _lin_ret = (lin_str_starts_with(v_t, lin_str_lit("Mutex[", 6)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)93)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -47986,7 +47951,7 @@ static bool lin_fn_IsAnonStructType(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    bool _lin_ret = ((lin_str_starts_with(v_t, lin_str_lit("AnonPos(", 8)) || lin_str_starts_with(v_t, lin_str_lit("AnonRec(", 8))) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)41)));
+    bool _lin_ret = ((lin_str_starts_with(v_t, lin_str_lit("AnonPos(", 8)) || lin_str_starts_with(v_t, lin_str_lit("AnonRec(", 8))) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)41)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -48014,17 +47979,17 @@ static LinList * lin_fn_SplitTopLevelItems(LinString v_inner) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_inner, v_j);
-        if (((v_b == ((int64_t)40)) || (v_b == ((int64_t)91)))) {
+        if (((v_b == ((int64_t)(((uint32_t)40)))) || (v_b == ((int64_t)(((uint32_t)91)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_depth += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)41)) || (v_b == ((int64_t)93)))) {
+        if (((v_b == ((int64_t)(((uint32_t)41)))) || (v_b == ((int64_t)(((uint32_t)93)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_depth -= ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)44)) && (v_depth == ((int64_t)0)))) {
+        if (((v_b == ((int64_t)(((uint32_t)44)))) && (v_depth == ((int64_t)0)))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_list_push_String(v_out, lin_str_slice(v_inner, v_start, v_j));
             v_start = (v_j + ((int64_t)1));
@@ -48156,7 +48121,7 @@ static bool lin_fn_IsGenericNamedType(LinString v_t) {
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    bool _lin_ret = (lin_str_contains(v_t, lin_str_lit("[", 1)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)93)));
+    bool _lin_ret = (lin_str_contains(v_t, lin_str_lit("[", 1)) && (lin_str_byte_at(v_t, (lin_str_len(v_t) - ((int64_t)1))) == ((int64_t)(((uint32_t)93)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -48170,7 +48135,7 @@ static LinString lin_fn_GenericBaseName(LinString v_t) {
     while ((v_i < lin_str_len(v_t))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_t, v_i) == ((int64_t)91))) {
+        if ((lin_str_byte_at(v_t, v_i) == ((int64_t)(((uint32_t)91))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = lin_str_slice(v_t, ((int64_t)0), v_i);
             lin_gc_top_frame = _lin_entry_frame;
@@ -48190,16 +48155,12 @@ static LinList * lin_fn_GenericTypeArgs(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    LinList * v_out = lin_list_new_String(4);
-    void **_lin_rs_2[] = { (void **)&v_out };
-    LinGcRootFrame _lin_rf_2;
-    lin_gc_push_frame(&_lin_rf_2, _lin_rs_2, 1);
     int64_t v_start = (-(((int64_t)1)));
     int64_t v_i = ((int64_t)0);
     while ((v_i < lin_str_len(v_t))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        if ((lin_str_byte_at(v_t, v_i) == ((int64_t)91))) {
+        if ((lin_str_byte_at(v_t, v_i) == ((int64_t)(((uint32_t)91))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_start = (v_i + ((int64_t)1));
             lin_gc_top_frame = _lin_loop_frame;
@@ -48211,42 +48172,12 @@ static LinList * lin_fn_GenericTypeArgs(LinString v_t) {
     }
     if (((v_start < ((int64_t)0)) || (v_start >= (lin_str_len(v_t) - ((int64_t)1))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinList * _lin_ret = v_out;
+        LinList * _lin_ret = lin_list_new_String(4);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    LinString v_inner = lin_str_slice(v_t, v_start, (lin_str_len(v_t) - ((int64_t)1)));
-    LinGcRootFrame _lin_rf_3;
-    lin_gc_push_traced(&_lin_rf_3, &v_inner, lin_gc_trace_str);
-    int64_t v_depth = ((int64_t)0);
-    int64_t v_segStart = ((int64_t)0);
-    int64_t v_j = ((int64_t)0);
-    while ((v_j < lin_str_len(v_inner))) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        int64_t v_b = lin_str_byte_at(v_inner, v_j);
-        if (((v_b == ((int64_t)40)) || (v_b == ((int64_t)91)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth += ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)41)) || (v_b == ((int64_t)93)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth -= ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)44)) && (v_depth == ((int64_t)0)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            lin_list_push_String(v_out, lin_str_slice(v_inner, v_segStart, v_j));
-            v_segStart = (v_j + ((int64_t)1));
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        v_j += ((int64_t)1);
-        lin_gc_top_frame = _lin_loop_frame;
-    }
-    lin_list_push_String(v_out, lin_str_slice(v_inner, v_segStart, lin_str_len(v_inner)));
-    LinList * _lin_ret = v_out;
+    LinList * _lin_ret = lin_fn_SplitTopLevelItems(lin_str_slice(v_t, v_start, (lin_str_len(v_t) - ((int64_t)1))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -48686,13 +48617,9 @@ static LinList * lin_fn_FuncParamTypes(LinString v_t) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_t, lin_gc_trace_str);
-    LinList * v_out = lin_list_new_String(4);
-    void **_lin_rs_2[] = { (void **)&v_out };
-    LinGcRootFrame _lin_rf_2;
-    lin_gc_push_frame(&_lin_rf_2, _lin_rs_2, 1);
     if ((!(lin_fn_IsFuncType(v_t)))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinList * _lin_ret = v_out;
+        LinList * _lin_ret = lin_list_new_String(4);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
@@ -48704,14 +48631,14 @@ static LinList * lin_fn_FuncParamTypes(LinString v_t) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_t, v_i);
-        if (((v_b == ((int64_t)40)) || (v_b == ((int64_t)91)))) {
+        if (((v_b == ((int64_t)(((uint32_t)40)))) || (v_b == ((int64_t)(((uint32_t)91)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_depth += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)41)) || (v_b == ((int64_t)93)))) {
+        if (((v_b == ((int64_t)(((uint32_t)41)))) || (v_b == ((int64_t)(((uint32_t)93)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if (((v_depth == ((int64_t)0)) && (v_b == ((int64_t)41)))) {
+            if (((v_depth == ((int64_t)0)) && (v_b == ((int64_t)(((uint32_t)41)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 v_closeIdx = v_i;
                 lin_gc_top_frame = _lin_loop_frame;
@@ -48726,42 +48653,12 @@ static LinList * lin_fn_FuncParamTypes(LinString v_t) {
     }
     if ((v_closeIdx <= ((int64_t)5))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinList * _lin_ret = v_out;
+        LinList * _lin_ret = lin_list_new_String(4);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    LinString v_inner = lin_str_slice(v_t, ((int64_t)5), v_closeIdx);
-    LinGcRootFrame _lin_rf_3;
-    lin_gc_push_traced(&_lin_rf_3, &v_inner, lin_gc_trace_str);
-    int64_t v_start = ((int64_t)0);
-    v_depth = ((int64_t)0);
-    int64_t v_j = ((int64_t)0);
-    while ((v_j < lin_str_len(v_inner))) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        int64_t v_b = lin_str_byte_at(v_inner, v_j);
-        if (((v_b == ((int64_t)40)) || (v_b == ((int64_t)91)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth += ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)41)) || (v_b == ((int64_t)93)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            v_depth -= ((int64_t)1);
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        if (((v_b == ((int64_t)44)) && (v_depth == ((int64_t)0)))) {
-            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            lin_list_push_String(v_out, lin_str_slice(v_inner, v_start, v_j));
-            v_start = (v_j + ((int64_t)1));
-            lin_gc_top_frame = _lin_blk_frame;
-        }
-        v_j += ((int64_t)1);
-        lin_gc_top_frame = _lin_loop_frame;
-    }
-    lin_list_push_String(v_out, lin_str_slice(v_inner, v_start, lin_str_len(v_inner)));
-    LinList * _lin_ret = v_out;
+    LinList * _lin_ret = lin_fn_SplitTopLevelItems(lin_str_slice(v_t, ((int64_t)5), v_closeIdx));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -48784,14 +48681,14 @@ static LinString lin_fn_FuncRetType(LinString v_t) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_t, v_i);
-        if (((v_b == ((int64_t)40)) || (v_b == ((int64_t)91)))) {
+        if (((v_b == ((int64_t)(((uint32_t)40)))) || (v_b == ((int64_t)(((uint32_t)91)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_depth += ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
         }
-        if (((v_b == ((int64_t)41)) || (v_b == ((int64_t)93)))) {
+        if (((v_b == ((int64_t)(((uint32_t)41)))) || (v_b == ((int64_t)(((uint32_t)93)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            if (((v_depth == ((int64_t)0)) && (v_b == ((int64_t)41)))) {
+            if (((v_depth == ((int64_t)0)) && (v_b == ((int64_t)(((uint32_t)41)))))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 if (((v_i + ((int64_t)3)) <= lin_str_len(v_t))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -64887,7 +64784,7 @@ static LinString lin_fn_ExtractNumLitType(LinString v_raw, bool v_isFloat) {
         lin_gc_top_frame = _lin_blk_frame;
     }
     int64_t v_last = lin_str_byte_at(v_raw, (v_n - ((int64_t)1)));
-    if ((((((v_last != ((int64_t)50)) && (v_last != ((int64_t)52))) && (v_last != ((int64_t)54))) && (v_last != ((int64_t)56))) && (v_last != ((int64_t)101)))) {
+    if ((((((v_last != ((int64_t)(((uint32_t)50)))) && (v_last != ((int64_t)(((uint32_t)52))))) && (v_last != ((int64_t)(((uint32_t)54))))) && (v_last != ((int64_t)(((uint32_t)56))))) && (v_last != ((int64_t)(((uint32_t)101)))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinString _lin_ret = lin_str_lit("", 0);
         lin_gc_top_frame = _lin_entry_frame;
@@ -65322,7 +65219,7 @@ static LinList * lin_fn_mod_fs_ListWithExt(LinString v_dir, LinString v_ext) {
 static bool lin_fn_mod_strings_IsAsciiSpace(int64_t v_b) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    bool _lin_ret = ((((v_b == ((int64_t)32)) || (v_b == ((int64_t)9))) || (v_b == ((int64_t)10))) || (v_b == ((int64_t)13)));
+    bool _lin_ret = ((((v_b == ((int64_t)(((uint32_t)32)))) || (v_b == ((int64_t)(((uint32_t)9))))) || (v_b == ((int64_t)(((uint32_t)10))))) || (v_b == ((int64_t)(((uint32_t)13)))));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -65624,9 +65521,9 @@ static LinString lin_ext_mod_strings_String_ToLower(LinString v_self) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_self, v_i);
-        if (((v_b >= ((int64_t)65)) && (v_b <= ((int64_t)90)))) {
+        if (((v_b >= ((int64_t)(((uint32_t)65)))) && (v_b <= ((int64_t)(((uint32_t)90)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            lin_sb_append_char(v_sb, (v_b + ((int64_t)32)));
+            lin_sb_append_char(v_sb, (v_b + (((int64_t)(((uint32_t)97))) - ((int64_t)(((uint32_t)65))))));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -65655,9 +65552,9 @@ static LinString lin_ext_mod_strings_String_ToUpper(LinString v_self) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_b = lin_str_byte_at(v_self, v_i);
-        if (((v_b >= ((int64_t)97)) && (v_b <= ((int64_t)122)))) {
+        if (((v_b >= ((int64_t)(((uint32_t)97)))) && (v_b <= ((int64_t)(((uint32_t)122)))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            lin_sb_append_char(v_sb, (v_b - ((int64_t)32)));
+            lin_sb_append_char(v_sb, (v_b - (((int64_t)(((uint32_t)97))) - ((int64_t)(((uint32_t)65))))));
             lin_gc_top_frame = _lin_blk_frame;
         } else {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -65675,7 +65572,7 @@ static LinString lin_ext_mod_strings_String_ToUpper(LinString v_self) {
 static lin_E_Option__Char lin_ext_mod_strings_Char_FromCode(int64_t v_code) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    if ((((v_code < ((int64_t)0)) || (v_code > ((int64_t)1114111))) || ((v_code >= ((int64_t)55296)) && (v_code <= ((int64_t)57343))))) {
+    if ((((v_code < ((int64_t)0)) || (v_code > ((int64_t)0x10FFFF))) || ((v_code >= ((int64_t)0xD800)) && (v_code <= ((int64_t)0xDFFF))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_E_Option__Char _lin_ret = ((lin_E_Option__Char){ .tag = 0 });
         lin_gc_top_frame = _lin_entry_frame;
@@ -65705,14 +65602,14 @@ static lin_E_Option__I64 lin_ext_mod_strings_I64_Parse(LinString v_s) {
     int64_t v_i = ((int64_t)0);
     bool v_neg = false;
     int64_t v_first = lin_str_byte_at(v_t, ((int64_t)0));
-    if ((v_first == ((int64_t)45))) {
+    if ((v_first == ((int64_t)(((uint32_t)45))))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         v_neg = true;
         v_i = ((int64_t)1);
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        if ((v_first == ((int64_t)43))) {
+        if ((v_first == ((int64_t)(((uint32_t)43))))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             v_i = ((int64_t)1);
             lin_gc_top_frame = _lin_blk_frame;
@@ -65731,7 +65628,7 @@ static lin_E_Option__I64 lin_ext_mod_strings_I64_Parse(LinString v_s) {
     while ((v_i < lin_str_len(v_t))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
-        int64_t v_d = (lin_str_byte_at(v_t, v_i) - ((int64_t)48));
+        int64_t v_d = (lin_str_byte_at(v_t, v_i) - ((int64_t)(((uint32_t)48))));
         if (((v_d < ((int64_t)0)) || (v_d > ((int64_t)9)))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_E_Option__I64 _lin_ret = ((lin_E_Option__I64){ .tag = 0 });

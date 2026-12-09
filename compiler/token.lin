@@ -65,7 +65,7 @@ pub func ExtractNumLitType(raw: String, isFloat: Bool) -> String {
 	let n = raw.Len()
 	if n < 2 { return "" }
 	let last = raw.ByteAt(n - 1)
-	if last != 50 && last != 52 && last != 54 && last != 56 && last != 101 {
+	if last != ('2' as I64) && last != ('4' as I64) && last != ('6' as I64) && last != ('8' as I64) && last != ('e' as I64) {
 		return ""
 	}
 	if isFloat {

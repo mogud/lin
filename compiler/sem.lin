@@ -171,7 +171,7 @@ func IsPrimitiveBuiltinType(t: String) -> Bool {
 
 pub func TypeNodeToStr(tn: *TypeNode) -> String {
 	match *tn {
-		TypeNode.Named(name, args) => {
+		.Named(name, args) => {
 			if args.Len() == 0 {
 				return name
 			}
@@ -189,10 +189,10 @@ pub func TypeNodeToStr(tn: *TypeNode) -> String {
 			sb.Append("]")
 			sb.Build()
 		}
-		TypeNode.Ptr(elem) => "*" + TypeNodeToStr(elem)
-		TypeNode.Optional(elem) => "Option[" + TypeNodeToStr(elem) + "]"
-		TypeNode.Dyn(tr) => "dyn " + tr
-		TypeNode.Func(ps, ret) => {
+		.Ptr(elem) => "*" + TypeNodeToStr(elem)
+		.Optional(elem) => "Option[" + TypeNodeToStr(elem) + "]"
+		.Dyn(tr) => "dyn " + tr
+		.Func(ps, ret) => {
 			let sb = StringBuilder.New()
 			sb.Append("Func(")
 			var i = 0
@@ -205,7 +205,7 @@ pub func TypeNodeToStr(tn: *TypeNode) -> String {
 			sb.Append(TypeNodeToStr(ret))
 			sb.Build()
 		}
-		TypeNode.AnonStruct(isNamed, names, types) => {
+		.AnonStruct(isNamed, names, types) => {
 			if types.Len() == 0 { return "Unit" }
 			let sb = StringBuilder.New()
 			if isNamed { sb.Append("AnonRec(") } else { sb.Append("AnonPos(") }
@@ -272,9 +272,9 @@ pub func IsRawPtrType(t: String) -> Bool {
 
 pub func ResolveGenericTypeRef(base: *ExprNode) -> String {
 	match *base {
-		ExprNode.GenericRef(inner, targs) => {
+		.GenericRef(inner, targs) => {
 			let gname = match *inner {
-				ExprNode.Ident(nm) => nm
+				.Ident(nm) => nm
 				_ => ""
 			}
 			if gname == "List" && targs.Len() == 1 {
@@ -323,7 +323,7 @@ pub func ExternSymbolName(attrs: List[AttrNode], fallback: String) -> String {
 				let arg = a.args[i]
 				if arg.name == "symbol" || (arg.name == "" && i == 0) {
 					match *(arg.value) {
-						ExprNode.StrLit(sv) => {
+						.StrLit(sv) => {
 							if sv != "" { return sv }
 						}
 						_ => {}
@@ -344,7 +344,7 @@ pub func ExternLibName(attrs: List[AttrNode]) -> String {
 				let arg = a.args[i]
 				if arg.name == "lib" || (arg.name == "" && i == 1) {
 					match *(arg.value) {
-						ExprNode.StrLit(sv) => {
+						.StrLit(sv) => {
 							if sv != "" { return sv }
 						}
 						_ => {}
@@ -359,8 +359,8 @@ pub func ExternLibName(attrs: List[AttrNode]) -> String {
 
 func AttrEnumVariantName(e: *ExprNode) -> String {
 	match *e {
-		ExprNode.ImplicitVariant(vn, _, _, _) => vn
-		ExprNode.Field(_, vn) => vn
+		.ImplicitVariant(vn, _, _, _) => vn
+		.Field(_, vn) => vn
 		_ => ""
 	}
 }
@@ -600,44 +600,41 @@ pub func IsUnsafeFunc(decl: FuncDeclNode) -> Bool {
 	decl.isUnsafe || HasExternAttr(decl.attrs)
 }
 
-pub func IsArrayType(t: String) -> Bool {
-	t.StartsWith("Array[") && t.ByteAt(t.Len() - 1) == 93
-}
-
-pub func ArrayElemType(t: String) -> String {
-	let inner = t.Slice(6, t.Len() - 1)
+pub func FindTopLevelComma(inner: String) -> I64 {
 	var depth = 0
 	var i = 0
 	for i < inner.Len() {
 		let b = inner.ByteAt(i)
-		if b == 91 || b == 40 { depth += 1 }
-		if b == 93 || b == 41 { depth -= 1 }
-		if b == 44 && depth == 0 {
-			return inner.Slice(0, i)
+		if b == ('[' as I64) || b == ('(' as I64) { depth += 1 }
+		if b == (']' as I64) || b == (')' as I64) { depth -= 1 }
+		if b == (',' as I64) && depth == 0 {
+			return i
 		}
 		i += 1
 	}
+	-1
+}
+
+pub func IsArrayType(t: String) -> Bool {
+	t.StartsWith("Array[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+}
+
+pub func ArrayElemType(t: String) -> String {
+	let inner = t.Slice(6, t.Len() - 1)
+	let idx = FindTopLevelComma(inner)
+	if idx >= 0 { return inner.Slice(0, idx) }
 	inner
 }
 
 pub func ArrayLenStr(t: String) -> String {
 	let inner = t.Slice(6, t.Len() - 1)
-	var depth = 0
-	var i = 0
-	for i < inner.Len() {
-		let b = inner.ByteAt(i)
-		if b == 91 || b == 40 { depth += 1 }
-		if b == 93 || b == 41 { depth -= 1 }
-		if b == 44 && depth == 0 {
-			return inner.Slice(i + 1, inner.Len())
-		}
-		i += 1
-	}
+	let idx = FindTopLevelComma(inner)
+	if idx >= 0 { return inner.Slice(idx + 1, inner.Len()) }
 	"0"
 }
 
 pub func IsSliceType(t: String) -> Bool {
-	t.StartsWith("Slice[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("Slice[") && t.ByteAt(t.Len() - 1) == (']' as I64)
 }
 
 pub func SliceElemType(t: String) -> String {
@@ -645,43 +642,25 @@ pub func SliceElemType(t: String) -> String {
 }
 
 pub func IsMapType(t: String) -> Bool {
-	t.StartsWith("Map[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("Map[") && t.ByteAt(t.Len() - 1) == (']' as I64)
 }
 
 pub func MapKeyType(t: String) -> String {
 	let inner = t.Slice(4, t.Len() - 1)
-	var depth = 0
-	var i = 0
-	for i < inner.Len() {
-		let b = inner.ByteAt(i)
-		if b == 91 || b == 40 { depth += 1 }
-		if b == 93 || b == 41 { depth -= 1 }
-		if b == 44 && depth == 0 {
-			return inner.Slice(0, i)
-		}
-		i += 1
-	}
+	let idx = FindTopLevelComma(inner)
+	if idx >= 0 { return inner.Slice(0, idx) }
 	"String"
 }
 
 pub func MapValType(t: String) -> String {
 	let inner = t.Slice(4, t.Len() - 1)
-	var depth = 0
-	var i = 0
-	for i < inner.Len() {
-		let b = inner.ByteAt(i)
-		if b == 91 || b == 40 { depth += 1 }
-		if b == 93 || b == 41 { depth -= 1 }
-		if b == 44 && depth == 0 {
-			return inner.Slice(i + 1, inner.Len())
-		}
-		i += 1
-	}
+	let idx = FindTopLevelComma(inner)
+	if idx >= 0 { return inner.Slice(idx + 1, inner.Len()) }
 	"I64"
 }
 
 pub func IsSetType(t: String) -> Bool {
-	t.StartsWith("Set[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("Set[") && t.ByteAt(t.Len() - 1) == (']' as I64)
 }
 
 pub func SetElemType(t: String) -> String {
@@ -689,7 +668,7 @@ pub func SetElemType(t: String) -> String {
 }
 
 pub func IsChannelType(t: String) -> Bool {
-	t.StartsWith("Channel[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("Channel[") && t.ByteAt(t.Len() - 1) == (']' as I64)
 }
 
 pub func ChannelElemType(t: String) -> String {
@@ -697,7 +676,7 @@ pub func ChannelElemType(t: String) -> String {
 }
 
 pub func IsMutexType(t: String) -> Bool {
-	t.StartsWith("Mutex[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("Mutex[") && t.ByteAt(t.Len() - 1) == (']' as I64)
 }
 
 pub func MutexElemType(t: String) -> String {
@@ -713,7 +692,7 @@ pub func IsDynType(t: String) -> Bool {
 }
 
 pub func IsAnonStructType(t: String) -> Bool {
-	(t.StartsWith("AnonPos(") || t.StartsWith("AnonRec(")) && t.ByteAt(t.Len() - 1) == 41
+	(t.StartsWith("AnonPos(") || t.StartsWith("AnonRec(")) && t.ByteAt(t.Len() - 1) == (')' as I64)
 }
 
 pub func SplitTopLevelItems(inner: String) -> List[String] {
@@ -724,9 +703,9 @@ pub func SplitTopLevelItems(inner: String) -> List[String] {
 	var j = 0
 	for j < inner.Len() {
 		let b = inner.ByteAt(j)
-		if b == 40 || b == 91 { depth += 1 }
-		if b == 41 || b == 93 { depth -= 1 }
-		if b == 44 && depth == 0 {
+		if b == ('(' as I64) || b == ('[' as I64) { depth += 1 }
+		if b == (')' as I64) || b == (']' as I64) { depth -= 1 }
+		if b == (',' as I64) && depth == 0 {
 			out.Push(inner.Slice(start, j))
 			start = j + 1
 		}
@@ -763,13 +742,13 @@ pub func IsGenericNamedType(t: String) -> Bool {
 	if IsPtrType(t) || IsListType(t) || IsSliceType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || IsFuncType(t) || IsDynType(t) {
 		return false
 	}
-	t.Contains("[") && t.ByteAt(t.Len() - 1) == 93
+	t.Contains("[") && t.ByteAt(t.Len() - 1) == (']' as I64)
 }
 
 pub func GenericBaseName(t: String) -> String {
 	var i = 0
 	for i < t.Len() {
-		if t.ByteAt(i) == 91 {
+		if t.ByteAt(i) == ('[' as I64) {
 			return t.Slice(0, i)
 		}
 		i += 1
@@ -778,33 +757,17 @@ pub func GenericBaseName(t: String) -> String {
 }
 
 pub func GenericTypeArgs(t: String) -> List[String] {
-	let out = List[String].New()
 	var start = -1
 	var i = 0
 	for i < t.Len() {
-		if t.ByteAt(i) == 91 {
+		if t.ByteAt(i) == ('[' as I64) {
 			start = i + 1
 			break
 		}
 		i += 1
 	}
-	if start < 0 || start >= t.Len() - 1 { return out }
-	let inner = t.Slice(start, t.Len() - 1)
-	var depth = 0
-	var segStart = 0
-	var j = 0
-	for j < inner.Len() {
-		let b = inner.ByteAt(j)
-		if b == 40 || b == 91 { depth += 1 }
-		if b == 41 || b == 93 { depth -= 1 }
-		if b == 44 && depth == 0 {
-			out.Push(inner.Slice(segStart, j))
-			segStart = j + 1
-		}
-		j += 1
-	}
-	out.Push(inner.Slice(segStart, inner.Len()))
-	out
+	if start < 0 || start >= t.Len() - 1 { return List[String].New() }
+	SplitTopLevelItems(t.Slice(start, t.Len() - 1))
 }
 
 pub func MangleGenericName(base: String, args: List[String]) -> String {
@@ -881,16 +844,15 @@ pub func SubstTypeStr(t: String, subst: Map[String, String]) -> String {
 }
 
 pub func FuncParamTypes(t: String) -> List[String] {
-	let out = List[String].New()
-	if !IsFuncType(t) { return out }
+	if !IsFuncType(t) { return List[String].New() }
 	var depth = 0
 	var closeIdx = -1
 	var i = 5
 	for i < t.Len() {
 		let b = t.ByteAt(i)
-		if b == 40 || b == 91 { depth += 1 }
-		if b == 41 || b == 93 {
-			if depth == 0 && b == 41 {
+		if b == ('(' as I64) || b == ('[' as I64) { depth += 1 }
+		if b == (')' as I64) || b == (']' as I64) {
+			if depth == 0 && b == (')' as I64) {
 				closeIdx = i
 				break
 			}
@@ -898,23 +860,8 @@ pub func FuncParamTypes(t: String) -> List[String] {
 		}
 		i += 1
 	}
-	if closeIdx <= 5 { return out }
-	let inner = t.Slice(5, closeIdx)
-	var start = 0
-	depth = 0
-	var j = 0
-	for j < inner.Len() {
-		let b = inner.ByteAt(j)
-		if b == 40 || b == 91 { depth += 1 }
-		if b == 41 || b == 93 { depth -= 1 }
-		if b == 44 && depth == 0 {
-			out.Push(inner.Slice(start, j))
-			start = j + 1
-		}
-		j += 1
-	}
-	out.Push(inner.Slice(start, inner.Len()))
-	out
+	if closeIdx <= 5 { return List[String].New() }
+	SplitTopLevelItems(t.Slice(5, closeIdx))
 }
 
 pub func FuncRetType(t: String) -> String {
@@ -923,9 +870,9 @@ pub func FuncRetType(t: String) -> String {
 	var i = 5
 	for i < t.Len() {
 		let b = t.ByteAt(i)
-		if b == 40 || b == 91 { depth += 1 }
-		if b == 41 || b == 93 {
-			if depth == 0 && b == 41 {
+		if b == ('(' as I64) || b == ('[' as I64) { depth += 1 }
+		if b == (')' as I64) || b == (']' as I64) {
+			if depth == 0 && b == (')' as I64) {
 				if i + 3 <= t.Len() {
 					return t.Slice(i + 3, t.Len())
 				}
@@ -1065,12 +1012,12 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		}
 		for d in f.decls {
 			match *d {
-				DeclNode.Import(impPath, aliasRaw, _) => {
+				.Import(impPath, aliasRaw, _) => {
 					let impAlias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
 					let s = env.modImports.GetOr(fMod, Set[String].New())
 					s.Add(impAlias)
 				}
-				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
+				.Struct(attrs, isPub, name, tps, fields) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					if HasAttrName(attrs, "Intrinsic") {
 						if f.modAlias != "" && isPub {
@@ -1105,7 +1052,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.structOrder.Push(name)
 					}
 				}
-				DeclNode.Enum(attrs, isPub, name, tps, variants) => {
+				.Enum(attrs, isPub, name, tps, variants) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					let vfts = List[List[String]].New()
 					for vr in variants {
@@ -1138,7 +1085,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.enumOrder.Push(name)
 					}
 				}
-				DeclNode.Trait(isPub, name, methods) => {
+				.Trait(isPub, name, methods) => {
 					let already = env.traits.Has(name)
 					let tm = &TraitMeta{ name: name; modAlias: if f.modAlias != "" { f.modAlias } else { "_root_" }; methods: methods }
 					env.traits.Set(name, tm)
@@ -1146,7 +1093,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.traitOrder.Push(name)
 					}
 				}
-				DeclNode.Const(attrs, isPub, name, hasType, typ, val) => {
+				.Const(attrs, isPub, name, hasType, typ, val) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					var ct = "I64"
 					if hasType {
@@ -1168,7 +1115,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.constOrder.Push(ConstMeta{ name: name; typ: ct; value: val })
 					}
 				}
-				DeclNode.GlobalVar(attrs, isPub, name, hasType, typ, val) => {
+				.GlobalVar(attrs, isPub, name, hasType, typ, val) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					var gt = "I64"
 					if hasType {
@@ -1200,7 +1147,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		if f.modAlias != "" { continue }
 		for d in f.decls {
 			match *d {
-				DeclNode.Import(impPath, aliasRaw, symbols) => {
+				.Import(impPath, aliasRaw, symbols) => {
 					if symbols.Len() == 0 { continue }
 					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
 					for sym in symbols {
@@ -1221,7 +1168,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		let ownerMod = if f.modAlias != "" { f.modAlias } else { "_root_" }
 		for d in f.decls {
 			match *d {
-				DeclNode.Func(fn) => {
+				.Func(fn) => {
 					if !MatchesWhenAttrs(fn.attrs, hostOS, hostArch) { continue }
 					if f.modAlias != "" {
 						let qkey = f.modAlias + "." + fn.name
@@ -1242,7 +1189,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.funcOrder.Push(fm)
 					}
 				}
-				DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
+				.Impl(tps, hasTrait, traitName, targetName, methods) => {
 					var actualTarget = targetName
 					var targetOwner = "__prelude__"
 					if targetName.Contains(".") {
@@ -1343,7 +1290,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		if f.modAlias != "" { continue }
 		for d in f.decls {
 			match *d {
-				DeclNode.Import(impPath, aliasRaw, symbols) => {
+				.Import(impPath, aliasRaw, symbols) => {
 					if symbols.Len() == 0 { continue }
 					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
 					for sym in symbols {
@@ -1793,7 +1740,7 @@ impl TypeEnv {
 
 	pub func ResolveStaticTypeBase(self, base: *ExprNode, locals: Map[String, String]) -> String {
 		match *base {
-			ExprNode.Ident(nm) => {
+			.Ident(nm) => {
 				if locals.Has(nm) { return "" }
 				if self.curModAlias != "" {
 					let mName = "mod_" + self.curModAlias + "_" + nm
@@ -1807,9 +1754,9 @@ impl TypeEnv {
 				}
 				""
 			}
-			ExprNode.Field(sub, typeName) => {
+			.Field(sub, typeName) => {
 				let modAlias = match *sub {
-					ExprNode.Ident(nm) => nm
+					.Ident(nm) => nm
 					_ => ""
 				}
 				if modAlias != "" && !locals.Has(modAlias) {
@@ -1871,19 +1818,19 @@ impl TypeEnv {
 
 	pub func InferExpr(self, e: *ExprNode, locals: Map[String, String]) -> String {
 		match *e {
-			ExprNode.IntLit(_, _, litTyp) => {
+			.IntLit(_, _, litTyp) => {
 				if litTyp != "" { return litTyp }
 				"I64"
 			}
-			ExprNode.FloatLit(_, _, litTyp) => {
+			.FloatLit(_, _, litTyp) => {
 				if litTyp != "" { return litTyp }
 				"F64"
 			}
-			ExprNode.StrLit(v) => "String"
-			ExprNode.StrInterp(_, _) => "String"
-			ExprNode.CharLit(v) => "Char"
-			ExprNode.BoolLit(v) => "Bool"
-			ExprNode.Ident(name) => {
+			.StrLit(v) => "String"
+			.StrInterp(_, _) => "String"
+			.CharLit(v) => "Char"
+			.BoolLit(v) => "Bool"
+			.Ident(name) => {
 				if locals.Has(name) {
 					return locals.GetOr(name, "I64")
 				}
@@ -1900,27 +1847,27 @@ impl TypeEnv {
 				}
 				"I64"
 			}
-			ExprNode.Unary(op, sub) => {
+			.Unary(op, sub) => {
 				let st = self.InferExpr(sub, locals)
 				if op == "&" { return "*" + st }
 				if op == "*" { return StripPtr(st) }
 				if op == "!" { return "Bool" }
 				st
 			}
-			ExprNode.Binary(op, l, r) => {
+			.Binary(op, l, r) => {
 				if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||" {
 					return "Bool"
 				}
 				self.InferExpr(l, locals)
 			}
-			ExprNode.Cast(sub, typ) => self.ResolveTypeStr(TypeNodeToStr(typ))
-			ExprNode.Field(base, fld) => {
+			.Cast(sub, typ) => self.ResolveTypeStr(TypeNodeToStr(typ))
+			.Field(base, fld) => {
 				let staticBase = self.ResolveStaticTypeBase(base, locals)
 				if staticBase != "" && self.enums.Has(staticBase) {
 					return staticBase
 				}
 				let baseIdent = match *base {
-					ExprNode.Ident(nm) => nm
+					.Ident(nm) => nm
 					_ => ""
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
@@ -1943,19 +1890,19 @@ impl TypeEnv {
 				let bt = StripPtr(self.ResolveTypeStr(self.InferExpr(base, locals)))
 				self.LookupField(bt, fld)
 			}
-			ExprNode.Index(base, idx) => {
+			.Index(base, idx) => {
 				let bt = self.InferExpr(base, locals)
 				if IsListType(bt) { return ListElemType(bt) }
 				if IsSliceType(bt) { return SliceElemType(bt) }
 				if IsArrayType(bt) { return ArrayElemType(bt) }
 				"I64"
 			}
-			ExprNode.Slice(base, hs, s, he, en, inc) => {
+			.Slice(base, hs, s, he, en, inc) => {
 				let bt = self.InferExpr(base, locals)
 				if IsListType(bt) { return "Slice[" + ListElemType(bt) + "]" }
 				bt
 			}
-			ExprNode.StructLit(name, targs, fields) => {
+			.StructLit(name, targs, fields) => {
 				if self.genericStructs.Has(name) {
 					let resArgs = List[String].New()
 					if targs.Len() > 0 {
@@ -1991,7 +1938,7 @@ impl TypeEnv {
 				}
 				name
 			}
-			ExprNode.VariantStructLit(enName, vName, targs, fields) => {
+			.VariantStructLit(enName, vName, targs, fields) => {
 				if self.genericEnums.Has(enName) && targs.Len() > 0 {
 					let resArgs = List[String].New()
 					for ta in targs {
@@ -2004,8 +1951,8 @@ impl TypeEnv {
 				}
 				enName
 			}
-			ExprNode.ImplicitVariant(vName, _, _, _) => "__implicit_enum__"
-			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+			.ImplicitVariant(vName, _, _, _) => "__implicit_enum__"
+			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let names = List[String].New()
 				let types = List[String].New()
 				if isNamed {
@@ -2023,36 +1970,36 @@ impl TypeEnv {
 				}
 				self.EnsureAnonStructFields(isNamed, names, types)
 			}
-			ExprNode.ListLit(elems) => {
+			.ListLit(elems) => {
 				if elems.Len() == 0 {
 					return "List[I64]"
 				}
 				"List[" + self.ResolveTypeStr(self.InferExpr(elems[0], locals)) + "]"
 			}
-			ExprNode.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals)
-			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
+			.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals)
+			.If(cond, thenBlk, hasElse, elseBlk) => {
 				if !hasElse { return "Unit" }
 				if self.ExprDiverges(thenBlk) && !self.ExprDiverges(elseBlk) {
 					return self.InferExpr(elseBlk, locals)
 				}
 				self.InferExpr(thenBlk, locals)
 			}
-			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals)
-			ExprNode.VarArg(sub) => self.InferExpr(sub, locals)
-			ExprNode.Pin(targets, blk) => self.InferExpr(blk, locals)
-			ExprNode.Panic(_) => "Unit"
-			ExprNode.Recover(blk) => {
+			.Unsafe(blk) => self.InferExpr(blk, locals)
+			.VarArg(sub) => self.InferExpr(sub, locals)
+			.Pin(targets, blk) => self.InferExpr(blk, locals)
+			.Panic(_) => "Unit"
+			.Recover(blk) => {
 				let okT = self.ResolveTypeStr(self.InferExpr(blk, locals))
 				let rArgs = List[String].New()
 				rArgs.Push(okT)
 				rArgs.Push("String")
 				self.EnsureEnumInst("Result", rArgs)
 			}
-			ExprNode.Block(stmts, hasTail, tail) => {
+			.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
 				for st in stmts {
 					match *st {
-						StmtNode.Binding(isVar, bname, hasType, btyp, bval) => {
+						.Binding(isVar, bname, hasType, btyp, bval) => {
 							if hasType {
 								locals.Set(bname, TypeNodeToStr(btyp))
 							} else {
@@ -2064,7 +2011,7 @@ impl TypeEnv {
 				}
 				self.InferExpr(tail, locals)
 			}
-			ExprNode.Match(scrut, arms) => {
+			.Match(scrut, arms) => {
 				if arms.Len() == 0 { return "Unit" }
 				let scrutType = self.InferExpr(scrut, locals)
 				var i = 0
@@ -2079,7 +2026,7 @@ impl TypeEnv {
 				}
 				"Unit"
 			}
-			ExprNode.Lambda(params, body) => {
+			.Lambda(params, body) => {
 				let sb = StringBuilder.New()
 				sb.Append("Func(")
 				let subLocals = Map[String, String].New()
@@ -2102,7 +2049,7 @@ impl TypeEnv {
 
 	func InferExprWithExtra(self, e: *ExprNode, outer: Map[String, String], extra: Map[String, String]) -> String {
 		match *e {
-			ExprNode.Ident(nm) => {
+			.Ident(nm) => {
 				if extra.Has(nm) {
 					return extra.GetOr(nm, "I64")
 				}
@@ -2114,9 +2061,9 @@ impl TypeEnv {
 
 	pub func TryResolveGenericEnumRef(self, base: *ExprNode) -> String {
 		match *base {
-			ExprNode.GenericRef(inner, targs) => {
+			.GenericRef(inner, targs) => {
 				let enName = match *inner {
-					ExprNode.Ident(nm) => nm
+					.Ident(nm) => nm
 					_ => ""
 				}
 				if enName != "" && self.genericEnums.Has(enName) {
@@ -2134,8 +2081,8 @@ impl TypeEnv {
 
 	pub func BindPatternLocals(self, pat: *PatternNode, expected: String, locals: Map[String, String]) {
 		match *pat {
-			PatternNode.Ident(nm) => locals.Set(nm, expected)
-			PatternNode.Variant(enName, varName, args) => {
+			.Ident(nm) => locals.Set(nm, expected)
+			.Variant(enName, varName, args) => {
 				let targetEnum = if self.enums.Has(expected) { expected } else { enName }
 				let vi = self.VariantIndex(targetEnum, varName)
 				var i = 0
@@ -2145,7 +2092,7 @@ impl TypeEnv {
 					i += 1
 				}
 			}
-			PatternNode.VariantNamed(enName, varName, fNames, fPats) => {
+			.VariantNamed(enName, varName, fNames, fPats) => {
 				let targetEnum = if self.enums.Has(expected) { expected } else { enName }
 				let vi = self.VariantIndex(targetEnum, varName)
 				var i = 0
@@ -2162,7 +2109,7 @@ impl TypeEnv {
 
 	func InferCall(self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
 		match *callee {
-			ExprNode.Ident(name) => {
+			.Ident(name) => {
 				if name == "Spawn" { return "Task" }
 				if name == "SizeOf" || name == "AlignOf" { return "I64" }
 				if name == "I64ToString" || name == "TypeName" || name == "DebugString" { return "String" }
@@ -2220,9 +2167,9 @@ impl TypeEnv {
 				}
 				"I64"
 			}
-			ExprNode.Field(base, mname) => {
+			.Field(base, mname) => {
 				let baseIdent = match *base {
-					ExprNode.Ident(nm) => nm
+					.Ident(nm) => nm
 					_ => ""
 				}
 				if baseIdent == "StringBuilder" && mname == "New" {
@@ -2354,7 +2301,7 @@ impl TypeEnv {
 				}
 				"Unit"
 			}
-			ExprNode.Lambda(params, body) => {
+			.Lambda(params, body) => {
 				let sb = StringBuilder.New()
 				sb.Append("Func(")
 				let subLocals = Map[String, String].New()
@@ -2431,8 +2378,8 @@ impl TypeEnv {
 
 	func CheckMutableLvalue(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], isVarArg: Bool) {
 		let isChain = match *e {
-			ExprNode.Field(_, _) => true
-			ExprNode.Index(_, _) => true
+			.Field(_, _) => true
+			.Index(_, _) => true
 			_ => false
 		}
 		if isChain {
@@ -2444,7 +2391,7 @@ impl TypeEnv {
 			for {
 				var stepped = false
 				match *cur {
-					ExprNode.Field(b, fldName) => {
+					.Field(b, fldName) => {
 						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
 						let st = StripPtr(pt)
 						if self.IsStructFieldLet(st, fldName) {
@@ -2454,7 +2401,7 @@ impl TypeEnv {
 						cur = b
 						stepped = true
 					}
-					ExprNode.Index(b, _) => {
+					.Index(b, _) => {
 						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
 						if IsPtrType(pt) || IsListType(pt) || IsSliceType(pt) || IsMapType(pt) {
 							hasRefHop = true
@@ -2462,11 +2409,11 @@ impl TypeEnv {
 						cur = b
 						stepped = true
 					}
-					ExprNode.Ident(nm) => {
+					.Ident(nm) => {
 						rootName = nm
 						hasIdentRoot = true
 					}
-					ExprNode.Unary(uop, _) => {
+					.Unary(uop, _) => {
 						if uop == "*" { hasRefHop = true } else { nonLvalueRoot = true }
 					}
 					_ => { nonLvalueRoot = true }
@@ -2488,7 +2435,7 @@ impl TypeEnv {
 			return
 		}
 		match *e {
-			ExprNode.Ident(nm) => {
+			.Ident(nm) => {
 				if locals.Has(nm) {
 					if !mutLocals.Has(nm) {
 						if isVarArg {
@@ -2503,7 +2450,7 @@ impl TypeEnv {
 					self.AddError("error[SEM016]: 不能修改或以 var 传递常量 \"" + nm + "\"")
 				}
 			}
-			ExprNode.Unary(op, _) => {
+			.Unary(op, _) => {
 				if op != "*" {
 					self.AddError("error[SEM016]: 目标不是可修改的左值")
 				}
@@ -2517,7 +2464,7 @@ impl TypeEnv {
 	func RejectUnexpectedVarArgs(var self, args: List[*ExprNode]) {
 		for a in args {
 			let isVarArg = match *a {
-				ExprNode.VarArg(_) => true
+				.VarArg(_) => true
 				_ => false
 			}
 			if isVarArg {
@@ -2532,7 +2479,7 @@ impl TypeEnv {
 			let pidx = ai + paramOffset
 			let expectsVar = pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx]
 			let argIsVar = match *(args[ai]) {
-				ExprNode.VarArg(_) => true
+				.VarArg(_) => true
 				_ => false
 			}
 			if expectsVar && !argIsVar {
@@ -2542,7 +2489,7 @@ impl TypeEnv {
 			}
 			if expectsVar || argIsVar {
 				let inner = match *(args[ai]) {
-					ExprNode.VarArg(sub) => sub
+					.VarArg(sub) => sub
 					_ => args[ai]
 				}
 				self.CheckMutableLvalue(inner, locals, mutLocals, true)
@@ -2575,38 +2522,38 @@ impl TypeEnv {
 
 	pub func StmtDiverges(self, s: *StmtNode) -> Bool {
 		match *s {
-			StmtNode.Return(_, _) => true
-			StmtNode.Break => true
-			StmtNode.Continue => true
-			StmtNode.Expr(e) => self.ExprDiverges(e)
+			.Return(_, _) => true
+			.Break => true
+			.Continue => true
+			.Expr(e) => self.ExprDiverges(e)
 			_ => false
 		}
 	}
 
 	pub func ExprDiverges(self, e: *ExprNode) -> Bool {
 		match *e {
-			ExprNode.Block(stmts, hasTail, tail) => {
+			.Block(stmts, hasTail, tail) => {
 				for st in stmts {
 					if self.StmtDiverges(st) { return true }
 				}
 				hasTail && self.ExprDiverges(tail)
 			}
-			ExprNode.Unsafe(blk) => self.ExprDiverges(blk)
-			ExprNode.VarArg(sub) => self.ExprDiverges(sub)
-			ExprNode.Pin(_, blk) => self.ExprDiverges(blk)
-			ExprNode.Panic(_) => true
-			ExprNode.Recover(_) => false
-			ExprNode.If(_, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
-			ExprNode.Match(_, arms) => {
+			.Unsafe(blk) => self.ExprDiverges(blk)
+			.VarArg(sub) => self.ExprDiverges(sub)
+			.Pin(_, blk) => self.ExprDiverges(blk)
+			.Panic(_) => true
+			.Recover(_) => false
+			.If(_, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
+			.Match(_, arms) => {
 				if arms.Len() == 0 { return false }
 				for arm in arms {
 					if !self.ExprDiverges(arm.body) { return false }
 				}
 				true
 			}
-			ExprNode.Call(callee, _, _) => {
+			.Call(callee, _, _) => {
 				match *callee {
-					ExprNode.Ident(name) => {
+					.Ident(name) => {
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
 							return HasAttrName(fm.decl.attrs, "NoReturn")
@@ -2617,9 +2564,9 @@ impl TypeEnv {
 						}
 						false
 					}
-					ExprNode.Field(base, mname) => {
+					.Field(base, mname) => {
 						let baseIdent = match *base {
-							ExprNode.Ident(nm) => nm
+							.Ident(nm) => nm
 							_ => ""
 						}
 						if baseIdent != "" && self.importedFuncs.Has(baseIdent + "." + mname) {
@@ -2728,23 +2675,23 @@ impl TypeEnv {
 
 	func IsConstAttrExpr(self, e: *ExprNode) -> Bool {
 		match *e {
-			ExprNode.IntLit(_, _, _) => true
-			ExprNode.FloatLit(_, _, _) => true
-			ExprNode.StrLit(_) => true
-			ExprNode.CharLit(_) => true
-			ExprNode.BoolLit(_) => true
-			ExprNode.ImplicitVariant(_, posArgs, namedFields, isNamed) => posArgs.Len() == 0 && namedFields.Len() == 0 && !isNamed
-			ExprNode.Field(base, _) => {
+			.IntLit(_, _, _) => true
+			.FloatLit(_, _, _) => true
+			.StrLit(_) => true
+			.CharLit(_) => true
+			.BoolLit(_) => true
+			.ImplicitVariant(_, posArgs, namedFields, isNamed) => posArgs.Len() == 0 && namedFields.Len() == 0 && !isNamed
+			.Field(base, _) => {
 				match *base {
-					ExprNode.Ident(en) => self.IsFieldlessEnum(en)
+					.Ident(en) => self.IsFieldlessEnum(en)
 					_ => false
 				}
 			}
-			ExprNode.Unary(op, sub) => {
+			.Unary(op, sub) => {
 				if op == "-" {
 					return match *sub {
-						ExprNode.IntLit(_, _, _) => true
-						ExprNode.FloatLit(_, _, _) => true
+						.IntLit(_, _, _) => true
+						.FloatLit(_, _, _) => true
 						_ => false
 					}
 				}
@@ -2925,7 +2872,7 @@ impl TypeEnv {
 
 	func CheckBlock(var self, blk: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, checkTailRet: Bool) {
 		match *blk {
-			ExprNode.Block(stmts, hasTail, tail) => {
+			.Block(stmts, hasTail, tail) => {
 				for st in stmts {
 					self.CheckStmt(st, locals, mutLocals, curRet)
 				}
@@ -2951,17 +2898,17 @@ impl TypeEnv {
 
 	func CheckStmt(var self, s: *StmtNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
 		match *s {
-			StmtNode.LineMark(ln) => {
+			.LineMark(ln) => {
 				self.curLine = ln
 			}
-			StmtNode.Binding(isVar, name, hasType, typ, val) => {
+			.Binding(isVar, name, hasType, typ, val) => {
 				var bt = ""
 				if hasType {
 					bt = self.ResolveTypeStr(TypeNodeToStr(typ))
 					self.CheckExprExpected(val, locals, mutLocals, curRet, bt)
 					let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
 					let recDivCompat = match *val {
-						ExprNode.Recover(rblk) => bt.StartsWith("Result__") && EndsWith(bt, "__String") && self.ExprDiverges(rblk)
+						.Recover(rblk) => bt.StartsWith("Result__") && EndsWith(bt, "__String") && self.ExprDiverges(rblk)
 						_ => false
 					}
 					if !recDivCompat && !self.ExprDiverges(val) && !self.TypesCompatible(bt, vt) {
@@ -2976,13 +2923,13 @@ impl TypeEnv {
 					if isVar { mutLocals.Add(name) }
 				}
 			}
-			StmtNode.Assign(op, l, r) => {
+			.Assign(op, l, r) => {
 				self.CheckExpr(l, locals, mutLocals, curRet)
 				let lt = self.ResolveTypeStr(self.InferExpr(l, locals))
 				self.CheckExprExpected(r, locals, mutLocals, curRet, lt)
 				self.CheckMutableLvalue(l, locals, mutLocals, false)
 			}
-			StmtNode.Return(hasVal, val) => {
+			.Return(hasVal, val) => {
 				if self.inDefer {
 					self.AddError("error[SEM055]: defer 块内禁止使用 return 跳出清理作用域")
 				} else if self.inRecover {
@@ -2991,7 +2938,7 @@ impl TypeEnv {
 				if hasVal {
 					if curRet != "Unit" {
 						let recDivCompat = match *val {
-							ExprNode.Recover(rblk) => curRet.StartsWith("Result__") && EndsWith(curRet, "__String") && self.ExprDiverges(rblk)
+							.Recover(rblk) => curRet.StartsWith("Result__") && EndsWith(curRet, "__String") && self.ExprDiverges(rblk)
 							_ => false
 						}
 						if self.ExprDiverges(val) {
@@ -3008,21 +2955,21 @@ impl TypeEnv {
 					}
 				}
 			}
-			StmtNode.Break => {
+			.Break => {
 				if self.inDefer && self.deferLoopDepth == 0 {
 					self.AddError("error[SEM055]: defer 块内禁止使用 break 跳出清理作用域")
 				} else if self.inRecover && self.recoverLoopDepth == 0 {
 					self.AddError("error[SEM055]: recover 块内禁止使用 break 跳出恢复边界")
 				}
 			}
-			StmtNode.Continue => {
+			.Continue => {
 				if self.inDefer && self.deferLoopDepth == 0 {
 					self.AddError("error[SEM055]: defer 块内禁止使用 continue 跳出清理作用域")
 				} else if self.inRecover && self.recoverLoopDepth == 0 {
 					self.AddError("error[SEM055]: recover 块内禁止使用 continue 跳出恢复边界")
 				}
 			}
-			StmtNode.Defer(e) => {
+			.Defer(e) => {
 				let prevDef = self.inDefer
 				let prevDld = self.deferLoopDepth
 				self.inDefer = true
@@ -3031,7 +2978,7 @@ impl TypeEnv {
 				self.inDefer = prevDef
 				self.deferLoopDepth = prevDld
 			}
-			StmtNode.Expr(e) => self.CheckExpr(e, locals, mutLocals, curRet)
+			.Expr(e) => self.CheckExpr(e, locals, mutLocals, curRet)
 			_ => {}
 		}
 	}
@@ -3059,7 +3006,7 @@ impl TypeEnv {
 
 	func CheckExprExpected(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
 		match *e {
-			ExprNode.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
+			.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
 				let exp = self.ResolveTypeStr(expected)
 				if exp == "" || !self.enums.Has(exp) {
 					self.AddError("error[SEM048]: 无法推断隐式枚举成员 ." + vName + " 的目标枚举类型，请显式指定枚举名或类型注解")
@@ -3086,7 +3033,7 @@ impl TypeEnv {
 					}
 				}
 			}
-			ExprNode.If(cond, tb, he, eb) => {
+			.If(cond, tb, he, eb) => {
 				self.CheckExpr(cond, locals, mutLocals, curRet)
 				let ct = self.InferExpr(cond, locals)
 				if ct != "Bool" {
@@ -3110,7 +3057,7 @@ impl TypeEnv {
 					}
 				}
 			}
-			ExprNode.Match(scrut, arms) => {
+			.Match(scrut, arms) => {
 				self.CheckExpr(scrut, locals, mutLocals, curRet)
 				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
 				for arm in arms {
@@ -3122,7 +3069,7 @@ impl TypeEnv {
 					}
 				}
 			}
-			ExprNode.Block(stmts, hasTail, tail) => {
+			.Block(stmts, hasTail, tail) => {
 				for st in stmts {
 					self.CheckStmt(st, locals, mutLocals, curRet)
 				}
@@ -3134,7 +3081,7 @@ impl TypeEnv {
 					}
 				}
 			}
-			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let exp = self.ResolveTypeStr(expected)
 				if exp != "" && self.structs.Has(exp) {
 					let sm = self.structs.GetOr(exp, DummyStructMeta())
@@ -3176,7 +3123,7 @@ impl TypeEnv {
 
 	func CheckExpr(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
 		match *e {
-			ExprNode.Ident(name) => {
+			.Ident(name) => {
 				if name == "_" { return }
 				if locals.Has(name) || self.consts.Has(name) || self.funcs.Has(name) || self.genericFuncs.Has(name) { return }
 				if self.curModAlias != "" {
@@ -3200,19 +3147,19 @@ impl TypeEnv {
 				if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) { return }
 				self.AddError("error[SEM015]: 未定义的标识符 \"" + name + "\"")
 			}
-			ExprNode.Unary(op, sub) => {
+			.Unary(op, sub) => {
 				if op == "&" && self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (&)")
 				}
 				self.CheckExpr(sub, locals, mutLocals, curRet)
 			}
-			ExprNode.Binary(op, l, r) => {
+			.Binary(op, l, r) => {
 				let rIsImp = match *r {
-					ExprNode.ImplicitVariant(_, _, _, _) => true
+					.ImplicitVariant(_, _, _, _) => true
 					_ => false
 				}
 				let lIsImp = match *l {
-					ExprNode.ImplicitVariant(_, _, _, _) => true
+					.ImplicitVariant(_, _, _, _) => true
 					_ => false
 				}
 				if (op == "==" || op == "!=") && rIsImp && !lIsImp {
@@ -3228,7 +3175,7 @@ impl TypeEnv {
 					self.CheckExpr(r, locals, mutLocals, curRet)
 				}
 			}
-			ExprNode.Cast(sub, typ) => {
+			.Cast(sub, typ) => {
 				self.CheckExpr(sub, locals, mutLocals, curRet)
 				let src = self.ResolveTypeStr(self.InferExpr(sub, locals))
 				let dst = self.ResolveTypeStr(TypeNodeToStr(typ))
@@ -3238,11 +3185,11 @@ impl TypeEnv {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止通过 as 装箱为 " + dst)
 				}
 			}
-			ExprNode.Field(base, fld) => {
+			.Field(base, fld) => {
 				let staticFldBase = self.ResolveStaticTypeBase(base, locals)
 				if staticFldBase != "" && self.enums.Has(staticFldBase) { return }
 				let baseIdent = match *base {
-					ExprNode.Ident(nm) => nm
+					.Ident(nm) => nm
 					_ => ""
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
@@ -3285,23 +3232,23 @@ impl TypeEnv {
 					}
 				}
 			}
-			ExprNode.Index(base, idx) => {
+			.Index(base, idx) => {
 				self.CheckExpr(base, locals, mutLocals, curRet)
 				self.CheckExpr(idx, locals, mutLocals, curRet)
 			}
-			ExprNode.Slice(base, hs, s, he, en, inc) => {
+			.Slice(base, hs, s, he, en, inc) => {
 				self.CheckExpr(base, locals, mutLocals, curRet)
 				if hs { self.CheckExpr(s, locals, mutLocals, curRet) }
 				if he { self.CheckExpr(en, locals, mutLocals, curRet) }
 			}
-			ExprNode.StructLit(name, targs, fields) => {
+			.StructLit(name, targs, fields) => {
 				for fi in fields {
 					self.CheckExpr(fi.value, locals, mutLocals, curRet)
 				}
 				let st = self.ResolveTypeStr(self.InferExpr(e, locals))
 				self.CheckStructLiteralAccess(st)
 			}
-			ExprNode.VariantStructLit(enName, vName, targs, fields) => {
+			.VariantStructLit(enName, vName, targs, fields) => {
 				for fi in fields {
 					self.CheckExpr(fi.value, locals, mutLocals, curRet)
 				}
@@ -3310,7 +3257,7 @@ impl TypeEnv {
 					self.CheckStructLiteralAccess(self.importedTypes.GetOr(qkey, ""))
 				}
 			}
-			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				if isNamed {
 					for fi in namedFields {
 						self.CheckExpr(fi.value, locals, mutLocals, curRet)
@@ -3322,10 +3269,10 @@ impl TypeEnv {
 				}
 				let _ = self.ResolveTypeStr(self.InferExpr(e, locals))
 			}
-			ExprNode.ImplicitVariant(vName, _, _, _) => {
+			.ImplicitVariant(vName, _, _, _) => {
 				self.AddError("error[SEM048]: 无法推断隐式枚举成员 ." + vName + " 的目标枚举类型，请显式指定枚举名或类型注解")
 			}
-			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let names = List[String].New()
 				let types = List[String].New()
 				if isNamed {
@@ -3343,7 +3290,7 @@ impl TypeEnv {
 				}
 				self.EnsureAnonStructFields(isNamed, names, types)
 			}
-			ExprNode.ListLit(elems) => {
+			.ListLit(elems) => {
 				if self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止构造 GC 列表字面量")
 				}
@@ -3351,9 +3298,9 @@ impl TypeEnv {
 					self.CheckExpr(el, locals, mutLocals, curRet)
 				}
 			}
-			ExprNode.Call(callee, targs, args) => {
+			.Call(callee, targs, args) => {
 				let directName = match *callee {
-					ExprNode.Ident(nm) => nm
+					.Ident(nm) => nm
 					_ => ""
 				}
 				if directName == "asm" {
@@ -3366,7 +3313,7 @@ impl TypeEnv {
 					}
 					for a in args {
 						let isLit = match *a {
-							ExprNode.StrLit(_) => true
+							.StrLit(_) => true
 							_ => false
 						}
 						if !isLit {
@@ -3377,7 +3324,7 @@ impl TypeEnv {
 				}
 				let expParams = List[String].New()
 				match *callee {
-					ExprNode.Ident(nm) => {
+					.Ident(nm) => {
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + nm) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + nm, self.LookupMethod("", ""))
 							for pt in fm.paramTypes { expParams.Push(pt) }
@@ -3389,14 +3336,14 @@ impl TypeEnv {
 							for ft in sm.fieldTypes { expParams.Push(ft) }
 						}
 					}
-					ExprNode.Field(fBase, mname) => {
+					.Field(fBase, mname) => {
 						let staticBase = self.ResolveStaticTypeBase(fBase, locals)
 						if staticBase != "" {
 							let sfm = self.LookupMethodOrExt(staticBase, mname, false)
 							for pt in sfm.paramTypes { expParams.Push(pt) }
 						} else {
 							let fIdent = match *fBase {
-								ExprNode.Ident(nm) => nm
+								.Ident(nm) => nm
 								_ => ""
 							}
 							if fIdent != "" && !locals.Has(fIdent) && self.importedFuncs.Has(fIdent + "." + mname) {
@@ -3417,7 +3364,7 @@ impl TypeEnv {
 					ai += 1
 				}
 				match *callee {
-					ExprNode.Ident(name) => {
+					.Ident(name) => {
 						if IsBuiltinFuncName(name) {
 							if IsUnsafeBuiltin(name) && !self.inUnsafe {
 								self.AddError("error[SEM040]: 调用底层原语 \"" + name + "\" 必须在 unsafe 块内")
@@ -3476,9 +3423,9 @@ impl TypeEnv {
 						}
 						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
 					}
-					ExprNode.Field(base, mname) => {
+					.Field(base, mname) => {
 						let baseIdent = match *base {
-							ExprNode.Ident(nm) => nm
+							.Ident(nm) => nm
 							_ => ""
 						}
 						if baseIdent != "" && !locals.Has(baseIdent) {
@@ -3497,14 +3444,14 @@ impl TypeEnv {
 									self.AddError("error[SEM026]: RawPtr.Of 期望 1 个参数")
 								} else {
 									let argIsVar = match *(args[0]) {
-										ExprNode.VarArg(_) => true
+										.VarArg(_) => true
 										_ => false
 									}
 									if !argIsVar {
 										self.AddError("error[SEM056]: RawPtr.Of 的 var 参数必须显式使用 var 实参传递")
 									}
 									let innerArg = match *(args[0]) {
-										ExprNode.VarArg(sub) => sub
+										.VarArg(sub) => sub
 										_ => args[0]
 									}
 									self.CheckMutableLvalue(innerArg, locals, mutLocals, true)
@@ -3611,10 +3558,10 @@ impl TypeEnv {
 					_ => self.CheckExpr(callee, locals, mutLocals, curRet)
 				}
 			}
-			ExprNode.Block(stmts, hasTail, tail) => {
+			.Block(stmts, hasTail, tail) => {
 				self.CheckBlock(e, locals, mutLocals, curRet, false)
 			}
-			ExprNode.If(cond, tb, he, eb) => {
+			.If(cond, tb, he, eb) => {
 				self.CheckExpr(cond, locals, mutLocals, curRet)
 				let ct = self.InferExpr(cond, locals)
 				if ct != "Bool" {
@@ -3625,7 +3572,7 @@ impl TypeEnv {
 					self.CheckBlock(eb, locals, mutLocals, curRet, false)
 				}
 			}
-			ExprNode.For(vname, hi, ie, hc, ce, body) => {
+			.For(vname, hi, ie, hc, ce, body) => {
 				if hi {
 					self.CheckExpr(ie, locals, mutLocals, curRet)
 					let it = self.InferExpr(ie, locals)
@@ -3650,7 +3597,7 @@ impl TypeEnv {
 				if self.inRecover { self.recoverLoopDepth -= 1 }
 				if self.inDefer { self.deferLoopDepth -= 1 }
 			}
-			ExprNode.Match(scrut, arms) => {
+			.Match(scrut, arms) => {
 				self.CheckExpr(scrut, locals, mutLocals, curRet)
 				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
 				for arm in arms {
@@ -3658,7 +3605,7 @@ impl TypeEnv {
 					self.CheckExpr(arm.body, locals, mutLocals, curRet)
 				}
 			}
-			ExprNode.Lambda(ps, body) => {
+			.Lambda(ps, body) => {
 				if self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止创建闭包")
 				}
@@ -3680,29 +3627,29 @@ impl TypeEnv {
 				self.inDefer = prevDef
 				self.deferLoopDepth = prevDld
 			}
-			ExprNode.Unsafe(blk) => {
+			.Unsafe(blk) => {
 				let prev = self.inUnsafe
 				self.inUnsafe = true
 				self.CheckBlock(blk, locals, mutLocals, curRet, false)
 				self.inUnsafe = prev
 			}
-			ExprNode.VarArg(sub) => {
+			.VarArg(sub) => {
 				self.CheckExpr(sub, locals, mutLocals, curRet)
 			}
-			ExprNode.Pin(targets, blk) => {
+			.Pin(targets, blk) => {
 				for tg in targets {
 					self.CheckExpr(tg, locals, mutLocals, curRet)
 				}
 				self.CheckBlock(blk, locals, mutLocals, curRet, false)
 			}
-			ExprNode.Panic(arg) => {
+			.Panic(arg) => {
 				self.CheckExprExpected(arg, locals, mutLocals, curRet, "String")
 				let at = self.ResolveTypeStr(self.InferExpr(arg, locals))
 				if !self.ExprDiverges(arg) && at != "String" {
 					self.AddError("error[SEM011]: panic 表达式必须为 String 类型，实际为 " + at)
 				}
 			}
-			ExprNode.Recover(blk) => {
+			.Recover(blk) => {
 				let prevRec = self.inRecover
 				let prevLoopD = self.recoverLoopDepth
 				self.inRecover = true
@@ -3716,7 +3663,7 @@ impl TypeEnv {
 				rArgs.Push("String")
 				self.EnsureEnumInst("Result", rArgs)
 			}
-			ExprNode.StrInterp(_, exprs) => {
+			.StrInterp(_, exprs) => {
 				if self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止使用字符串内插")
 				}

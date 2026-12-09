@@ -747,7 +747,7 @@ impl Parser {
 			}
 			if self.IsPunct("}") && !hadSemi {
 				let isExpr = match *st {
-					StmtNode.Expr(e) => {
+					.Expr(e) => {
 						hasTail = true
 						tail = e
 						true
@@ -853,7 +853,7 @@ impl Parser {
 				}
 				if !self.suppressStructLit && tok.text == "{" {
 					let isIdentBase = match *left {
-						ExprNode.Ident(nm) => nm
+						.Ident(nm) => nm
 						_ => ""
 					}
 					if isIdentBase != "" && self.LooksLikeStructLit() {
@@ -863,14 +863,14 @@ impl Parser {
 					if self.LooksLikeStructLit() {
 						var matchedVarLit = false
 						match *left {
-							ExprNode.Field(fBase, vName) => {
+							.Field(fBase, vName) => {
 								var enName = ""
 								var enTargs = List[*TypeNode].New()
 								match *fBase {
-									ExprNode.Ident(nm) => { enName = nm }
-									ExprNode.GenericRef(gInner, gTargs) => {
+									.Ident(nm) => { enName = nm }
+									.GenericRef(gInner, gTargs) => {
 										match *gInner {
-											ExprNode.Ident(nm) => {
+											.Ident(nm) => {
 												enName = nm
 												enTargs = gTargs
 											}
@@ -892,7 +892,7 @@ impl Parser {
 					if self.LooksLikeTrailingLambda() {
 						let tl = self.ParseTrailingLambda()
 						left = match *left {
-							ExprNode.Call(c, ta, args) => {
+							.Call(c, ta, args) => {
 								args.Push(tl)
 								&ExprNode.Call(c, ta, args)
 							}
@@ -1305,7 +1305,7 @@ impl Parser {
 			self.SkipSeps()
 			if self.IsPunct("}") {
 				let isExprStmt = match *st {
-					StmtNode.Expr(e) => {
+					.Expr(e) => {
 						hasTail = true
 						tail = e
 						true
@@ -1347,7 +1347,7 @@ impl Parser {
 
 	func ParseBracketSuffix(var self, base: *ExprNode) -> *ExprNode {
 		let baseName = match *base {
-			ExprNode.Ident(nm) => nm
+			.Ident(nm) => nm
 			_ => ""
 		}
 		let isUpperBase = baseName.Len() > 0 && baseName.ByteAt(0) >= 65 && baseName.ByteAt(0) <= 90

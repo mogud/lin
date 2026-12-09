@@ -36,7 +36,7 @@ impl LinFormatter {
 
 	func FormatType(self, t: *TypeNode) -> String {
 		match *t {
-			TypeNode.Named(name, args) => {
+			.Named(name, args) => {
 				if args.Len() == 0 { return name }
 				let sb = StringBuilder.New()
 				sb.Append(name + "[")
@@ -49,10 +49,10 @@ impl LinFormatter {
 				sb.Append("]")
 				sb.Build()
 			}
-			TypeNode.Ptr(el) => "*" + self.FormatType(el)
-			TypeNode.Optional(el) => self.FormatType(el) + "?"
-			TypeNode.Dyn(tr) => "dyn " + tr
-			TypeNode.Func(ps, ret) => {
+			.Ptr(el) => "*" + self.FormatType(el)
+			.Optional(el) => self.FormatType(el) + "?"
+			.Dyn(tr) => "dyn " + tr
+			.Func(ps, ret) => {
 				let sb = StringBuilder.New()
 				sb.Append("func(")
 				var i = 0
@@ -65,7 +65,7 @@ impl LinFormatter {
 				sb.Append(self.FormatType(ret))
 				sb.Build()
 			}
-			TypeNode.AnonStruct(isNamed, names, types) => {
+			.AnonStruct(isNamed, names, types) => {
 				let sb = StringBuilder.New()
 				if isNamed {
 					sb.Append("struct{")
@@ -134,7 +134,7 @@ impl LinFormatter {
 
 	func FormatDecl(var self, d: *DeclNode) {
 		match *d {
-			DeclNode.Import(path, alias, symbols) => {
+			.Import(path, alias, symbols) => {
 				let sb = StringBuilder.New()
 				sb.Append("import " + path)
 				if alias != "" {
@@ -152,19 +152,19 @@ impl LinFormatter {
 				}
 				self.Line(sb.Build())
 			}
-			DeclNode.Const(attrs, isPub, name, hasType, typ, val) => {
+			.Const(attrs, isPub, name, hasType, typ, val) => {
 				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub const " } else { "const " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
 				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
 			}
-			DeclNode.GlobalVar(attrs, isPub, name, hasType, typ, val) => {
+			.GlobalVar(attrs, isPub, name, hasType, typ, val) => {
 				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub unsafe var " } else { "unsafe var " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
 				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
 			}
-			DeclNode.Struct(attrs, isPub, name, tps, fields) => {
+			.Struct(attrs, isPub, name, tps, fields) => {
 				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub struct " } else { "struct " }
 				if fields.Len() > 0 && fields[0].name == "0" {
@@ -196,7 +196,7 @@ impl LinFormatter {
 				self.indent -= 1
 				self.Line("}")
 			}
-			DeclNode.Enum(attrs, isPub, name, tps, variants) => {
+			.Enum(attrs, isPub, name, tps, variants) => {
 				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub enum " } else { "enum " }
 				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
@@ -229,7 +229,7 @@ impl LinFormatter {
 				self.indent -= 1
 				self.Line("}")
 			}
-			DeclNode.Trait(isPub, name, methods) => {
+			.Trait(isPub, name, methods) => {
 				let pfx = if isPub { "pub trait " } else { "trait " }
 				self.Line(pfx + name + " {")
 				self.indent += 1
@@ -239,7 +239,7 @@ impl LinFormatter {
 				self.indent -= 1
 				self.Line("}")
 			}
-			DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
+			.Impl(tps, hasTrait, traitName, targetName, methods) => {
 				let head = if hasTrait {
 					"impl" + self.FormatTypeParams(tps) + " " + traitName + " for " + targetName + " {"
 				} else {
@@ -256,7 +256,7 @@ impl LinFormatter {
 				self.indent -= 1
 				self.Line("}")
 			}
-			DeclNode.Func(fn) => self.FormatFunc(fn)
+			.Func(fn) => self.FormatFunc(fn)
 		}
 	}
 
@@ -300,7 +300,7 @@ impl LinFormatter {
 
 	func FormatBlockBody(var self, blk: *ExprNode) {
 		match *blk {
-			ExprNode.Block(stmts, hasTail, tail) => {
+			.Block(stmts, hasTail, tail) => {
 				for st in stmts {
 					self.FormatStmt(st)
 				}
@@ -314,24 +314,24 @@ impl LinFormatter {
 
 	func FormatStmt(var self, s: *StmtNode) {
 		match *s {
-			StmtNode.Binding(isVar, name, hasType, typ, val) => {
+			.Binding(isVar, name, hasType, typ, val) => {
 				let kw = if isVar { "var " } else { "let " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
 				self.Line(kw + name + ts + " = " + self.FormatExpr(val))
 			}
-			StmtNode.Assign(op, l, r) => self.Line(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r))
-			StmtNode.Return(hasVal, val) => {
+			.Assign(op, l, r) => self.Line(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r))
+			.Return(hasVal, val) => {
 				if hasVal {
 					self.Line("return " + self.FormatExpr(val))
 				} else {
 					self.Line("return")
 				}
 			}
-			StmtNode.Break => self.Line("break")
-			StmtNode.Continue => self.Line("continue")
-			StmtNode.Defer(e) => {
+			.Break => self.Line("break")
+			.Continue => self.Line("continue")
+			.Defer(e) => {
 				let isBlk = match *e {
-					ExprNode.Block(_, _, _) => true
+					.Block(_, _, _) => true
 					_ => false
 				}
 				if isBlk {
@@ -344,13 +344,13 @@ impl LinFormatter {
 					self.Line("defer " + self.FormatExpr(e))
 				}
 			}
-			StmtNode.Expr(e) => self.FormatExprStmt(e)
+			.Expr(e) => self.FormatExprStmt(e)
 		}
 	}
 
 	func FormatExprStmt(var self, e: *ExprNode) {
 		match *e {
-			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
+			.If(cond, thenBlk, hasElse, elseBlk) => {
 				self.Line("if " + self.FormatExpr(cond) + " {")
 				self.indent += 1
 				self.FormatBlockBody(thenBlk)
@@ -363,7 +363,7 @@ impl LinFormatter {
 				}
 				self.Line("}")
 			}
-			ExprNode.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
+			.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
 				if hasIter {
 					self.Line("for " + vname + " in " + self.FormatExpr(iterExpr) + " {")
 				} else if hasCond {
@@ -376,9 +376,9 @@ impl LinFormatter {
 				self.indent -= 1
 				self.Line("}")
 			}
-			ExprNode.Unsafe(inner) => {
+			.Unsafe(inner) => {
 				let isBlock = match *inner {
-					ExprNode.Block(_, _, _) => true
+					.Block(_, _, _) => true
 					_ => false
 				}
 				if isBlock {
@@ -391,9 +391,9 @@ impl LinFormatter {
 					self.Line("unsafe " + self.FormatExpr(inner))
 				}
 			}
-			ExprNode.Recover(inner) => {
+			.Recover(inner) => {
 				let isBlock = match *inner {
-					ExprNode.Block(_, _, _) => true
+					.Block(_, _, _) => true
 					_ => false
 				}
 				if isBlock {
@@ -406,7 +406,7 @@ impl LinFormatter {
 					self.Line("recover " + self.FormatExpr(inner))
 				}
 			}
-			ExprNode.Pin(targets, inner) => {
+			.Pin(targets, inner) => {
 				let sb = StringBuilder.New()
 				sb.Append("pin (")
 				var i = 0
@@ -417,7 +417,7 @@ impl LinFormatter {
 				}
 				sb.Append(")")
 				let isBlock = match *inner {
-					ExprNode.Block(_, _, _) => true
+					.Block(_, _, _) => true
 					_ => false
 				}
 				if isBlock {
@@ -436,15 +436,15 @@ impl LinFormatter {
 
 	func FormatExpr(self, e: *ExprNode) -> String {
 		match *e {
-			ExprNode.IntLit(raw, _, _) => raw
-			ExprNode.FloatLit(raw, _, _) => raw
-			ExprNode.StrLit(v) => {
+			.IntLit(raw, _, _) => raw
+			.FloatLit(raw, _, _) => raw
+			.StrLit(v) => {
 				if CountNewlines(v) >= 2 && !v.Contains("\r") && !v.Contains("\0") {
 					return FormatMultilineParts(List[String].New(), v, self.indent + 1)
 				}
 				QuoteCString(v)
 			}
-			ExprNode.StrInterp(parts, exprs) => {
+			.StrInterp(parts, exprs) => {
 				var hasMulti = false
 				var hasBadCtrl = false
 				for p in parts {
@@ -479,14 +479,14 @@ impl LinFormatter {
 				sb.Append("\"")
 				sb.Build()
 			}
-			ExprNode.CharLit(v) => FormatCharLit(v)
-			ExprNode.BoolLit(v) => if v { "true" } else { "false" }
-			ExprNode.Ident(name) => name
-			ExprNode.Unary(op, sub) => op + self.FormatExpr(sub)
-			ExprNode.Binary(op, l, r) => self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r)
-			ExprNode.Cast(sub, typ) => self.FormatExpr(sub) + " as " + self.FormatType(typ)
-			ExprNode.Field(base, fld) => self.FormatExpr(base) + "." + fld
-			ExprNode.GenericRef(base, targs) => {
+			.CharLit(v) => FormatCharLit(v)
+			.BoolLit(v) => if v { "true" } else { "false" }
+			.Ident(name) => name
+			.Unary(op, sub) => op + self.FormatExpr(sub)
+			.Binary(op, l, r) => self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r)
+			.Cast(sub, typ) => self.FormatExpr(sub) + " as " + self.FormatType(typ)
+			.Field(base, fld) => self.FormatExpr(base) + "." + fld
+			.GenericRef(base, targs) => {
 				let sb = StringBuilder.New()
 				sb.Append(self.FormatExpr(base) + "[")
 				var i = 0
@@ -498,14 +498,14 @@ impl LinFormatter {
 				sb.Append("]")
 				sb.Build()
 			}
-			ExprNode.Index(base, idx) => self.FormatExpr(base) + "[" + self.FormatExpr(idx) + "]"
-			ExprNode.Slice(base, hs, s, he, en, inc) => {
+			.Index(base, idx) => self.FormatExpr(base) + "[" + self.FormatExpr(idx) + "]"
+			.Slice(base, hs, s, he, en, inc) => {
 				let ss = if hs { self.FormatExpr(s) } else { "" }
 				let op = if inc { "..=" } else { ".." }
 				let es = if he { self.FormatExpr(en) } else { "" }
 				self.FormatExpr(base) + "[" + ss + op + es + "]"
 			}
-			ExprNode.Call(callee, targs, args) => {
+			.Call(callee, targs, args) => {
 				let sb = StringBuilder.New()
 				sb.Append(self.FormatExpr(callee))
 				if targs.Len() > 0 {
@@ -528,7 +528,7 @@ impl LinFormatter {
 				sb.Append(")")
 				sb.Build()
 			}
-			ExprNode.StructLit(name, targs, fields) => {
+			.StructLit(name, targs, fields) => {
 				let sb = StringBuilder.New()
 				sb.Append(name)
 				if targs.Len() > 0 {
@@ -551,7 +551,7 @@ impl LinFormatter {
 				sb.Append(" }")
 				sb.Build()
 			}
-			ExprNode.ListLit(elems) => {
+			.ListLit(elems) => {
 				let sb = StringBuilder.New()
 				sb.Append("[")
 				var i = 0
@@ -563,10 +563,10 @@ impl LinFormatter {
 				sb.Append("]")
 				sb.Build()
 			}
-			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
-			ExprNode.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
-			ExprNode.VarArg(inner) => "var " + self.FormatExpr(inner)
-			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+			.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
+			.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
+			.VarArg(inner) => "var " + self.FormatExpr(inner)
+			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let sb = StringBuilder.New()
 				if isNamed {
 					sb.Append("struct{")
@@ -593,9 +593,9 @@ impl LinFormatter {
 				}
 				sb.Build()
 			}
-			ExprNode.Recover(inner) => "recover " + self.FormatExpr(inner)
-			ExprNode.Panic(inner) => "panic " + self.FormatExpr(inner)
-			ExprNode.Pin(targets, inner) => {
+			.Recover(inner) => "recover " + self.FormatExpr(inner)
+			.Panic(inner) => "panic " + self.FormatExpr(inner)
+			.Pin(targets, inner) => {
 				let sb = StringBuilder.New()
 				sb.Append("pin (")
 				var i = 0
@@ -615,13 +615,13 @@ impl LinFormatter {
 func FormatCharLit(v: String) -> String {
 	if v.Len() == 1 {
 		let b = v.ByteAt(0)
-		if b == 10 { return "'\\n'" }
-		if b == 13 { return "'\\r'" }
-		if b == 9 { return "'\\t'" }
-		if b == 92 { return "'\\\\'" }
-		if b == 39 { return "'\\''" }
-		if b == 0 { return "'\\0'" }
-		if b < 32 || b == 127 {
+		if b == ('\n' as I64) { return "'\\n'" }
+		if b == ('\r' as I64) { return "'\\r'" }
+		if b == ('\t' as I64) { return "'\\t'" }
+		if b == ('\\' as I64) { return "'\\\\'" }
+		if b == ('\'' as I64) { return "'\\''" }
+		if b == ('\0' as I64) { return "'\\0'" }
+		if b < (' ' as I64) || b == 0x7F {
 			let hex = "0123456789abcdef"
 			let hi = b / 16
 			let lo = b % 16
@@ -635,7 +635,7 @@ func CountNewlines(s: String) -> I64 {
 	var c = 0
 	var i = 0
 	for i < s.Len() {
-		if s.ByteAt(i) == 10 { c += 1 }
+		if s.ByteAt(i) == ('\n' as I64) { c += 1 }
 		i += 1
 	}
 	c
@@ -656,19 +656,19 @@ func EscapeInterpInlinePart(s: String) -> String {
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == 10 {
+		if b == ('\n' as I64) {
 			sb.Append("\\n")
-		} else if b == 13 {
+		} else if b == ('\r' as I64) {
 			sb.Append("\\r")
-		} else if b == 9 {
+		} else if b == ('\t' as I64) {
 			sb.Append("\\t")
-		} else if b == 92 {
+		} else if b == ('\\' as I64) {
 			sb.Append("\\\\")
-		} else if b == 34 {
+		} else if b == ('"' as I64) {
 			sb.Append("\\\"")
-		} else if b == 0 {
+		} else if b == ('\0' as I64) {
 			sb.Append("\\0")
-		} else if b == 36 && i + 1 < s.Len() && s.ByteAt(i + 1) == 123 {
+		} else if b == ('$' as I64) && i + 1 < s.Len() && s.ByteAt(i + 1) == ('{' as I64) {
 			sb.Append("\\$")
 		} else {
 			sb.Append(s.Slice(i, i + 1))
@@ -679,26 +679,26 @@ func EscapeInterpInlinePart(s: String) -> String {
 }
 
 func AppendMultilineText(sb: StringBuilder, s: String, indentTabs: String, isFirstPart: Bool, isLastPart: Bool) {
-	if isFirstPart && (s.Len() == 0 || s.ByteAt(0) != 10) {
+	if isFirstPart && (s.Len() == 0 || s.ByteAt(0) != ('\n' as I64)) {
 		sb.Append(indentTabs)
 	}
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == 10 {
+		if b == ('\n' as I64) {
 			sb.Append("\n")
 			if i + 1 < s.Len() {
-				if s.ByteAt(i + 1) != 10 {
+				if s.ByteAt(i + 1) != ('\n' as I64) {
 					sb.Append(indentTabs)
 				}
 			} else if !isLastPart {
 				sb.Append(indentTabs)
 			}
-		} else if b == 92 {
+		} else if b == ('\\' as I64) {
 			sb.Append("\\\\")
-		} else if b == 36 && i + 1 < s.Len() && s.ByteAt(i + 1) == 123 {
+		} else if b == ('$' as I64) && i + 1 < s.Len() && s.ByteAt(i + 1) == ('{' as I64) {
 			sb.Append("\\$")
-		} else if b == 34 && i + 2 < s.Len() && s.ByteAt(i + 1) == 34 && s.ByteAt(i + 2) == 34 {
+		} else if b == ('"' as I64) && i + 2 < s.Len() && s.ByteAt(i + 1) == ('"' as I64) && s.ByteAt(i + 2) == ('"' as I64) {
 			sb.Append("\\\"\\\"\\\"")
 			i += 2
 		} else {

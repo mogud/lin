@@ -9,20 +9,20 @@ func TestJsonParseAndStringifyRoundTrip(t: *testing.Test) {
 	t.Run("lookup_fields") { st =>
 		let nameVal = v.Get("name")
 		let nameStr = match *nameVal {
-			JsonValue.Str(s) => s
+			.Str(s) => s
 			_ => ""
 		}
 		st.Equal(nameStr, "lin")
 
 		let verVal = v.Get("ver")
 		let verInt = match *verVal {
-			JsonValue.Int(n) => n
+			.Int(n) => n
 			_ => -1
 		}
 		st.Equal(verInt, 2)
 
 		let noteStr = match *(v.Get("meta").Get("note")) {
-			JsonValue.Str(s) => s
+			.Str(s) => s
 			_ => ""
 		}
 		st.Equal(noteStr, "a\nb")
