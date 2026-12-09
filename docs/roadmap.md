@@ -54,4 +54,13 @@
 - [x] 用 Lin 实现语义分析与单层 Typed IR
 - [x] 用 Lin 实现 C17 后端与 CLI
 - [x] Stage 1 编译 Stage 2，并通过全套端到端 `.lin` 语料等价性验收
-- [ ] *(后续规划)* 原生后端（实现无需外部工具链的跨平台交叉编译）与 LSP 支持
+- [x] 工程基础设施：`lin.toml`（单包 + `[workspace]`）、`std.testing`、`@Bench`、内置 `lin lsp` 与 VS Code 插件
+
+## M6：实用生态、底层能力与原生交叉编译
+
+目标：补齐实用标准库，引入显式隔离的底层能力，为纯 Lin Runtime 与零外部工具链跨平台交叉编译铺路。
+
+- [ ] 高频标准库扩充（`std.strings`、`std.time`、`std.net` 等）
+- [ ] 底层逃生舱：`RawPtr[T]`、`unsafe { ... }`、`Pin`、`@NoGC` 局部检查与内嵌 `asm`
+- [ ] 用纯 Lin 重写 Runtime（Mark-Sweep GC / 并发 / OS 适配）
+- [ ] 原生交叉编译后端（摆脱外部 C 工具链，实现开箱即用跨平台编译）与 LSP 持续增强
