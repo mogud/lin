@@ -127,7 +127,7 @@ static _Thread_local LinRecoverFrame *lin_recover_top = NULL;
 static LinGcHeader *lin_gc_head = NULL;
 static size_t lin_gc_live_bytes = 0;
 static size_t lin_gc_live_count = 0;
-static size_t lin_gc_threshold = 64 * 1024;
+static size_t lin_gc_threshold = 512 * 1024;
 static int lin_active_threads = 0;
 
 #ifdef _WIN32
@@ -354,8 +354,8 @@ static void lin_gc_collect_locked(void) {
     lin_gc_live_bytes = kept_bytes;
     lin_gc_live_count = kept_count;
     size_t next_threshold = kept_bytes * 2;
-    if (next_threshold < 64 * 1024) {
-        next_threshold = 64 * 1024;
+    if (next_threshold < 512 * 1024) {
+        next_threshold = 512 * 1024;
     }
     lin_gc_threshold = next_threshold;
 }
@@ -421,14 +421,6 @@ size_t lin_gc_live_objects(void) {
     return lin_gc_live_count;
 }
 
-LinString lin_str_lit(const char *data, int64_t len) {
-    LinString s;
-    s.data = data;
-    s.len = len;
-    s.heap = 0;
-    return s;
-}
-
 static LinString lin_str_heap(char *data, int64_t len) {
     LinString s;
     s.data = data;
@@ -452,20 +444,6 @@ LinString lin_str_concat(LinString a, LinString b) {
     return lin_str_heap(buf, total);
 }
 
-bool lin_str_eq(LinString a, LinString b) {
-    if (a.len != b.len) {
-        return false;
-    }
-    if (a.len == 0) {
-        return true;
-    }
-    return memcmp(a.data, b.data, (size_t)a.len) == 0;
-}
-
-int64_t lin_str_len(LinString s) {
-    return s.len;
-}
-
 int64_t lin_str_byte_at(LinString s, int64_t idx) {
     if (idx < 0 || idx >= s.len) {
         char buf[128];
@@ -483,6 +461,9 @@ LinString lin_str_slice(LinString s, int64_t start, int64_t end) {
     if (n == 0) {
         return lin_str_lit("", 0);
     }
+    if (!s.heap) {
+        return lin_str_lit(s.data + start, n);
+    }
     char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)n + 1);
     memcpy(buf, s.data + start, (size_t)n);
     buf[n] = '\0';
@@ -498,12 +479,6 @@ bool lin_str_contains(LinString s, LinString sub) {
         }
     }
     return false;
-}
-
-bool lin_str_starts_with(LinString s, LinString prefix) {
-    if (prefix.len > s.len) return false;
-    if (prefix.len == 0) return true;
-    return memcmp(s.data, prefix.data, (size_t)prefix.len) == 0;
 }
 
 LinString lin_i64_to_str(int64_t n) {
@@ -617,14 +592,6 @@ void lin_list_check_bounds(int64_t idx, int64_t len) {
         int n = snprintf(buf, sizeof(buf), "index %lld out of bounds (len %lld)", (long long)idx, (long long)len);
         lin_panic(lin_str_lit(buf, n));
     }
-}
-
-int64_t lin_list_len(LinList *l) {
-    return l->len;
-}
-
-void lin_list_clear(LinList *l) {
-    l->len = 0;
 }
 
 LinSlice lin_list_slice(LinList *l, int64_t start, int64_t end) {

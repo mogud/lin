@@ -30,6 +30,34 @@ func IsSingleOpByte(b: I64) -> Bool {
 	b == 43 || b == 45 || b == 42 || b == 47 || b == 37 || b == 61 || b == 60 || b == 62 || b == 33 || b == 38 || b == 124 || b == 94 || b == 126 || b == 46 || b == 63
 }
 
+func StaticByteStr(b: I64) -> String {
+	if b == 40 { return "(" }
+	if b == 41 { return ")" }
+	if b == 123 { return "{" }
+	if b == 125 { return "}" }
+	if b == 91 { return "[" }
+	if b == 93 { return "]" }
+	if b == 44 { return "," }
+	if b == 58 { return ":" }
+	if b == 64 { return "@" }
+	if b == 43 { return "+" }
+	if b == 45 { return "-" }
+	if b == 42 { return "*" }
+	if b == 47 { return "/" }
+	if b == 37 { return "%" }
+	if b == 61 { return "=" }
+	if b == 60 { return "<" }
+	if b == 62 { return ">" }
+	if b == 33 { return "!" }
+	if b == 38 { return "&" }
+	if b == 124 { return "|" }
+	if b == 94 { return "^" }
+	if b == 126 { return "~" }
+	if b == 46 { return "." }
+	if b == 63 { return "?" }
+	""
+}
+
 impl Lexer {
 	func Peek(self) -> I64 {
 		if self.pos >= self.src.Len() {
@@ -62,15 +90,17 @@ impl Lexer {
 		if n == 0 {
 			return false
 		}
-		let last = self.tokens[n - 1]
-		if last.kind == TOK_IDENT || last.kind == TOK_INT || last.kind == TOK_FLOAT || last.kind == TOK_STR || last.kind == TOK_CHAR || last.kind == TOK_BOOL {
+		let k = self.tokens[n - 1].kind
+		if k == TOK_IDENT || k == TOK_INT || k == TOK_FLOAT || k == TOK_STR || k == TOK_CHAR || k == TOK_BOOL {
 			return true
 		}
-		if last.kind == TOK_PUNCT {
-			return last.text == ")" || last.text == "]" || last.text == "}"
+		if k == TOK_PUNCT {
+			let txt = self.tokens[n - 1].text
+			return txt == ")" || txt == "]" || txt == "}"
 		}
-		if last.kind == TOK_KW {
-			return last.text == "return" || last.text == "break" || last.text == "continue" || last.text == "self"
+		if k == TOK_KW {
+			let txt = self.tokens[n - 1].text
+			return txt == "return" || txt == "break" || txt == "continue" || txt == "self"
 		}
 		false
 	}
@@ -84,8 +114,9 @@ impl Lexer {
 	}
 
 	func SkipSpacesAndComments(var self) {
-		for self.pos < self.src.Len() {
-			let b = self.Peek()
+		let slen = self.src.Len()
+		for self.pos < slen {
+			let b = self.src.ByteAt(self.pos)
 			if b == 32 || b == 9 || b == 13 {
 				self.Advance()
 				continue
@@ -94,7 +125,7 @@ impl Lexer {
 			if b == 47 && self.PeekAt(1) == 47 {
 				self.Advance()
 				self.Advance()
-				for self.pos < self.src.Len() && self.Peek() != 10 {
+				for self.pos < slen && self.src.ByteAt(self.pos) != 10 {
 					self.Advance()
 				}
 				continue
@@ -104,14 +135,14 @@ impl Lexer {
 				self.Advance()
 				self.Advance()
 				var depth = 1
-				for self.pos < self.src.Len() && depth > 0 {
-					if self.Peek() == 47 && self.PeekAt(1) == 42 {
+				for self.pos < slen && depth > 0 {
+					if self.src.ByteAt(self.pos) == 47 && self.PeekAt(1) == 42 {
 						self.Advance()
 						self.Advance()
 						depth += 1
 						continue
 					}
-					if self.Peek() == 42 && self.PeekAt(1) == 47 {
+					if self.src.ByteAt(self.pos) == 42 && self.PeekAt(1) == 47 {
 						self.Advance()
 						self.Advance()
 						depth -= 1
@@ -128,8 +159,9 @@ impl Lexer {
 	func LexIdent(var self) {
 		let start = self.pos
 		let ln = self.line
-		for self.pos < self.src.Len() && IsIdentCont(self.Peek()) {
-			self.Advance()
+		let slen = self.src.Len()
+		for self.pos < slen && IsIdentCont(self.src.ByteAt(self.pos)) {
+			self.pos += 1
 		}
 		let text = self.src.Slice(start, self.pos)
 		if text == "true" || text == "false" {
@@ -212,8 +244,15 @@ impl Lexer {
 				continue
 			}
 			let segStart = self.pos
-			self.Advance()
-			sb.Append(self.src.Slice(segStart, self.pos))
+			for self.pos < self.src.Len() {
+				let nb = self.src.ByteAt(self.pos)
+				if nb == 34 || nb == 92 { break }
+				if nb == 10 { self.line += 1 }
+				self.pos += 1
+			}
+			if self.pos > segStart {
+				sb.Append(self.src.Slice(segStart, self.pos))
+			}
 		}
 		self.errors.Push("unterminated string at line " + I64ToString(ln))
 	}
@@ -251,29 +290,53 @@ impl Lexer {
 	func TryTwoOrThreeOp(var self) -> Bool {
 		let ln = self.line
 		let rem = self.src.Len() - self.pos
-		if rem >= 3 && self.src.Slice(self.pos, self.pos + 3) == "..=" {
-			self.pos += 3
-			self.tokens.Push(Token{ kind: TOK_OP; text: "..="; val: "..="; line: ln })
-			return true
-		}
-		if rem >= 2 {
-			let s2 = self.src.Slice(self.pos, self.pos + 2)
-			if s2 == "=>" || s2 == "->" || s2 == ".." || s2 == "==" || s2 == "!=" || s2 == "<=" || s2 == ">=" || s2 == "&&" || s2 == "||" || s2 == "+=" || s2 == "-=" || s2 == "*=" || s2 == "/=" || s2 == "%=" || s2 == "<<" || s2 == ">>" {
-				self.pos += 2
-				self.tokens.Push(Token{ kind: TOK_OP; text: s2; val: s2; line: ln })
+		if rem < 2 { return false }
+		let b0 = self.src.ByteAt(self.pos)
+		let b1 = self.src.ByteAt(self.pos + 1)
+		if b0 == 46 && b1 == 46 {
+			if rem >= 3 && self.src.ByteAt(self.pos + 2) == 61 {
+				self.pos += 3
+				self.tokens.Push(Token{ kind: TOK_OP; text: "..="; val: "..="; line: ln })
 				return true
 			}
+			self.pos += 2
+			self.tokens.Push(Token{ kind: TOK_OP; text: ".."; val: ".."; line: ln })
+			return true
+		}
+		var s2 = ""
+		if b0 == 61 {
+			if b1 == 62 { s2 = "=>" } else if b1 == 61 { s2 = "==" }
+		} else if b0 == 45 {
+			if b1 == 62 { s2 = "->" } else if b1 == 61 { s2 = "-=" }
+		} else if b0 == 33 && b1 == 61 {
+			s2 = "!="
+		} else if b0 == 60 {
+			if b1 == 61 { s2 = "<=" } else if b1 == 60 { s2 = "<<" }
+		} else if b0 == 62 {
+			if b1 == 61 { s2 = ">=" } else if b1 == 62 { s2 = ">>" }
+		} else if b0 == 38 && b1 == 38 {
+			s2 = "&&"
+		} else if b0 == 124 && b1 == 124 {
+			s2 = "||"
+		} else if b1 == 61 {
+			if b0 == 43 { s2 = "+=" } else if b0 == 42 { s2 = "*=" } else if b0 == 47 { s2 = "/=" } else if b0 == 37 { s2 = "%=" }
+		}
+		if s2 != "" {
+			self.pos += 2
+			self.tokens.Push(Token{ kind: TOK_OP; text: s2; val: s2; line: ln })
+			return true
 		}
 		false
 	}
 
 	func Run(var self) {
-		for self.pos < self.src.Len() {
+		let slen = self.src.Len()
+		for self.pos < slen {
 			self.SkipSpacesAndComments()
-			if self.pos >= self.src.Len() {
+			if self.pos >= slen {
 				break
 			}
-			let b = self.Peek()
+			let b = self.src.ByteAt(self.pos)
 			let ln = self.line
 			if b == 10 {
 				self.Advance()
@@ -304,8 +367,8 @@ impl Lexer {
 				continue
 			}
 			if IsPunctByte(b) {
-				let s = self.src.Slice(self.pos, self.pos + 1)
-				self.Advance()
+				let s = StaticByteStr(b)
+				self.pos += 1
 				self.tokens.Push(Token{ kind: TOK_PUNCT; text: s; val: s; line: ln })
 				continue
 			}
@@ -313,8 +376,8 @@ impl Lexer {
 				continue
 			}
 			if IsSingleOpByte(b) {
-				let s = self.src.Slice(self.pos, self.pos + 1)
-				self.Advance()
+				let s = StaticByteStr(b)
+				self.pos += 1
 				self.tokens.Push(Token{ kind: TOK_OP; text: s; val: s; line: ln })
 				continue
 			}

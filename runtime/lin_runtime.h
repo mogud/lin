@@ -103,14 +103,43 @@ void lin_gc_collect(void);
 void lin_gc_shutdown(void);
 size_t lin_gc_live_objects(void);
 
-LinString lin_str_lit(const char *data, int64_t len);
+static inline LinString lin_str_lit(const char *data, int64_t len) {
+    LinString s;
+    s.data = data;
+    s.len = len;
+    s.heap = 0;
+    return s;
+}
+
+static inline int64_t lin_str_len(LinString s) {
+    return s.len;
+}
+
+static inline bool lin_str_eq(LinString a, LinString b) {
+    if (a.len != b.len) {
+        return false;
+    }
+    if (a.data == b.data || a.len == 0) {
+        return true;
+    }
+    for (int64_t i = 0; i < a.len; i++) {
+        if (a.data[i] != b.data[i]) return false;
+    }
+    return true;
+}
+
+static inline bool lin_str_starts_with(LinString s, LinString prefix) {
+    if (prefix.len > s.len) return false;
+    for (int64_t i = 0; i < prefix.len; i++) {
+        if (s.data[i] != prefix.data[i]) return false;
+    }
+    return true;
+}
+
 LinString lin_str_concat(LinString a, LinString b);
-bool lin_str_eq(LinString a, LinString b);
-int64_t lin_str_len(LinString s);
 int64_t lin_str_byte_at(LinString s, int64_t idx);
 LinString lin_str_slice(LinString s, int64_t start, int64_t end);
 bool lin_str_contains(LinString s, LinString sub);
-bool lin_str_starts_with(LinString s, LinString prefix);
 LinString lin_i64_to_str(int64_t n);
 
 LinStringBuilder *lin_sb_new(void);
@@ -124,8 +153,12 @@ LinList *lin_list_new(size_t elem_size, int64_t init_cap);
 LinList *lin_list_new_traced(size_t elem_size, int64_t init_cap, LinElemKind kind, const LinTypeDesc *elem_desc);
 void lin_list_ensure(LinList *l, int64_t need);
 void lin_list_check_bounds(int64_t idx, int64_t len);
-int64_t lin_list_len(LinList *l);
-void lin_list_clear(LinList *l);
+static inline int64_t lin_list_len(LinList *l) {
+    return l->len;
+}
+static inline void lin_list_clear(LinList *l) {
+    l->len = 0;
+}
 LinSlice lin_list_slice(LinList *l, int64_t start, int64_t end);
 LinSlice lin_slice_sub(LinSlice s, int64_t start, int64_t end, size_t elem_size);
 
