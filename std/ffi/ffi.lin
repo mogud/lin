@@ -1,4 +1,42 @@
-// std.ffi: unmanaged raw memory, C-string conversion, and GC control primitives.
+// std.ffi: C ABI platform-dependent scalar types, unmanaged raw memory,
+// C-string conversion, and GC control primitives.
+
+// --- C17 Platform-Dependent ABI Types ---
+
+@Intrinsic
+pub struct CChar {}
+
+@Intrinsic
+pub struct CShort {}
+
+@Intrinsic
+pub struct CUShort {}
+
+@Intrinsic
+pub struct CInt {}
+
+@Intrinsic
+pub struct CUInt {}
+
+@Intrinsic
+pub struct CLong {}
+
+@Intrinsic
+pub struct CULong {}
+
+@Intrinsic
+pub struct CLongLong {}
+
+@Intrinsic
+pub struct CULongLong {}
+
+@Intrinsic
+pub struct CSize {}
+
+@Intrinsic
+pub struct CSSize {}
+
+// --- Raw Memory & C-String Primitives ---
 
 @Extern("lin_raw_alloc")
 pub func AllocBytes(bytes: I64) -> RawPtr[Void]

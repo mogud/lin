@@ -20,3 +20,32 @@ func TestFfiAllocAndCStrings(t: *testing.Test) {
 	unsafe { Free(cs.Cast[Void]()) }
 	GcCollect()
 }
+
+@Extern("strlen")
+func c_strlen(s: RawPtr[CChar]) -> CSize
+
+@ReprC
+struct CSampleStruct {
+	code: CInt
+	flags: CULong
+	len: CSize
+}
+
+@Test
+func TestCAbiTypesAndSizes(t: *testing.Test) {
+	t.Equal(SizeOf[CChar](), 1)
+	t.Equal(SizeOf[CShort](), 2)
+	t.Equal(SizeOf[CInt](), 4)
+	t.Assert(SizeOf[CLong]() == 4 || SizeOf[CLong]() == 8)
+	t.Equal(SizeOf[CLongLong](), 8)
+	t.Equal(SizeOf[CSize](), SizeOf[USize]())
+	t.Equal(SizeOf[CSSize](), SizeOf[ISize]())
+
+	let cs = unsafe ToCString("abcde")
+	let n = unsafe c_strlen(cs.Cast[CChar]())
+	t.Equal(n as I64, 5)
+	unsafe Free(cs.Cast[Void]())
+
+	let st = CSampleStruct{ code: 1; flags: 2; len: 3 }
+	t.Equal(st.code as I64 + st.flags as I64 + st.len as I64, 6)
+}

@@ -54,6 +54,17 @@ func CTypeOf(env: *TypeEnv, t: String) -> String {
 	if t == "U32" { return "uint32_t" }
 	if t == "U64" { return "uint64_t" }
 	if t == "USize" { return "uintptr_t" }
+	if t == "CChar" { return "char" }
+	if t == "CShort" { return "short" }
+	if t == "CUShort" { return "unsigned short" }
+	if t == "CInt" { return "int" }
+	if t == "CUInt" { return "unsigned int" }
+	if t == "CLong" { return "long" }
+	if t == "CULong" { return "unsigned long" }
+	if t == "CLongLong" { return "long long" }
+	if t == "CULongLong" { return "unsigned long long" }
+	if t == "CSize" { return "size_t" }
+	if t == "CSSize" { return "ptrdiff_t" }
 	if t == "F32" { return "float" }
 	if t == "F64" { return "double" }
 	if t == "Char" { return "uint32_t" }

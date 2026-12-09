@@ -813,6 +813,12 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 			match *d {
 				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
+					if HasAttrName(attrs, "Intrinsic") {
+						if f.modAlias != "" && isPub {
+							env.importedTypes.Set(f.modAlias + "." + name, name)
+						}
+						continue
+					}
 					let fts = List[String].New()
 					for fl in fields {
 						fts.Push(TypeNodeToStr(fl.typ))
@@ -2623,7 +2629,12 @@ impl TypeEnv {
 	}
 }
 
+func IsCIntType(t: String) -> Bool {
+	t == "CChar" || t == "CShort" || t == "CUShort" || t == "CInt" || t == "CUInt" || t == "CLong" || t == "CULong" || t == "CLongLong" || t == "CULongLong" || t == "CSize" || t == "CSSize"
+}
+
 func IsIntType(t: String) -> Bool {
+	if IsCIntType(t) { return true }
 	t == "I8" || t == "I16" || t == "I32" || t == "I64" || t == "ISize" || t == "U8" || t == "U16" || t == "U32" || t == "U64" || t == "USize"
 }
 
