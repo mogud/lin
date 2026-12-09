@@ -1,0 +1,352 @@
+// Pure Lin List, Slice, Map, and Set runtime implementation.
+
+@NoGC
+@Export("lin_list_new_traced")
+pub func LinListNewTraced(elemSizeIn: CSize, initCapIn: I64, kind: CInt, elemDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtList] {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		let lPtr = GcAllocRaw(RawPtr.Of(var gListDesc), SizeOf[RtList]() as CSize).Cast[RtList]()
+		let esz = if elemSizeIn as I64 > 0 { elemSizeIn } else { 1 as CSize }
+		let cap = if initCapIn > 0 { initCapIn } else { 4 }
+		let data = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), (esz as I64 * cap) as CSize)
+		lPtr.Write(RtList{
+			data: data
+			len: 0
+			cap: cap
+			elemSize: esz
+			elemKind: kind
+			elemDesc: elemDesc
+		})
+		gGcInhibit -= 1 as CInt
+		lPtr
+	}
+}
+
+@NoGC
+@Export("lin_list_new")
+pub func LinListNew(elemSize: CSize, initCap: I64) -> RawPtr[RtList] {
+	LinListNewTraced(elemSize, initCap, ELEM_RAW, unsafe RawPtr.Null())
+}
+
+@NoGC
+@Export("lin_list_ensure")
+pub func LinListEnsure(lPtr: RawPtr[RtList], need: I64) {
+	unsafe {
+		var l = lPtr.Read()
+		if need <= l.cap { return }
+		gGcInhibit += 1 as CInt
+		var ncap = if l.cap > 0 { l.cap * 2 } else { 4 }
+		for ncap < need {
+			ncap *= 2
+		}
+		let esz = l.elemSize as I64
+		let ndata = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), (esz * ncap) as CSize)
+		if l.len > 0 && !l.data.IsNull() {
+			c_memcpy(ndata, l.data, (esz * l.len) as CSize)
+		}
+		l.data = ndata
+		l.cap = ncap
+		lPtr.Write(l)
+		gGcInhibit -= 1 as CInt
+	}
+}
+
+@NoGC
+@Export("lin_list_check_bounds")
+pub func LinListCheckBounds(idx: I64, len: I64) {
+	if idx < 0 || idx >= len {
+		unsafe {
+			var buf: Array[CChar, 128] = Array.Zero()
+			let p = buf.AsRawPtr()
+			let n = c_snprintf(p, 128 as CSize, CStr("index %lld out of bounds (len %lld)"), idx as CLongLong, len as CLongLong) as I64
+			LinPanic(RtStrLit(p, n))
+		}
+	}
+}
+
+@NoGC
+@Export("lin_list_slice")
+pub func LinListSlice(lPtr: RawPtr[RtList], startIn: I64, endIn: I64) -> RtSlice {
+	unsafe {
+		let l = lPtr.Read()
+		var start = startIn
+		var end = endIn
+		if start < 0 {
+			start = 0
+		}
+		if end > l.len {
+			end = l.len
+		}
+		if start > end {
+			start = end
+		}
+		let esz = l.elemSize as I64
+		let ptr = l.data.Cast[U8]().Add(esz * start).Cast[CVoid]()
+		RtSlice{ data: ptr; len: end - start }
+	}
+}
+
+@NoGC
+@Export("lin_slice_sub")
+pub func LinSliceSub(s: RtSlice, startIn: I64, endIn: I64, elemSize: CSize) -> RtSlice {
+	var start = startIn
+	var end = endIn
+	if start < 0 {
+		start = 0
+	}
+	if end > s.len {
+		end = s.len
+	}
+	if start > end {
+		start = end
+	}
+	unsafe {
+		let ptr = s.data.Cast[U8]().Add(elemSize as I64 * start).Cast[CVoid]()
+		RtSlice{ data: ptr; len: end - start }
+	}
+}
+
+// --- Map / Set ---
+
+@NoGC
+@Export("lin_hash_i64")
+pub func LinHashI64(key: RawPtr[CVoid]) -> U64 {
+	unsafe {
+		var x: U64 = 0
+		c_memcpy(RawPtr.Of(var x).Cast[CVoid](), key, SizeOf[I64]() as CSize)
+		x = x ^ x >> 33
+		x = x * 0xff51afd7ed558ccd
+		x = x ^ x >> 33
+		x
+	}
+}
+
+@NoGC
+@Export("lin_eq_i64_ptr")
+pub func LinEqI64Ptr(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool {
+	unsafe {
+		var x: I64 = 0
+		var y: I64 = 0
+		c_memcpy(RawPtr.Of(var x).Cast[CVoid](), a, SizeOf[I64]() as CSize)
+		c_memcpy(RawPtr.Of(var y).Cast[CVoid](), b, SizeOf[I64]() as CSize)
+		x == y
+	}
+}
+
+@NoGC
+@Export("lin_hash_str")
+pub func LinHashStr(key: RawPtr[CVoid]) -> U64 {
+	unsafe {
+		var s = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
+		c_memcpy(RawPtr.Of(var s).Cast[CVoid](), key, SizeOf[RtString]() as CSize)
+		var h: U64 = 14695981039346656037
+		let p = s.data.Cast[U8]()
+		var i = 0
+		for i < s.len {
+			h = h ^ p.Add(i).Read() as U64
+			h = h * 1099511628211
+			i += 1
+		}
+		h
+	}
+}
+
+@NoGC
+@Export("lin_eq_str_ptr")
+pub func LinEqStrPtr(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool {
+	unsafe {
+		var x = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
+		var y = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
+		c_memcpy(RawPtr.Of(var x).Cast[CVoid](), a, SizeOf[RtString]() as CSize)
+		c_memcpy(RawPtr.Of(var y).Cast[CVoid](), b, SizeOf[RtString]() as CSize)
+		RtStrEq(x, y)
+	}
+}
+
+@NoGC
+func MapAllocBuckets(mPtr: RawPtr[RtMap], cap: I64) {
+	unsafe {
+		var m = mPtr.Read()
+		m.cap = cap
+		m.states = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), cap as CSize).Cast[U8]()
+		m.keys = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), (m.keySize as I64 * cap) as CSize).Cast[U8]()
+		if m.valSize as I64 > 0 {
+			m.vals = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), (m.valSize as I64 * cap) as CSize).Cast[U8]()
+		} else {
+			m.vals = RawPtr.Null()
+		}
+		mPtr.Write(m)
+	}
+}
+
+@NoGC
+@Export("lin_map_new_traced")
+pub func LinMapNewTraced(keySizeIn: CSize, valSize: CSize, hashFn: CFn[(RawPtr[CVoid]) -> U64], eqFn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool], keyKind: CInt, valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMap] {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		let mPtr = GcAllocRaw(RawPtr.Of(var gMapDesc), SizeOf[RtMap]() as CSize).Cast[RtMap]()
+		let ksz = if keySizeIn as I64 > 0 { keySizeIn } else { 1 as CSize }
+		mPtr.Write(RtMap{
+			states: RawPtr.Null()
+			keys: RawPtr.Null()
+			vals: RawPtr.Null()
+			len: 0
+			cap: 0
+			keySize: ksz
+			valSize: valSize
+			hash: hashFn
+			eq: eqFn
+			keyKind: keyKind
+			valKind: valKind
+			valDesc: valDesc
+		})
+		MapAllocBuckets(mPtr, 16)
+		gGcInhibit -= 1 as CInt
+		mPtr
+	}
+}
+
+@NoGC
+@Export("lin_map_new")
+pub func LinMapNew(keySize: CSize, valSize: CSize, hashFn: CFn[(RawPtr[CVoid]) -> U64], eqFn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool]) -> RawPtr[RtMap] {
+	LinMapNewTraced(keySize, valSize, hashFn, eqFn, ELEM_RAW, ELEM_RAW, unsafe RawPtr.Null())
+}
+
+@NoGC
+func MapRehash(mPtr: RawPtr[RtMap], newCap: I64) {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		var m = mPtr.Read()
+		let oldStates = m.states
+		let oldKeys = m.keys
+		let oldVals = m.vals
+		let oldCap = m.cap
+		let ksz = m.keySize as I64
+		let vsz = m.valSize as I64
+
+		MapAllocBuckets(mPtr, newCap)
+		m = mPtr.Read()
+		m.len = 0
+		mPtr.Write(m)
+
+		var i = 0
+		for i < oldCap {
+			if oldStates.Add(i).Read() == 1 as U8 {
+				let k = oldKeys.Add(ksz * i).Cast[CVoid]()
+				let v: RawPtr[CVoid] = if vsz > 0 { oldVals.Add(vsz * i).Cast[CVoid]() } else { RawPtr.Null() }
+				LinMapSet(mPtr, k, v)
+			}
+			i += 1
+		}
+		gGcInhibit -= 1 as CInt
+	}
+}
+
+@NoGC
+@Export("lin_map_set")
+pub func LinMapSet(mPtr: RawPtr[RtMap], key: RawPtr[CVoid], val: RawPtr[CVoid]) {
+	unsafe {
+		var m = mPtr.Read()
+		if (m.len + 1) * 10 >= m.cap * 7 {
+			MapRehash(mPtr, m.cap * 2)
+			m = mPtr.Read()
+		}
+		let mask = (m.cap - 1) as U64
+		let idx = m.hash.Call(key) & mask
+		let ksz = m.keySize as I64
+		let vsz = m.valSize as I64
+		var firstTomb = -1
+		var step = 0
+		for step < m.cap {
+			let slot = (idx + step as U64 & mask) as I64
+			let st = m.states.Add(slot).Read()
+			if st == 0 as U8 {
+				let dst = if firstTomb >= 0 { firstTomb } else { slot }
+				m.states.Add(dst).Write(1 as U8)
+				c_memcpy(m.keys.Add(ksz * dst).Cast[CVoid](), key, m.keySize)
+				if vsz > 0 && !val.IsNull() {
+					c_memcpy(m.vals.Add(vsz * dst).Cast[CVoid](), val, m.valSize)
+				}
+				m.len += 1
+				mPtr.Write(m)
+				return
+			}
+			if st == 2 as U8 {
+				if firstTomb < 0 {
+					firstTomb = slot
+				}
+				step += 1
+				continue
+			}
+			if m.eq.Call(m.keys.Add(ksz * slot).Cast[CVoid](), key) {
+				if vsz > 0 && !val.IsNull() {
+					c_memcpy(m.vals.Add(vsz * slot).Cast[CVoid](), val, m.valSize)
+				}
+				return
+			}
+			step += 1
+		}
+	}
+}
+
+@NoGC
+func MapFind(mPtr: RawPtr[RtMap], key: RawPtr[CVoid]) -> I64 {
+	unsafe {
+		let m = mPtr.Read()
+		let mask = (m.cap - 1) as U64
+		let idx = m.hash.Call(key) & mask
+		let ksz = m.keySize as I64
+		var step = 0
+		for step < m.cap {
+			let slot = (idx + step as U64 & mask) as I64
+			let st = m.states.Add(slot).Read()
+			if st == 0 as U8 { return -1 }
+			if st == 1 as U8 && m.eq.Call(m.keys.Add(ksz * slot).Cast[CVoid](), key) {
+				return slot
+			}
+			step += 1
+		}
+		-1
+	}
+}
+
+@NoGC
+@Export("lin_map_get")
+pub func LinMapGet(mPtr: RawPtr[RtMap], key: RawPtr[CVoid], outVal: RawPtr[CVoid]) -> Bool {
+	let slot = MapFind(mPtr, key)
+	if slot < 0 { return false }
+	unsafe {
+		let m = mPtr.Read()
+		let vsz = m.valSize as I64
+		if vsz > 0 && !outVal.IsNull() {
+			c_memcpy(outVal, m.vals.Add(vsz * slot).Cast[CVoid](), m.valSize)
+		}
+		true
+	}
+}
+
+@NoGC
+@Export("lin_map_has")
+pub func LinMapHas(mPtr: RawPtr[RtMap], key: RawPtr[CVoid]) -> Bool {
+	MapFind(mPtr, key) >= 0
+}
+
+@NoGC
+@Export("lin_map_delete")
+pub func LinMapDelete(mPtr: RawPtr[RtMap], key: RawPtr[CVoid]) -> Bool {
+	let slot = MapFind(mPtr, key)
+	if slot < 0 { return false }
+	unsafe {
+		var m = mPtr.Read()
+		m.states.Add(slot).Write(2 as U8)
+		m.len -= 1
+		mPtr.Write(m)
+		true
+	}
+}
+
+@NoGC
+@Export("lin_map_len")
+pub func LinMapLen(mPtr: RawPtr[RtMap]) -> I64 {
+	unsafe mPtr.Read().len
+}

@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M5 已完成自举闭环（Stage 1 → Stage 2 → Stage 3 字节级不动点通过）**
+当前阶段：**M6 进行中（已完成底层逃生舱与纯 Lin Runtime 重写，当前焦点为原生交叉编译与 LSP 增强）**
 
 ## M1：最小可运行闭环
 
@@ -62,5 +62,5 @@
 
 - [x] 高频标准库扩充（`std.strings`、`std.time`、`std.net` 等）
 - [x] 底层逃生舱：`RawPtr[T]`、`unsafe { ... }`、`Pin`、`@NoGC`、`@Extern`/`@ReprC` 与内嵌 `asm`
-- [ ] 用纯 Lin 重写 Runtime（Mark-Sweep GC / 并发 / OS 适配）
+- [x] 用纯 Lin 重写 Runtime（Mark-Sweep GC / 并发 / OS 适配）
 - [ ] 原生交叉编译后端（摆脱外部 C 工具链，实现开箱即用跨平台编译）与 LSP 持续增强

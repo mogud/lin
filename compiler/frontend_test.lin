@@ -1141,12 +1141,17 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		@ThreadLocal
 		unsafe var tlsTicks: I64 = 1
 
+		unsafe var gSlots: Array[I64, 4] = Array.Zero()
+
+		@Extern("strlen")
+		unsafe func c_strlen(s: RawPtr[CChar]) -> CSize
+
 		@NoGC
 		@Export("rt_raw_calc")
 		func RawCalc(a: I64, b: I64) -> I64 {
 			unsafe {
 				let p: RawPtr[I64] = RawPtr.Alloc(1)
-				p.Write(a / b + tlsTicks)
+				p.Write(a / b + tlsTicks + gSlots[0] + (c_strlen(CStr("ok")) as I64))
 				let r = p.Read()
 				p.Free()
 				r
@@ -1155,8 +1160,15 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		"""
 	let nrFiles = List[FileNode].New()
 	nrFiles.Push(ParseSource(noRtSrc).file)
+	let nrEnv = BuildTypeEnv(nrFiles)
+	nrEnv.CheckAll()
+	t.Equal(nrEnv.errors.Len(), 0)
 	let cNoRt = EmitCProgramNoRuntime(nrFiles)
 	t.Assert(!cNoRt.Contains("#include \"lin_runtime.h\""), "noRuntime omits lin_runtime.h")
+	t.Assert(cNoRt.Contains("#include <string.h>") && cNoRt.Contains("#include <stdio.h>"), "noRuntime includes stdio/string")
+	t.Assert(!cNoRt.Contains("extern size_t strlen("), "noRuntime skips libc strlen forward decl")
+	t.Assert(cNoRt.Contains("((char *)\"ok\")"), "CStr lowers to string literal cast")
+	t.Assert(cNoRt.Contains("lin_Arr_I64_4;"), "global Array type registered")
 	t.Assert(!cNoRt.Contains("int main("), "noRuntime omits main()")
 	t.Assert(!cNoRt.Contains("lin_gc_top_frame"), "noRuntime emits zero GC frame refs")
 	t.Assert(cNoRt.Contains("malloc(") && cNoRt.Contains("free("), "noRuntime RawPtr uses malloc/free")
@@ -1194,6 +1206,22 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 	t.Assert(jstr.Contains("SEM043"), "Export non-FFI-safe rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM040"), "CFn call outside unsafe rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM016"), "Atomic let mutation rejected: " + jstr)
+}
+
+@Test
+func TestPureLinRuntimeSync(t: *testing.Test) {
+	let rtFiles = LoadAndParseEntry("runtime/lin", false)
+	t.Assert(rtFiles.Len() >= 6, "expected runtime/lin source files")
+	let env = BuildTypeEnv(rtFiles)
+	env.CheckAll()
+	if env.errors.Len() > 0 {
+		t.Log("runtime/lin sem error: " + env.errors[0])
+	}
+	t.Equal(env.errors.Len(), 0)
+	let emitted = EmitCProgramNoRuntime(rtFiles)
+	t.Assert(emitted.Contains("lin_gc_alloc(") && emitted.Contains("lin_panic(") && emitted.Contains("lin_map_set("))
+	let committed = fs.ReadText("runtime/lin_core.c")
+	t.Assert(committed == emitted, "runtime/lin_core.c must stay in sync with `lin emit-c runtime/lin --no-runtime -o runtime/lin_core.c`")
 }
 
 @Bench

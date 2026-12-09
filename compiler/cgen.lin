@@ -514,6 +514,16 @@ impl CEmitter {
 				}
 			}
 		}
+		for cm in self.env.constOrder {
+			self.RegisterType(cm.typ)
+			self.ScanExpr(cm.value, Map[String, String].New())
+		}
+		for gv in self.env.globalVarOrder {
+			self.RegisterType(gv.typ)
+			if !HasExternAttr(gv.attrs) {
+				self.ScanExpr(gv.value, Map[String, String].New())
+			}
+		}
 		for fm in self.env.funcOrder {
 			self.curTypeSubst = fm.typeSubst
 			self.env.curModAlias = fm.modAlias
@@ -920,7 +930,9 @@ impl CEmitter {
 			self.Line("#include <stdbool.h>")
 			self.Line("#include <stddef.h>")
 			self.Line("#include <stdint.h>")
+			self.Line("#include <stdio.h>")
 			self.Line("#include <stdlib.h>")
+			self.Line("#include <string.h>")
 		} else {
 			self.Line("#include \"lin_runtime.h\"")
 		}
@@ -1256,6 +1268,10 @@ impl CEmitter {
 			self.Line("")
 		}
 
+		if self.noRuntime {
+			self.EmitFuncForwardDecls()
+		}
+
 		// 8. Emit constants and module-level unsafe vars
 		for cm in self.env.constOrder {
 			let locals = Map[String, String].New()
@@ -1283,48 +1299,8 @@ impl CEmitter {
 		self.Line("")
 
 		// 9. Forward declare functions
-		for fm in self.env.funcOrder {
-			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
-			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
-			if HasExternAttr(fm.decl.attrs) {
-				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
-				if !self.noRuntime && sym.StartsWith("lin_") { continue }
-				if sym == "printf" || sym == "fprintf" || sym == "sprintf" || sym == "snprintf" || sym == "sscanf" {
-					continue
-				}
-				let nr = if HasAttrName(fm.decl.attrs, "NoReturn") { "_Noreturn " } else { "" }
-				let rct = CTypeOf(self.env, fm.retType)
-				let sb = StringBuilder.New()
-				sb.Append("extern " + nr + rct + " " + sym + "(")
-				var pi = 0
-				for pi < fm.paramTypes.Len() {
-					if pi > 0 {
-						sb.Append(", ")
-					}
-					sb.Append(CTypeOf(self.env, fm.paramTypes[pi]))
-					pi += 1
-				}
-				if fm.decl.isCVarArgs {
-					if fm.paramTypes.Len() > 0 {
-						sb.Append(", ")
-					}
-					sb.Append("...")
-				} else if fm.paramTypes.Len() == 0 {
-					sb.Append("void")
-				}
-				sb.Append(");")
-				self.Line("#if defined(__GNUC__) && !defined(__clang__)")
-				self.Line("#pragma GCC diagnostic push")
-				self.Line("#pragma GCC diagnostic ignored \"-Wbuiltin-declaration-mismatch\"")
-				self.Line("#endif")
-				self.Line(sb.Build())
-				self.Line("#if defined(__GNUC__) && !defined(__clang__)")
-				self.Line("#pragma GCC diagnostic pop")
-				self.Line("#endif")
-				continue
-			}
-			let fvis = if HasExportAttr(fm.decl.attrs) { "" } else { "static " }
-			self.Line(fvis + self.FuncHeader(fm) + ";")
+		if !self.noRuntime {
+			self.EmitFuncForwardDecls()
 		}
 		self.Line("")
 
@@ -1455,6 +1431,55 @@ impl CEmitter {
 			self.Line("}")
 		}
 		self.sb.Build()
+	}
+
+	func EmitFuncForwardDecls(var self) {
+		for fm in self.env.funcOrder {
+			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
+			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
+			if HasExternAttr(fm.decl.attrs) {
+				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
+				if !self.noRuntime && sym.StartsWith("lin_") { continue }
+				if sym == "printf" || sym == "fprintf" || sym == "sprintf" || sym == "snprintf" || sym == "sscanf" {
+					continue
+				}
+				if self.noRuntime && (sym == "memcpy" || sym == "memmove" || sym == "memset" || sym == "memcmp" || sym == "strlen" || sym == "malloc" || sym == "calloc" || sym == "realloc" || sym == "free" || sym == "abort" || sym == "exit") {
+					continue
+				}
+				let nr = if HasAttrName(fm.decl.attrs, "NoReturn") { "_Noreturn " } else { "" }
+				let rct = CTypeOf(self.env, fm.retType)
+				let sb = StringBuilder.New()
+				sb.Append("extern " + nr + rct + " " + sym + "(")
+				var pi = 0
+				for pi < fm.paramTypes.Len() {
+					if pi > 0 {
+						sb.Append(", ")
+					}
+					sb.Append(CTypeOf(self.env, fm.paramTypes[pi]))
+					pi += 1
+				}
+				if fm.decl.isCVarArgs {
+					if fm.paramTypes.Len() > 0 {
+						sb.Append(", ")
+					}
+					sb.Append("...")
+				} else if fm.paramTypes.Len() == 0 {
+					sb.Append("void")
+				}
+				sb.Append(");")
+				self.Line("#if defined(__GNUC__) && !defined(__clang__)")
+				self.Line("#pragma GCC diagnostic push")
+				self.Line("#pragma GCC diagnostic ignored \"-Wbuiltin-declaration-mismatch\"")
+				self.Line("#endif")
+				self.Line(sb.Build())
+				self.Line("#if defined(__GNUC__) && !defined(__clang__)")
+				self.Line("#pragma GCC diagnostic pop")
+				self.Line("#endif")
+				continue
+			}
+			let fvis = if HasExportAttr(fm.decl.attrs) { "" } else { "static " }
+			self.Line(fvis + self.FuncHeader(fm) + ";")
+		}
 	}
 
 	func EmitStructDef(var self, sName: String, emitted: Set[String], visiting: Set[String]) {
@@ -3884,6 +3909,13 @@ impl CEmitter {
 				if name == "AtomicFence" {
 					self.usesAtomics = true
 					return "atomic_thread_fence(memory_order_seq_cst)"
+				}
+				if name == "CStr" {
+					let sv = match *(args[0]) {
+						.StrLit(s) => s
+						_ => ""
+					}
+					return "((char *)" + QuoteCString(sv) + ")"
 				}
 				if name == "Spawn" {
 					self.usesSpawn = true

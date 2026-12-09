@@ -2239,6 +2239,7 @@ impl TypeEnv {
 			.Ident(name) => {
 				if name == "Spawn" { return "Task" }
 				if name == "SizeOf" || name == "AlignOf" { return "I64" }
+				if name == "CStr" { return "RawPtr[CChar]" }
 				if name == "I64ToString" || name == "TypeName" || name == "DebugString" { return "String" }
 				if name == "Println" || name == "Print" || name == "Assert" || name == "asm" || name == "AtomicFence" { return "Unit" }
 				let vt = self.LookupVarType(name, locals)
@@ -4287,6 +4288,20 @@ impl TypeEnv {
 					}
 					return
 				}
+				if directName == "CStr" {
+					if args.Len() != 1 {
+						self.AddError("error[SEM026]: CStr 期望 1 个字符串字面量参数")
+						return
+					}
+					let isLit = match *(args[0]) {
+						.StrLit(_) => true
+						_ => false
+					}
+					if !isLit {
+						self.AddError("error[SEM044]: CStr 参数必须是字符串字面量")
+					}
+					return
+				}
 				let expParams = List[String].New()
 				match *callee {
 					.Ident(nm) => {
@@ -4835,7 +4850,7 @@ func IsIntType(t: String) -> Bool {
 func IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
-	if name == "SizeOf" || name == "AlignOf" || name == "AtomicFence" { return true }
+	if name == "SizeOf" || name == "AlignOf" || name == "AtomicFence" || name == "CStr" { return true }
 	if name == "asm" { return true }
 	false
 }

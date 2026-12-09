@@ -533,4 +533,8 @@ pub func AlignOf[T]() -> I64
 pub func AtomicFence()
 
 @Intrinsic
+@NoGC
+pub func CStr(s: String) -> RawPtr[CChar]
+
+@Intrinsic
 pub func asm(template: String)

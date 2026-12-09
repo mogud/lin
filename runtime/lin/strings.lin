@@ -1,0 +1,397 @@
+// Pure Lin String, StringBuilder, raw memory, and Print runtime functions.
+
+@NoGC
+func GcAllocRawBytes(sz: I64) -> RawPtr[CChar] {
+	unsafe GcAllocRaw(RawPtr.Of(var gRawBytesDesc), sz as CSize).Cast[CChar]()
+}
+
+@NoGC
+@Export("lin_str_concat")
+pub func LinStrConcat(a: RtString, b: RtString) -> RtString {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		let total = a.len + b.len
+		let buf = GcAllocRawBytes(total + 1)
+		if a.len > 0 {
+			c_memcpy(buf.Cast[CVoid](), a.data.Cast[CVoid](), a.len as CSize)
+		}
+		if b.len > 0 {
+			c_memcpy(buf.Add(a.len).Cast[CVoid](), b.data.Cast[CVoid](), b.len as CSize)
+		}
+		buf.Add(total).Write(0 as CChar)
+		gGcInhibit -= 1 as CInt
+		RtStrHeap(buf, total)
+	}
+}
+
+@NoGC
+@Export("lin_str_byte_at")
+pub func LinStrByteAt(s: RtString, idx: I64) -> I64 {
+	unsafe {
+		if idx < 0 || idx >= s.len {
+			var buf: Array[CChar, 128] = Array.Zero()
+			let p = buf.AsRawPtr()
+			let n = c_snprintf(p, 128 as CSize, CStr("string index %lld out of bounds (len %lld)"), idx as CLongLong, s.len as CLongLong)
+			LinPanic(RtStrLit(p, n as I64))
+		}
+		s.data.Add(idx).Cast[U8]().Read() as I64
+	}
+}
+
+@NoGC
+@Export("lin_str_slice")
+pub func LinStrSlice(s: RtString, startIn: I64, endIn: I64) -> RtString {
+	var start = startIn
+	var end = endIn
+	if start < 0 {
+		start = 0
+	}
+	if end > s.len {
+		end = s.len
+	}
+	if start > end {
+		start = end
+	}
+	let n = end - start
+	if n == 0 { return RtStrLit(CStr(""), 0) }
+	unsafe {
+		if s.heap == 0 as U8 { return RtStrLit(s.data.Add(start), n) }
+		let buf = GcAllocRawBytes(n + 1)
+		c_memcpy(buf.Cast[CVoid](), s.data.Add(start).Cast[CVoid](), n as CSize)
+		buf.Add(n).Write(0 as CChar)
+		RtStrHeap(buf, n)
+	}
+}
+
+@NoGC
+@Export("lin_str_contains")
+pub func LinStrContains(s: RtString, sub: RtString) -> Bool {
+	if sub.len == 0 { return true }
+	if sub.len > s.len { return false }
+	unsafe {
+		var i = 0
+		for i <= s.len - sub.len {
+			if c_memcmp(s.data.Add(i).Cast[CVoid](), sub.data.Cast[CVoid](), sub.len as CSize) == 0 as CInt {
+				return true
+			}
+			i += 1
+		}
+		false
+	}
+}
+
+@NoGC
+@Export("lin_i64_to_str")
+pub func LinI64ToStr(n: I64) -> RtString {
+	unsafe {
+		var tmp: Array[CChar, 32] = Array.Zero()
+		let p = tmp.AsRawPtr()
+		let len = c_snprintf(p, 32 as CSize, CStr("%lld"), n as CLongLong) as I64
+		let buf = GcAllocRawBytes(len + 1)
+		c_memcpy(buf.Cast[CVoid](), p.Cast[CVoid](), (len + 1) as CSize)
+		RtStrHeap(buf, len)
+	}
+}
+
+@NoGC
+@Export("lin_raw_alloc")
+pub func LinRawAlloc(bytes: I64) -> RawPtr[CVoid] {
+	let sz = if bytes <= 0 { 1 } else { bytes }
+	unsafe c_calloc(1 as CSize, sz as CSize)
+}
+
+@NoGC
+@Export("lin_raw_free")
+pub func LinRawFree(ptr: RawPtr[CVoid]) {
+	unsafe c_free(ptr)
+}
+
+@NoGC
+@Export("lin_str_as_raw_ptr")
+pub func LinStrAsRawPtr(s: RtString) -> RawPtr[U8] {
+	unsafe s.data.Cast[U8]()
+}
+
+@NoGC
+@Export("lin_str_to_cstr")
+pub func LinStrToCstr(s: RtString) -> RawPtr[U8] {
+	let n = if s.len > 0 { s.len } else { 0 }
+	unsafe {
+		let buf = c_calloc(1 as CSize, (n + 1) as CSize).Cast[U8]()
+		if buf.IsNull() {
+			let msg = CStr("lin runtime: out of memory in ToCString\n")
+			lin_plat_write_stderr(msg, c_strlen(msg) as I64, false)
+			c_abort()
+		}
+		if n > 0 && !s.data.IsNull() {
+			c_memcpy(buf.Cast[CVoid](), s.data.Cast[CVoid](), n as CSize)
+		}
+		buf.Add(n).Write(0 as U8)
+		buf
+	}
+}
+
+@NoGC
+@Export("lin_str_from_cstr")
+pub func LinStrFromCstr(p: RawPtr[U8]) -> RtString {
+	if p.IsNull() { return RtStrLit(CStr(""), 0) }
+	unsafe {
+		let len = c_strlen(p.Cast[CChar]()) as I64
+		LinStrFromBytes(p, len)
+	}
+}
+
+@NoGC
+@Export("lin_str_from_bytes")
+pub func LinStrFromBytes(p: RawPtr[U8], len: I64) -> RtString {
+	if p.IsNull() || len <= 0 { return RtStrLit(CStr(""), 0) }
+	unsafe {
+		let buf = GcAllocRawBytes(len + 1)
+		c_memcpy(buf.Cast[CVoid](), p.Cast[CVoid](), len as CSize)
+		buf.Add(len).Write(0 as CChar)
+		RtStrHeap(buf, len)
+	}
+}
+
+@NoGC
+@Export("lin_sb_new")
+pub func LinSbNew() -> RawPtr[RtStringBuilder] {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		let sb = GcAllocRaw(RawPtr.Of(var gSbDesc), SizeOf[RtStringBuilder]() as CSize).Cast[RtStringBuilder]()
+		let cap = 32
+		let data = GcAllocRawBytes(cap)
+		sb.Write(RtStringBuilder{ data: data; len: 0; cap: cap })
+		gGcInhibit -= 1 as CInt
+		sb
+	}
+}
+
+@NoGC
+func SbGrow(sbPtr: RawPtr[RtStringBuilder], extra: I64) {
+	unsafe {
+		var sb = sbPtr.Read()
+		if sb.len + extra + 1 <= sb.cap { return }
+		gGcInhibit += 1 as CInt
+		var ncap = sb.cap * 2
+		for ncap < sb.len + extra + 1 {
+			ncap *= 2
+		}
+		let nbuf = GcAllocRawBytes(ncap)
+		if sb.len > 0 {
+			c_memcpy(nbuf.Cast[CVoid](), sb.data.Cast[CVoid](), sb.len as CSize)
+		}
+		sb.data = nbuf
+		sb.cap = ncap
+		sbPtr.Write(sb)
+		gGcInhibit -= 1 as CInt
+	}
+}
+
+@NoGC
+@Export("lin_sb_append")
+pub func LinSbAppend(sbPtr: RawPtr[RtStringBuilder], s: RtString) {
+	if s.len <= 0 { return }
+	unsafe {
+		SbGrow(sbPtr, s.len)
+		var sb = sbPtr.Read()
+		c_memcpy(sb.data.Add(sb.len).Cast[CVoid](), s.data.Cast[CVoid](), s.len as CSize)
+		sb.len += s.len
+		sbPtr.Write(sb)
+	}
+}
+
+@NoGC
+func SbAppendCstrLen(sbPtr: RawPtr[RtStringBuilder], p: RawPtr[CChar], len: I64) {
+	if len <= 0 { return }
+	unsafe {
+		SbGrow(sbPtr, len)
+		var sb = sbPtr.Read()
+		c_memcpy(sb.data.Add(sb.len).Cast[CVoid](), p.Cast[CVoid](), len as CSize)
+		sb.len += len
+		sbPtr.Write(sb)
+	}
+}
+
+@NoGC
+@Export("lin_sb_append_i64")
+pub func LinSbAppendI64(sbPtr: RawPtr[RtStringBuilder], n: I64) {
+	unsafe {
+		var tmp: Array[CChar, 32] = Array.Zero()
+		let p = tmp.AsRawPtr()
+		let len = c_snprintf(p, 32 as CSize, CStr("%lld"), n as CLongLong) as I64
+		SbAppendCstrLen(sbPtr, p, len)
+	}
+}
+
+@NoGC
+@Export("lin_sb_append_u64")
+pub func LinSbAppendU64(sbPtr: RawPtr[RtStringBuilder], n: U64) {
+	unsafe {
+		var tmp: Array[CChar, 32] = Array.Zero()
+		let p = tmp.AsRawPtr()
+		let len = c_snprintf(p, 32 as CSize, CStr("%llu"), n as CULongLong) as I64
+		SbAppendCstrLen(sbPtr, p, len)
+	}
+}
+
+@NoGC
+@Export("lin_sb_append_f64")
+pub func LinSbAppendF64(sbPtr: RawPtr[RtStringBuilder], v: F64) {
+	unsafe {
+		var tmp: Array[CChar, 64] = Array.Zero()
+		let p = tmp.AsRawPtr()
+		let len = c_snprintf(p, 64 as CSize, CStr("%.15g"), v) as I64
+		SbAppendCstrLen(sbPtr, p, len)
+	}
+}
+
+@NoGC
+@Export("lin_sb_append_bool")
+pub func LinSbAppendBool(sbPtr: RawPtr[RtStringBuilder], b: Bool) {
+	if b {
+		SbAppendCstrLen(sbPtr, CStr("true"), 4)
+	} else {
+		SbAppendCstrLen(sbPtr, CStr("false"), 5)
+	}
+}
+
+@NoGC
+@Export("lin_sb_append_char")
+pub func LinSbAppendChar(sbPtr: RawPtr[RtStringBuilder], c: U32) {
+	unsafe {
+		SbGrow(sbPtr, 1)
+		var sb = sbPtr.Read()
+		sb.data.Add(sb.len).Write(c as U8 as CChar)
+		sb.len += 1
+		sbPtr.Write(sb)
+	}
+}
+
+@NoGC
+@Export("lin_sb_append_rune")
+pub func LinSbAppendRune(sbPtr: RawPtr[RtStringBuilder], cp: U32) {
+	unsafe {
+		var buf: Array[CChar, 4] = Array.Zero()
+		let p = buf.AsRawPtr()
+		let v = cp as U64
+		var len = 0
+		if v <= 0x7F {
+			p.Write(v as U8 as CChar)
+			len = 1
+		} else if v <= 0x7FF {
+			p.Write((0xC0 | v >> 6) as U8 as CChar)
+			p.Add(1).Write((0x80 | v & 0x3F) as U8 as CChar)
+			len = 2
+		} else if v <= 0xFFFF {
+			p.Write((0xE0 | v >> 12) as U8 as CChar)
+			p.Add(1).Write((0x80 | v >> 6 & 0x3F) as U8 as CChar)
+			p.Add(2).Write((0x80 | v & 0x3F) as U8 as CChar)
+			len = 3
+		} else if v <= 0x10FFFF {
+			p.Write((0xF0 | v >> 18) as U8 as CChar)
+			p.Add(1).Write((0x80 | v >> 12 & 0x3F) as U8 as CChar)
+			p.Add(2).Write((0x80 | v >> 6 & 0x3F) as U8 as CChar)
+			p.Add(3).Write((0x80 | v & 0x3F) as U8 as CChar)
+			len = 4
+		} else {
+			p.Write(63 as CChar)
+			len = 1
+		}
+		SbAppendCstrLen(sbPtr, p, len)
+	}
+}
+
+@NoGC
+@Export("lin_sb_len")
+pub func LinSbLen(sbPtr: RawPtr[RtStringBuilder]) -> I64 {
+	unsafe sbPtr.Read().len
+}
+
+@NoGC
+@Export("lin_sb_build")
+pub func LinSbBuild(sbPtr: RawPtr[RtStringBuilder]) -> RtString {
+	unsafe {
+		let sb = sbPtr.Read()
+		let buf = GcAllocRawBytes(sb.len + 1)
+		if sb.len > 0 {
+			c_memcpy(buf.Cast[CVoid](), sb.data.Cast[CVoid](), sb.len as CSize)
+		}
+		buf.Add(sb.len).Write(0 as CChar)
+		RtStrHeap(buf, sb.len)
+	}
+}
+
+@NoGC
+@Export("lin_print_i64")
+pub func LinPrintI64(v: I64, nl: Bool) {
+	unsafe {
+		if nl {
+			c_printf(CStr("%lld\n"), v as CLongLong)
+		} else {
+			c_printf(CStr("%lld"), v as CLongLong)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_print_u64")
+pub func LinPrintU64(v: U64, nl: Bool) {
+	unsafe {
+		if nl {
+			c_printf(CStr("%llu\n"), v as CULongLong)
+		} else {
+			c_printf(CStr("%llu"), v as CULongLong)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_print_f64")
+pub func LinPrintF64(v: F64, nl: Bool) {
+	unsafe {
+		if nl {
+			c_printf(CStr("%g\n"), v)
+		} else {
+			c_printf(CStr("%g"), v)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_print_bool")
+pub func LinPrintBool(v: Bool, nl: Bool) {
+	unsafe {
+		if v {
+			lin_plat_write_stdout(CStr("true"), 4, nl)
+		} else {
+			lin_plat_write_stdout(CStr("false"), 5, nl)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_print_char")
+pub func LinPrintChar(v: U32, nl: Bool) {
+	unsafe {
+		if v as I64 < 0x80 {
+			if nl {
+				c_printf(CStr("%c\n"), v as CInt)
+			} else {
+				c_printf(CStr("%c"), v as CInt)
+			}
+		} else {
+			if nl {
+				c_printf(CStr("\\u{%X}\n"), v as CUInt)
+			} else {
+				c_printf(CStr("\\u{%X}"), v as CUInt)
+			}
+		}
+	}
+}
+
+@NoGC
+@Export("lin_print_str")
+pub func LinPrintStr(s: RtString, nl: Bool) {
+	unsafe lin_plat_write_stdout(s.data, s.len, nl)
+}

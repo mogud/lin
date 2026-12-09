@@ -1,0 +1,249 @@
+// Pure Lin Runtime core ABI types and C/platform extern declarations.
+
+const ELEM_RAW: CInt = 0
+const ELEM_PTR: CInt = 1
+const ELEM_STR: CInt = 2
+const ELEM_STRUCT: CInt = 3
+
+@ReprC
+pub struct RtTypeDesc {
+	pub name: RawPtr[CChar]
+	pub size: CSize
+	pub ptrCount: CSize
+	pub ptrOffsets: RawPtr[CSize]
+	pub trace: CFn[(RawPtr[CVoid]) -> Unit]
+}
+
+@ReprC
+pub struct RtGcRootFrame {
+	pub prev: RawPtr[RtGcRootFrame]
+	pub count: CSize
+	pub slots: RawPtr[RawPtr[RawPtr[CVoid]]]
+	pub tracedAddr: RawPtr[CVoid]
+	pub tracedFn: CFn[(RawPtr[CVoid]) -> Unit]
+}
+
+@ReprC
+pub struct RtGcHeader {
+	pub next: RawPtr[RtGcHeader]
+	pub desc: RawPtr[RtTypeDesc]
+	pub marked: U8
+}
+
+@ReprC
+pub struct RtDeferEntry {
+	pub fn: CFn[(RawPtr[CVoid]) -> Unit]
+	pub trace: CFn[(RawPtr[CVoid]) -> Unit]
+	pub prevTopOff: CSize
+	pub prevUsed: CSize
+	pub envSize: CSize
+	pub pad: CSize
+}
+
+@ReprC
+pub struct RtString {
+	pub data: RawPtr[CChar]
+	pub len: I64
+	pub heap: U8
+}
+
+@ReprC
+pub struct RtStringBuilder {
+	pub data: RawPtr[CChar]
+	pub len: I64
+	pub cap: I64
+}
+
+@ReprC
+pub struct RtList {
+	pub data: RawPtr[CVoid]
+	pub len: I64
+	pub cap: I64
+	pub elemSize: CSize
+	pub elemKind: CInt
+	pub elemDesc: RawPtr[RtTypeDesc]
+}
+
+@ReprC
+pub struct RtSlice {
+	pub data: RawPtr[CVoid]
+	pub len: I64
+}
+
+@ReprC
+pub struct RtMap {
+	pub states: RawPtr[U8]
+	pub keys: RawPtr[U8]
+	pub vals: RawPtr[U8]
+	pub len: I64
+	pub cap: I64
+	pub keySize: CSize
+	pub valSize: CSize
+	pub hash: CFn[(RawPtr[CVoid]) -> U64]
+	pub eq: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool]
+	pub keyKind: CInt
+	pub valKind: CInt
+	pub valDesc: RawPtr[RtTypeDesc]
+}
+
+@ReprC
+pub struct RtMutex {
+	pub val: RawPtr[CVoid]
+	pub valSize: CSize
+	pub valKind: CInt
+	pub valDesc: RawPtr[RtTypeDesc]
+	pub osLock: RawPtr[CVoid]
+}
+
+@ReprC
+pub struct RtChannel {
+	pub buf: RawPtr[U8]
+	pub cap: I64
+	pub head: I64
+	pub count: I64
+	pub elemSize: CSize
+	pub elemKind: CInt
+	pub elemDesc: RawPtr[RtTypeDesc]
+	pub closed: Bool
+	pub osSync: RawPtr[CVoid]
+}
+
+@ReprC
+pub struct RtTask {
+	pub fn: CFn[(RawPtr[CVoid]) -> Unit]
+	pub env: RawPtr[CVoid]
+	pub joined: Bool
+	pub osThread: RawPtr[CVoid]
+}
+
+// --- Libc externs (C17 standard headers) ---
+
+@Extern("calloc")
+unsafe func c_calloc(count: CSize, size: CSize) -> RawPtr[CVoid]
+
+@Extern("realloc")
+unsafe func c_realloc(ptr: RawPtr[CVoid], size: CSize) -> RawPtr[CVoid]
+
+@Extern("free")
+unsafe func c_free(ptr: RawPtr[CVoid])
+
+@Extern("memcpy")
+unsafe func c_memcpy(dst: RawPtr[CVoid], src: RawPtr[CVoid], n: CSize) -> RawPtr[CVoid]
+
+@Extern("memset")
+unsafe func c_memset(dst: RawPtr[CVoid], val: CInt, n: CSize) -> RawPtr[CVoid]
+
+@Extern("memcmp")
+unsafe func c_memcmp(a: RawPtr[CVoid], b: RawPtr[CVoid], n: CSize) -> CInt
+
+@Extern("strlen")
+unsafe func c_strlen(s: RawPtr[CChar]) -> CSize
+
+@Extern("snprintf")
+unsafe func c_snprintf(buf: RawPtr[CChar], sz: CSize, fmt: RawPtr[CChar], ...) -> CInt
+
+@Extern("printf")
+unsafe func c_printf(fmt: RawPtr[CChar], ...) -> CInt
+
+@NoReturn
+@Extern("abort")
+unsafe func c_abort()
+
+@NoReturn
+@Extern("exit")
+unsafe func c_exit(code: CInt)
+
+// --- Thin C platform shim externs (runtime/lin_runtime.c) ---
+
+@Extern("lin_plat_gc_lock")
+unsafe func lin_plat_gc_lock()
+
+@Extern("lin_plat_gc_unlock")
+unsafe func lin_plat_gc_unlock()
+
+@Extern("lin_plat_write_stdout")
+unsafe func lin_plat_write_stdout(data: RawPtr[CChar], len: I64, nl: Bool)
+
+@Extern("lin_plat_write_stderr")
+unsafe func lin_plat_write_stderr(data: RawPtr[CChar], len: I64, nl: Bool)
+
+@Extern("lin_plat_write_panic")
+unsafe func lin_plat_write_panic(data: RawPtr[CChar], len: I64)
+
+@Extern("lin_plat_flush_stdout")
+unsafe func lin_plat_flush_stdout()
+
+@Extern("lin_plat_mutex_create")
+unsafe func lin_plat_mutex_create() -> RawPtr[CVoid]
+
+@Extern("lin_plat_mutex_lock")
+unsafe func lin_plat_mutex_lock(m: RawPtr[CVoid])
+
+@Extern("lin_plat_mutex_unlock")
+unsafe func lin_plat_mutex_unlock(m: RawPtr[CVoid])
+
+@Extern("lin_plat_chan_create")
+unsafe func lin_plat_chan_create() -> RawPtr[CVoid]
+
+@Extern("lin_plat_chan_lock")
+unsafe func lin_plat_chan_lock(s: RawPtr[CVoid])
+
+@Extern("lin_plat_chan_unlock")
+unsafe func lin_plat_chan_unlock(s: RawPtr[CVoid])
+
+@Extern("lin_plat_chan_wait_not_empty")
+unsafe func lin_plat_chan_wait_not_empty(s: RawPtr[CVoid])
+
+@Extern("lin_plat_chan_wait_not_full")
+unsafe func lin_plat_chan_wait_not_full(s: RawPtr[CVoid])
+
+@Extern("lin_plat_chan_signal_not_empty")
+unsafe func lin_plat_chan_signal_not_empty(s: RawPtr[CVoid])
+
+@Extern("lin_plat_chan_signal_not_full")
+unsafe func lin_plat_chan_signal_not_full(s: RawPtr[CVoid])
+
+@Extern("lin_plat_chan_broadcast_all")
+unsafe func lin_plat_chan_broadcast_all(s: RawPtr[CVoid])
+
+@Extern("lin_plat_thread_spawn")
+unsafe func lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid]
+
+@Extern("lin_plat_thread_join")
+unsafe func lin_plat_thread_join(handle: RawPtr[CVoid])
+
+@Extern("lin_plat_try_recover_unwind")
+unsafe func lin_plat_try_recover_unwind(msgData: RawPtr[CChar], msgLen: I64, outSavedTop: RawPtr[RawPtr[RtGcRootFrame]], outSavedDeferTop: RawPtr[CSize], outSavedDeferUsed: RawPtr[CSize], outSavedInhibit: RawPtr[CInt]) -> RawPtr[CVoid]
+
+@NoReturn
+@Extern("lin_plat_recover_longjmp")
+unsafe func lin_plat_recover_longjmp(frame: RawPtr[CVoid])
+
+@Extern("lin_plat_test_active")
+unsafe func lin_plat_test_active() -> Bool
+
+@NoReturn
+@Extern("lin_test_fail")
+unsafe func lin_plat_test_fail(msg: RtString)
+
+@Extern("lin_os_mkdir_all")
+unsafe func lin_plat_mkdir_all(dir: RtString) -> Bool
+
+@NoGC
+func RtStrLit(p: RawPtr[CChar], len: I64) -> RtString {
+	RtString{ data: p; len: len; heap: 0 }
+}
+
+@NoGC
+func RtStrHeap(p: RawPtr[CChar], len: I64) -> RtString {
+	RtString{ data: p; len: len; heap: 1 }
+}
+
+@NoGC
+func RtStrEq(a: RtString, b: RtString) -> Bool {
+	if a.len != b.len { return false }
+	if a.len == 0 || a.data.Addr() == b.data.Addr() { return true }
+	unsafe {
+		c_memcmp(a.data.Cast[CVoid](), b.data.Cast[CVoid](), a.len as CSize) == 0
+	}
+}

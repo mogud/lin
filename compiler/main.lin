@@ -108,6 +108,15 @@ func FindRuntimeDir(explicitDir: String) -> String {
 	""
 }
 
+func RuntimeSourcesArg(rtDir: String) -> String {
+	for ent in fs.ListEntries(rtDir) {
+		if ent == "lin_core.c" {
+			return rtDir + "/lin_core.c " + rtDir + "/lin_runtime.c"
+		}
+	}
+	rtDir + "/lin_runtime.c"
+}
+
 func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 	let out = List[String].New()
 	if fs.IsDirectory(entry) {
@@ -244,7 +253,7 @@ func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtD
 	} else {
 		CcFlags()
 	}
-	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
+	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 	let rc = os.RunCmd(ccCmd)
 	fs.Remove(tmpC)
 	if rc != 0 { return rc }
@@ -583,7 +592,7 @@ pub func Main() -> I64 {
 			Println("error: failed to write " + tmpC)
 			return 1
 		}
-		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
+		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + RuntimeSourcesArg(rtDir) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 		let rc = os.RunCmd(ccCmd)
 		fs.Remove(tmpC)
 		if rc != 0 { return rc }

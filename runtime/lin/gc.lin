@@ -1,0 +1,389 @@
+// Pure Lin precise Mark-Sweep GC runtime.
+
+@ThreadLocal
+@Export("lin_gc_top_frame")
+pub unsafe var gGcTopFrame: RawPtr[RtGcRootFrame] = RawPtr.Null()
+
+@ThreadLocal
+unsafe var gGcInhibit: CInt = 0
+
+unsafe var gGcHead: RawPtr[RtGcHeader] = RawPtr.Null()
+unsafe var gGcLiveBytes: CSize = 0
+unsafe var gGcLiveCount: CSize = 0
+unsafe var gGcThreshold: CSize = 512 * 1024
+unsafe var gActiveThreads: CInt = 0
+
+unsafe var gRawBytesDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Bytes")
+	size: 0 as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFn.Null()
+}
+
+unsafe var gSbDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("StringBuilder")
+	size: SizeOf[RtStringBuilder]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFn.Of(TraceStringBuilder)
+}
+
+unsafe var gListDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("List")
+	size: SizeOf[RtList]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFn.Of(TraceList)
+}
+
+unsafe var gMapDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Map")
+	size: SizeOf[RtMap]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFn.Of(TraceMap)
+}
+
+unsafe var gChanDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Channel")
+	size: SizeOf[RtChannel]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFn.Of(TraceChannel)
+}
+
+unsafe var gMutexDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Mutex")
+	size: SizeOf[RtMutex]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFn.Of(TraceMutex)
+}
+
+unsafe var gTaskDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Task")
+	size: SizeOf[RtTask]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFn.Of(TraceTask)
+}
+
+@NoGC
+func TraceStringBuilder(raw: RawPtr[CVoid]) {
+	unsafe {
+		let sb = raw.Cast[RtStringBuilder]().Read()
+		GcMarkPtr(sb.data.Cast[CVoid]())
+	}
+}
+
+@NoGC
+func TraceList(raw: RawPtr[CVoid]) {
+	unsafe {
+		let l = raw.Cast[RtList]().Read()
+		GcMarkPtr(l.data)
+		if !l.data.IsNull() && l.elemKind != ELEM_RAW {
+			let arr = l.data.Cast[U8]()
+			let esz = l.elemSize as I64
+			var i = 0
+			for i < l.len {
+				GcMarkElem(arr.Add(esz * i), l.elemKind, l.elemDesc)
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+func TraceMap(raw: RawPtr[CVoid]) {
+	unsafe {
+		let m = raw.Cast[RtMap]().Read()
+		GcMarkPtr(m.states.Cast[CVoid]())
+		GcMarkPtr(m.keys.Cast[CVoid]())
+		GcMarkPtr(m.vals.Cast[CVoid]())
+		if !m.states.IsNull() && (m.keyKind != ELEM_RAW || m.valKind != ELEM_RAW) {
+			let ksz = m.keySize as I64
+			let vsz = m.valSize as I64
+			var i = 0
+			for i < m.cap {
+				if m.states.Add(i).Read() == 1 as U8 {
+					if !m.keys.IsNull() && m.keyKind != ELEM_RAW {
+						GcMarkElem(m.keys.Add(ksz * i), m.keyKind, RawPtr.Null())
+					}
+					if !m.vals.IsNull() && m.valKind != ELEM_RAW {
+						GcMarkElem(m.vals.Add(vsz * i), m.valKind, m.valDesc)
+					}
+				}
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+func TraceChannel(raw: RawPtr[CVoid]) {
+	unsafe {
+		let ch = raw.Cast[RtChannel]().Read()
+		GcMarkPtr(ch.buf.Cast[CVoid]())
+		if !ch.buf.IsNull() && ch.elemKind != ELEM_RAW {
+			let esz = ch.elemSize as I64
+			var i = 0
+			for i < ch.count {
+				let idx = (ch.head + i) % ch.cap
+				GcMarkElem(ch.buf.Add(esz * idx), ch.elemKind, ch.elemDesc)
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+func TraceMutex(raw: RawPtr[CVoid]) {
+	unsafe {
+		let m = raw.Cast[RtMutex]().Read()
+		GcMarkPtr(m.val)
+		if !m.val.IsNull() && m.valKind != ELEM_RAW {
+			GcMarkElem(m.val.Cast[U8](), m.valKind, m.valDesc)
+		}
+	}
+}
+
+@NoGC
+func TraceTask(raw: RawPtr[CVoid]) {
+	unsafe {
+		let t = raw.Cast[RtTask]().Read()
+		GcMarkPtr(t.env)
+	}
+}
+
+@NoGC
+func GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
+	unsafe {
+		if kind == ELEM_PTR {
+			var child: RawPtr[CVoid] = RawPtr.Null()
+			c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+			GcMarkPtr(child)
+		} else if kind == ELEM_STR {
+			var s = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
+			c_memcpy(RawPtr.Of(var s).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RtString]() as CSize)
+			LinGcMarkStr(s)
+		} else if kind == ELEM_STRUCT && !desc.IsNull() {
+			let d = desc.Read()
+			if !d.trace.IsNull() {
+				d.trace.Call(elem.Cast[CVoid]())
+				return
+			}
+			var i = 0
+			let pcnt = d.ptrCount as I64
+			for i < pcnt {
+				let off = d.ptrOffsets.Add(i).Read() as I64
+				var child: RawPtr[CVoid] = RawPtr.Null()
+				c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+				GcMarkPtr(child)
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+func GcMarkPtr(payload: RawPtr[CVoid]) {
+	unsafe {
+		if payload.IsNull() { return }
+		let hdrPtr = payload.Cast[RtGcHeader]().Add(-1)
+		var hdr = hdrPtr.Read()
+		if hdr.marked != 0 as U8 { return }
+		hdr.marked = 1 as U8
+		hdrPtr.Write(hdr)
+		if hdr.desc.IsNull() { return }
+		let d = hdr.desc.Read()
+		if !d.trace.IsNull() {
+			d.trace.Call(payload)
+		}
+		let base = payload.Cast[U8]()
+		var i = 0
+		let pcnt = d.ptrCount as I64
+		for i < pcnt {
+			let off = d.ptrOffsets.Add(i).Read() as I64
+			var child: RawPtr[CVoid] = RawPtr.Null()
+			c_memcpy(RawPtr.Of(var child).Cast[CVoid](), base.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+			GcMarkPtr(child)
+			i += 1
+		}
+	}
+}
+
+@NoGC
+@Export("lin_gc_mark")
+pub func LinGcMark(payload: RawPtr[CVoid]) {
+	GcMarkPtr(payload)
+}
+
+@NoGC
+@Export("lin_gc_mark_str")
+pub func LinGcMarkStr(s: RtString) {
+	unsafe {
+		if s.heap != 0 as U8 && !s.data.IsNull() {
+			GcMarkPtr(s.data.Cast[CVoid]())
+		}
+	}
+}
+
+@NoGC
+@Export("lin_gc_trace_str")
+pub func LinGcTraceStr(raw: RawPtr[CVoid]) {
+	unsafe {
+		LinGcMarkStr(raw.Cast[RtString]().Read())
+	}
+}
+
+@NoGC
+func GcCollectLocked() {
+	unsafe {
+		var fPtr = gGcTopFrame
+		for !fPtr.IsNull() {
+			let f = fPtr.Read()
+			if !f.tracedFn.IsNull() && !f.tracedAddr.IsNull() {
+				f.tracedFn.Call(f.tracedAddr)
+			}
+			var i = 0
+			let cnt = f.count as I64
+			for i < cnt {
+				let slotPtr = f.slots.Add(i).Read()
+				if !slotPtr.IsNull() {
+					GcMarkPtr(slotPtr.Read())
+				}
+				i += 1
+			}
+			fPtr = f.prev
+		}
+		DeferMarkGcEntries()
+
+		var prev: RawPtr[RtGcHeader] = RawPtr.Null()
+		var cur = gGcHead
+		var keptBytes = 0
+		var keptCount = 0
+		for !cur.IsNull() {
+			var hdr = cur.Read()
+			let nxt = hdr.next
+			if hdr.marked == 0 as U8 {
+				if prev.IsNull() {
+					gGcHead = nxt
+				} else {
+					var ph = prev.Read()
+					ph.next = nxt
+					prev.Write(ph)
+				}
+				c_free(cur.Cast[CVoid]())
+			} else {
+				hdr.marked = 0 as U8
+				cur.Write(hdr)
+				if !hdr.desc.IsNull() {
+					keptBytes += hdr.desc.Read().size as I64
+				}
+				keptCount += 1
+				prev = cur
+			}
+			cur = nxt
+		}
+		gGcLiveBytes = keptBytes as CSize
+		gGcLiveCount = keptCount as CSize
+		var nextThreshold = keptBytes * 2
+		if nextThreshold < 512 * 1024 {
+			nextThreshold = 512 * 1024
+		}
+		gGcThreshold = nextThreshold as CSize
+	}
+}
+
+@NoGC
+@Export("lin_gc_collect")
+pub func LinGcCollect() {
+	unsafe {
+		lin_plat_gc_lock()
+		if gActiveThreads as I64 == 0 {
+			GcCollectLocked()
+		}
+		lin_plat_gc_unlock()
+	}
+}
+
+@NoGC
+func GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		lin_plat_gc_lock()
+		let psz = payloadSize as I64
+		if gGcInhibit as I64 == 0 && gActiveThreads as I64 == 0 && gGcLiveBytes as I64 + psz >= gGcThreshold as I64 {
+			GcCollectLocked()
+		}
+		let total = (SizeOf[RtGcHeader]() + psz) as CSize
+		let hdrPtr = c_calloc(1 as CSize, total).Cast[RtGcHeader]()
+		if hdrPtr.IsNull() {
+			lin_plat_gc_unlock()
+			let msg = CStr("lin runtime: out of memory\n")
+			lin_plat_write_stderr(msg, c_strlen(msg) as I64, false)
+			c_abort()
+		}
+		hdrPtr.Write(RtGcHeader{ next: gGcHead; desc: desc; marked: 0 as U8 })
+		gGcHead = hdrPtr
+		gGcLiveBytes = (gGcLiveBytes as I64 + psz) as CSize
+		gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
+		lin_plat_gc_unlock()
+		hdrPtr.Add(1).Cast[CVoid]()
+	}
+}
+
+@NoGC
+@Export("lin_gc_alloc")
+pub func LinGcAlloc(desc: RawPtr[RtTypeDesc]) -> RawPtr[CVoid] {
+	unsafe {
+		var sz = if !desc.IsNull() { desc.Read().size as I64 } else { 0 }
+		if sz == 0 {
+			sz = 1
+		}
+		GcAllocRaw(desc, sz as CSize)
+	}
+}
+
+@NoGC
+@Export("lin_gc_shutdown")
+pub func LinGcShutdown() {
+	unsafe {
+		var cur = gGcHead
+		for !cur.IsNull() {
+			let next = cur.Read().next
+			c_free(cur.Cast[CVoid]())
+			cur = next
+		}
+		gGcHead = RawPtr.Null()
+		gGcLiveBytes = 0 as CSize
+		gGcLiveCount = 0 as CSize
+		DeferCleanupThread()
+	}
+}
+
+@NoGC
+@Export("lin_gc_live_objects")
+pub func LinGcLiveObjects() -> CSize {
+	unsafe gGcLiveCount
+}
+
+@NoGC
+@Export("lin_rt_gc_inhibit_get")
+pub func LinRtGcInhibitGet() -> CInt {
+	unsafe gGcInhibit
+}
+
+@NoGC
+@Export("lin_rt_gc_inhibit_set")
+pub func LinRtGcInhibitSet(v: CInt) {
+	unsafe {
+		gGcInhibit = v
+	}
+}
+
+@NoGC
+@Export("lin_rt_gc_alloc_bytes")
+pub func LinRtGcAllocBytes(sz: CSize) -> RawPtr[CVoid] {
+	GcAllocRaw(unsafe RawPtr.Of(var gRawBytesDesc), sz)
+}
