@@ -48,7 +48,7 @@ pub func EndsWith(s: String, suf: String) -> Bool {
 }
 
 pub func ListWithExt(dir: String, ext: String) -> List[String] {
-	let out = NewList[String]()
+	let out = List[String].New()
 	for name in ListEntries(dir) {
 		if EndsWith(name, ext) {
 			out.Push(name)

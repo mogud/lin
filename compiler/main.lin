@@ -20,7 +20,7 @@ func CcFlags() -> String {
 
 func ToExecPath(p: String) -> String {
 	if os.Env("OS") != "Windows_NT" { return p }
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	for i < p.Len() {
 		if p.ByteAt(i) == 47 {
@@ -60,7 +60,7 @@ func StripExt(p: String) -> String {
 }
 
 func ImportRelDir(impPath: String) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	for i < impPath.Len() {
 		let b = impPath.ByteAt(i)
@@ -109,7 +109,7 @@ func FindRuntimeDir(explicitDir: String) -> String {
 }
 
 func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
-	let out = NewList[String]()
+	let out = List[String].New()
 	if fs.IsDirectory(entry) {
 		let entries = fs.ListEntries(entry)
 		for name in entries {
@@ -200,7 +200,7 @@ func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtD
 }
 
 func LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
-	let emptyDeps = NewMap[String, String]()
+	let emptyDeps = Map[String, String].New()
 	LoadAndParseEntryWithDeps(entry, ".", emptyDeps, includeTests)
 }
 
@@ -211,8 +211,8 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 		os.Exit(1)
 	}
 	let baseDir = if fs.IsDirectory(entry) { entry } else { DirOfPath(entry) }
-	let out = NewList[FileNode]()
-	let seenAliases = NewSet[String]()
+	let out = List[FileNode].New()
+	let seenAliases = Set[String].New()
 	for path in paths {
 		let src = fs.ReadText(path)
 		if src.Len() == 0 {
@@ -234,7 +234,7 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 					if !seenAliases.Has(alias) {
 						seenAliases.Add(alias)
 						let relDir = ImportRelDir(impPath)
-						let depFiles = NewList[String]()
+						let depFiles = List[String].New()
 						if deps.Has(impPath) {
 							let depRoot = JoinRel(projectDir, deps.GetOr(impPath, ""))
 							let depManifest = LoadManifest(depRoot)
@@ -384,7 +384,7 @@ pub func Main() -> I64 {
 			return 2
 		}
 		let paths = ResolveInputFiles(target, false)
-		let rawFiles = NewList[FileNode]()
+		let rawFiles = List[FileNode].New()
 		for p in paths {
 			let src = fs.ReadText(p)
 			let res = ParseSource(src)

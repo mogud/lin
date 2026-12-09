@@ -89,7 +89,7 @@ impl JsonParser {
 
 	func ParseString(var self) -> String {
 		if self.Peek() == 34 { self.pos += 1 }
-		let sb = NewStringBuilder()
+		let sb = StringBuilder.New()
 		for self.pos < self.src.Len() {
 			let b = self.src.ByteAt(self.pos)
 			if b == 34 {
@@ -123,7 +123,7 @@ impl JsonParser {
 
 	func ParseArray(var self) -> *JsonValue {
 		self.pos += 1 // '['
-		let items = NewList[*JsonValue]()
+		let items = List[*JsonValue].New()
 		self.SkipWS()
 		if self.Peek() == 93 {
 			self.pos += 1
@@ -144,7 +144,7 @@ impl JsonParser {
 
 	func ParseObject(var self) -> *JsonValue {
 		self.pos += 1 // '{'
-		let entries = NewList[JsonEntry]()
+		let entries = List[JsonEntry].New()
 		self.SkipWS()
 		if self.Peek() == 125 {
 			self.pos += 1
@@ -175,7 +175,7 @@ pub func Parse(src: String) -> *JsonValue {
 }
 
 pub func Escape(s: String) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
@@ -236,7 +236,7 @@ func writeJson(sb: StringBuilder, v: *JsonValue) {
 }
 
 pub func Stringify(v: *JsonValue) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	writeJson(sb, v)
 	sb.Build()
 }

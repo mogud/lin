@@ -38,7 +38,7 @@ impl LinFormatter {
 		match *t {
 			TypeNode.Named(name, args) => {
 				if args.Len() == 0 { return name }
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append(name + "[")
 				var i = 0
 				for i < args.Len() {
@@ -53,7 +53,7 @@ impl LinFormatter {
 			TypeNode.Optional(el) => self.FormatType(el) + "?",
 			TypeNode.Dyn(tr) => "dyn " + tr,
 			TypeNode.Func(ps, ret) => {
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append("func(")
 				var i = 0
 				for i < ps.Len() {
@@ -70,7 +70,7 @@ impl LinFormatter {
 
 	func FormatTypeParams(self, tps: List[String]) -> String {
 		if tps.Len() == 0 { return "" }
-		let sb = NewStringBuilder()
+		let sb = StringBuilder.New()
 		sb.Append("[")
 		var i = 0
 		for i < tps.Len() {
@@ -117,7 +117,7 @@ impl LinFormatter {
 					if v.fields.Len() == 0 {
 						self.Line(v.name + ",")
 					} else {
-						let sb = NewStringBuilder()
+						let sb = StringBuilder.New()
 						sb.Append(v.name + "(")
 						var i = 0
 						for i < v.fields.Len() {
@@ -164,7 +164,7 @@ impl LinFormatter {
 	}
 
 	func FormatParams(self, ps: List[ParamNode]) -> String {
-		let sb = NewStringBuilder()
+		let sb = StringBuilder.New()
 		sb.Append("(")
 		var i = 0
 		for i < ps.Len() {
@@ -282,7 +282,7 @@ impl LinFormatter {
 			ExprNode.Cast(sub, typ) => self.FormatExpr(sub) + " as " + self.FormatType(typ),
 			ExprNode.Field(base, fld) => self.FormatExpr(base) + "." + fld,
 			ExprNode.GenericRef(base, targs) => {
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append(self.FormatExpr(base) + "[")
 				var i = 0
 				for i < targs.Len() {
@@ -301,7 +301,7 @@ impl LinFormatter {
 				self.FormatExpr(base) + "[" + ss + op + es + "]"
 			},
 			ExprNode.Call(callee, targs, args) => {
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append(self.FormatExpr(callee))
 				if targs.Len() > 0 {
 					sb.Append("[")
@@ -324,7 +324,7 @@ impl LinFormatter {
 				sb.Build()
 			},
 			ExprNode.StructLit(name, targs, fields) => {
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append(name)
 				if targs.Len() > 0 {
 					sb.Append("[")
@@ -347,7 +347,7 @@ impl LinFormatter {
 				sb.Build()
 			},
 			ExprNode.ListLit(elems) => {
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append("[")
 				var i = 0
 				for i < elems.Len() {
@@ -372,6 +372,6 @@ pub func FormatSource(src: String) -> String {
 		}
 		os.Exit(1)
 	}
-	var fm = LinFormatter{ sb: NewStringBuilder(), indent: 0 }
+	var fm = LinFormatter{ sb: StringBuilder.New(), indent: 0 }
 	fm.FormatFile(res.file)
 }

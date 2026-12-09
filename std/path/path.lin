@@ -6,7 +6,7 @@ func isSep(b: I64) -> Bool {
 
 pub func Normalize(p: String) -> String {
 	if p.Len() == 0 { return "." }
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	var prevSep = false
 	for i < p.Len() {

@@ -113,8 +113,8 @@ func ExtractArrayStrings(s: String, out: List[String]) -> Bool {
 }
 
 pub func ParseManifest(src: String) -> Manifest {
-	let deps = NewMap[String, String]()
-	let members = NewList[String]()
+	let deps = Map[String, String].New()
+	let members = List[String].New()
 	var name = ""
 	var version = "0.1.0"
 	var entry = ""
@@ -210,8 +210,8 @@ pub func LoadManifest(dir: String) -> Manifest {
 			name: "",
 			version: "",
 			entry: "",
-			deps: NewMap[String, String](),
-			members: NewList[String](),
+			deps: Map[String, String].New(),
+			members: List[String].New(),
 		}
 	}
 	ParseManifest(src)

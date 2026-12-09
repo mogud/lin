@@ -16,14 +16,14 @@ pub struct LspState {
 
 pub func NewLspState() -> LspState {
 	LspState{
-		docs: NewMap[String, String](),
+		docs: Map[String, String].New(),
 		shutdown: false,
 		exited: false,
 	}
 }
 
 pub func LspEscapeJson(s: String) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
@@ -61,7 +61,7 @@ func LspSkipWs(s: String, start: I64) -> I64 {
 }
 
 func LspReadQuotedAt(s: String, quotePos: I64) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = quotePos + 1
 	for i < s.Len() {
 		let b = s.ByteAt(i)
@@ -228,7 +228,7 @@ pub func LspUriToPath(uri: String) -> String {
 	} else if raw.StartsWith("file://") {
 		raw = raw.Slice(7, raw.Len())
 	}
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	for i < raw.Len() {
 		let b = raw.ByteAt(i)
@@ -253,7 +253,7 @@ pub func LspUriToPath(uri: String) -> String {
 }
 
 pub func LspPathToUri(p: String) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	for i < p.Len() {
 		let b = p.ByteAt(i)
@@ -303,7 +303,7 @@ func LspParseHeaderContentLength(line: String) -> I64 {
 }
 
 func LspAsciiLower(s: String) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
@@ -447,7 +447,7 @@ func LspLineDeclares(trimmed: String, word: String) -> Bool {
 	if rest.StartsWith("pub ") {
 		rest = TrimSpaces(rest.Slice(4, rest.Len()))
 	}
-	let prefixes = NewList[String]()
+	let prefixes = List[String].New()
 	prefixes.Push("func ")
 	prefixes.Push("struct ")
 	prefixes.Push("enum ")
@@ -538,20 +538,20 @@ func LspResolveImportDir(impPath: String, baseDir: String) -> String {
 }
 
 func LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String]) -> List[String] {
-	let diags = NewList[String]()
+	let diags = List[String].New()
 	let selfRes = ParseSource(text)
 	if selfRes.errors.Len() > 0 {
 		for e in selfRes.errors { diags.Push(e) }
 		return diags
 	}
 
-	let files = NewList[FileNode]()
+	let files = List[FileNode].New()
 	files.Push(selfRes.file)
 
 	let filePath = LspUriToPath(uri)
 	let dir = DirOfPath(filePath)
 	let selfIsTest = EndsWith(filePath, "_test.lin")
-	let seenAliases = NewSet[String]()
+	let seenAliases = Set[String].New()
 
 	if fs.IsDirectory(dir) {
 		let entries = fs.ListEntries(dir)
@@ -609,7 +609,7 @@ func LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String])
 }
 
 func LspDiagnosticsNotification(uri: String, diags: List[String]) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	sb.Append("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"")
 	sb.Append(LspEscapeJson(uri))
 	sb.Append("\",\"diagnostics\":[")
@@ -631,7 +631,7 @@ func LspDiagnosticsNotification(uri: String, diags: List[String]) -> String {
 }
 
 pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
-	let out = NewList[String]()
+	let out = List[String].New()
 	let method = LspJsonExtractString(msg, "method")
 	let id = LspJsonExtractId(msg)
 
@@ -677,7 +677,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		if uri != "" {
 			state.docs.Delete(uri)
-			out.Push(LspDiagnosticsNotification(uri, NewList[String]()))
+			out.Push(LspDiagnosticsNotification(uri, List[String].New()))
 		}
 		return out
 	}

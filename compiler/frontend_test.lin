@@ -31,7 +31,7 @@ func TestSemAndCodegenSmoke(t: *testing.Test) {
 	let src = "pub func Main() -> I64 { let x = 40 + 2\n x }\n"
 	let res = ParseSource(src)
 	t.Equal(res.errors.Len(), 0)
-	let files = NewList[FileNode]()
+	let files = List[FileNode].New()
 	files.Push(res.file)
 	let env = BuildTypeEnv(files)
 	t.Equal(env.errors.Len(), 0)
@@ -58,10 +58,10 @@ func TestSelfParseFrontend(t: *testing.Test) {
 
 @Test
 func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
-	let badUnsafe = "@Extern(\"strlen\")\nfunc c_strlen(s: RawPtr[U8]) -> I64\nfunc Bad() -> I64 {\n\tlet p = RawAlloc[U8](4)\n\tc_strlen(p)\n}\n"
+	let badUnsafe = "@Extern(\"strlen\")\nfunc c_strlen(s: RawPtr[U8]) -> I64\nfunc Bad() -> I64 {\n\tlet p = RawPtr[U8].Alloc(4)\n\tc_strlen(p)\n}\n"
 	let r1 = ParseSource(badUnsafe)
 	t.Equal(r1.errors.Len(), 0)
-	let f1 = NewList[FileNode]()
+	let f1 = List[FileNode].New()
 	f1.Push(r1.file)
 	let e1 = BuildTypeEnv(f1)
 	e1.CheckAll()
@@ -72,7 +72,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badNoGC = "func AllocHelper() -> I64 { 1 }\n@NoGC\nfunc Fast() -> I64 {\n\tlet xs = [1, 2]\n\tAllocHelper()\n}\n"
 	let r2 = ParseSource(badNoGC)
 	t.Equal(r2.errors.Len(), 0)
-	let f2 = NewList[FileNode]()
+	let f2 = List[FileNode].New()
 	f2.Push(r2.file)
 	let e2 = BuildTypeEnv(f2)
 	e2.CheckAll()
@@ -83,7 +83,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let goodNoGCExtern = "@Extern(\"strlen\")\nfunc c_strlen(s: RawPtr[U8]) -> I64\n@NoGC\nfunc Ok(p: RawPtr[U8]) -> I64 {\n\tunsafe { c_strlen(p) }\n}\n"
 	let r3 = ParseSource(goodNoGCExtern)
 	t.Equal(r3.errors.Len(), 0)
-	let f3 = NewList[FileNode]()
+	let f3 = List[FileNode].New()
 	f3.Push(r3.file)
 	let e3 = BuildTypeEnv(f3)
 	e3.CheckAll()
@@ -98,7 +98,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badReprC = "@ReprC\nstruct BadC { name: String }\n@Extern(\"c_foo\")\nfunc c_foo(s: String) -> I64\n"
 	let r5 = ParseSource(badReprC)
 	t.Equal(r5.errors.Len(), 0)
-	let f5 = NewList[FileNode]()
+	let f5 = List[FileNode].New()
 	f5.Push(r5.file)
 	let e5 = BuildTypeEnv(f5)
 	e5.CheckAll()
@@ -109,7 +109,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let goodFfi = "@ReprC\nstruct GoodC { x: ISize, y: USize, p: RawPtr[U8] }\n@Extern(\"c_bar\")\nfunc c_bar(v: GoodC) -> I32\n"
 	let r6 = ParseSource(goodFfi)
 	t.Equal(r6.errors.Len(), 0)
-	let f6 = NewList[FileNode]()
+	let f6 = List[FileNode].New()
 	f6.Push(r6.file)
 	let e6 = BuildTypeEnv(f6)
 	e6.CheckAll()

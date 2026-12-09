@@ -235,6 +235,9 @@ impl[T] RawPtr[T] {
 
 	@Intrinsic
 	pub func IsNull(self) -> Bool
+
+	@Intrinsic
+	pub func Free(self)
 }
 
 // --- Minimal Global Prelude Functions ---
@@ -256,33 +259,3 @@ pub func TypeName[T]() -> String
 
 @Intrinsic
 pub func Spawn(f: () -> Unit) -> Task
-
-@Intrinsic
-pub func NewList[T]() -> List[T]
-
-@Intrinsic
-pub func NewMap[K, V]() -> Map[K, V]
-
-@Intrinsic
-pub func NewSet[T]() -> Set[T]
-
-@Intrinsic
-pub func NewStringBuilder() -> StringBuilder
-
-@Intrinsic
-pub func NewChannel[T](cap: I64) -> Channel[T]
-
-@Intrinsic
-pub func NewMutex[T](init: T) -> Mutex[T]
-
-@Intrinsic
-pub func RawAlloc[T](count: I64) -> RawPtr[T]
-
-@Intrinsic
-pub func RawFree[T](ptr: RawPtr[T])
-
-@Intrinsic
-pub func RawNull[T]() -> RawPtr[T]
-
-@Intrinsic
-pub func RawPtrFromAddr[T](addr: I64) -> RawPtr[T]

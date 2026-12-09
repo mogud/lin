@@ -180,7 +180,7 @@ impl Lexer {
 		let start = self.pos
 		let ln = self.line
 		self.Advance() // opening '"'
-		let sb = NewStringBuilder()
+		let sb = StringBuilder.New()
 		for self.pos < self.src.Len() {
 			let b = self.Peek()
 			if b == 34 {
@@ -335,8 +335,8 @@ pub func LexSource(src: String) -> LexResult {
 		src: src,
 		pos: 0,
 		line: 1,
-		tokens: NewList[Token](),
-		errors: NewList[String](),
+		tokens: List[Token].New(),
+		errors: List[String].New(),
 	}
 	l.Run()
 	LexResult{ tokens: l.tokens, errors: l.errors }

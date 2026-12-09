@@ -96,7 +96,7 @@ func TestControlFlowAndContainers(t: *testing.Test) {
 	}
 	t.Equal(sum, 50)
 
-	let list = NewList[I64]()
+	let list = List[I64].New()
 	list.Push(10)
 	list.Push(20)
 	list.Push(30)
@@ -105,20 +105,20 @@ func TestControlFlowAndContainers(t: *testing.Test) {
 	t.Equal(sl[0], 20)
 	t.Equal(sl[1], 30)
 
-	let m = NewMap[String, I64]()
+	let m = Map[String, I64].New()
 	m.Set("a", 1)
 	m.Set("b", 2)
 	t.Assert(m.Has("a"))
 	t.Equal(m.GetOr("b", 0), 2)
 	t.Equal(m.GetOr("c", 99), 99)
 
-	let s = NewSet[String]()
+	let s = Set[String].New()
 	s.Add("lin")
 	s.Add("lin")
 	t.Equal(s.Len(), 1)
 	t.Assert(s.Has("lin"))
 
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	sb.Append("hello ")
 	sb.AppendI64(2026)
 	t.Equal(sb.Build(), "hello 2026")
@@ -179,8 +179,8 @@ func TestSerializeGenerator(t: *testing.Test) {
 
 @Test
 func TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
-	let ch = NewChannel[I64](2)
-	let mu = NewMutex(Counter{ val: 0 })
+	let ch = Channel[I64].New(2)
+	let mu = Mutex[Counter].New(Counter{ val: 0 })
 	let producer = Spawn(() => {
 		var i = 1
 		for i <= 30 {
@@ -250,20 +250,20 @@ func CStrLenNoGC(p: RawPtr[U8]) -> I64 {
 
 @Test
 func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
-	let nullPtr = RawNull[I64]()
+	let nullPtr = RawPtr[I64].Null()
 	t.Assert(nullPtr.IsNull())
 
 	let total = unsafe {
-		let buf = RawAlloc[I64](8)
+		let buf = RawPtr[I64].Alloc(8)
 		for i in 0..8 {
 			buf.Add(i).Write((i + 1) * 10)
 		}
 		let opaque = buf.Cast[Void]()
 		let back = opaque.Cast[I64]()
 		let addr = back.Addr()
-		let viaAddr = RawPtrFromAddr[I64](addr)
+		let viaAddr = RawPtr[I64].FromAddr(addr)
 		let s = SumRawBuffer(viaAddr, 8)
-		RawFree(buf)
+		buf.Free()
 		s
 	}
 	t.Equal(total, 360)
@@ -280,13 +280,13 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 		c_memcmp(a, b, 3)
 	}
 	t.Equal(cmpEq, 0)
-	unsafe { RawFree(cstr) }
+	unsafe { cstr.Free() }
 }
 
 @Bench
 func BenchNoGCRawSum(b: *testing.Bench) {
 	let n = 1024
-	let buf = unsafe { RawAlloc[I64](n) }
+	let buf = unsafe { RawPtr[I64].Alloc(n) }
 	unsafe {
 		for i in 0..n {
 			buf.Add(i).Write(i)
@@ -296,7 +296,7 @@ func BenchNoGCRawSum(b: *testing.Bench) {
 	b.Iter { =>
 		b.Keep(SumRawBuffer(buf, n))
 	}
-	unsafe { RawFree(buf) }
+	unsafe { buf.Free() }
 }
 
 @ReprC

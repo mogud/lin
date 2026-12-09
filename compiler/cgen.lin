@@ -72,7 +72,7 @@ func CTypeOf(env: *TypeEnv, t: String) -> String {
 }
 
 func QuoteCString(s: String) -> String {
-	let sb = NewStringBuilder()
+	let sb = StringBuilder.New()
 	sb.Append("\"")
 	var i = 0
 	for i < s.Len() {
@@ -229,7 +229,7 @@ impl CEmitter {
 				self.RegisterType(pt)
 			}
 			if fm.decl.hasBody {
-				let locals = NewMap[String, String]()
+				let locals = Map[String, String].New()
 				var i = 0
 				for i < fm.decl.params.Len() {
 					locals.Set(fm.decl.params[i].name, fm.paramTypes[i])
@@ -449,7 +449,7 @@ impl CEmitter {
 
 		// 0. Emit function bodies into a staging buffer first (fixed-point loop so instantiated generic funcs/structs/enums/closures are all discovered)
 		let headSb = self.sb
-		let funcsSb = NewStringBuilder()
+		let funcsSb = StringBuilder.New()
 		self.sb = funcsSb
 		var fi = 0
 		for fi < self.env.funcOrder.Len() {
@@ -559,7 +559,7 @@ impl CEmitter {
 			} else {
 				for m in tm.methods {
 					let rct = if m.hasRet { CTypeOf(self.env, self.env.ResolveTypeStr(TypeNodeToStr(m.retType))) } else { "void" }
-					let psb = NewStringBuilder()
+					let psb = StringBuilder.New()
 					psb.Append("void *")
 					for p in m.params {
 						if !p.isSelf {
@@ -658,7 +658,7 @@ impl CEmitter {
 			let fk = TypeKeyStr(ft)
 			let ps = FuncParamTypes(ft)
 			let rt = FuncRetType(ft)
-			let psb = NewStringBuilder()
+			let psb = StringBuilder.New()
 			psb.Append("void *")
 			for p in ps {
 				psb.Append(", ")
@@ -739,7 +739,7 @@ impl CEmitter {
 
 		// 8. Emit constants
 		for cm in self.env.constOrder {
-			let locals = NewMap[String, String]()
+			let locals = Map[String, String].New()
 			let initExpr = match *cm.value {
 				ExprNode.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }",
 				_ => self.EmitExpr(cm.value, locals),
@@ -756,7 +756,7 @@ impl CEmitter {
 				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
 				if sym.StartsWith("lin_") { continue }
 				let rct = CTypeOf(self.env, fm.retType)
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append("extern " + rct + " " + sym + "(")
 				var pi = 0
 				for pi < fm.paramTypes.Len() {
@@ -787,8 +787,8 @@ impl CEmitter {
 			for m in tm.methods {
 				let fm = self.env.LookupMethod(ti.targetName, m.name)
 				let rct = CTypeOf(self.env, fm.retType)
-				let psb = NewStringBuilder()
-				let csb = NewStringBuilder()
+				let psb = StringBuilder.New()
+				let csb = StringBuilder.New()
 				psb.Append("void *_raw")
 				let wantsPtr = fm.decl.params.Len() > 0 && fm.decl.params[0].isVar
 				if wantsPtr {
@@ -813,7 +813,7 @@ impl CEmitter {
 				self.indent -= 1
 				self.Line("}")
 			}
-			let vsb = NewStringBuilder()
+			let vsb = StringBuilder.New()
 			vsb.Append("static const lin_V_" + ti.traitName + " lin_vtable_" + ti.traitName + "_" + ti.targetName + " = { ")
 			if tm.methods.Len() == 0 {
 				vsb.Append("0")
@@ -904,7 +904,7 @@ impl CEmitter {
 	}
 
 	func FuncHeader(self, fm: *FuncMeta) -> String {
-		let sb = NewStringBuilder()
+		let sb = StringBuilder.New()
 		sb.Append(CTypeOf(self.env, fm.retType))
 		sb.Append(" ")
 		sb.Append(fm.mangled)
@@ -941,12 +941,13 @@ impl CEmitter {
 
 	func EmitFunc(var self, fm: *FuncMeta) {
 		self.curRet = fm.retType
-		self.curVarParams = NewSet[String]()
-		self.curDefers = NewList[*ExprNode]()
+		self.curVarParams = Set[String].New()
+		self.curDefers = List[*ExprNode].New()
 		self.curTypeSubst = fm.typeSubst
 		self.env.curModAlias = fm.modAlias
 		self.rootSeq = 0
-		let locals = NewMap[String, String]()
+		self.tmpSeq = 0
+		let locals = Map[String, String].New()
 		self.Line("static " + self.FuncHeader(fm) + " {")
 		self.indent += 1
 		self.Line("LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;")
@@ -1109,7 +1110,9 @@ impl CEmitter {
 						let idxVar = self.NextTmp()
 						self.Line("{")
 						self.indent += 1
+						self.Line("LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;")
 						self.Line(CTypeOf(self.env, it) + " " + itVar + " = " + is + ";")
+						self.EmitRootPush(itVar, it)
 						if IsListType(it) {
 							self.Line("for (int64_t " + idxVar + " = 0; " + idxVar + " < " + itVar + "->len; " + idxVar + "++) {")
 							self.indent += 1
@@ -1127,6 +1130,7 @@ impl CEmitter {
 						self.Line("lin_gc_top_frame = _lin_loop_frame;")
 						self.indent -= 1
 						self.Line("}")
+						self.Line("lin_gc_top_frame = _lin_iter_frame;")
 						self.indent -= 1
 						self.Line("}")
 					}
@@ -1378,7 +1382,7 @@ impl CEmitter {
 				if fields.Len() == 0 {
 					return "((lin_T_" + resolvedName + "){0})"
 				}
-				let vals = NewList[String]()
+				let vals = List[String].New()
 				var vi = 0
 				for vi < fields.Len() {
 					var fv = self.EmitExpr(fields[vi].value, locals)
@@ -1388,7 +1392,7 @@ impl CEmitter {
 					vals.Push(fv)
 					vi += 1
 				}
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append("((lin_T_" + resolvedName + "){ ")
 				var i = 0
 				for i < fields.Len() {
@@ -1407,7 +1411,7 @@ impl CEmitter {
 				if elems.Len() == 0 {
 					return "lin_list_new_" + k + "(4)"
 				}
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				sb.Append("lin_list_from_" + k + "((" + ct + "[]){ ")
 				var i = 0
 				for i < elems.Len() {
@@ -1533,7 +1537,7 @@ impl CEmitter {
 			},
 			ExprNode.Unsafe(blk) => self.CollectFreeExpr(blk, bound, outer, out, seen),
 			ExprNode.Block(stmts, hasTail, tail) => {
-				let innerBound = NewSet[String]()
+				let innerBound = Set[String].New()
 				for st in stmts {
 					match *st {
 						StmtNode.Binding(isVar, bname, ht, bt, bval) => {
@@ -1585,9 +1589,9 @@ impl CEmitter {
 		let cid = I64ToString(self.closureSeq)
 
 		let expParams = FuncParamTypes(expected)
-		let paramTypes = NewList[String]()
-		let innerLocals = NewMap[String, String]()
-		let bound = NewSet[String]()
+		let paramTypes = List[String].New()
+		let innerLocals = Map[String, String].New()
+		let bound = Set[String].New()
 		var i = 0
 		for i < params.Len() {
 			var pt = "I64"
@@ -1602,8 +1606,8 @@ impl CEmitter {
 			i += 1
 		}
 
-		let caps = NewList[String]()
-		let capSeen = NewSet[String]()
+		let caps = List[String].New()
+		let capSeen = Set[String].New()
 		self.CollectFreeExpr(body, bound, outerLocals, caps, capSeen)
 		for cn in caps {
 			innerLocals.Set(cn, outerLocals.GetOr(cn, "I64"))
@@ -1616,7 +1620,7 @@ impl CEmitter {
 			retType = self.env.InferExpr(body, innerLocals)
 		}
 
-		let fsb = NewStringBuilder()
+		let fsb = StringBuilder.New()
 		fsb.Append("Func(")
 		var pi = 0
 		for pi < paramTypes.Len() {
@@ -1635,15 +1639,17 @@ impl CEmitter {
 		let prevIndent = self.indent
 		let prevRet = self.curRet
 		let prevRootSeq = self.rootSeq
+		let prevTmpSeq = self.tmpSeq
 		let prevVarParams = self.curVarParams
 		let prevDefers = self.curDefers
 
-		self.sb = NewStringBuilder()
+		self.sb = StringBuilder.New()
 		self.indent = 0
 		self.curRet = retType
 		self.rootSeq = 0
-		self.curVarParams = NewSet[String]()
-		self.curDefers = NewList[*ExprNode]()
+		self.tmpSeq = 0
+		self.curVarParams = Set[String].New()
+		self.curDefers = List[*ExprNode].New()
 
 		if caps.Len() > 0 {
 			self.Line("typedef struct lin_env_" + cid + " {")
@@ -1667,7 +1673,7 @@ impl CEmitter {
 			self.Line("static const LinTypeDesc lin_td_env_" + cid + " = { \"env_" + cid + "\", sizeof(lin_env_" + cid + "), 0, NULL, lin_trace_env_" + cid + " };")
 		}
 
-		let hsb = NewStringBuilder()
+		let hsb = StringBuilder.New()
 		hsb.Append("static " + CTypeOf(self.env, retType) + " lin_cl_" + cid + "(void *_raw_env")
 		var hi = 0
 		for hi < params.Len() {
@@ -1720,7 +1726,7 @@ impl CEmitter {
 		self.Line("}")
 
 		// Emit constructor helper lin_make_cl_<cid>(captured...)
-		let msb = NewStringBuilder()
+		let msb = StringBuilder.New()
 		msb.Append("static lin_F_" + fk + " lin_make_cl_" + cid + "(")
 		if caps.Len() == 0 {
 			msb.Append("void")
@@ -1758,11 +1764,12 @@ impl CEmitter {
 		self.indent = prevIndent
 		self.curRet = prevRet
 		self.rootSeq = prevRootSeq
+		self.tmpSeq = prevTmpSeq
 		self.curVarParams = prevVarParams
 		self.curDefers = prevDefers
 
 		// Return call expression to lin_make_cl_<cid>(...)
-		let csb = NewStringBuilder()
+		let csb = StringBuilder.New()
 		csb.Append("lin_make_cl_" + cid + "(")
 		var ai = 0
 		for ai < caps.Len() {
@@ -1795,27 +1802,6 @@ impl CEmitter {
 					let msg = if args.Len() > 1 { self.EmitExpr(args[1], locals) } else { "lin_str_lit(\"assertion failed\", 16)" }
 					return "lin_assert(" + self.EmitExpr(args[0], locals) + ", " + msg + ")"
 				}
-				if name == "NewList" {
-					return "lin_list_new_" + TypeKeyStr(TypeNodeToStr(targs[0])) + "(4)"
-				}
-				if name == "NewMap" {
-					let mt = "Map[" + TypeNodeToStr(targs[0]) + "," + TypeNodeToStr(targs[1]) + "]"
-					return "lin_map_new_" + TypeKeyStr(mt) + "()"
-				}
-				if name == "NewSet" {
-					return "lin_set_new_" + TypeKeyStr(TypeNodeToStr(targs[0])) + "()"
-				}
-				if name == "NewChannel" {
-					let et = TypeNodeToStr(targs[0])
-					self.RegisterType("Channel[" + et + "]")
-					let capExpr = if args.Len() == 1 { self.EmitExpr(args[0], locals) } else { "1" }
-					return "lin_chan_new_" + TypeKeyStr(et) + "(" + capExpr + ")"
-				}
-				if name == "NewMutex" {
-					let et = if targs.Len() == 1 { TypeNodeToStr(targs[0]) } else { self.env.InferExpr(args[0], locals) }
-					self.RegisterType("Mutex[" + et + "]")
-					return "lin_mutex_new_" + TypeKeyStr(et) + "(" + self.EmitExpr(args[0], locals) + ")"
-				}
 				if name == "Spawn" {
 					self.usesSpawn = true
 					self.RegisterType("Func()->Unit")
@@ -1825,33 +1811,12 @@ impl CEmitter {
 					let tn = self.env.InferExpr(args[0], locals)
 					return "lin_str_lit(" + QuoteCString(tn) + ", " + I64ToString(tn.Len()) + ")"
 				}
-				if name == "NewStringBuilder" { return "lin_sb_new()" }
 				if name == "I64ToString" { return "lin_i64_to_str(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "RawAlloc" && targs.Len() == 1 {
-					let elem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
-					let cnt = self.EmitExpr(args[0], locals)
-					if elem == "Void" || elem == "Unit" {
-						return "lin_raw_alloc(" + cnt + ")"
-					}
-					let ct = CTypeOf(self.env, elem)
-					return "((" + ct + " *)lin_raw_alloc((int64_t)(" + cnt + ") * (int64_t)sizeof(" + ct + ")))"
-				}
-				if name == "RawFree" { return "lin_raw_free((void *)(" + self.EmitExpr(args[0], locals) + "))" }
-				if name == "RawPtrFromAddr" && targs.Len() == 1 {
-					let elem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
-					let ptrCT = if elem == "Void" || elem == "Unit" { "void *" } else { CTypeOf(self.env, elem) + " *" }
-					return "((" + ptrCT + ")(uintptr_t)(" + self.EmitExpr(args[0], locals) + "))"
-				}
-				if name == "RawNull" && targs.Len() == 1 {
-					let elem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
-					let ptrCT = if elem == "Void" || elem == "Unit" { "void *" } else { CTypeOf(self.env, elem) + " *" }
-					return "((" + ptrCT + ")NULL)"
-				}
 
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
-						let sb = NewStringBuilder()
+						let sb = StringBuilder.New()
 						sb.Append("v_" + name + ".fn(v_" + name + ".env")
 						var ci = 0
 						for ci < args.Len() {
@@ -1871,7 +1836,7 @@ impl CEmitter {
 				} else if self.env.genericFuncs.Has(name) {
 					fm = self.env.ResolveGenericFuncCall(name, targs, args, locals)
 				}
-				let argVals = NewList[String]()
+				let argVals = List[String].New()
 				var ai = 0
 				for ai < args.Len() {
 					let expT = if ai < fm.paramTypes.Len() { fm.paramTypes[ai] } else { "" }
@@ -1884,7 +1849,7 @@ impl CEmitter {
 					argVals.Push(av)
 					ai += 1
 				}
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 				sb.Append(callName + "(")
 				var i = 0
@@ -1903,7 +1868,7 @@ impl CEmitter {
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) && self.env.enums.Has(baseIdent) {
 					let vi = self.env.VariantIndex(baseIdent, mname)
-					let vals = NewList[String]()
+					let vals = List[String].New()
 					var ai = 0
 					for ai < args.Len() {
 						var av = self.EmitExpr(args[ai], locals)
@@ -1913,7 +1878,7 @@ impl CEmitter {
 						vals.Push(av)
 						ai += 1
 					}
-					let sb = NewStringBuilder()
+					let sb = StringBuilder.New()
 					sb.Append("((lin_E_" + baseIdent + "){ .tag = " + I64ToString(vi) + ", .payload.v_" + mname + " = { ")
 					var i = 0
 					for i < vals.Len() {
@@ -1936,10 +1901,12 @@ impl CEmitter {
 						return "lin_set_new_" + TypeKeyStr(SetElemType(genTypeRef)) + "()"
 					}
 					if IsChannelType(genTypeRef) && mname == "New" {
-						let cap = if args.Len() > 0 { self.EmitExpr(args[0], locals) } else { "0" }
+						self.RegisterType(genTypeRef)
+						let cap = if args.Len() > 0 { self.EmitExpr(args[0], locals) } else { "1" }
 						return "lin_chan_new_" + TypeKeyStr(ChannelElemType(genTypeRef)) + "(" + cap + ")"
 					}
 					if IsMutexType(genTypeRef) && mname == "New" {
+						self.RegisterType(genTypeRef)
 						return "lin_mutex_new_" + TypeKeyStr(MutexElemType(genTypeRef)) + "(" + self.EmitExpr(args[0], locals) + ")"
 					}
 					if IsRawPtrType(genTypeRef) {
@@ -1965,7 +1932,7 @@ impl CEmitter {
 				let genEnum = self.env.TryResolveGenericEnumRef(base)
 				if genEnum != "" {
 					let vi = self.env.VariantIndex(genEnum, mname)
-					let sb = NewStringBuilder()
+					let sb = StringBuilder.New()
 					sb.Append("((lin_E_" + genEnum + "){ .tag = " + I64ToString(vi) + ", .payload.v_" + mname + " = { ")
 					var i = 0
 					for i < args.Len() {
@@ -1983,7 +1950,7 @@ impl CEmitter {
 					if baseIdent != "" && !locals.Has(baseIdent) && self.env.structs.Has(baseIdent) {
 						let fm = self.env.LookupMethod(baseIdent, mname)
 						if fm.name != "" {
-							let sb = NewStringBuilder()
+							let sb = StringBuilder.New()
 							sb.Append(fm.mangled + "(")
 							var ai = 0
 							for ai < args.Len() {
@@ -1998,7 +1965,7 @@ impl CEmitter {
 					let qkey = baseIdent + "." + mname
 					if self.env.importedFuncs.Has(qkey) {
 						let fm = self.env.importedFuncs.GetOr(qkey, self.env.LookupMethod("", ""))
-						let sb = NewStringBuilder()
+						let sb = StringBuilder.New()
 						let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 						sb.Append(callName + "(")
 						var ai = 0
@@ -2020,7 +1987,7 @@ impl CEmitter {
 				if IsDynType(rt) {
 					let dtmp = self.NextTmp()
 					self.Line(CTypeOf(self.env, rt) + " " + dtmp + " = " + rv + ";")
-					let sb = NewStringBuilder()
+					let sb = StringBuilder.New()
 					sb.Append(dtmp + ".vtable->m_" + mname + "(" + dtmp + ".data")
 					for a in args {
 						sb.Append(", " + self.EmitExpr(a, locals))
@@ -2047,6 +2014,7 @@ impl CEmitter {
 					}
 					if mname == "Addr" { return "((int64_t)(uintptr_t)(" + rv + "))" }
 					if mname == "IsNull" { return "((" + rv + ") == NULL)" }
+					if mname == "Free" { return "lin_raw_free((void *)(" + rv + "))" }
 				}
 				if rt == "StringBuilder" {
 					if mname == "Append" { return "lin_sb_append(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
@@ -2146,7 +2114,7 @@ impl CEmitter {
 					}
 				}
 				let fm = self.env.LookupMethod(target, mname)
-				let sb = NewStringBuilder()
+				let sb = StringBuilder.New()
 				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 				sb.Append(callName + "(")
 				let wantsPtr = fm.decl.params.Len() > 0 && fm.decl.params[0].isVar
@@ -2206,33 +2174,33 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 	}
 	var em = CEmitter{
 		env: env,
-		sb: NewStringBuilder(),
+		sb: StringBuilder.New(),
 		indent: 0,
 		tmpSeq: 0,
 		rootSeq: 0,
 		closureSeq: 0,
-		allocList: NewList[String](),
-		allocSet: NewSet[String](),
-		listElems: NewList[String](),
-		listSet: NewSet[String](),
-		mapList: NewList[String](),
-		mapSet: NewSet[String](),
-		setElems: NewList[String](),
-		setSet: NewSet[String](),
-		chanElems: NewList[String](),
-		chanSet: NewSet[String](),
-		mutexElems: NewList[String](),
-		mutexSet: NewSet[String](),
-		funcTypeList: NewList[String](),
-		funcTypeSet: NewSet[String](),
+		allocList: List[String].New(),
+		allocSet: Set[String].New(),
+		listElems: List[String].New(),
+		listSet: Set[String].New(),
+		mapList: List[String].New(),
+		mapSet: Set[String].New(),
+		setElems: List[String].New(),
+		setSet: Set[String].New(),
+		chanElems: List[String].New(),
+		chanSet: Set[String].New(),
+		mutexElems: List[String].New(),
+		mutexSet: Set[String].New(),
+		funcTypeList: List[String].New(),
+		funcTypeSet: Set[String].New(),
 		usesSpawn: false,
 		usesTestSubrun: false,
 		usesBenchIter: false,
-		closureDefs: NewList[String](),
+		closureDefs: List[String].New(),
 		curRet: "Unit",
-		curVarParams: NewSet[String](),
-		curDefers: NewList[*ExprNode](),
-		curTypeSubst: NewMap[String, String](),
+		curVarParams: Set[String].New(),
+		curDefers: List[*ExprNode].New(),
+		curTypeSubst: Map[String, String].New(),
 		testMode: testMode,
 		benchMode: benchMode,
 		testFilter: filter,
