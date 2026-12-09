@@ -487,6 +487,26 @@ func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, St
 			if m.found { return m }
 		}
 	}
+
+	// Search imported modules (e.g. std.os, std.time, std.ffi, std.testing)
+	let selfRes = ParseSource(text)
+	for d in selfRes.file.decls {
+		match *d {
+			DeclNode.Import(impPath, alias) => {
+				let modDir = LspResolveImportDir(impPath, dir)
+				if modDir == "" { continue }
+				let modFiles = ResolveInputFiles(modDir, false)
+				for mf in modFiles {
+					let mUri = LspPathToUri(mf)
+					let mText = if docs.Has(mUri) { docs.GetOr(mUri, "") } else { ReadFile(mf) }
+					if mText.Len() == 0 { continue }
+					let m = LspScanDeclInText(word, mUri, mText)
+					if m.found { return m }
+				}
+			}
+			_ => {}
+		}
+	}
 	LspSymbolMatch{ found: false, uri: "", line: 0, signature: "" }
 }
 

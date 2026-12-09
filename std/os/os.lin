@@ -1,0 +1,50 @@
+// std.os: process arguments, environment, stdio, and subprocess helpers.
+
+@Extern("lin_os_args")
+func raw_args() -> List[String]
+
+@Extern("lin_os_env")
+func raw_env(name: String) -> String
+
+@Extern("lin_os_run_cmd")
+func raw_run_cmd(cmd: String) -> I64
+
+@Extern("lin_os_read_stdin_line")
+func raw_read_stdin_line() -> String
+
+@Extern("lin_os_read_stdin_bytes")
+func raw_read_stdin_bytes(n: I64) -> String
+
+@Extern("lin_os_write_stdout")
+func raw_write_stdout(s: String)
+
+@Extern("lin_os_exit")
+func raw_exit(code: I64)
+
+pub func Args() -> List[String] {
+	unsafe { raw_args() }
+}
+
+pub func Env(name: String) -> String {
+	unsafe { raw_env(name) }
+}
+
+pub func RunCmd(cmd: String) -> I64 {
+	unsafe { raw_run_cmd(cmd) }
+}
+
+pub func ReadStdinLine() -> String {
+	unsafe { raw_read_stdin_line() }
+}
+
+pub func ReadStdinBytes(n: I64) -> String {
+	unsafe { raw_read_stdin_bytes(n) }
+}
+
+pub func WriteStdout(s: String) {
+	unsafe { raw_write_stdout(s) }
+}
+
+pub func Exit(code: I64) {
+	unsafe { raw_exit(code) }
+}

@@ -1,27 +1,45 @@
-// std.fs: filesystem helpers built on Lin runtime primitives.
+// std.fs: filesystem helpers backed by Lin runtime primitives.
+
+@Extern("lin_os_read_file")
+func raw_read_file(path: String) -> String
+
+@Extern("lin_os_write_file")
+func raw_write_file(path: String, content: String) -> Bool
+
+@Extern("lin_os_is_dir")
+func raw_is_dir(path: String) -> Bool
+
+@Extern("lin_os_list_dir")
+func raw_list_dir(dir: String) -> List[String]
+
+@Extern("lin_os_mkdir_all")
+func raw_mkdir_all(dir: String) -> Bool
+
+@Extern("lin_os_remove")
+func raw_remove(path: String) -> Bool
 
 pub func ReadText(path: String) -> String {
-	ReadFile(path)
+	unsafe { raw_read_file(path) }
 }
 
 pub func WriteText(path: String, content: String) -> Bool {
-	WriteFile(path, content)
+	unsafe { raw_write_file(path, content) }
 }
 
 pub func IsDirectory(path: String) -> Bool {
-	IsDir(path)
+	unsafe { raw_is_dir(path) }
 }
 
 pub func ListEntries(dir: String) -> List[String] {
-	ListDir(dir)
+	unsafe { raw_list_dir(dir) }
 }
 
 pub func EnsureDir(dir: String) -> Bool {
-	MkdirAll(dir)
+	unsafe { raw_mkdir_all(dir) }
 }
 
 pub func Remove(path: String) -> Bool {
-	RemoveFile(path)
+	unsafe { raw_remove(path) }
 }
 
 pub func EndsWith(s: String, suf: String) -> Bool {
@@ -31,7 +49,7 @@ pub func EndsWith(s: String, suf: String) -> Bool {
 
 pub func ListWithExt(dir: String, ext: String) -> List[String] {
 	let out = NewList[String]()
-	for name in ListDir(dir) {
+	for name in ListEntries(dir) {
 		if EndsWith(name, ext) {
 			out.Push(name)
 		}

@@ -1,0 +1,22 @@
+import std.testing
+
+@Test
+func TestFfiAllocAndCStrings(t: *testing.Test) {
+	let p = unsafe { AllocBytes(16) }
+	t.Assert(!p.IsNull())
+	unsafe {
+		let ip = p.Cast[I64]()
+		ip.Write(1234)
+		ip.Add(1).Write(5678)
+		t.Equal(ip.Read() + ip.Add(1).Read(), 6912)
+		Free(p)
+	}
+
+	let cs = unsafe { ToCString("lin-ffi") }
+	let back = unsafe { StringFromC(cs) }
+	t.Equal(back, "lin-ffi")
+	let sub = unsafe { StringFromBytes(cs, 3) }
+	t.Equal(sub, "lin")
+	unsafe { Free(cs.Cast[Void]()) }
+	GcCollect()
+}

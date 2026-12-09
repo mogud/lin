@@ -743,6 +743,7 @@ impl CEmitter {
 			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
 			if HasExternAttr(fm.decl.attrs) {
 				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
+				if sym.StartsWith("lin_") { continue }
 				let rct = CTypeOf(self.env, fm.retType)
 				let sb = NewStringBuilder()
 				sb.Append("extern " + rct + " " + sym + "(")
@@ -1943,7 +1944,8 @@ impl CEmitter {
 					if self.env.importedFuncs.Has(qkey) {
 						let fm = self.env.importedFuncs.GetOr(qkey, self.env.LookupMethod("", ""))
 						let sb = NewStringBuilder()
-						sb.Append(fm.mangled + "(")
+						let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
+						sb.Append(callName + "(")
 						var ai = 0
 						for ai < args.Len() {
 							if ai > 0 { sb.Append(", ") }

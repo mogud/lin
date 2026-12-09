@@ -1,0 +1,23 @@
+// std.ffi: unmanaged raw memory, C-string conversion, and GC control primitives.
+
+@Extern("lin_raw_alloc")
+pub func AllocBytes(bytes: I64) -> RawPtr[Void]
+
+@Extern("lin_raw_free")
+pub func Free(ptr: RawPtr[Void])
+
+@Extern("lin_str_to_cstr")
+pub func ToCString(s: String) -> RawPtr[U8]
+
+@Extern("lin_str_from_cstr")
+pub func StringFromC(ptr: RawPtr[U8]) -> String
+
+@Extern("lin_str_from_bytes")
+pub func StringFromBytes(ptr: RawPtr[U8], len: I64) -> String
+
+@Extern("lin_gc_collect")
+func raw_gc_collect()
+
+pub func GcCollect() {
+	unsafe { raw_gc_collect() }
+}

@@ -40,4 +40,14 @@ func TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 	t.Equal(badDiags.Len(), 1)
 	t.Assert(badDiags[0].Contains("line 2: error[SEM010]"))
 	t.Assert(badDiags[0].Contains("\"line\":1"))
+
+	let impSrc = "import std.time\nfunc Now() -> I64 {\n\ttime.NowNanos()\n}\n"
+	let impOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(impSrc) + "\"}}}"
+	let _ = LspHandleRequest(st, impOpen)
+	let impHover = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
+	t.Equal(impHover.Len(), 1)
+	t.Assert(impHover[0].Contains("pub func NowNanos() -> I64"))
+	let impDef = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
+	t.Equal(impDef.Len(), 1)
+	t.Assert(impDef[0].Contains("std/time/time.lin"))
 }
