@@ -229,7 +229,7 @@ func c_strlen(s: RawPtr[U8]) -> I64
 func c_memcmp(a: RawPtr[Void], b: RawPtr[Void], n: I64) -> I32
 
 @NoGC
-func SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
+unsafe func SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
 	var sum = 0
 	unsafe {
 		var i = 0
@@ -242,7 +242,7 @@ func SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
 }
 
 @NoGC
-func CStrLenNoGC(p: RawPtr[U8]) -> I64 {
+unsafe func CStrLenNoGC(p: RawPtr[U8]) -> I64 {
 	unsafe {
 		c_strlen(p)
 	}
@@ -268,11 +268,11 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 	}
 	t.Equal(total, 360)
 
-	let cstr = unsafe { ffi.ToCString("hello-lin") }
-	t.Equal(CStrLenNoGC(cstr), 9)
-	let backStr = unsafe { ffi.StringFromC(cstr) }
+	let cstr = unsafe ffi.ToCString("hello-lin")
+	t.Equal(unsafe CStrLenNoGC(cstr) + 1, 10)
+	let backStr = unsafe ffi.StringFromC(cstr)
 	t.Equal(backStr, "hello-lin")
-	let subStr = unsafe { ffi.StringFromBytes(cstr, 5) }
+	let subStr = unsafe ffi.StringFromBytes(cstr, 5)
 	t.Equal(subStr, "hello")
 	let cmpEq = unsafe {
 		let a = "abc".AsRawPtr().Cast[Void]()
@@ -280,13 +280,13 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 		c_memcmp(a, b, 3)
 	}
 	t.Equal(cmpEq, 0)
-	unsafe { cstr.Free() }
+	unsafe cstr.Free()
 }
 
 @Bench
 func BenchNoGCRawSum(b: *testing.Bench) {
 	let n = 1024
-	let buf = unsafe { RawPtr[I64].Alloc(n) }
+	let buf = unsafe RawPtr[I64].Alloc(n)
 	unsafe {
 		for i in 0..n {
 			buf.Add(i).Write(i)
@@ -294,9 +294,9 @@ func BenchNoGCRawSum(b: *testing.Bench) {
 	}
 	b.SetBytes(n * 8)
 	b.Iter { =>
-		b.Keep(SumRawBuffer(buf, n))
+		b.Keep(unsafe SumRawBuffer(buf, n))
 	}
-	unsafe { buf.Free() }
+	unsafe buf.Free()
 }
 
 @ReprC

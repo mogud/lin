@@ -60,6 +60,7 @@ struct lin_T_MatchArmNode {
 struct lin_T_FuncDeclNode {
     LinList * f_attrs;
     bool f_pubFlag;
+    bool f_isUnsafe;
     LinString f_name;
     int64_t f_line;
     LinList * f_typeParams;
@@ -1415,7 +1416,7 @@ static lin_E_DeclNode * lin_m_Parser_ParseStruct(lin_T_Parser * v_self, LinList 
 static lin_E_DeclNode * lin_m_Parser_ParseEnum(lin_T_Parser * v_self, LinList * v_attrs, bool v_isPub);
 static lin_E_DeclNode * lin_m_Parser_ParseTrait(lin_T_Parser * v_self, bool v_isPub);
 static lin_E_DeclNode * lin_m_Parser_ParseImpl(lin_T_Parser * v_self);
-static lin_T_FuncDeclNode lin_m_Parser_ParseFunc(lin_T_Parser * v_self, LinList * v_attrs, bool v_isPub, bool v_requireBody);
+static lin_T_FuncDeclNode lin_m_Parser_ParseFunc(lin_T_Parser * v_self, LinList * v_attrs, bool v_isPub, bool v_isUnsafe, bool v_requireBody);
 static LinList * lin_m_Parser_ParseParams(lin_T_Parser * v_self, bool v_requireTypes);
 static lin_E_TypeNode * lin_m_Parser_ParseType(lin_T_Parser * v_self);
 static lin_E_ExprNode * lin_m_Parser_ParseBlock(lin_T_Parser * v_self);
@@ -1451,6 +1452,7 @@ static LinString lin_fn_RawPtrElemType(LinString v_t);
 static bool lin_fn_HasExternAttr(LinList * v_attrs);
 static LinString lin_fn_ExternSymbolName(LinList * v_attrs, LinString v_fallback);
 static bool lin_fn_IsNoGCFunc(LinList * v_attrs);
+static bool lin_fn_IsUnsafeFunc(lin_T_FuncDeclNode v_decl);
 static bool lin_fn_IsSliceType(LinString v_t);
 static LinString lin_fn_SliceElemType(LinString v_t);
 static bool lin_fn_IsMapType(LinString v_t);
@@ -6920,7 +6922,7 @@ static LinString lin_m_CEmitter_EmitProgram(lin_T_CEmitter * v_self) {
                         lin_gc_push_traced(&_lin_rf_854, &_lin_t801, lin_gc_trace_str);
                         if (((lin_list_len(((v_fm)->f_decl).f_params) == ((int64_t)1)) && lin_str_eq(_lin_t800, _lin_t801))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            LinString _lin_t802 = lin_str_lit("{ lin_T_mod_testing_Bench _b = { lin_str_lit(", 45);
+                            LinString _lin_t802 = lin_str_lit("{ lin_T_mod_testing_Bench *_b = lin_alloc_mod_testing_Bench((lin_T_mod_testing_Bench){ lin_str_lit(", 99);
                             LinGcRootFrame _lin_rf_855;
                             lin_gc_push_traced(&_lin_rf_855, &_lin_t802, lin_gc_trace_str);
                             LinString _lin_t803 = lin_fn_QuoteCString((v_fm)->f_name);
@@ -6941,7 +6943,7 @@ static LinString lin_m_CEmitter_EmitProgram(lin_T_CEmitter * v_self) {
                             LinString _lin_t808 = lin_str_concat(_lin_t806, _lin_t807);
                             LinGcRootFrame _lin_rf_861;
                             lin_gc_push_traced(&_lin_rf_861, &_lin_t808, lin_gc_trace_str);
-                            LinString _lin_t809 = lin_str_lit("), 0 }; ", 8);
+                            LinString _lin_t809 = lin_str_lit("), 0 }); ", 9);
                             LinGcRootFrame _lin_rf_862;
                             lin_gc_push_traced(&_lin_rf_862, &_lin_t809, lin_gc_trace_str);
                             LinString _lin_t810 = lin_str_concat(_lin_t808, _lin_t809);
@@ -6953,7 +6955,7 @@ static LinString lin_m_CEmitter_EmitProgram(lin_T_CEmitter * v_self) {
                             LinString _lin_t812 = lin_str_concat(_lin_t810, _lin_t811);
                             LinGcRootFrame _lin_rf_865;
                             lin_gc_push_traced(&_lin_rf_865, &_lin_t812, lin_gc_trace_str);
-                            LinString _lin_t813 = lin_str_lit("(&_b); }", 8);
+                            LinString _lin_t813 = lin_str_lit("(_b); }", 7);
                             LinGcRootFrame _lin_rf_866;
                             lin_gc_push_traced(&_lin_rf_866, &_lin_t813, lin_gc_trace_str);
                             lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t812, _lin_t813));
@@ -7058,7 +7060,7 @@ static LinString lin_m_CEmitter_EmitProgram(lin_T_CEmitter * v_self) {
                             lin_gc_push_traced(&_lin_rf_884, &_lin_t831, lin_gc_trace_str);
                             if (((lin_list_len(((v_fm)->f_decl).f_params) == ((int64_t)1)) && lin_str_eq(_lin_t830, _lin_t831))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                LinString _lin_t832 = lin_str_lit("{ lin_T_mod_testing_Test _t = { lin_str_lit(", 44);
+                                LinString _lin_t832 = lin_str_lit("{ lin_T_mod_testing_Test *_t = lin_alloc_mod_testing_Test((lin_T_mod_testing_Test){ lin_str_lit(", 96);
                                 LinGcRootFrame _lin_rf_885;
                                 lin_gc_push_traced(&_lin_rf_885, &_lin_t832, lin_gc_trace_str);
                                 LinString _lin_t833 = lin_fn_QuoteCString((v_fm)->f_name);
@@ -7079,7 +7081,7 @@ static LinString lin_m_CEmitter_EmitProgram(lin_T_CEmitter * v_self) {
                                 LinString _lin_t838 = lin_str_concat(_lin_t836, _lin_t837);
                                 LinGcRootFrame _lin_rf_891;
                                 lin_gc_push_traced(&_lin_rf_891, &_lin_t838, lin_gc_trace_str);
-                                LinString _lin_t839 = lin_str_lit(") }; lin_test_run_ctx(", 22);
+                                LinString _lin_t839 = lin_str_lit(") }); lin_test_run_ctx(", 23);
                                 LinGcRootFrame _lin_rf_892;
                                 lin_gc_push_traced(&_lin_rf_892, &_lin_t839, lin_gc_trace_str);
                                 LinString _lin_t840 = lin_str_concat(_lin_t838, _lin_t839);
@@ -7103,7 +7105,7 @@ static LinString lin_m_CEmitter_EmitProgram(lin_T_CEmitter * v_self) {
                                 LinString _lin_t846 = lin_str_concat(_lin_t844, _lin_t845);
                                 LinGcRootFrame _lin_rf_899;
                                 lin_gc_push_traced(&_lin_rf_899, &_lin_t846, lin_gc_trace_str);
-                                LinString _lin_t847 = lin_str_lit(", &_t); }", 9);
+                                LinString _lin_t847 = lin_str_lit(", _t); }", 8);
                                 LinGcRootFrame _lin_rf_900;
                                 lin_gc_push_traced(&_lin_rf_900, &_lin_t847, lin_gc_trace_str);
                                 lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t846, _lin_t847));
@@ -7433,7 +7435,103 @@ static void lin_m_CEmitter_EmitBlock(lin_T_CEmitter * v_self, lin_E_ExprNode * v
         if (_lin_t1.tag == 21) {
             lin_E_ExprNode * v_inner = _lin_t1.payload.v_Unsafe.f_0;
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-            lin_m_CEmitter_EmitBlock(v_self, v_inner, v_locals, v_retTail, v_assignTarget);
+            bool _lin_t2 = {0};
+            {
+                lin_E_ExprNode _lin_t3 = (*(v_inner));
+                if (_lin_t3.tag == 16) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t2 = true;
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t2 = false;
+                    lin_gc_top_frame = _lin_arm_frame;
+                }
+            }
+            bool v_isBlock = _lin_t2;
+            if (v_isBlock) {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                lin_m_CEmitter_EmitBlock(v_self, v_inner, v_locals, v_retTail, v_assignTarget);
+                lin_gc_top_frame = _lin_blk_frame;
+            } else {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                if (v_retTail) {
+                    LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                    LinString v_rv = lin_m_CEmitter_EmitExprExpected(v_self, v_inner, v_locals, (v_self)->f_curRet);
+                    LinGcRootFrame _lin_rf_4;
+                    lin_gc_push_traced(&_lin_rf_4, &v_rv, lin_gc_trace_str);
+                    lin_T_TypeEnv * _lin_t4 = (v_self)->f_env;
+                    void **_lin_rs_5[] = { (void **)&_lin_t4 };
+                    LinGcRootFrame _lin_rf_5;
+                    lin_gc_push_frame(&_lin_rf_5, _lin_rs_5, 1);
+                    LinString _lin_t5 = (v_self)->f_curRet;
+                    LinGcRootFrame _lin_rf_6;
+                    lin_gc_push_traced(&_lin_rf_6, &_lin_t5, lin_gc_trace_str);
+                    LinString _lin_t6 = lin_fn_CTypeOf(_lin_t4, _lin_t5);
+                    LinGcRootFrame _lin_rf_7;
+                    lin_gc_push_traced(&_lin_rf_7, &_lin_t6, lin_gc_trace_str);
+                    LinString _lin_t7 = lin_str_lit(" _lin_ret = ", 12);
+                    LinGcRootFrame _lin_rf_8;
+                    lin_gc_push_traced(&_lin_rf_8, &_lin_t7, lin_gc_trace_str);
+                    LinString _lin_t8 = lin_str_concat(_lin_t6, _lin_t7);
+                    LinGcRootFrame _lin_rf_9;
+                    lin_gc_push_traced(&_lin_rf_9, &_lin_t8, lin_gc_trace_str);
+                    LinString _lin_t9 = v_rv;
+                    LinGcRootFrame _lin_rf_10;
+                    lin_gc_push_traced(&_lin_rf_10, &_lin_t9, lin_gc_trace_str);
+                    LinString _lin_t10 = lin_str_concat(_lin_t8, _lin_t9);
+                    LinGcRootFrame _lin_rf_11;
+                    lin_gc_push_traced(&_lin_rf_11, &_lin_t10, lin_gc_trace_str);
+                    LinString _lin_t11 = lin_str_lit(";", 1);
+                    LinGcRootFrame _lin_rf_12;
+                    lin_gc_push_traced(&_lin_rf_12, &_lin_t11, lin_gc_trace_str);
+                    lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t10, _lin_t11));
+                    lin_m_CEmitter_EmitDefers(v_self, v_locals);
+                    lin_m_CEmitter_Line(v_self, lin_str_lit("lin_gc_top_frame = _lin_entry_frame;", 36));
+                    lin_m_CEmitter_Line(v_self, lin_str_lit("return _lin_ret;", 16));
+                    lin_gc_top_frame = _lin_blk_frame;
+                } else {
+                    LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                    LinString _lin_t12 = v_assignTarget;
+                    LinGcRootFrame _lin_rf_13;
+                    lin_gc_push_traced(&_lin_rf_13, &_lin_t12, lin_gc_trace_str);
+                    LinString _lin_t13 = lin_str_lit("", 0);
+                    LinGcRootFrame _lin_rf_14;
+                    lin_gc_push_traced(&_lin_rf_14, &_lin_t13, lin_gc_trace_str);
+                    if ((!lin_str_eq(_lin_t12, _lin_t13))) {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        LinString v_rv = lin_m_CEmitter_EmitExpr(v_self, v_inner, v_locals);
+                        LinGcRootFrame _lin_rf_15;
+                        lin_gc_push_traced(&_lin_rf_15, &v_rv, lin_gc_trace_str);
+                        LinString _lin_t14 = v_assignTarget;
+                        LinGcRootFrame _lin_rf_16;
+                        lin_gc_push_traced(&_lin_rf_16, &_lin_t14, lin_gc_trace_str);
+                        LinString _lin_t15 = lin_str_lit(" = ", 3);
+                        LinGcRootFrame _lin_rf_17;
+                        lin_gc_push_traced(&_lin_rf_17, &_lin_t15, lin_gc_trace_str);
+                        LinString _lin_t16 = lin_str_concat(_lin_t14, _lin_t15);
+                        LinGcRootFrame _lin_rf_18;
+                        lin_gc_push_traced(&_lin_rf_18, &_lin_t16, lin_gc_trace_str);
+                        LinString _lin_t17 = v_rv;
+                        LinGcRootFrame _lin_rf_19;
+                        lin_gc_push_traced(&_lin_rf_19, &_lin_t17, lin_gc_trace_str);
+                        LinString _lin_t18 = lin_str_concat(_lin_t16, _lin_t17);
+                        LinGcRootFrame _lin_rf_20;
+                        lin_gc_push_traced(&_lin_rf_20, &_lin_t18, lin_gc_trace_str);
+                        LinString _lin_t19 = lin_str_lit(";", 1);
+                        LinGcRootFrame _lin_rf_21;
+                        lin_gc_push_traced(&_lin_rf_21, &_lin_t19, lin_gc_trace_str);
+                        lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t18, _lin_t19));
+                        lin_gc_top_frame = _lin_blk_frame;
+                    } else {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        ((*(v_self)), v_inner, v_locals);
+                        lin_gc_top_frame = _lin_blk_frame;
+                    }
+                    lin_gc_top_frame = _lin_blk_frame;
+                }
+                lin_gc_top_frame = _lin_blk_frame;
+            }
             lin_gc_top_frame = _lin_arm_frame;
         } else if (_lin_t1.tag == 16) {
             LinList * v_stmts = _lin_t1.payload.v_Block.f_0;
@@ -7442,17 +7540,17 @@ static void lin_m_CEmitter_EmitBlock(lin_T_CEmitter * v_self, lin_E_ExprNode * v
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_t2 = v_stmts;
-                void **_lin_rs_4[] = { (void **)&_lin_t2 };
-                LinGcRootFrame _lin_rf_4;
-                lin_gc_push_frame(&_lin_rf_4, _lin_rs_4, 1);
-                for (int64_t _lin_t3 = 0; _lin_t3 < _lin_t2->len; _lin_t3++) {
-                    lin_E_StmtNode * v_st = ((lin_E_StmtNode * *)_lin_t2->data)[_lin_t3];
+                LinList * _lin_t20 = v_stmts;
+                void **_lin_rs_22[] = { (void **)&_lin_t20 };
+                LinGcRootFrame _lin_rf_22;
+                lin_gc_push_frame(&_lin_rf_22, _lin_rs_22, 1);
+                for (int64_t _lin_t21 = 0; _lin_t21 < _lin_t20->len; _lin_t21++) {
+                    lin_E_StmtNode * v_st = ((lin_E_StmtNode * *)_lin_t20->data)[_lin_t21];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
-                    void **_lin_rs_5[] = { (void **)&v_st };
-                    LinGcRootFrame _lin_rf_5;
-                    lin_gc_push_frame(&_lin_rf_5, _lin_rs_5, 1);
+                    void **_lin_rs_23[] = { (void **)&v_st };
+                    LinGcRootFrame _lin_rf_23;
+                    lin_gc_push_frame(&_lin_rf_23, _lin_rs_23, 1);
                     lin_m_CEmitter_EmitStmt(v_self, v_st, v_locals);
                     lin_gc_top_frame = _lin_loop_frame;
                 }
@@ -7463,70 +7561,70 @@ static void lin_m_CEmitter_EmitBlock(lin_T_CEmitter * v_self, lin_E_ExprNode * v
                 if (v_retTail) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     LinString v_rv = lin_m_CEmitter_EmitExprExpected(v_self, v_tail, v_locals, (v_self)->f_curRet);
-                    LinGcRootFrame _lin_rf_6;
-                    lin_gc_push_traced(&_lin_rf_6, &v_rv, lin_gc_trace_str);
-                    lin_T_TypeEnv * _lin_t4 = (v_self)->f_env;
-                    void **_lin_rs_7[] = { (void **)&_lin_t4 };
-                    LinGcRootFrame _lin_rf_7;
-                    lin_gc_push_frame(&_lin_rf_7, _lin_rs_7, 1);
-                    LinString _lin_t5 = (v_self)->f_curRet;
-                    LinGcRootFrame _lin_rf_8;
-                    lin_gc_push_traced(&_lin_rf_8, &_lin_t5, lin_gc_trace_str);
-                    LinString _lin_t6 = lin_fn_CTypeOf(_lin_t4, _lin_t5);
-                    LinGcRootFrame _lin_rf_9;
-                    lin_gc_push_traced(&_lin_rf_9, &_lin_t6, lin_gc_trace_str);
-                    LinString _lin_t7 = lin_str_lit(" _lin_ret = ", 12);
-                    LinGcRootFrame _lin_rf_10;
-                    lin_gc_push_traced(&_lin_rf_10, &_lin_t7, lin_gc_trace_str);
-                    LinString _lin_t8 = lin_str_concat(_lin_t6, _lin_t7);
-                    LinGcRootFrame _lin_rf_11;
-                    lin_gc_push_traced(&_lin_rf_11, &_lin_t8, lin_gc_trace_str);
-                    LinString _lin_t9 = v_rv;
-                    LinGcRootFrame _lin_rf_12;
-                    lin_gc_push_traced(&_lin_rf_12, &_lin_t9, lin_gc_trace_str);
-                    LinString _lin_t10 = lin_str_concat(_lin_t8, _lin_t9);
-                    LinGcRootFrame _lin_rf_13;
-                    lin_gc_push_traced(&_lin_rf_13, &_lin_t10, lin_gc_trace_str);
-                    LinString _lin_t11 = lin_str_lit(";", 1);
-                    LinGcRootFrame _lin_rf_14;
-                    lin_gc_push_traced(&_lin_rf_14, &_lin_t11, lin_gc_trace_str);
-                    lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t10, _lin_t11));
+                    LinGcRootFrame _lin_rf_24;
+                    lin_gc_push_traced(&_lin_rf_24, &v_rv, lin_gc_trace_str);
+                    lin_T_TypeEnv * _lin_t22 = (v_self)->f_env;
+                    void **_lin_rs_25[] = { (void **)&_lin_t22 };
+                    LinGcRootFrame _lin_rf_25;
+                    lin_gc_push_frame(&_lin_rf_25, _lin_rs_25, 1);
+                    LinString _lin_t23 = (v_self)->f_curRet;
+                    LinGcRootFrame _lin_rf_26;
+                    lin_gc_push_traced(&_lin_rf_26, &_lin_t23, lin_gc_trace_str);
+                    LinString _lin_t24 = lin_fn_CTypeOf(_lin_t22, _lin_t23);
+                    LinGcRootFrame _lin_rf_27;
+                    lin_gc_push_traced(&_lin_rf_27, &_lin_t24, lin_gc_trace_str);
+                    LinString _lin_t25 = lin_str_lit(" _lin_ret = ", 12);
+                    LinGcRootFrame _lin_rf_28;
+                    lin_gc_push_traced(&_lin_rf_28, &_lin_t25, lin_gc_trace_str);
+                    LinString _lin_t26 = lin_str_concat(_lin_t24, _lin_t25);
+                    LinGcRootFrame _lin_rf_29;
+                    lin_gc_push_traced(&_lin_rf_29, &_lin_t26, lin_gc_trace_str);
+                    LinString _lin_t27 = v_rv;
+                    LinGcRootFrame _lin_rf_30;
+                    lin_gc_push_traced(&_lin_rf_30, &_lin_t27, lin_gc_trace_str);
+                    LinString _lin_t28 = lin_str_concat(_lin_t26, _lin_t27);
+                    LinGcRootFrame _lin_rf_31;
+                    lin_gc_push_traced(&_lin_rf_31, &_lin_t28, lin_gc_trace_str);
+                    LinString _lin_t29 = lin_str_lit(";", 1);
+                    LinGcRootFrame _lin_rf_32;
+                    lin_gc_push_traced(&_lin_rf_32, &_lin_t29, lin_gc_trace_str);
+                    lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t28, _lin_t29));
                     lin_m_CEmitter_EmitDefers(v_self, v_locals);
                     lin_m_CEmitter_Line(v_self, lin_str_lit("lin_gc_top_frame = _lin_entry_frame;", 36));
                     lin_m_CEmitter_Line(v_self, lin_str_lit("return _lin_ret;", 16));
                     lin_gc_top_frame = _lin_blk_frame;
                 } else {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    LinString _lin_t12 = v_assignTarget;
-                    LinGcRootFrame _lin_rf_15;
-                    lin_gc_push_traced(&_lin_rf_15, &_lin_t12, lin_gc_trace_str);
-                    LinString _lin_t13 = lin_str_lit("", 0);
-                    LinGcRootFrame _lin_rf_16;
-                    lin_gc_push_traced(&_lin_rf_16, &_lin_t13, lin_gc_trace_str);
-                    if ((!lin_str_eq(_lin_t12, _lin_t13))) {
+                    LinString _lin_t30 = v_assignTarget;
+                    LinGcRootFrame _lin_rf_33;
+                    lin_gc_push_traced(&_lin_rf_33, &_lin_t30, lin_gc_trace_str);
+                    LinString _lin_t31 = lin_str_lit("", 0);
+                    LinGcRootFrame _lin_rf_34;
+                    lin_gc_push_traced(&_lin_rf_34, &_lin_t31, lin_gc_trace_str);
+                    if ((!lin_str_eq(_lin_t30, _lin_t31))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         LinString v_rv = lin_m_CEmitter_EmitExpr(v_self, v_tail, v_locals);
-                        LinGcRootFrame _lin_rf_17;
-                        lin_gc_push_traced(&_lin_rf_17, &v_rv, lin_gc_trace_str);
-                        LinString _lin_t14 = v_assignTarget;
-                        LinGcRootFrame _lin_rf_18;
-                        lin_gc_push_traced(&_lin_rf_18, &_lin_t14, lin_gc_trace_str);
-                        LinString _lin_t15 = lin_str_lit(" = ", 3);
-                        LinGcRootFrame _lin_rf_19;
-                        lin_gc_push_traced(&_lin_rf_19, &_lin_t15, lin_gc_trace_str);
-                        LinString _lin_t16 = lin_str_concat(_lin_t14, _lin_t15);
-                        LinGcRootFrame _lin_rf_20;
-                        lin_gc_push_traced(&_lin_rf_20, &_lin_t16, lin_gc_trace_str);
-                        LinString _lin_t17 = v_rv;
-                        LinGcRootFrame _lin_rf_21;
-                        lin_gc_push_traced(&_lin_rf_21, &_lin_t17, lin_gc_trace_str);
-                        LinString _lin_t18 = lin_str_concat(_lin_t16, _lin_t17);
-                        LinGcRootFrame _lin_rf_22;
-                        lin_gc_push_traced(&_lin_rf_22, &_lin_t18, lin_gc_trace_str);
-                        LinString _lin_t19 = lin_str_lit(";", 1);
-                        LinGcRootFrame _lin_rf_23;
-                        lin_gc_push_traced(&_lin_rf_23, &_lin_t19, lin_gc_trace_str);
-                        lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t18, _lin_t19));
+                        LinGcRootFrame _lin_rf_35;
+                        lin_gc_push_traced(&_lin_rf_35, &v_rv, lin_gc_trace_str);
+                        LinString _lin_t32 = v_assignTarget;
+                        LinGcRootFrame _lin_rf_36;
+                        lin_gc_push_traced(&_lin_rf_36, &_lin_t32, lin_gc_trace_str);
+                        LinString _lin_t33 = lin_str_lit(" = ", 3);
+                        LinGcRootFrame _lin_rf_37;
+                        lin_gc_push_traced(&_lin_rf_37, &_lin_t33, lin_gc_trace_str);
+                        LinString _lin_t34 = lin_str_concat(_lin_t32, _lin_t33);
+                        LinGcRootFrame _lin_rf_38;
+                        lin_gc_push_traced(&_lin_rf_38, &_lin_t34, lin_gc_trace_str);
+                        LinString _lin_t35 = v_rv;
+                        LinGcRootFrame _lin_rf_39;
+                        lin_gc_push_traced(&_lin_rf_39, &_lin_t35, lin_gc_trace_str);
+                        LinString _lin_t36 = lin_str_concat(_lin_t34, _lin_t35);
+                        LinGcRootFrame _lin_rf_40;
+                        lin_gc_push_traced(&_lin_rf_40, &_lin_t36, lin_gc_trace_str);
+                        LinString _lin_t37 = lin_str_lit(";", 1);
+                        LinGcRootFrame _lin_rf_41;
+                        lin_gc_push_traced(&_lin_rf_41, &_lin_t37, lin_gc_trace_str);
+                        lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t36, _lin_t37));
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -8396,13 +8494,35 @@ static void lin_m_CEmitter_EmitExprAsStmt(lin_T_CEmitter * v_self, lin_E_ExprNod
         } else if (_lin_t1.tag == 21) {
             lin_E_ExprNode * v_inner = _lin_t1.payload.v_Unsafe.f_0;
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-            lin_m_CEmitter_Line(v_self, lin_str_lit("{", 1));
-            (v_self)->f_indent += ((int64_t)1);
-            lin_m_CEmitter_Line(v_self, lin_str_lit("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;", 50));
-            lin_m_CEmitter_EmitBlock(v_self, v_inner, v_locals, false, lin_str_lit("", 0));
-            lin_m_CEmitter_Line(v_self, lin_str_lit("lin_gc_top_frame = _lin_blk_frame;", 34));
-            (v_self)->f_indent -= ((int64_t)1);
-            lin_m_CEmitter_Line(v_self, lin_str_lit("}", 1));
+            bool _lin_t141 = {0};
+            {
+                lin_E_ExprNode _lin_t142 = (*(v_inner));
+                if (_lin_t142.tag == 16) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t141 = true;
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t141 = false;
+                    lin_gc_top_frame = _lin_arm_frame;
+                }
+            }
+            bool v_isBlock = _lin_t141;
+            if (v_isBlock) {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                lin_m_CEmitter_Line(v_self, lin_str_lit("{", 1));
+                (v_self)->f_indent += ((int64_t)1);
+                lin_m_CEmitter_Line(v_self, lin_str_lit("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;", 50));
+                lin_m_CEmitter_EmitBlock(v_self, v_inner, v_locals, false, lin_str_lit("", 0));
+                lin_m_CEmitter_Line(v_self, lin_str_lit("lin_gc_top_frame = _lin_blk_frame;", 34));
+                (v_self)->f_indent -= ((int64_t)1);
+                lin_m_CEmitter_Line(v_self, lin_str_lit("}", 1));
+                lin_gc_top_frame = _lin_blk_frame;
+            } else {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                ((*(v_self)), v_inner, v_locals);
+                lin_gc_top_frame = _lin_blk_frame;
+            }
             lin_gc_top_frame = _lin_arm_frame;
         } else if (_lin_t1.tag == 22) {
             LinList * v_targets = _lin_t1.payload.v_Pin.f_0;
@@ -8413,12 +8533,12 @@ static void lin_m_CEmitter_EmitExprAsStmt(lin_T_CEmitter * v_self, lin_E_ExprNod
             lin_m_CEmitter_Line(v_self, lin_str_lit("LinGcRootFrame *_lin_pin_frame = lin_gc_top_frame;", 50));
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_t141 = v_targets;
-                void **_lin_rs_146[] = { (void **)&_lin_t141 };
+                LinList * _lin_t143 = v_targets;
+                void **_lin_rs_146[] = { (void **)&_lin_t143 };
                 LinGcRootFrame _lin_rf_146;
                 lin_gc_push_frame(&_lin_rf_146, _lin_rs_146, 1);
-                for (int64_t _lin_t142 = 0; _lin_t142 < _lin_t141->len; _lin_t142++) {
-                    lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t141->data)[_lin_t142];
+                for (int64_t _lin_t144 = 0; _lin_t144 < _lin_t143->len; _lin_t144++) {
+                    lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t143->data)[_lin_t144];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     void **_lin_rs_147[] = { (void **)&v_tg };
@@ -8433,44 +8553,44 @@ static void lin_m_CEmitter_EmitExprAsStmt(lin_T_CEmitter * v_self, lin_E_ExprNod
                     LinString v_objTmp = lin_m_CEmitter_NextTmp(v_self);
                     LinGcRootFrame _lin_rf_150;
                     lin_gc_push_traced(&_lin_rf_150, &v_objTmp, lin_gc_trace_str);
-                    lin_T_TypeEnv * _lin_t143 = (v_self)->f_env;
-                    void **_lin_rs_151[] = { (void **)&_lin_t143 };
+                    lin_T_TypeEnv * _lin_t145 = (v_self)->f_env;
+                    void **_lin_rs_151[] = { (void **)&_lin_t145 };
                     LinGcRootFrame _lin_rf_151;
                     lin_gc_push_frame(&_lin_rf_151, _lin_rs_151, 1);
-                    LinString _lin_t144 = v_tt;
+                    LinString _lin_t146 = v_tt;
                     LinGcRootFrame _lin_rf_152;
-                    lin_gc_push_traced(&_lin_rf_152, &_lin_t144, lin_gc_trace_str);
-                    LinString _lin_t145 = lin_fn_CTypeOf(_lin_t143, _lin_t144);
+                    lin_gc_push_traced(&_lin_rf_152, &_lin_t146, lin_gc_trace_str);
+                    LinString _lin_t147 = lin_fn_CTypeOf(_lin_t145, _lin_t146);
                     LinGcRootFrame _lin_rf_153;
-                    lin_gc_push_traced(&_lin_rf_153, &_lin_t145, lin_gc_trace_str);
-                    LinString _lin_t146 = lin_str_lit(" ", 1);
+                    lin_gc_push_traced(&_lin_rf_153, &_lin_t147, lin_gc_trace_str);
+                    LinString _lin_t148 = lin_str_lit(" ", 1);
                     LinGcRootFrame _lin_rf_154;
-                    lin_gc_push_traced(&_lin_rf_154, &_lin_t146, lin_gc_trace_str);
-                    LinString _lin_t147 = lin_str_concat(_lin_t145, _lin_t146);
-                    LinGcRootFrame _lin_rf_155;
-                    lin_gc_push_traced(&_lin_rf_155, &_lin_t147, lin_gc_trace_str);
-                    LinString _lin_t148 = v_objTmp;
-                    LinGcRootFrame _lin_rf_156;
-                    lin_gc_push_traced(&_lin_rf_156, &_lin_t148, lin_gc_trace_str);
+                    lin_gc_push_traced(&_lin_rf_154, &_lin_t148, lin_gc_trace_str);
                     LinString _lin_t149 = lin_str_concat(_lin_t147, _lin_t148);
-                    LinGcRootFrame _lin_rf_157;
-                    lin_gc_push_traced(&_lin_rf_157, &_lin_t149, lin_gc_trace_str);
-                    LinString _lin_t150 = lin_str_lit(" = ", 3);
-                    LinGcRootFrame _lin_rf_158;
-                    lin_gc_push_traced(&_lin_rf_158, &_lin_t150, lin_gc_trace_str);
+                    LinGcRootFrame _lin_rf_155;
+                    lin_gc_push_traced(&_lin_rf_155, &_lin_t149, lin_gc_trace_str);
+                    LinString _lin_t150 = v_objTmp;
+                    LinGcRootFrame _lin_rf_156;
+                    lin_gc_push_traced(&_lin_rf_156, &_lin_t150, lin_gc_trace_str);
                     LinString _lin_t151 = lin_str_concat(_lin_t149, _lin_t150);
-                    LinGcRootFrame _lin_rf_159;
-                    lin_gc_push_traced(&_lin_rf_159, &_lin_t151, lin_gc_trace_str);
-                    LinString _lin_t152 = v_tv;
-                    LinGcRootFrame _lin_rf_160;
-                    lin_gc_push_traced(&_lin_rf_160, &_lin_t152, lin_gc_trace_str);
+                    LinGcRootFrame _lin_rf_157;
+                    lin_gc_push_traced(&_lin_rf_157, &_lin_t151, lin_gc_trace_str);
+                    LinString _lin_t152 = lin_str_lit(" = ", 3);
+                    LinGcRootFrame _lin_rf_158;
+                    lin_gc_push_traced(&_lin_rf_158, &_lin_t152, lin_gc_trace_str);
                     LinString _lin_t153 = lin_str_concat(_lin_t151, _lin_t152);
+                    LinGcRootFrame _lin_rf_159;
+                    lin_gc_push_traced(&_lin_rf_159, &_lin_t153, lin_gc_trace_str);
+                    LinString _lin_t154 = v_tv;
+                    LinGcRootFrame _lin_rf_160;
+                    lin_gc_push_traced(&_lin_rf_160, &_lin_t154, lin_gc_trace_str);
+                    LinString _lin_t155 = lin_str_concat(_lin_t153, _lin_t154);
                     LinGcRootFrame _lin_rf_161;
-                    lin_gc_push_traced(&_lin_rf_161, &_lin_t153, lin_gc_trace_str);
-                    LinString _lin_t154 = lin_str_lit(";", 1);
+                    lin_gc_push_traced(&_lin_rf_161, &_lin_t155, lin_gc_trace_str);
+                    LinString _lin_t156 = lin_str_lit(";", 1);
                     LinGcRootFrame _lin_rf_162;
-                    lin_gc_push_traced(&_lin_rf_162, &_lin_t154, lin_gc_trace_str);
-                    lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t153, _lin_t154));
+                    lin_gc_push_traced(&_lin_rf_162, &_lin_t156, lin_gc_trace_str);
+                    lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t155, _lin_t156));
                     lin_m_CEmitter_EmitRootPush(v_self, v_objTmp, v_tt);
                     lin_gc_top_frame = _lin_loop_frame;
                 }
@@ -8499,13 +8619,13 @@ static void lin_m_CEmitter_EmitExprAsStmt(lin_T_CEmitter * v_self, lin_E_ExprNod
             LinString v_ev = lin_m_CEmitter_EmitExpr(v_self, v_e, v_locals);
             LinGcRootFrame _lin_rf_163;
             lin_gc_push_traced(&_lin_rf_163, &v_ev, lin_gc_trace_str);
-            LinString _lin_t155 = v_ev;
+            LinString _lin_t157 = v_ev;
             LinGcRootFrame _lin_rf_164;
-            lin_gc_push_traced(&_lin_rf_164, &_lin_t155, lin_gc_trace_str);
-            LinString _lin_t156 = lin_str_lit(";", 1);
+            lin_gc_push_traced(&_lin_rf_164, &_lin_t157, lin_gc_trace_str);
+            LinString _lin_t158 = lin_str_lit(";", 1);
             LinGcRootFrame _lin_rf_165;
-            lin_gc_push_traced(&_lin_rf_165, &_lin_t156, lin_gc_trace_str);
-            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t155, _lin_t156));
+            lin_gc_push_traced(&_lin_rf_165, &_lin_t158, lin_gc_trace_str);
+            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t157, _lin_t158));
             lin_gc_top_frame = _lin_arm_frame;
         }
     }
@@ -10173,16 +10293,37 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
         } else if (_lin_t2.tag == 21) {
             lin_E_ExprNode * v_blk = _lin_t2.payload.v_Unsafe.f_0;
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+            bool _lin_t263 = {0};
+            {
+                lin_E_ExprNode _lin_t264 = (*(v_blk));
+                if (_lin_t264.tag == 16) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t263 = true;
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t263 = false;
+                    lin_gc_top_frame = _lin_arm_frame;
+                }
+            }
+            bool v_isBlock = _lin_t263;
+            if ((!(v_isBlock))) {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                LinString _lin_ret = lin_m_CEmitter_EmitExpr(v_self, v_blk, v_locals);
+                lin_gc_top_frame = _lin_entry_frame;
+                return _lin_ret;
+                lin_gc_top_frame = _lin_blk_frame;
+            }
             LinString v_rt = lin_m_TypeEnv_InferExpr((*((v_self)->f_env)), v_blk, v_locals);
             LinGcRootFrame _lin_rf_285;
             lin_gc_push_traced(&_lin_rf_285, &v_rt, lin_gc_trace_str);
-            LinString _lin_t263 = v_rt;
+            LinString _lin_t265 = v_rt;
             LinGcRootFrame _lin_rf_286;
-            lin_gc_push_traced(&_lin_rf_286, &_lin_t263, lin_gc_trace_str);
-            LinString _lin_t264 = lin_str_lit("Unit", 4);
+            lin_gc_push_traced(&_lin_rf_286, &_lin_t265, lin_gc_trace_str);
+            LinString _lin_t266 = lin_str_lit("Unit", 4);
             LinGcRootFrame _lin_rf_287;
-            lin_gc_push_traced(&_lin_rf_287, &_lin_t264, lin_gc_trace_str);
-            if (lin_str_eq(_lin_t263, _lin_t264)) {
+            lin_gc_push_traced(&_lin_rf_287, &_lin_t266, lin_gc_trace_str);
+            if (lin_str_eq(_lin_t265, _lin_t266)) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_m_CEmitter_Line(v_self, lin_str_lit("{", 1));
                 (v_self)->f_indent += ((int64_t)1);
@@ -10199,32 +10340,32 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
             LinString v_tmp = lin_m_CEmitter_NextTmp(v_self);
             LinGcRootFrame _lin_rf_288;
             lin_gc_push_traced(&_lin_rf_288, &v_tmp, lin_gc_trace_str);
-            lin_T_TypeEnv * _lin_t265 = (v_self)->f_env;
-            void **_lin_rs_289[] = { (void **)&_lin_t265 };
+            lin_T_TypeEnv * _lin_t267 = (v_self)->f_env;
+            void **_lin_rs_289[] = { (void **)&_lin_t267 };
             LinGcRootFrame _lin_rf_289;
             lin_gc_push_frame(&_lin_rf_289, _lin_rs_289, 1);
-            LinString _lin_t266 = v_rt;
+            LinString _lin_t268 = v_rt;
             LinGcRootFrame _lin_rf_290;
-            lin_gc_push_traced(&_lin_rf_290, &_lin_t266, lin_gc_trace_str);
-            LinString _lin_t267 = lin_fn_CTypeOf(_lin_t265, _lin_t266);
+            lin_gc_push_traced(&_lin_rf_290, &_lin_t268, lin_gc_trace_str);
+            LinString _lin_t269 = lin_fn_CTypeOf(_lin_t267, _lin_t268);
             LinGcRootFrame _lin_rf_291;
-            lin_gc_push_traced(&_lin_rf_291, &_lin_t267, lin_gc_trace_str);
-            LinString _lin_t268 = lin_str_lit(" ", 1);
+            lin_gc_push_traced(&_lin_rf_291, &_lin_t269, lin_gc_trace_str);
+            LinString _lin_t270 = lin_str_lit(" ", 1);
             LinGcRootFrame _lin_rf_292;
-            lin_gc_push_traced(&_lin_rf_292, &_lin_t268, lin_gc_trace_str);
-            LinString _lin_t269 = lin_str_concat(_lin_t267, _lin_t268);
-            LinGcRootFrame _lin_rf_293;
-            lin_gc_push_traced(&_lin_rf_293, &_lin_t269, lin_gc_trace_str);
-            LinString _lin_t270 = v_tmp;
-            LinGcRootFrame _lin_rf_294;
-            lin_gc_push_traced(&_lin_rf_294, &_lin_t270, lin_gc_trace_str);
+            lin_gc_push_traced(&_lin_rf_292, &_lin_t270, lin_gc_trace_str);
             LinString _lin_t271 = lin_str_concat(_lin_t269, _lin_t270);
+            LinGcRootFrame _lin_rf_293;
+            lin_gc_push_traced(&_lin_rf_293, &_lin_t271, lin_gc_trace_str);
+            LinString _lin_t272 = v_tmp;
+            LinGcRootFrame _lin_rf_294;
+            lin_gc_push_traced(&_lin_rf_294, &_lin_t272, lin_gc_trace_str);
+            LinString _lin_t273 = lin_str_concat(_lin_t271, _lin_t272);
             LinGcRootFrame _lin_rf_295;
-            lin_gc_push_traced(&_lin_rf_295, &_lin_t271, lin_gc_trace_str);
-            LinString _lin_t272 = lin_str_lit(" = {0};", 7);
+            lin_gc_push_traced(&_lin_rf_295, &_lin_t273, lin_gc_trace_str);
+            LinString _lin_t274 = lin_str_lit(" = {0};", 7);
             LinGcRootFrame _lin_rf_296;
-            lin_gc_push_traced(&_lin_rf_296, &_lin_t272, lin_gc_trace_str);
-            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t271, _lin_t272));
+            lin_gc_push_traced(&_lin_rf_296, &_lin_t274, lin_gc_trace_str);
+            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t273, _lin_t274));
             lin_m_CEmitter_Line(v_self, lin_str_lit("{", 1));
             (v_self)->f_indent += ((int64_t)1);
             lin_m_CEmitter_Line(v_self, lin_str_lit("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;", 50));
@@ -10241,25 +10382,25 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
             LinString v_rt = lin_m_TypeEnv_InferExpr((*((v_self)->f_env)), v_blk, v_locals);
             LinGcRootFrame _lin_rf_297;
             lin_gc_push_traced(&_lin_rf_297, &v_rt, lin_gc_trace_str);
-            LinString _lin_t273 = v_rt;
+            LinString _lin_t275 = v_rt;
             LinGcRootFrame _lin_rf_298;
-            lin_gc_push_traced(&_lin_rf_298, &_lin_t273, lin_gc_trace_str);
-            LinString _lin_t274 = lin_str_lit("Unit", 4);
+            lin_gc_push_traced(&_lin_rf_298, &_lin_t275, lin_gc_trace_str);
+            LinString _lin_t276 = lin_str_lit("Unit", 4);
             LinGcRootFrame _lin_rf_299;
-            lin_gc_push_traced(&_lin_rf_299, &_lin_t274, lin_gc_trace_str);
-            if (lin_str_eq(_lin_t273, _lin_t274)) {
+            lin_gc_push_traced(&_lin_rf_299, &_lin_t276, lin_gc_trace_str);
+            if (lin_str_eq(_lin_t275, _lin_t276)) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_m_CEmitter_Line(v_self, lin_str_lit("{", 1));
                 (v_self)->f_indent += ((int64_t)1);
                 lin_m_CEmitter_Line(v_self, lin_str_lit("LinGcRootFrame *_lin_pin_frame = lin_gc_top_frame;", 50));
                 {
                     LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                    LinList * _lin_t275 = v_targets;
-                    void **_lin_rs_300[] = { (void **)&_lin_t275 };
+                    LinList * _lin_t277 = v_targets;
+                    void **_lin_rs_300[] = { (void **)&_lin_t277 };
                     LinGcRootFrame _lin_rf_300;
                     lin_gc_push_frame(&_lin_rf_300, _lin_rs_300, 1);
-                    for (int64_t _lin_t276 = 0; _lin_t276 < _lin_t275->len; _lin_t276++) {
-                        lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t275->data)[_lin_t276];
+                    for (int64_t _lin_t278 = 0; _lin_t278 < _lin_t277->len; _lin_t278++) {
+                        lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t277->data)[_lin_t278];
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         void **_lin_rs_301[] = { (void **)&v_tg };
@@ -10274,44 +10415,44 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
                         LinString v_objTmp = lin_m_CEmitter_NextTmp(v_self);
                         LinGcRootFrame _lin_rf_304;
                         lin_gc_push_traced(&_lin_rf_304, &v_objTmp, lin_gc_trace_str);
-                        lin_T_TypeEnv * _lin_t277 = (v_self)->f_env;
-                        void **_lin_rs_305[] = { (void **)&_lin_t277 };
+                        lin_T_TypeEnv * _lin_t279 = (v_self)->f_env;
+                        void **_lin_rs_305[] = { (void **)&_lin_t279 };
                         LinGcRootFrame _lin_rf_305;
                         lin_gc_push_frame(&_lin_rf_305, _lin_rs_305, 1);
-                        LinString _lin_t278 = v_tt;
+                        LinString _lin_t280 = v_tt;
                         LinGcRootFrame _lin_rf_306;
-                        lin_gc_push_traced(&_lin_rf_306, &_lin_t278, lin_gc_trace_str);
-                        LinString _lin_t279 = lin_fn_CTypeOf(_lin_t277, _lin_t278);
+                        lin_gc_push_traced(&_lin_rf_306, &_lin_t280, lin_gc_trace_str);
+                        LinString _lin_t281 = lin_fn_CTypeOf(_lin_t279, _lin_t280);
                         LinGcRootFrame _lin_rf_307;
-                        lin_gc_push_traced(&_lin_rf_307, &_lin_t279, lin_gc_trace_str);
-                        LinString _lin_t280 = lin_str_lit(" ", 1);
+                        lin_gc_push_traced(&_lin_rf_307, &_lin_t281, lin_gc_trace_str);
+                        LinString _lin_t282 = lin_str_lit(" ", 1);
                         LinGcRootFrame _lin_rf_308;
-                        lin_gc_push_traced(&_lin_rf_308, &_lin_t280, lin_gc_trace_str);
-                        LinString _lin_t281 = lin_str_concat(_lin_t279, _lin_t280);
-                        LinGcRootFrame _lin_rf_309;
-                        lin_gc_push_traced(&_lin_rf_309, &_lin_t281, lin_gc_trace_str);
-                        LinString _lin_t282 = v_objTmp;
-                        LinGcRootFrame _lin_rf_310;
-                        lin_gc_push_traced(&_lin_rf_310, &_lin_t282, lin_gc_trace_str);
+                        lin_gc_push_traced(&_lin_rf_308, &_lin_t282, lin_gc_trace_str);
                         LinString _lin_t283 = lin_str_concat(_lin_t281, _lin_t282);
-                        LinGcRootFrame _lin_rf_311;
-                        lin_gc_push_traced(&_lin_rf_311, &_lin_t283, lin_gc_trace_str);
-                        LinString _lin_t284 = lin_str_lit(" = ", 3);
-                        LinGcRootFrame _lin_rf_312;
-                        lin_gc_push_traced(&_lin_rf_312, &_lin_t284, lin_gc_trace_str);
+                        LinGcRootFrame _lin_rf_309;
+                        lin_gc_push_traced(&_lin_rf_309, &_lin_t283, lin_gc_trace_str);
+                        LinString _lin_t284 = v_objTmp;
+                        LinGcRootFrame _lin_rf_310;
+                        lin_gc_push_traced(&_lin_rf_310, &_lin_t284, lin_gc_trace_str);
                         LinString _lin_t285 = lin_str_concat(_lin_t283, _lin_t284);
-                        LinGcRootFrame _lin_rf_313;
-                        lin_gc_push_traced(&_lin_rf_313, &_lin_t285, lin_gc_trace_str);
-                        LinString _lin_t286 = v_tv;
-                        LinGcRootFrame _lin_rf_314;
-                        lin_gc_push_traced(&_lin_rf_314, &_lin_t286, lin_gc_trace_str);
+                        LinGcRootFrame _lin_rf_311;
+                        lin_gc_push_traced(&_lin_rf_311, &_lin_t285, lin_gc_trace_str);
+                        LinString _lin_t286 = lin_str_lit(" = ", 3);
+                        LinGcRootFrame _lin_rf_312;
+                        lin_gc_push_traced(&_lin_rf_312, &_lin_t286, lin_gc_trace_str);
                         LinString _lin_t287 = lin_str_concat(_lin_t285, _lin_t286);
+                        LinGcRootFrame _lin_rf_313;
+                        lin_gc_push_traced(&_lin_rf_313, &_lin_t287, lin_gc_trace_str);
+                        LinString _lin_t288 = v_tv;
+                        LinGcRootFrame _lin_rf_314;
+                        lin_gc_push_traced(&_lin_rf_314, &_lin_t288, lin_gc_trace_str);
+                        LinString _lin_t289 = lin_str_concat(_lin_t287, _lin_t288);
                         LinGcRootFrame _lin_rf_315;
-                        lin_gc_push_traced(&_lin_rf_315, &_lin_t287, lin_gc_trace_str);
-                        LinString _lin_t288 = lin_str_lit(";", 1);
+                        lin_gc_push_traced(&_lin_rf_315, &_lin_t289, lin_gc_trace_str);
+                        LinString _lin_t290 = lin_str_lit(";", 1);
                         LinGcRootFrame _lin_rf_316;
-                        lin_gc_push_traced(&_lin_rf_316, &_lin_t288, lin_gc_trace_str);
-                        lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t287, _lin_t288));
+                        lin_gc_push_traced(&_lin_rf_316, &_lin_t290, lin_gc_trace_str);
+                        lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t289, _lin_t290));
                         lin_m_CEmitter_EmitRootPush(v_self, v_objTmp, v_tt);
                         lin_gc_top_frame = _lin_loop_frame;
                     }
@@ -10329,43 +10470,43 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
             LinString v_tmp = lin_m_CEmitter_NextTmp(v_self);
             LinGcRootFrame _lin_rf_317;
             lin_gc_push_traced(&_lin_rf_317, &v_tmp, lin_gc_trace_str);
-            lin_T_TypeEnv * _lin_t289 = (v_self)->f_env;
-            void **_lin_rs_318[] = { (void **)&_lin_t289 };
+            lin_T_TypeEnv * _lin_t291 = (v_self)->f_env;
+            void **_lin_rs_318[] = { (void **)&_lin_t291 };
             LinGcRootFrame _lin_rf_318;
             lin_gc_push_frame(&_lin_rf_318, _lin_rs_318, 1);
-            LinString _lin_t290 = v_rt;
+            LinString _lin_t292 = v_rt;
             LinGcRootFrame _lin_rf_319;
-            lin_gc_push_traced(&_lin_rf_319, &_lin_t290, lin_gc_trace_str);
-            LinString _lin_t291 = lin_fn_CTypeOf(_lin_t289, _lin_t290);
+            lin_gc_push_traced(&_lin_rf_319, &_lin_t292, lin_gc_trace_str);
+            LinString _lin_t293 = lin_fn_CTypeOf(_lin_t291, _lin_t292);
             LinGcRootFrame _lin_rf_320;
-            lin_gc_push_traced(&_lin_rf_320, &_lin_t291, lin_gc_trace_str);
-            LinString _lin_t292 = lin_str_lit(" ", 1);
+            lin_gc_push_traced(&_lin_rf_320, &_lin_t293, lin_gc_trace_str);
+            LinString _lin_t294 = lin_str_lit(" ", 1);
             LinGcRootFrame _lin_rf_321;
-            lin_gc_push_traced(&_lin_rf_321, &_lin_t292, lin_gc_trace_str);
-            LinString _lin_t293 = lin_str_concat(_lin_t291, _lin_t292);
-            LinGcRootFrame _lin_rf_322;
-            lin_gc_push_traced(&_lin_rf_322, &_lin_t293, lin_gc_trace_str);
-            LinString _lin_t294 = v_tmp;
-            LinGcRootFrame _lin_rf_323;
-            lin_gc_push_traced(&_lin_rf_323, &_lin_t294, lin_gc_trace_str);
+            lin_gc_push_traced(&_lin_rf_321, &_lin_t294, lin_gc_trace_str);
             LinString _lin_t295 = lin_str_concat(_lin_t293, _lin_t294);
+            LinGcRootFrame _lin_rf_322;
+            lin_gc_push_traced(&_lin_rf_322, &_lin_t295, lin_gc_trace_str);
+            LinString _lin_t296 = v_tmp;
+            LinGcRootFrame _lin_rf_323;
+            lin_gc_push_traced(&_lin_rf_323, &_lin_t296, lin_gc_trace_str);
+            LinString _lin_t297 = lin_str_concat(_lin_t295, _lin_t296);
             LinGcRootFrame _lin_rf_324;
-            lin_gc_push_traced(&_lin_rf_324, &_lin_t295, lin_gc_trace_str);
-            LinString _lin_t296 = lin_str_lit(" = {0};", 7);
+            lin_gc_push_traced(&_lin_rf_324, &_lin_t297, lin_gc_trace_str);
+            LinString _lin_t298 = lin_str_lit(" = {0};", 7);
             LinGcRootFrame _lin_rf_325;
-            lin_gc_push_traced(&_lin_rf_325, &_lin_t296, lin_gc_trace_str);
-            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t295, _lin_t296));
+            lin_gc_push_traced(&_lin_rf_325, &_lin_t298, lin_gc_trace_str);
+            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t297, _lin_t298));
             lin_m_CEmitter_Line(v_self, lin_str_lit("{", 1));
             (v_self)->f_indent += ((int64_t)1);
             lin_m_CEmitter_Line(v_self, lin_str_lit("LinGcRootFrame *_lin_pin_frame = lin_gc_top_frame;", 50));
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_t297 = v_targets;
-                void **_lin_rs_326[] = { (void **)&_lin_t297 };
+                LinList * _lin_t299 = v_targets;
+                void **_lin_rs_326[] = { (void **)&_lin_t299 };
                 LinGcRootFrame _lin_rf_326;
                 lin_gc_push_frame(&_lin_rf_326, _lin_rs_326, 1);
-                for (int64_t _lin_t298 = 0; _lin_t298 < _lin_t297->len; _lin_t298++) {
-                    lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t297->data)[_lin_t298];
+                for (int64_t _lin_t300 = 0; _lin_t300 < _lin_t299->len; _lin_t300++) {
+                    lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t299->data)[_lin_t300];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     void **_lin_rs_327[] = { (void **)&v_tg };
@@ -10380,44 +10521,44 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
                     LinString v_objTmp = lin_m_CEmitter_NextTmp(v_self);
                     LinGcRootFrame _lin_rf_330;
                     lin_gc_push_traced(&_lin_rf_330, &v_objTmp, lin_gc_trace_str);
-                    lin_T_TypeEnv * _lin_t299 = (v_self)->f_env;
-                    void **_lin_rs_331[] = { (void **)&_lin_t299 };
+                    lin_T_TypeEnv * _lin_t301 = (v_self)->f_env;
+                    void **_lin_rs_331[] = { (void **)&_lin_t301 };
                     LinGcRootFrame _lin_rf_331;
                     lin_gc_push_frame(&_lin_rf_331, _lin_rs_331, 1);
-                    LinString _lin_t300 = v_tt;
+                    LinString _lin_t302 = v_tt;
                     LinGcRootFrame _lin_rf_332;
-                    lin_gc_push_traced(&_lin_rf_332, &_lin_t300, lin_gc_trace_str);
-                    LinString _lin_t301 = lin_fn_CTypeOf(_lin_t299, _lin_t300);
+                    lin_gc_push_traced(&_lin_rf_332, &_lin_t302, lin_gc_trace_str);
+                    LinString _lin_t303 = lin_fn_CTypeOf(_lin_t301, _lin_t302);
                     LinGcRootFrame _lin_rf_333;
-                    lin_gc_push_traced(&_lin_rf_333, &_lin_t301, lin_gc_trace_str);
-                    LinString _lin_t302 = lin_str_lit(" ", 1);
+                    lin_gc_push_traced(&_lin_rf_333, &_lin_t303, lin_gc_trace_str);
+                    LinString _lin_t304 = lin_str_lit(" ", 1);
                     LinGcRootFrame _lin_rf_334;
-                    lin_gc_push_traced(&_lin_rf_334, &_lin_t302, lin_gc_trace_str);
-                    LinString _lin_t303 = lin_str_concat(_lin_t301, _lin_t302);
-                    LinGcRootFrame _lin_rf_335;
-                    lin_gc_push_traced(&_lin_rf_335, &_lin_t303, lin_gc_trace_str);
-                    LinString _lin_t304 = v_objTmp;
-                    LinGcRootFrame _lin_rf_336;
-                    lin_gc_push_traced(&_lin_rf_336, &_lin_t304, lin_gc_trace_str);
+                    lin_gc_push_traced(&_lin_rf_334, &_lin_t304, lin_gc_trace_str);
                     LinString _lin_t305 = lin_str_concat(_lin_t303, _lin_t304);
-                    LinGcRootFrame _lin_rf_337;
-                    lin_gc_push_traced(&_lin_rf_337, &_lin_t305, lin_gc_trace_str);
-                    LinString _lin_t306 = lin_str_lit(" = ", 3);
-                    LinGcRootFrame _lin_rf_338;
-                    lin_gc_push_traced(&_lin_rf_338, &_lin_t306, lin_gc_trace_str);
+                    LinGcRootFrame _lin_rf_335;
+                    lin_gc_push_traced(&_lin_rf_335, &_lin_t305, lin_gc_trace_str);
+                    LinString _lin_t306 = v_objTmp;
+                    LinGcRootFrame _lin_rf_336;
+                    lin_gc_push_traced(&_lin_rf_336, &_lin_t306, lin_gc_trace_str);
                     LinString _lin_t307 = lin_str_concat(_lin_t305, _lin_t306);
-                    LinGcRootFrame _lin_rf_339;
-                    lin_gc_push_traced(&_lin_rf_339, &_lin_t307, lin_gc_trace_str);
-                    LinString _lin_t308 = v_tv;
-                    LinGcRootFrame _lin_rf_340;
-                    lin_gc_push_traced(&_lin_rf_340, &_lin_t308, lin_gc_trace_str);
+                    LinGcRootFrame _lin_rf_337;
+                    lin_gc_push_traced(&_lin_rf_337, &_lin_t307, lin_gc_trace_str);
+                    LinString _lin_t308 = lin_str_lit(" = ", 3);
+                    LinGcRootFrame _lin_rf_338;
+                    lin_gc_push_traced(&_lin_rf_338, &_lin_t308, lin_gc_trace_str);
                     LinString _lin_t309 = lin_str_concat(_lin_t307, _lin_t308);
+                    LinGcRootFrame _lin_rf_339;
+                    lin_gc_push_traced(&_lin_rf_339, &_lin_t309, lin_gc_trace_str);
+                    LinString _lin_t310 = v_tv;
+                    LinGcRootFrame _lin_rf_340;
+                    lin_gc_push_traced(&_lin_rf_340, &_lin_t310, lin_gc_trace_str);
+                    LinString _lin_t311 = lin_str_concat(_lin_t309, _lin_t310);
                     LinGcRootFrame _lin_rf_341;
-                    lin_gc_push_traced(&_lin_rf_341, &_lin_t309, lin_gc_trace_str);
-                    LinString _lin_t310 = lin_str_lit(";", 1);
+                    lin_gc_push_traced(&_lin_rf_341, &_lin_t311, lin_gc_trace_str);
+                    LinString _lin_t312 = lin_str_lit(";", 1);
                     LinGcRootFrame _lin_rf_342;
-                    lin_gc_push_traced(&_lin_rf_342, &_lin_t310, lin_gc_trace_str);
-                    lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t309, _lin_t310));
+                    lin_gc_push_traced(&_lin_rf_342, &_lin_t312, lin_gc_trace_str);
+                    lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t311, _lin_t312));
                     lin_m_CEmitter_EmitRootPush(v_self, v_objTmp, v_tt);
                     lin_gc_top_frame = _lin_loop_frame;
                 }
@@ -10448,48 +10589,48 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
             LinString v_tmp = lin_m_CEmitter_NextTmp(v_self);
             LinGcRootFrame _lin_rf_344;
             lin_gc_push_traced(&_lin_rf_344, &v_tmp, lin_gc_trace_str);
-            lin_T_TypeEnv * _lin_t311 = (v_self)->f_env;
-            void **_lin_rs_345[] = { (void **)&_lin_t311 };
+            lin_T_TypeEnv * _lin_t313 = (v_self)->f_env;
+            void **_lin_rs_345[] = { (void **)&_lin_t313 };
             LinGcRootFrame _lin_rf_345;
             lin_gc_push_frame(&_lin_rf_345, _lin_rs_345, 1);
-            LinString _lin_t312 = v_rt;
+            LinString _lin_t314 = v_rt;
             LinGcRootFrame _lin_rf_346;
-            lin_gc_push_traced(&_lin_rf_346, &_lin_t312, lin_gc_trace_str);
-            LinString _lin_t313 = lin_fn_CTypeOf(_lin_t311, _lin_t312);
+            lin_gc_push_traced(&_lin_rf_346, &_lin_t314, lin_gc_trace_str);
+            LinString _lin_t315 = lin_fn_CTypeOf(_lin_t313, _lin_t314);
             LinGcRootFrame _lin_rf_347;
-            lin_gc_push_traced(&_lin_rf_347, &_lin_t313, lin_gc_trace_str);
-            LinString _lin_t314 = lin_str_lit(" ", 1);
+            lin_gc_push_traced(&_lin_rf_347, &_lin_t315, lin_gc_trace_str);
+            LinString _lin_t316 = lin_str_lit(" ", 1);
             LinGcRootFrame _lin_rf_348;
-            lin_gc_push_traced(&_lin_rf_348, &_lin_t314, lin_gc_trace_str);
-            LinString _lin_t315 = lin_str_concat(_lin_t313, _lin_t314);
-            LinGcRootFrame _lin_rf_349;
-            lin_gc_push_traced(&_lin_rf_349, &_lin_t315, lin_gc_trace_str);
-            LinString _lin_t316 = v_tmp;
-            LinGcRootFrame _lin_rf_350;
-            lin_gc_push_traced(&_lin_rf_350, &_lin_t316, lin_gc_trace_str);
+            lin_gc_push_traced(&_lin_rf_348, &_lin_t316, lin_gc_trace_str);
             LinString _lin_t317 = lin_str_concat(_lin_t315, _lin_t316);
+            LinGcRootFrame _lin_rf_349;
+            lin_gc_push_traced(&_lin_rf_349, &_lin_t317, lin_gc_trace_str);
+            LinString _lin_t318 = v_tmp;
+            LinGcRootFrame _lin_rf_350;
+            lin_gc_push_traced(&_lin_rf_350, &_lin_t318, lin_gc_trace_str);
+            LinString _lin_t319 = lin_str_concat(_lin_t317, _lin_t318);
             LinGcRootFrame _lin_rf_351;
-            lin_gc_push_traced(&_lin_rf_351, &_lin_t317, lin_gc_trace_str);
-            LinString _lin_t318 = lin_str_lit(" = {0};", 7);
+            lin_gc_push_traced(&_lin_rf_351, &_lin_t319, lin_gc_trace_str);
+            LinString _lin_t320 = lin_str_lit(" = {0};", 7);
             LinGcRootFrame _lin_rf_352;
-            lin_gc_push_traced(&_lin_rf_352, &_lin_t318, lin_gc_trace_str);
-            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t317, _lin_t318));
+            lin_gc_push_traced(&_lin_rf_352, &_lin_t320, lin_gc_trace_str);
+            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t319, _lin_t320));
             LinString v_cs = lin_m_CEmitter_EmitExpr(v_self, v_cond, v_locals);
             LinGcRootFrame _lin_rf_353;
             lin_gc_push_traced(&_lin_rf_353, &v_cs, lin_gc_trace_str);
-            LinString _lin_t319 = lin_str_lit("if (", 4);
+            LinString _lin_t321 = lin_str_lit("if (", 4);
             LinGcRootFrame _lin_rf_354;
-            lin_gc_push_traced(&_lin_rf_354, &_lin_t319, lin_gc_trace_str);
-            LinString _lin_t320 = v_cs;
+            lin_gc_push_traced(&_lin_rf_354, &_lin_t321, lin_gc_trace_str);
+            LinString _lin_t322 = v_cs;
             LinGcRootFrame _lin_rf_355;
-            lin_gc_push_traced(&_lin_rf_355, &_lin_t320, lin_gc_trace_str);
-            LinString _lin_t321 = lin_str_concat(_lin_t319, _lin_t320);
+            lin_gc_push_traced(&_lin_rf_355, &_lin_t322, lin_gc_trace_str);
+            LinString _lin_t323 = lin_str_concat(_lin_t321, _lin_t322);
             LinGcRootFrame _lin_rf_356;
-            lin_gc_push_traced(&_lin_rf_356, &_lin_t321, lin_gc_trace_str);
-            LinString _lin_t322 = lin_str_lit(") {", 3);
+            lin_gc_push_traced(&_lin_rf_356, &_lin_t323, lin_gc_trace_str);
+            LinString _lin_t324 = lin_str_lit(") {", 3);
             LinGcRootFrame _lin_rf_357;
-            lin_gc_push_traced(&_lin_rf_357, &_lin_t322, lin_gc_trace_str);
-            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t321, _lin_t322));
+            lin_gc_push_traced(&_lin_rf_357, &_lin_t324, lin_gc_trace_str);
+            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t323, _lin_t324));
             (v_self)->f_indent += ((int64_t)1);
             lin_m_CEmitter_Line(v_self, lin_str_lit("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;", 50));
             lin_m_CEmitter_EmitBlock(v_self, v_thenBlk, v_locals, false, v_tmp);
@@ -10514,32 +10655,32 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
             LinString v_tmp = lin_m_CEmitter_NextTmp(v_self);
             LinGcRootFrame _lin_rf_359;
             lin_gc_push_traced(&_lin_rf_359, &v_tmp, lin_gc_trace_str);
-            lin_T_TypeEnv * _lin_t323 = (v_self)->f_env;
-            void **_lin_rs_360[] = { (void **)&_lin_t323 };
+            lin_T_TypeEnv * _lin_t325 = (v_self)->f_env;
+            void **_lin_rs_360[] = { (void **)&_lin_t325 };
             LinGcRootFrame _lin_rf_360;
             lin_gc_push_frame(&_lin_rf_360, _lin_rs_360, 1);
-            LinString _lin_t324 = v_rt;
+            LinString _lin_t326 = v_rt;
             LinGcRootFrame _lin_rf_361;
-            lin_gc_push_traced(&_lin_rf_361, &_lin_t324, lin_gc_trace_str);
-            LinString _lin_t325 = lin_fn_CTypeOf(_lin_t323, _lin_t324);
+            lin_gc_push_traced(&_lin_rf_361, &_lin_t326, lin_gc_trace_str);
+            LinString _lin_t327 = lin_fn_CTypeOf(_lin_t325, _lin_t326);
             LinGcRootFrame _lin_rf_362;
-            lin_gc_push_traced(&_lin_rf_362, &_lin_t325, lin_gc_trace_str);
-            LinString _lin_t326 = lin_str_lit(" ", 1);
+            lin_gc_push_traced(&_lin_rf_362, &_lin_t327, lin_gc_trace_str);
+            LinString _lin_t328 = lin_str_lit(" ", 1);
             LinGcRootFrame _lin_rf_363;
-            lin_gc_push_traced(&_lin_rf_363, &_lin_t326, lin_gc_trace_str);
-            LinString _lin_t327 = lin_str_concat(_lin_t325, _lin_t326);
-            LinGcRootFrame _lin_rf_364;
-            lin_gc_push_traced(&_lin_rf_364, &_lin_t327, lin_gc_trace_str);
-            LinString _lin_t328 = v_tmp;
-            LinGcRootFrame _lin_rf_365;
-            lin_gc_push_traced(&_lin_rf_365, &_lin_t328, lin_gc_trace_str);
+            lin_gc_push_traced(&_lin_rf_363, &_lin_t328, lin_gc_trace_str);
             LinString _lin_t329 = lin_str_concat(_lin_t327, _lin_t328);
+            LinGcRootFrame _lin_rf_364;
+            lin_gc_push_traced(&_lin_rf_364, &_lin_t329, lin_gc_trace_str);
+            LinString _lin_t330 = v_tmp;
+            LinGcRootFrame _lin_rf_365;
+            lin_gc_push_traced(&_lin_rf_365, &_lin_t330, lin_gc_trace_str);
+            LinString _lin_t331 = lin_str_concat(_lin_t329, _lin_t330);
             LinGcRootFrame _lin_rf_366;
-            lin_gc_push_traced(&_lin_rf_366, &_lin_t329, lin_gc_trace_str);
-            LinString _lin_t330 = lin_str_lit(" = {0};", 7);
+            lin_gc_push_traced(&_lin_rf_366, &_lin_t331, lin_gc_trace_str);
+            LinString _lin_t332 = lin_str_lit(" = {0};", 7);
             LinGcRootFrame _lin_rf_367;
-            lin_gc_push_traced(&_lin_rf_367, &_lin_t330, lin_gc_trace_str);
-            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t329, _lin_t330));
+            lin_gc_push_traced(&_lin_rf_367, &_lin_t332, lin_gc_trace_str);
+            lin_m_CEmitter_Line(v_self, lin_str_concat(_lin_t331, _lin_t332));
             lin_m_CEmitter_EmitMatchStmt(v_self, v_scrut, v_arms, v_locals, v_tmp);
             _lin_t1 = v_tmp;
             lin_gc_top_frame = _lin_arm_frame;
@@ -17195,62 +17336,78 @@ static void lin_m_LinFormatter_FormatFunc(lin_T_LinFormatter * v_self, lin_T_Fun
     LinString _lin_t5 = {0};
     if ((v_fn).f_pubFlag) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        _lin_t5 = lin_str_lit("pub func ", 9);
+        _lin_t5 = lin_str_lit("pub ", 4);
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        _lin_t5 = lin_str_lit("func ", 5);
+        _lin_t5 = lin_str_lit("", 0);
         lin_gc_top_frame = _lin_blk_frame;
     }
-    LinString v_pfx = _lin_t5;
+    LinString _lin_t6 = _lin_t5;
     LinGcRootFrame _lin_rf_6;
-    lin_gc_push_traced(&_lin_rf_6, &v_pfx, lin_gc_trace_str);
-    LinString _lin_t6 = {0};
+    lin_gc_push_traced(&_lin_rf_6, &_lin_t6, lin_gc_trace_str);
+    LinString _lin_t7 = {0};
+    if ((v_fn).f_isUnsafe) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        _lin_t7 = lin_str_lit("unsafe func ", 12);
+        lin_gc_top_frame = _lin_blk_frame;
+    } else {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        _lin_t7 = lin_str_lit("func ", 5);
+        lin_gc_top_frame = _lin_blk_frame;
+    }
+    LinString _lin_t8 = _lin_t7;
+    LinGcRootFrame _lin_rf_7;
+    lin_gc_push_traced(&_lin_rf_7, &_lin_t8, lin_gc_trace_str);
+    LinString v_pfx = lin_str_concat(_lin_t6, _lin_t8);
+    LinGcRootFrame _lin_rf_8;
+    lin_gc_push_traced(&_lin_rf_8, &v_pfx, lin_gc_trace_str);
+    LinString _lin_t9 = {0};
     if ((v_fn).f_hasRet) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinString _lin_t7 = lin_str_lit(" -> ", 4);
-        LinGcRootFrame _lin_rf_7;
-        lin_gc_push_traced(&_lin_rf_7, &_lin_t7, lin_gc_trace_str);
-        LinString _lin_t8 = lin_m_LinFormatter_FormatType((*(v_self)), (v_fn).f_retType);
-        LinGcRootFrame _lin_rf_8;
-        lin_gc_push_traced(&_lin_rf_8, &_lin_t8, lin_gc_trace_str);
-        _lin_t6 = lin_str_concat(_lin_t7, _lin_t8);
+        LinString _lin_t10 = lin_str_lit(" -> ", 4);
+        LinGcRootFrame _lin_rf_9;
+        lin_gc_push_traced(&_lin_rf_9, &_lin_t10, lin_gc_trace_str);
+        LinString _lin_t11 = lin_m_LinFormatter_FormatType((*(v_self)), (v_fn).f_retType);
+        LinGcRootFrame _lin_rf_10;
+        lin_gc_push_traced(&_lin_rf_10, &_lin_t11, lin_gc_trace_str);
+        _lin_t9 = lin_str_concat(_lin_t10, _lin_t11);
         lin_gc_top_frame = _lin_blk_frame;
     } else {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        _lin_t6 = lin_str_lit("", 0);
+        _lin_t9 = lin_str_lit("", 0);
         lin_gc_top_frame = _lin_blk_frame;
     }
-    LinString v_retStr = _lin_t6;
-    LinGcRootFrame _lin_rf_9;
-    lin_gc_push_traced(&_lin_rf_9, &v_retStr, lin_gc_trace_str);
-    LinString _lin_t9 = v_pfx;
-    LinGcRootFrame _lin_rf_10;
-    lin_gc_push_traced(&_lin_rf_10, &_lin_t9, lin_gc_trace_str);
-    LinString _lin_t10 = (v_fn).f_name;
+    LinString v_retStr = _lin_t9;
     LinGcRootFrame _lin_rf_11;
-    lin_gc_push_traced(&_lin_rf_11, &_lin_t10, lin_gc_trace_str);
-    LinString _lin_t11 = lin_str_concat(_lin_t9, _lin_t10);
+    lin_gc_push_traced(&_lin_rf_11, &v_retStr, lin_gc_trace_str);
+    LinString _lin_t12 = v_pfx;
     LinGcRootFrame _lin_rf_12;
-    lin_gc_push_traced(&_lin_rf_12, &_lin_t11, lin_gc_trace_str);
-    LinString _lin_t12 = lin_m_LinFormatter_FormatTypeParams((*(v_self)), (v_fn).f_typeParams);
+    lin_gc_push_traced(&_lin_rf_12, &_lin_t12, lin_gc_trace_str);
+    LinString _lin_t13 = (v_fn).f_name;
     LinGcRootFrame _lin_rf_13;
-    lin_gc_push_traced(&_lin_rf_13, &_lin_t12, lin_gc_trace_str);
-    LinString _lin_t13 = lin_str_concat(_lin_t11, _lin_t12);
+    lin_gc_push_traced(&_lin_rf_13, &_lin_t13, lin_gc_trace_str);
+    LinString _lin_t14 = lin_str_concat(_lin_t12, _lin_t13);
     LinGcRootFrame _lin_rf_14;
-    lin_gc_push_traced(&_lin_rf_14, &_lin_t13, lin_gc_trace_str);
-    LinString _lin_t14 = lin_m_LinFormatter_FormatParams((*(v_self)), (v_fn).f_params);
+    lin_gc_push_traced(&_lin_rf_14, &_lin_t14, lin_gc_trace_str);
+    LinString _lin_t15 = lin_m_LinFormatter_FormatTypeParams((*(v_self)), (v_fn).f_typeParams);
     LinGcRootFrame _lin_rf_15;
-    lin_gc_push_traced(&_lin_rf_15, &_lin_t14, lin_gc_trace_str);
-    LinString _lin_t15 = lin_str_concat(_lin_t13, _lin_t14);
+    lin_gc_push_traced(&_lin_rf_15, &_lin_t15, lin_gc_trace_str);
+    LinString _lin_t16 = lin_str_concat(_lin_t14, _lin_t15);
     LinGcRootFrame _lin_rf_16;
-    lin_gc_push_traced(&_lin_rf_16, &_lin_t15, lin_gc_trace_str);
-    LinString _lin_t16 = v_retStr;
+    lin_gc_push_traced(&_lin_rf_16, &_lin_t16, lin_gc_trace_str);
+    LinString _lin_t17 = lin_m_LinFormatter_FormatParams((*(v_self)), (v_fn).f_params);
     LinGcRootFrame _lin_rf_17;
-    lin_gc_push_traced(&_lin_rf_17, &_lin_t16, lin_gc_trace_str);
-    LinString v_sig = lin_str_concat(_lin_t15, _lin_t16);
+    lin_gc_push_traced(&_lin_rf_17, &_lin_t17, lin_gc_trace_str);
+    LinString _lin_t18 = lin_str_concat(_lin_t16, _lin_t17);
     LinGcRootFrame _lin_rf_18;
-    lin_gc_push_traced(&_lin_rf_18, &v_sig, lin_gc_trace_str);
+    lin_gc_push_traced(&_lin_rf_18, &_lin_t18, lin_gc_trace_str);
+    LinString _lin_t19 = v_retStr;
+    LinGcRootFrame _lin_rf_19;
+    lin_gc_push_traced(&_lin_rf_19, &_lin_t19, lin_gc_trace_str);
+    LinString v_sig = lin_str_concat(_lin_t18, _lin_t19);
+    LinGcRootFrame _lin_rf_20;
+    lin_gc_push_traced(&_lin_rf_20, &v_sig, lin_gc_trace_str);
     if ((!((v_fn).f_hasBody))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         lin_m_LinFormatter_Line(v_self, v_sig);
@@ -17258,13 +17415,13 @@ static void lin_m_LinFormatter_FormatFunc(lin_T_LinFormatter * v_self, lin_T_Fun
         return;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    LinString _lin_t17 = v_sig;
-    LinGcRootFrame _lin_rf_19;
-    lin_gc_push_traced(&_lin_rf_19, &_lin_t17, lin_gc_trace_str);
-    LinString _lin_t18 = lin_str_lit(" {", 2);
-    LinGcRootFrame _lin_rf_20;
-    lin_gc_push_traced(&_lin_rf_20, &_lin_t18, lin_gc_trace_str);
-    lin_m_LinFormatter_Line(v_self, lin_str_concat(_lin_t17, _lin_t18));
+    LinString _lin_t20 = v_sig;
+    LinGcRootFrame _lin_rf_21;
+    lin_gc_push_traced(&_lin_rf_21, &_lin_t20, lin_gc_trace_str);
+    LinString _lin_t21 = lin_str_lit(" {", 2);
+    LinGcRootFrame _lin_rf_22;
+    lin_gc_push_traced(&_lin_rf_22, &_lin_t21, lin_gc_trace_str);
+    lin_m_LinFormatter_Line(v_self, lin_str_concat(_lin_t20, _lin_t21));
     (v_self)->f_indent += ((int64_t)1);
     lin_m_LinFormatter_FormatBlockBody(v_self, (v_fn).f_body);
     (v_self)->f_indent -= ((int64_t)1);
@@ -17576,6 +17733,43 @@ static void lin_m_LinFormatter_FormatExprStmt(lin_T_LinFormatter * v_self, lin_E
             lin_m_LinFormatter_FormatBlockBody(v_self, v_body);
             (v_self)->f_indent -= ((int64_t)1);
             lin_m_LinFormatter_Line(v_self, lin_str_lit("}", 1));
+            lin_gc_top_frame = _lin_arm_frame;
+        } else if (_lin_t1.tag == 21) {
+            lin_E_ExprNode * v_inner = _lin_t1.payload.v_Unsafe.f_0;
+            LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+            bool _lin_t18 = {0};
+            {
+                lin_E_ExprNode _lin_t19 = (*(v_inner));
+                if (_lin_t19.tag == 16) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t18 = true;
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    _lin_t18 = false;
+                    lin_gc_top_frame = _lin_arm_frame;
+                }
+            }
+            bool v_isBlock = _lin_t18;
+            if (v_isBlock) {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                lin_m_LinFormatter_Line(v_self, lin_str_lit("unsafe {", 8));
+                (v_self)->f_indent += ((int64_t)1);
+                lin_m_LinFormatter_FormatBlockBody(v_self, v_inner);
+                (v_self)->f_indent -= ((int64_t)1);
+                lin_m_LinFormatter_Line(v_self, lin_str_lit("}", 1));
+                lin_gc_top_frame = _lin_blk_frame;
+            } else {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                LinString _lin_t20 = lin_str_lit("unsafe ", 7);
+                LinGcRootFrame _lin_rf_18;
+                lin_gc_push_traced(&_lin_rf_18, &_lin_t20, lin_gc_trace_str);
+                LinString _lin_t21 = lin_m_LinFormatter_FormatExpr((*(v_self)), v_inner);
+                LinGcRootFrame _lin_rf_19;
+                lin_gc_push_traced(&_lin_rf_19, &_lin_t21, lin_gc_trace_str);
+                lin_m_LinFormatter_Line(v_self, lin_str_concat(_lin_t20, _lin_t21));
+                lin_gc_top_frame = _lin_blk_frame;
+            }
             lin_gc_top_frame = _lin_arm_frame;
         } else {
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
@@ -18005,6 +18199,17 @@ static LinString lin_m_LinFormatter_FormatExpr(lin_T_LinFormatter v_self, lin_E_
             LinGcRootFrame _lin_rf_56;
             lin_gc_push_traced(&_lin_rf_56, &_lin_t54, lin_gc_trace_str);
             _lin_t1 = lin_str_concat(_lin_t53, _lin_t54);
+            lin_gc_top_frame = _lin_arm_frame;
+        } else if (_lin_t2.tag == 21) {
+            lin_E_ExprNode * v_inner = _lin_t2.payload.v_Unsafe.f_0;
+            LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+            LinString _lin_t55 = lin_str_lit("unsafe ", 7);
+            LinGcRootFrame _lin_rf_57;
+            lin_gc_push_traced(&_lin_rf_57, &_lin_t55, lin_gc_trace_str);
+            LinString _lin_t56 = lin_m_LinFormatter_FormatExpr(v_self, v_inner);
+            LinGcRootFrame _lin_rf_58;
+            lin_gc_push_traced(&_lin_rf_58, &_lin_t56, lin_gc_trace_str);
+            _lin_t1 = lin_str_concat(_lin_t55, _lin_t56);
             lin_gc_top_frame = _lin_arm_frame;
         } else {
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
@@ -20429,6 +20634,11 @@ static bool lin_fn_LspLineDeclares(LinString v_trimmed, LinString v_word) {
     if (lin_str_starts_with(v_rest, lin_str_lit("pub ", 4))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         v_rest = lin_fn_TrimSpaces(lin_str_slice(v_rest, ((int64_t)4), lin_str_len(v_rest)));
+        lin_gc_top_frame = _lin_blk_frame;
+    }
+    if (lin_str_starts_with(v_rest, lin_str_lit("unsafe ", 7))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        v_rest = lin_fn_TrimSpaces(lin_str_slice(v_rest, ((int64_t)7), lin_str_len(v_rest)));
         lin_gc_top_frame = _lin_blk_frame;
     }
     LinList * v_prefixes = lin_list_new_String(4);
@@ -26482,6 +26692,13 @@ static lin_E_DeclNode * lin_m_Parser_ParseDecl(lin_T_Parser * v_self) {
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
+    bool v_isUnsafe = false;
+    if (lin_m_Parser_IsKw((*(v_self)), lin_str_lit("unsafe", 6))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        lin_m_Parser_Next(v_self);
+        v_isUnsafe = true;
+        lin_gc_top_frame = _lin_blk_frame;
+    }
     if (lin_m_Parser_IsKw((*(v_self)), lin_str_lit("func", 4))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         bool v_bodyOptional = false;
@@ -26518,7 +26735,7 @@ static lin_E_DeclNode * lin_m_Parser_ParseDecl(lin_T_Parser * v_self) {
             }
             lin_gc_top_frame = _lin_iter_frame;
         }
-        lin_T_FuncDeclNode v_fn = lin_m_Parser_ParseFunc(v_self, v_attrs, v_isPub, (!(v_bodyOptional)));
+        lin_T_FuncDeclNode v_fn = lin_m_Parser_ParseFunc(v_self, v_attrs, v_isPub, v_isUnsafe, (!(v_bodyOptional)));
         LinGcRootFrame _lin_rf_8;
         lin_gc_push_traced(&_lin_rf_8, &v_fn, lin_trace_S_FuncDeclNode);
         lin_E_DeclNode * _lin_ret = lin_alloc_DeclNode(((lin_E_DeclNode){ .tag = 6, .payload.v_Func = { .f_0 = v_fn } }));
@@ -26880,7 +27097,14 @@ static lin_E_DeclNode * lin_m_Parser_ParseTrait(lin_T_Parser * v_self, bool v_is
             v_mPub = true;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        lin_list_push_FuncDeclNode(v_methods, lin_m_Parser_ParseFunc(v_self, v_mAttrs, v_mPub, false));
+        bool v_mUnsafe = false;
+        if (lin_m_Parser_IsKw((*(v_self)), lin_str_lit("unsafe", 6))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            lin_m_Parser_Next(v_self);
+            v_mUnsafe = true;
+            lin_gc_top_frame = _lin_blk_frame;
+        }
+        lin_list_push_FuncDeclNode(v_methods, lin_m_Parser_ParseFunc(v_self, v_mAttrs, v_mPub, v_mUnsafe, false));
         lin_m_Parser_SkipSeps(v_self);
         lin_gc_top_frame = _lin_loop_frame;
     }
@@ -26946,6 +27170,13 @@ static lin_E_DeclNode * lin_m_Parser_ParseImpl(lin_T_Parser * v_self) {
             v_mPub = true;
             lin_gc_top_frame = _lin_blk_frame;
         }
+        bool v_mUnsafe = false;
+        if (lin_m_Parser_IsKw((*(v_self)), lin_str_lit("unsafe", 6))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            lin_m_Parser_Next(v_self);
+            v_mUnsafe = true;
+            lin_gc_top_frame = _lin_blk_frame;
+        }
         bool v_mBodyOptional = false;
         {
             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
@@ -26980,7 +27211,7 @@ static lin_E_DeclNode * lin_m_Parser_ParseImpl(lin_T_Parser * v_self) {
             }
             lin_gc_top_frame = _lin_iter_frame;
         }
-        lin_list_push_FuncDeclNode(v_methods, lin_m_Parser_ParseFunc(v_self, v_mAttrs, v_mPub, (!(v_mBodyOptional))));
+        lin_list_push_FuncDeclNode(v_methods, lin_m_Parser_ParseFunc(v_self, v_mAttrs, v_mPub, v_mUnsafe, (!(v_mBodyOptional))));
         lin_m_Parser_SkipSeps(v_self);
         lin_gc_top_frame = _lin_loop_frame;
     }
@@ -27004,7 +27235,7 @@ static lin_E_DeclNode * lin_m_Parser_ParseImpl(lin_T_Parser * v_self) {
     return _lin_ret;
 }
 
-static lin_T_FuncDeclNode lin_m_Parser_ParseFunc(lin_T_Parser * v_self, LinList * v_attrs, bool v_isPub, bool v_requireBody) {
+static lin_T_FuncDeclNode lin_m_Parser_ParseFunc(lin_T_Parser * v_self, LinList * v_attrs, bool v_isPub, bool v_isUnsafe, bool v_requireBody) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
     void **_lin_rs_1[] = { (void **)&v_attrs };
@@ -27077,7 +27308,7 @@ static lin_T_FuncDeclNode lin_m_Parser_ParseFunc(lin_T_Parser * v_self, LinList 
     void **_lin_rs_12[] = { (void **)&_lin_t6 };
     LinGcRootFrame _lin_rf_12;
     lin_gc_push_frame(&_lin_rf_12, _lin_rs_12, 1);
-    lin_T_FuncDeclNode _lin_ret = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t1, .f_pubFlag = v_isPub, .f_name = _lin_t2, .f_line = v_fnLine, .f_typeParams = _lin_t3, .f_params = _lin_t4, .f_hasRet = v_hasRet, .f_retType = _lin_t5, .f_hasBody = v_hasBody, .f_body = _lin_t6 });
+    lin_T_FuncDeclNode _lin_ret = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t1, .f_pubFlag = v_isPub, .f_isUnsafe = v_isUnsafe, .f_name = _lin_t2, .f_line = v_fnLine, .f_typeParams = _lin_t3, .f_params = _lin_t4, .f_hasRet = v_hasRet, .f_retType = _lin_t5, .f_hasBody = v_hasBody, .f_body = _lin_t6 });
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -27905,7 +28136,14 @@ static lin_E_ExprNode * lin_m_Parser_ParsePrefix(lin_T_Parser * v_self) {
         if (lin_str_eq(_lin_t21, _lin_t22)) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_m_Parser_Next(v_self);
-            lin_E_ExprNode * _lin_ret = lin_alloc_ExprNode(((lin_E_ExprNode){ .tag = 21, .payload.v_Unsafe = { .f_0 = lin_m_Parser_ParseBlock(v_self) } }));
+            if (lin_m_Parser_IsPunct((*(v_self)), lin_str_lit("{", 1))) {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                lin_E_ExprNode * _lin_ret = lin_alloc_ExprNode(((lin_E_ExprNode){ .tag = 21, .payload.v_Unsafe = { .f_0 = lin_m_Parser_ParseBlock(v_self) } }));
+                lin_gc_top_frame = _lin_entry_frame;
+                return _lin_ret;
+                lin_gc_top_frame = _lin_blk_frame;
+            }
+            lin_E_ExprNode * _lin_ret = lin_alloc_ExprNode(((lin_E_ExprNode){ .tag = 21, .payload.v_Unsafe = { .f_0 = lin_m_Parser_ParseExpr(v_self, ((int64_t)100)) } }));
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
@@ -29626,6 +29864,16 @@ static bool lin_fn_IsNoGCFunc(LinList * v_attrs) {
         lin_gc_top_frame = _lin_iter_frame;
     }
     bool _lin_ret = false;
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
+static bool lin_fn_IsUnsafeFunc(lin_T_FuncDeclNode v_decl) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LinGcRootFrame _lin_rf_1;
+    lin_gc_push_traced(&_lin_rf_1, &v_decl, lin_trace_S_FuncDeclNode);
+    bool _lin_ret = ((v_decl).f_isUnsafe || lin_fn_HasExternAttr((v_decl).f_attrs));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -32289,7 +32537,7 @@ static lin_T_FuncMeta * lin_m_TypeEnv_EnsureFuncInst(lin_T_TypeEnv v_self, LinSt
     void **_lin_rs_12[] = { (void **)&_lin_t9 };
     LinGcRootFrame _lin_rf_12;
     lin_gc_push_frame(&_lin_rf_12, _lin_rs_12, 1);
-    lin_T_FuncDeclNode v_dummyDecl = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t4, .f_pubFlag = false, .f_name = _lin_t5, .f_line = ((int64_t)0), .f_typeParams = _lin_t6, .f_params = _lin_t7, .f_hasRet = false, .f_retType = _lin_t8, .f_hasBody = false, .f_body = _lin_t9 });
+    lin_T_FuncDeclNode v_dummyDecl = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t4, .f_pubFlag = false, .f_isUnsafe = false, .f_name = _lin_t5, .f_line = ((int64_t)0), .f_typeParams = _lin_t6, .f_params = _lin_t7, .f_hasRet = false, .f_retType = _lin_t8, .f_hasBody = false, .f_body = _lin_t9 });
     LinGcRootFrame _lin_rf_13;
     lin_gc_push_traced(&_lin_rf_13, &v_dummyDecl, lin_trace_S_FuncDeclNode);
     LinString _lin_t10 = v_base;
@@ -32492,7 +32740,7 @@ static lin_T_FuncMeta * lin_m_TypeEnv_LookupMethod(lin_T_TypeEnv v_self, LinStri
     void **_lin_rs_12[] = { (void **)&_lin_t10 };
     LinGcRootFrame _lin_rf_12;
     lin_gc_push_frame(&_lin_rf_12, _lin_rs_12, 1);
-    lin_T_FuncDeclNode _lin_t11 = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t5, .f_pubFlag = false, .f_name = _lin_t6, .f_line = ((int64_t)0), .f_typeParams = _lin_t7, .f_params = _lin_t8, .f_hasRet = false, .f_retType = _lin_t9, .f_hasBody = false, .f_body = _lin_t10 });
+    lin_T_FuncDeclNode _lin_t11 = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t5, .f_pubFlag = false, .f_isUnsafe = false, .f_name = _lin_t6, .f_line = ((int64_t)0), .f_typeParams = _lin_t7, .f_params = _lin_t8, .f_hasRet = false, .f_retType = _lin_t9, .f_hasBody = false, .f_body = _lin_t10 });
     LinGcRootFrame _lin_rf_13;
     lin_gc_push_traced(&_lin_rf_13, &_lin_t11, lin_trace_S_FuncDeclNode);
     LinList * _lin_t12 = lin_list_new_String(4);
@@ -34563,7 +34811,7 @@ static lin_T_FuncMeta * lin_m_TypeEnv_ResolveGenericFuncCall(lin_T_TypeEnv v_sel
     void **_lin_rs_10[] = { (void **)&_lin_t6 };
     LinGcRootFrame _lin_rf_10;
     lin_gc_push_frame(&_lin_rf_10, _lin_rs_10, 1);
-    lin_T_FuncDeclNode v_dummyDecl = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t1, .f_pubFlag = false, .f_name = _lin_t2, .f_line = ((int64_t)0), .f_typeParams = _lin_t3, .f_params = _lin_t4, .f_hasRet = false, .f_retType = _lin_t5, .f_hasBody = false, .f_body = _lin_t6 });
+    lin_T_FuncDeclNode v_dummyDecl = ((lin_T_FuncDeclNode){ .f_attrs = _lin_t1, .f_pubFlag = false, .f_isUnsafe = false, .f_name = _lin_t2, .f_line = ((int64_t)0), .f_typeParams = _lin_t3, .f_params = _lin_t4, .f_hasRet = false, .f_retType = _lin_t5, .f_hasBody = false, .f_body = _lin_t6 });
     LinGcRootFrame _lin_rf_11;
     lin_gc_push_traced(&_lin_rf_11, &v_dummyDecl, lin_trace_S_FuncDeclNode);
     LinString _lin_t7 = v_name;
@@ -35985,9 +36233,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                         void **_lin_rs_73[] = { (void **)&v_fm };
                         LinGcRootFrame _lin_rf_73;
                         lin_gc_push_frame(&_lin_rf_73, _lin_rs_73, 1);
-                        if ((lin_fn_HasExternAttr(((v_fm)->f_decl).f_attrs) && (!((v_self)->f_inUnsafe)))) {
+                        if ((lin_fn_IsUnsafeFunc((v_fm)->f_decl) && (!((v_self)->f_inUnsafe)))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            LinString _lin_t72 = lin_str_lit("error[SEM040]: 调用 @Extern 函数 \"", 38);
+                            LinString _lin_t72 = lin_str_lit("error[SEM040]: 调用 unsafe 函数 \"", 37);
                             LinGcRootFrame _lin_rf_74;
                             lin_gc_push_traced(&_lin_rf_74, &_lin_t72, lin_gc_trace_str);
                             LinString _lin_t73 = v_name;
@@ -36073,9 +36321,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                         void **_lin_rs_95[] = { (void **)&v_fm };
                         LinGcRootFrame _lin_rf_95;
                         lin_gc_push_frame(&_lin_rf_95, _lin_rs_95, 1);
-                        if ((lin_fn_HasExternAttr(((v_fm)->f_decl).f_attrs) && (!((v_self)->f_inUnsafe)))) {
+                        if ((lin_fn_IsUnsafeFunc((v_fm)->f_decl) && (!((v_self)->f_inUnsafe)))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            LinString _lin_t93 = lin_str_lit("error[SEM040]: 调用 @Extern 函数 \"", 38);
+                            LinString _lin_t93 = lin_str_lit("error[SEM040]: 调用 unsafe 函数 \"", 37);
                             LinGcRootFrame _lin_rf_96;
                             lin_gc_push_traced(&_lin_rf_96, &_lin_t93, lin_gc_trace_str);
                             LinString _lin_t94 = v_name;
@@ -36244,9 +36492,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                             lin_gc_push_traced(&_lin_rf_129, &_lin_t126, lin_gc_trace_str);
                             if ((!lin_str_eq(_lin_t125, _lin_t126))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                if (((v_self)->f_inNoGC && (!(lin_fn_IsNoGCFunc(((v_fm)->f_decl).f_attrs))))) {
+                                if ((lin_fn_IsUnsafeFunc((v_fm)->f_decl) && (!((v_self)->f_inUnsafe)))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                    LinString _lin_t127 = lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 关联函数 \"", 66);
+                                    LinString _lin_t127 = lin_str_lit("error[SEM040]: 调用 unsafe 关联函数 \"", 43);
                                     LinGcRootFrame _lin_rf_130;
                                     lin_gc_push_traced(&_lin_rf_130, &_lin_t127, lin_gc_trace_str);
                                     LinString _lin_t128 = v_baseIdent;
@@ -36267,15 +36515,15 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                     LinString _lin_t133 = lin_str_concat(_lin_t131, _lin_t132);
                                     LinGcRootFrame _lin_rf_136;
                                     lin_gc_push_traced(&_lin_rf_136, &_lin_t133, lin_gc_trace_str);
-                                    LinString _lin_t134 = lin_str_lit("\"", 1);
+                                    LinString _lin_t134 = lin_str_lit("\" 必须在 unsafe 块内", 25);
                                     LinGcRootFrame _lin_rf_137;
                                     lin_gc_push_traced(&_lin_rf_137, &_lin_t134, lin_gc_trace_str);
                                     lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t133, _lin_t134));
                                     lin_gc_top_frame = _lin_blk_frame;
                                 }
-                                if ((lin_list_len(v_args) != lin_list_len((v_fm)->f_paramTypes))) {
+                                if (((v_self)->f_inNoGC && (!(lin_fn_IsNoGCFunc(((v_fm)->f_decl).f_attrs))))) {
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                    LinString _lin_t135 = lin_str_lit("error[SEM026]: 函数 \"", 23);
+                                    LinString _lin_t135 = lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 关联函数 \"", 66);
                                     LinGcRootFrame _lin_rf_138;
                                     lin_gc_push_traced(&_lin_rf_138, &_lin_t135, lin_gc_trace_str);
                                     LinString _lin_t136 = v_baseIdent;
@@ -36296,34 +36544,63 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                     LinString _lin_t141 = lin_str_concat(_lin_t139, _lin_t140);
                                     LinGcRootFrame _lin_rf_144;
                                     lin_gc_push_traced(&_lin_rf_144, &_lin_t141, lin_gc_trace_str);
-                                    LinString _lin_t142 = lin_str_lit("\" 参数数量不匹配：期望 ", 33);
+                                    LinString _lin_t142 = lin_str_lit("\"", 1);
                                     LinGcRootFrame _lin_rf_145;
                                     lin_gc_push_traced(&_lin_rf_145, &_lin_t142, lin_gc_trace_str);
-                                    LinString _lin_t143 = lin_str_concat(_lin_t141, _lin_t142);
+                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t141, _lin_t142));
+                                    lin_gc_top_frame = _lin_blk_frame;
+                                }
+                                if ((lin_list_len(v_args) != lin_list_len((v_fm)->f_paramTypes))) {
+                                    LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                    LinString _lin_t143 = lin_str_lit("error[SEM026]: 函数 \"", 23);
                                     LinGcRootFrame _lin_rf_146;
                                     lin_gc_push_traced(&_lin_rf_146, &_lin_t143, lin_gc_trace_str);
-                                    LinString _lin_t144 = lin_i64_to_str(lin_list_len((v_fm)->f_paramTypes));
+                                    LinString _lin_t144 = v_baseIdent;
                                     LinGcRootFrame _lin_rf_147;
                                     lin_gc_push_traced(&_lin_rf_147, &_lin_t144, lin_gc_trace_str);
                                     LinString _lin_t145 = lin_str_concat(_lin_t143, _lin_t144);
                                     LinGcRootFrame _lin_rf_148;
                                     lin_gc_push_traced(&_lin_rf_148, &_lin_t145, lin_gc_trace_str);
-                                    LinString _lin_t146 = lin_str_lit(" 个，实际 ", 14);
+                                    LinString _lin_t146 = lin_str_lit(".", 1);
                                     LinGcRootFrame _lin_rf_149;
                                     lin_gc_push_traced(&_lin_rf_149, &_lin_t146, lin_gc_trace_str);
                                     LinString _lin_t147 = lin_str_concat(_lin_t145, _lin_t146);
                                     LinGcRootFrame _lin_rf_150;
                                     lin_gc_push_traced(&_lin_rf_150, &_lin_t147, lin_gc_trace_str);
-                                    LinString _lin_t148 = lin_i64_to_str(lin_list_len(v_args));
+                                    LinString _lin_t148 = v_mname;
                                     LinGcRootFrame _lin_rf_151;
                                     lin_gc_push_traced(&_lin_rf_151, &_lin_t148, lin_gc_trace_str);
                                     LinString _lin_t149 = lin_str_concat(_lin_t147, _lin_t148);
                                     LinGcRootFrame _lin_rf_152;
                                     lin_gc_push_traced(&_lin_rf_152, &_lin_t149, lin_gc_trace_str);
-                                    LinString _lin_t150 = lin_str_lit(" 个", 4);
+                                    LinString _lin_t150 = lin_str_lit("\" 参数数量不匹配：期望 ", 33);
                                     LinGcRootFrame _lin_rf_153;
                                     lin_gc_push_traced(&_lin_rf_153, &_lin_t150, lin_gc_trace_str);
-                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t149, _lin_t150));
+                                    LinString _lin_t151 = lin_str_concat(_lin_t149, _lin_t150);
+                                    LinGcRootFrame _lin_rf_154;
+                                    lin_gc_push_traced(&_lin_rf_154, &_lin_t151, lin_gc_trace_str);
+                                    LinString _lin_t152 = lin_i64_to_str(lin_list_len((v_fm)->f_paramTypes));
+                                    LinGcRootFrame _lin_rf_155;
+                                    lin_gc_push_traced(&_lin_rf_155, &_lin_t152, lin_gc_trace_str);
+                                    LinString _lin_t153 = lin_str_concat(_lin_t151, _lin_t152);
+                                    LinGcRootFrame _lin_rf_156;
+                                    lin_gc_push_traced(&_lin_rf_156, &_lin_t153, lin_gc_trace_str);
+                                    LinString _lin_t154 = lin_str_lit(" 个，实际 ", 14);
+                                    LinGcRootFrame _lin_rf_157;
+                                    lin_gc_push_traced(&_lin_rf_157, &_lin_t154, lin_gc_trace_str);
+                                    LinString _lin_t155 = lin_str_concat(_lin_t153, _lin_t154);
+                                    LinGcRootFrame _lin_rf_158;
+                                    lin_gc_push_traced(&_lin_rf_158, &_lin_t155, lin_gc_trace_str);
+                                    LinString _lin_t156 = lin_i64_to_str(lin_list_len(v_args));
+                                    LinGcRootFrame _lin_rf_159;
+                                    lin_gc_push_traced(&_lin_rf_159, &_lin_t156, lin_gc_trace_str);
+                                    LinString _lin_t157 = lin_str_concat(_lin_t155, _lin_t156);
+                                    LinGcRootFrame _lin_rf_160;
+                                    lin_gc_push_traced(&_lin_rf_160, &_lin_t157, lin_gc_trace_str);
+                                    LinString _lin_t158 = lin_str_lit(" 个", 4);
+                                    LinGcRootFrame _lin_rf_161;
+                                    lin_gc_push_traced(&_lin_rf_161, &_lin_t158, lin_gc_trace_str);
+                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t157, _lin_t158));
                                     lin_gc_top_frame = _lin_blk_frame;
                                 }
                                 lin_gc_top_frame = _lin_entry_frame;
@@ -36332,67 +36609,33 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                             }
                             lin_gc_top_frame = _lin_blk_frame;
                         }
-                        LinString _lin_t151 = v_baseIdent;
-                        LinGcRootFrame _lin_rf_154;
-                        lin_gc_push_traced(&_lin_rf_154, &_lin_t151, lin_gc_trace_str);
-                        LinString _lin_t152 = lin_str_lit(".", 1);
-                        LinGcRootFrame _lin_rf_155;
-                        lin_gc_push_traced(&_lin_rf_155, &_lin_t152, lin_gc_trace_str);
-                        LinString _lin_t153 = lin_str_concat(_lin_t151, _lin_t152);
-                        LinGcRootFrame _lin_rf_156;
-                        lin_gc_push_traced(&_lin_rf_156, &_lin_t153, lin_gc_trace_str);
-                        LinString _lin_t154 = v_mname;
-                        LinGcRootFrame _lin_rf_157;
-                        lin_gc_push_traced(&_lin_rf_157, &_lin_t154, lin_gc_trace_str);
-                        LinString v_qkey = lin_str_concat(_lin_t153, _lin_t154);
-                        LinGcRootFrame _lin_rf_158;
-                        lin_gc_push_traced(&_lin_rf_158, &v_qkey, lin_gc_trace_str);
+                        LinString _lin_t159 = v_baseIdent;
+                        LinGcRootFrame _lin_rf_162;
+                        lin_gc_push_traced(&_lin_rf_162, &_lin_t159, lin_gc_trace_str);
+                        LinString _lin_t160 = lin_str_lit(".", 1);
+                        LinGcRootFrame _lin_rf_163;
+                        lin_gc_push_traced(&_lin_rf_163, &_lin_t160, lin_gc_trace_str);
+                        LinString _lin_t161 = lin_str_concat(_lin_t159, _lin_t160);
+                        LinGcRootFrame _lin_rf_164;
+                        lin_gc_push_traced(&_lin_rf_164, &_lin_t161, lin_gc_trace_str);
+                        LinString _lin_t162 = v_mname;
+                        LinGcRootFrame _lin_rf_165;
+                        lin_gc_push_traced(&_lin_rf_165, &_lin_t162, lin_gc_trace_str);
+                        LinString v_qkey = lin_str_concat(_lin_t161, _lin_t162);
+                        LinGcRootFrame _lin_rf_166;
+                        lin_gc_push_traced(&_lin_rf_166, &v_qkey, lin_gc_trace_str);
                         if (lin_map_has_Map_String_P_FuncMeta((v_self)->f_importedFuncs, v_qkey)) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            LinString _lin_t155 = v_qkey;
-                            LinGcRootFrame _lin_rf_159;
-                            lin_gc_push_traced(&_lin_rf_159, &_lin_t155, lin_gc_trace_str);
-                            lin_T_FuncMeta * v_fm = lin_map_get_or_Map_String_P_FuncMeta((v_self)->f_importedFuncs, _lin_t155, lin_m_TypeEnv_LookupMethod((*(v_self)), lin_str_lit("", 0), lin_str_lit("", 0)));
-                            void **_lin_rs_160[] = { (void **)&v_fm };
-                            LinGcRootFrame _lin_rf_160;
-                            lin_gc_push_frame(&_lin_rf_160, _lin_rs_160, 1);
-                            if ((lin_fn_HasExternAttr(((v_fm)->f_decl).f_attrs) && (!((v_self)->f_inUnsafe)))) {
+                            LinString _lin_t163 = v_qkey;
+                            LinGcRootFrame _lin_rf_167;
+                            lin_gc_push_traced(&_lin_rf_167, &_lin_t163, lin_gc_trace_str);
+                            lin_T_FuncMeta * v_fm = lin_map_get_or_Map_String_P_FuncMeta((v_self)->f_importedFuncs, _lin_t163, lin_m_TypeEnv_LookupMethod((*(v_self)), lin_str_lit("", 0), lin_str_lit("", 0)));
+                            void **_lin_rs_168[] = { (void **)&v_fm };
+                            LinGcRootFrame _lin_rf_168;
+                            lin_gc_push_frame(&_lin_rf_168, _lin_rs_168, 1);
+                            if ((lin_fn_IsUnsafeFunc((v_fm)->f_decl) && (!((v_self)->f_inUnsafe)))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                LinString _lin_t156 = lin_str_lit("error[SEM040]: 调用 @Extern 函数 \"", 38);
-                                LinGcRootFrame _lin_rf_161;
-                                lin_gc_push_traced(&_lin_rf_161, &_lin_t156, lin_gc_trace_str);
-                                LinString _lin_t157 = v_qkey;
-                                LinGcRootFrame _lin_rf_162;
-                                lin_gc_push_traced(&_lin_rf_162, &_lin_t157, lin_gc_trace_str);
-                                LinString _lin_t158 = lin_str_concat(_lin_t156, _lin_t157);
-                                LinGcRootFrame _lin_rf_163;
-                                lin_gc_push_traced(&_lin_rf_163, &_lin_t158, lin_gc_trace_str);
-                                LinString _lin_t159 = lin_str_lit("\" 必须在 unsafe 块内", 25);
-                                LinGcRootFrame _lin_rf_164;
-                                lin_gc_push_traced(&_lin_rf_164, &_lin_t159, lin_gc_trace_str);
-                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t158, _lin_t159));
-                                lin_gc_top_frame = _lin_blk_frame;
-                            }
-                            if (((v_self)->f_inNoGC && (!(lin_fn_IsNoGCFunc(((v_fm)->f_decl).f_attrs))))) {
-                                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                LinString _lin_t160 = lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"", 60);
-                                LinGcRootFrame _lin_rf_165;
-                                lin_gc_push_traced(&_lin_rf_165, &_lin_t160, lin_gc_trace_str);
-                                LinString _lin_t161 = v_qkey;
-                                LinGcRootFrame _lin_rf_166;
-                                lin_gc_push_traced(&_lin_rf_166, &_lin_t161, lin_gc_trace_str);
-                                LinString _lin_t162 = lin_str_concat(_lin_t160, _lin_t161);
-                                LinGcRootFrame _lin_rf_167;
-                                lin_gc_push_traced(&_lin_rf_167, &_lin_t162, lin_gc_trace_str);
-                                LinString _lin_t163 = lin_str_lit("\"", 1);
-                                LinGcRootFrame _lin_rf_168;
-                                lin_gc_push_traced(&_lin_rf_168, &_lin_t163, lin_gc_trace_str);
-                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t162, _lin_t163));
-                                lin_gc_top_frame = _lin_blk_frame;
-                            }
-                            if ((lin_list_len(v_args) != lin_list_len((v_fm)->f_paramTypes))) {
-                                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                LinString _lin_t164 = lin_str_lit("error[SEM026]: 函数 \"", 23);
+                                LinString _lin_t164 = lin_str_lit("error[SEM040]: 调用 unsafe 函数 \"", 37);
                                 LinGcRootFrame _lin_rf_169;
                                 lin_gc_push_traced(&_lin_rf_169, &_lin_t164, lin_gc_trace_str);
                                 LinString _lin_t165 = v_qkey;
@@ -36401,34 +36644,68 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                 LinString _lin_t166 = lin_str_concat(_lin_t164, _lin_t165);
                                 LinGcRootFrame _lin_rf_171;
                                 lin_gc_push_traced(&_lin_rf_171, &_lin_t166, lin_gc_trace_str);
-                                LinString _lin_t167 = lin_str_lit("\" 参数数量不匹配：期望 ", 33);
+                                LinString _lin_t167 = lin_str_lit("\" 必须在 unsafe 块内", 25);
                                 LinGcRootFrame _lin_rf_172;
                                 lin_gc_push_traced(&_lin_rf_172, &_lin_t167, lin_gc_trace_str);
-                                LinString _lin_t168 = lin_str_concat(_lin_t166, _lin_t167);
+                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t166, _lin_t167));
+                                lin_gc_top_frame = _lin_blk_frame;
+                            }
+                            if (((v_self)->f_inNoGC && (!(lin_fn_IsNoGCFunc(((v_fm)->f_decl).f_attrs))))) {
+                                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                LinString _lin_t168 = lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"", 60);
                                 LinGcRootFrame _lin_rf_173;
                                 lin_gc_push_traced(&_lin_rf_173, &_lin_t168, lin_gc_trace_str);
-                                LinString _lin_t169 = lin_i64_to_str(lin_list_len((v_fm)->f_paramTypes));
+                                LinString _lin_t169 = v_qkey;
                                 LinGcRootFrame _lin_rf_174;
                                 lin_gc_push_traced(&_lin_rf_174, &_lin_t169, lin_gc_trace_str);
                                 LinString _lin_t170 = lin_str_concat(_lin_t168, _lin_t169);
                                 LinGcRootFrame _lin_rf_175;
                                 lin_gc_push_traced(&_lin_rf_175, &_lin_t170, lin_gc_trace_str);
-                                LinString _lin_t171 = lin_str_lit(" 个，实际 ", 14);
+                                LinString _lin_t171 = lin_str_lit("\"", 1);
                                 LinGcRootFrame _lin_rf_176;
                                 lin_gc_push_traced(&_lin_rf_176, &_lin_t171, lin_gc_trace_str);
-                                LinString _lin_t172 = lin_str_concat(_lin_t170, _lin_t171);
+                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t170, _lin_t171));
+                                lin_gc_top_frame = _lin_blk_frame;
+                            }
+                            if ((lin_list_len(v_args) != lin_list_len((v_fm)->f_paramTypes))) {
+                                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                LinString _lin_t172 = lin_str_lit("error[SEM026]: 函数 \"", 23);
                                 LinGcRootFrame _lin_rf_177;
                                 lin_gc_push_traced(&_lin_rf_177, &_lin_t172, lin_gc_trace_str);
-                                LinString _lin_t173 = lin_i64_to_str(lin_list_len(v_args));
+                                LinString _lin_t173 = v_qkey;
                                 LinGcRootFrame _lin_rf_178;
                                 lin_gc_push_traced(&_lin_rf_178, &_lin_t173, lin_gc_trace_str);
                                 LinString _lin_t174 = lin_str_concat(_lin_t172, _lin_t173);
                                 LinGcRootFrame _lin_rf_179;
                                 lin_gc_push_traced(&_lin_rf_179, &_lin_t174, lin_gc_trace_str);
-                                LinString _lin_t175 = lin_str_lit(" 个", 4);
+                                LinString _lin_t175 = lin_str_lit("\" 参数数量不匹配：期望 ", 33);
                                 LinGcRootFrame _lin_rf_180;
                                 lin_gc_push_traced(&_lin_rf_180, &_lin_t175, lin_gc_trace_str);
-                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t174, _lin_t175));
+                                LinString _lin_t176 = lin_str_concat(_lin_t174, _lin_t175);
+                                LinGcRootFrame _lin_rf_181;
+                                lin_gc_push_traced(&_lin_rf_181, &_lin_t176, lin_gc_trace_str);
+                                LinString _lin_t177 = lin_i64_to_str(lin_list_len((v_fm)->f_paramTypes));
+                                LinGcRootFrame _lin_rf_182;
+                                lin_gc_push_traced(&_lin_rf_182, &_lin_t177, lin_gc_trace_str);
+                                LinString _lin_t178 = lin_str_concat(_lin_t176, _lin_t177);
+                                LinGcRootFrame _lin_rf_183;
+                                lin_gc_push_traced(&_lin_rf_183, &_lin_t178, lin_gc_trace_str);
+                                LinString _lin_t179 = lin_str_lit(" 个，实际 ", 14);
+                                LinGcRootFrame _lin_rf_184;
+                                lin_gc_push_traced(&_lin_rf_184, &_lin_t179, lin_gc_trace_str);
+                                LinString _lin_t180 = lin_str_concat(_lin_t178, _lin_t179);
+                                LinGcRootFrame _lin_rf_185;
+                                lin_gc_push_traced(&_lin_rf_185, &_lin_t180, lin_gc_trace_str);
+                                LinString _lin_t181 = lin_i64_to_str(lin_list_len(v_args));
+                                LinGcRootFrame _lin_rf_186;
+                                lin_gc_push_traced(&_lin_rf_186, &_lin_t181, lin_gc_trace_str);
+                                LinString _lin_t182 = lin_str_concat(_lin_t180, _lin_t181);
+                                LinGcRootFrame _lin_rf_187;
+                                lin_gc_push_traced(&_lin_rf_187, &_lin_t182, lin_gc_trace_str);
+                                LinString _lin_t183 = lin_str_lit(" 个", 4);
+                                LinGcRootFrame _lin_rf_188;
+                                lin_gc_push_traced(&_lin_rf_188, &_lin_t183, lin_gc_trace_str);
+                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t182, _lin_t183));
                                 lin_gc_top_frame = _lin_blk_frame;
                             }
                             lin_gc_top_frame = _lin_entry_frame;
@@ -36437,97 +36714,65 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                         }
                         if (lin_set_has_String((v_self)->f_privateImported, v_qkey)) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            LinString _lin_t176 = lin_str_lit("error[SEM031]: 无法访问非公开符号 ", 43);
-                            LinGcRootFrame _lin_rf_181;
-                            lin_gc_push_traced(&_lin_rf_181, &_lin_t176, lin_gc_trace_str);
-                            LinString _lin_t177 = v_qkey;
-                            LinGcRootFrame _lin_rf_182;
-                            lin_gc_push_traced(&_lin_rf_182, &_lin_t177, lin_gc_trace_str);
-                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t176, _lin_t177));
+                            LinString _lin_t184 = lin_str_lit("error[SEM031]: 无法访问非公开符号 ", 43);
+                            LinGcRootFrame _lin_rf_189;
+                            lin_gc_push_traced(&_lin_rf_189, &_lin_t184, lin_gc_trace_str);
+                            LinString _lin_t185 = v_qkey;
+                            LinGcRootFrame _lin_rf_190;
+                            lin_gc_push_traced(&_lin_rf_190, &_lin_t185, lin_gc_trace_str);
+                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t184, _lin_t185));
                             lin_gc_top_frame = _lin_entry_frame;
                             return;
                             lin_gc_top_frame = _lin_blk_frame;
                         }
                         lin_gc_top_frame = _lin_blk_frame;
                     }
-                    LinString _lin_t178 = lin_m_TypeEnv_TryResolveGenericEnumRef((*(v_self)), v_base);
-                    LinGcRootFrame _lin_rf_183;
-                    lin_gc_push_traced(&_lin_rf_183, &_lin_t178, lin_gc_trace_str);
-                    LinString _lin_t179 = lin_str_lit("", 0);
-                    LinGcRootFrame _lin_rf_184;
-                    lin_gc_push_traced(&_lin_rf_184, &_lin_t179, lin_gc_trace_str);
-                    if ((!lin_str_eq(_lin_t178, _lin_t179))) {
+                    LinString _lin_t186 = lin_m_TypeEnv_TryResolveGenericEnumRef((*(v_self)), v_base);
+                    LinGcRootFrame _lin_rf_191;
+                    lin_gc_push_traced(&_lin_rf_191, &_lin_t186, lin_gc_trace_str);
+                    LinString _lin_t187 = lin_str_lit("", 0);
+                    LinGcRootFrame _lin_rf_192;
+                    lin_gc_push_traced(&_lin_rf_192, &_lin_t187, lin_gc_trace_str);
+                    if ((!lin_str_eq(_lin_t186, _lin_t187))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_gc_top_frame = _lin_entry_frame;
                         return;
                         lin_gc_top_frame = _lin_blk_frame;
                     }
                     LinString v_genTypeRef = lin_fn_ResolveGenericTypeRef(v_base);
-                    LinGcRootFrame _lin_rf_185;
-                    lin_gc_push_traced(&_lin_rf_185, &v_genTypeRef, lin_gc_trace_str);
-                    LinString _lin_t180 = v_genTypeRef;
-                    LinGcRootFrame _lin_rf_186;
-                    lin_gc_push_traced(&_lin_rf_186, &_lin_t180, lin_gc_trace_str);
-                    LinString _lin_t181 = lin_str_lit("", 0);
-                    LinGcRootFrame _lin_rf_187;
-                    lin_gc_push_traced(&_lin_rf_187, &_lin_t181, lin_gc_trace_str);
-                    if ((!lin_str_eq(_lin_t180, _lin_t181))) {
+                    LinGcRootFrame _lin_rf_193;
+                    lin_gc_push_traced(&_lin_rf_193, &v_genTypeRef, lin_gc_trace_str);
+                    LinString _lin_t188 = v_genTypeRef;
+                    LinGcRootFrame _lin_rf_194;
+                    lin_gc_push_traced(&_lin_rf_194, &_lin_t188, lin_gc_trace_str);
+                    LinString _lin_t189 = lin_str_lit("", 0);
+                    LinGcRootFrame _lin_rf_195;
+                    lin_gc_push_traced(&_lin_rf_195, &_lin_t189, lin_gc_trace_str);
+                    if ((!lin_str_eq(_lin_t188, _lin_t189))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         if (lin_fn_IsRawPtrType(v_genTypeRef)) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            LinString _lin_t182 = v_mname;
-                            LinGcRootFrame _lin_rf_188;
-                            lin_gc_push_traced(&_lin_rf_188, &_lin_t182, lin_gc_trace_str);
-                            LinString _lin_t183 = lin_str_lit("Alloc", 5);
-                            LinGcRootFrame _lin_rf_189;
-                            lin_gc_push_traced(&_lin_rf_189, &_lin_t183, lin_gc_trace_str);
-                            LinString _lin_t184 = v_mname;
-                            LinGcRootFrame _lin_rf_190;
-                            lin_gc_push_traced(&_lin_rf_190, &_lin_t184, lin_gc_trace_str);
-                            LinString _lin_t185 = lin_str_lit("FromAddr", 8);
-                            LinGcRootFrame _lin_rf_191;
-                            lin_gc_push_traced(&_lin_rf_191, &_lin_t185, lin_gc_trace_str);
-                            LinString _lin_t186 = v_mname;
-                            LinGcRootFrame _lin_rf_192;
-                            lin_gc_push_traced(&_lin_rf_192, &_lin_t186, lin_gc_trace_str);
-                            LinString _lin_t187 = lin_str_lit("Free", 4);
-                            LinGcRootFrame _lin_rf_193;
-                            lin_gc_push_traced(&_lin_rf_193, &_lin_t187, lin_gc_trace_str);
-                            if ((((lin_str_eq(_lin_t182, _lin_t183) || lin_str_eq(_lin_t184, _lin_t185)) || lin_str_eq(_lin_t186, _lin_t187)) && (!((v_self)->f_inUnsafe)))) {
+                            LinString _lin_t190 = v_mname;
+                            LinGcRootFrame _lin_rf_196;
+                            lin_gc_push_traced(&_lin_rf_196, &_lin_t190, lin_gc_trace_str);
+                            LinString _lin_t191 = lin_str_lit("Alloc", 5);
+                            LinGcRootFrame _lin_rf_197;
+                            lin_gc_push_traced(&_lin_rf_197, &_lin_t191, lin_gc_trace_str);
+                            LinString _lin_t192 = v_mname;
+                            LinGcRootFrame _lin_rf_198;
+                            lin_gc_push_traced(&_lin_rf_198, &_lin_t192, lin_gc_trace_str);
+                            LinString _lin_t193 = lin_str_lit("FromAddr", 8);
+                            LinGcRootFrame _lin_rf_199;
+                            lin_gc_push_traced(&_lin_rf_199, &_lin_t193, lin_gc_trace_str);
+                            LinString _lin_t194 = v_mname;
+                            LinGcRootFrame _lin_rf_200;
+                            lin_gc_push_traced(&_lin_rf_200, &_lin_t194, lin_gc_trace_str);
+                            LinString _lin_t195 = lin_str_lit("Free", 4);
+                            LinGcRootFrame _lin_rf_201;
+                            lin_gc_push_traced(&_lin_rf_201, &_lin_t195, lin_gc_trace_str);
+                            if ((((lin_str_eq(_lin_t190, _lin_t191) || lin_str_eq(_lin_t192, _lin_t193)) || lin_str_eq(_lin_t194, _lin_t195)) && (!((v_self)->f_inUnsafe)))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                LinString _lin_t188 = lin_str_lit("error[SEM040]: RawPtr.", 22);
-                                LinGcRootFrame _lin_rf_194;
-                                lin_gc_push_traced(&_lin_rf_194, &_lin_t188, lin_gc_trace_str);
-                                LinString _lin_t189 = v_mname;
-                                LinGcRootFrame _lin_rf_195;
-                                lin_gc_push_traced(&_lin_rf_195, &_lin_t189, lin_gc_trace_str);
-                                LinString _lin_t190 = lin_str_concat(_lin_t188, _lin_t189);
-                                LinGcRootFrame _lin_rf_196;
-                                lin_gc_push_traced(&_lin_rf_196, &_lin_t190, lin_gc_trace_str);
-                                LinString _lin_t191 = lin_str_lit(" 必须在 unsafe 块内调用", 30);
-                                LinGcRootFrame _lin_rf_197;
-                                lin_gc_push_traced(&_lin_rf_197, &_lin_t191, lin_gc_trace_str);
-                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t190, _lin_t191));
-                                lin_gc_top_frame = _lin_blk_frame;
-                            }
-                            lin_gc_top_frame = _lin_blk_frame;
-                        } else {
-                            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            if ((v_self)->f_inNoGC) {
-                                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                LinString _lin_t192 = lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的关联函数 \"", 75);
-                                LinGcRootFrame _lin_rf_198;
-                                lin_gc_push_traced(&_lin_rf_198, &_lin_t192, lin_gc_trace_str);
-                                LinString _lin_t193 = v_genTypeRef;
-                                LinGcRootFrame _lin_rf_199;
-                                lin_gc_push_traced(&_lin_rf_199, &_lin_t193, lin_gc_trace_str);
-                                LinString _lin_t194 = lin_str_concat(_lin_t192, _lin_t193);
-                                LinGcRootFrame _lin_rf_200;
-                                lin_gc_push_traced(&_lin_rf_200, &_lin_t194, lin_gc_trace_str);
-                                LinString _lin_t195 = lin_str_lit(".", 1);
-                                LinGcRootFrame _lin_rf_201;
-                                lin_gc_push_traced(&_lin_rf_201, &_lin_t195, lin_gc_trace_str);
-                                LinString _lin_t196 = lin_str_concat(_lin_t194, _lin_t195);
+                                LinString _lin_t196 = lin_str_lit("error[SEM040]: RawPtr.", 22);
                                 LinGcRootFrame _lin_rf_202;
                                 lin_gc_push_traced(&_lin_rf_202, &_lin_t196, lin_gc_trace_str);
                                 LinString _lin_t197 = v_mname;
@@ -36536,10 +36781,42 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                 LinString _lin_t198 = lin_str_concat(_lin_t196, _lin_t197);
                                 LinGcRootFrame _lin_rf_204;
                                 lin_gc_push_traced(&_lin_rf_204, &_lin_t198, lin_gc_trace_str);
-                                LinString _lin_t199 = lin_str_lit("\"", 1);
+                                LinString _lin_t199 = lin_str_lit(" 必须在 unsafe 块内调用", 30);
                                 LinGcRootFrame _lin_rf_205;
                                 lin_gc_push_traced(&_lin_rf_205, &_lin_t199, lin_gc_trace_str);
                                 lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t198, _lin_t199));
+                                lin_gc_top_frame = _lin_blk_frame;
+                            }
+                            lin_gc_top_frame = _lin_blk_frame;
+                        } else {
+                            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                            if ((v_self)->f_inNoGC) {
+                                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                LinString _lin_t200 = lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的关联函数 \"", 75);
+                                LinGcRootFrame _lin_rf_206;
+                                lin_gc_push_traced(&_lin_rf_206, &_lin_t200, lin_gc_trace_str);
+                                LinString _lin_t201 = v_genTypeRef;
+                                LinGcRootFrame _lin_rf_207;
+                                lin_gc_push_traced(&_lin_rf_207, &_lin_t201, lin_gc_trace_str);
+                                LinString _lin_t202 = lin_str_concat(_lin_t200, _lin_t201);
+                                LinGcRootFrame _lin_rf_208;
+                                lin_gc_push_traced(&_lin_rf_208, &_lin_t202, lin_gc_trace_str);
+                                LinString _lin_t203 = lin_str_lit(".", 1);
+                                LinGcRootFrame _lin_rf_209;
+                                lin_gc_push_traced(&_lin_rf_209, &_lin_t203, lin_gc_trace_str);
+                                LinString _lin_t204 = lin_str_concat(_lin_t202, _lin_t203);
+                                LinGcRootFrame _lin_rf_210;
+                                lin_gc_push_traced(&_lin_rf_210, &_lin_t204, lin_gc_trace_str);
+                                LinString _lin_t205 = v_mname;
+                                LinGcRootFrame _lin_rf_211;
+                                lin_gc_push_traced(&_lin_rf_211, &_lin_t205, lin_gc_trace_str);
+                                LinString _lin_t206 = lin_str_concat(_lin_t204, _lin_t205);
+                                LinGcRootFrame _lin_rf_212;
+                                lin_gc_push_traced(&_lin_rf_212, &_lin_t206, lin_gc_trace_str);
+                                LinString _lin_t207 = lin_str_lit("\"", 1);
+                                LinGcRootFrame _lin_rf_213;
+                                lin_gc_push_traced(&_lin_rf_213, &_lin_t207, lin_gc_trace_str);
+                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t206, _lin_t207));
                                 lin_gc_top_frame = _lin_blk_frame;
                             }
                             lin_gc_top_frame = _lin_blk_frame;
@@ -36550,82 +36827,128 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                     }
                     lin_m_TypeEnv_CheckExpr(v_self, v_base, v_locals, v_mutLocals, v_curRet);
                     LinString v_recvT = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExpr((*(v_self)), v_base, v_locals));
-                    LinGcRootFrame _lin_rf_206;
-                    lin_gc_push_traced(&_lin_rf_206, &v_recvT, lin_gc_trace_str);
-                    LinString _lin_t200 = v_mname;
-                    LinGcRootFrame _lin_rf_207;
-                    lin_gc_push_traced(&_lin_rf_207, &_lin_t200, lin_gc_trace_str);
-                    LinString _lin_t201 = lin_str_lit("Read", 4);
-                    LinGcRootFrame _lin_rf_208;
-                    lin_gc_push_traced(&_lin_rf_208, &_lin_t201, lin_gc_trace_str);
-                    LinString _lin_t202 = v_mname;
-                    LinGcRootFrame _lin_rf_209;
-                    lin_gc_push_traced(&_lin_rf_209, &_lin_t202, lin_gc_trace_str);
-                    LinString _lin_t203 = lin_str_lit("Write", 5);
-                    LinGcRootFrame _lin_rf_210;
-                    lin_gc_push_traced(&_lin_rf_210, &_lin_t203, lin_gc_trace_str);
-                    LinString _lin_t204 = v_mname;
-                    LinGcRootFrame _lin_rf_211;
-                    lin_gc_push_traced(&_lin_rf_211, &_lin_t204, lin_gc_trace_str);
-                    LinString _lin_t205 = lin_str_lit("Add", 3);
-                    LinGcRootFrame _lin_rf_212;
-                    lin_gc_push_traced(&_lin_rf_212, &_lin_t205, lin_gc_trace_str);
-                    LinString _lin_t206 = v_mname;
-                    LinGcRootFrame _lin_rf_213;
-                    lin_gc_push_traced(&_lin_rf_213, &_lin_t206, lin_gc_trace_str);
-                    LinString _lin_t207 = lin_str_lit("Cast", 4);
                     LinGcRootFrame _lin_rf_214;
-                    lin_gc_push_traced(&_lin_rf_214, &_lin_t207, lin_gc_trace_str);
+                    lin_gc_push_traced(&_lin_rf_214, &v_recvT, lin_gc_trace_str);
                     LinString _lin_t208 = v_mname;
                     LinGcRootFrame _lin_rf_215;
                     lin_gc_push_traced(&_lin_rf_215, &_lin_t208, lin_gc_trace_str);
-                    LinString _lin_t209 = lin_str_lit("Free", 4);
+                    LinString _lin_t209 = lin_str_lit("Read", 4);
                     LinGcRootFrame _lin_rf_216;
                     lin_gc_push_traced(&_lin_rf_216, &_lin_t209, lin_gc_trace_str);
-                    if (((lin_fn_IsRawPtrType(v_recvT) && ((((lin_str_eq(_lin_t200, _lin_t201) || lin_str_eq(_lin_t202, _lin_t203)) || lin_str_eq(_lin_t204, _lin_t205)) || lin_str_eq(_lin_t206, _lin_t207)) || lin_str_eq(_lin_t208, _lin_t209))) && (!((v_self)->f_inUnsafe)))) {
-                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        LinString _lin_t210 = lin_str_lit("error[SEM040]: RawPtr.", 22);
-                        LinGcRootFrame _lin_rf_217;
-                        lin_gc_push_traced(&_lin_rf_217, &_lin_t210, lin_gc_trace_str);
-                        LinString _lin_t211 = v_mname;
-                        LinGcRootFrame _lin_rf_218;
-                        lin_gc_push_traced(&_lin_rf_218, &_lin_t211, lin_gc_trace_str);
-                        LinString _lin_t212 = lin_str_concat(_lin_t210, _lin_t211);
-                        LinGcRootFrame _lin_rf_219;
-                        lin_gc_push_traced(&_lin_rf_219, &_lin_t212, lin_gc_trace_str);
-                        LinString _lin_t213 = lin_str_lit(" 必须在 unsafe 块内调用", 30);
-                        LinGcRootFrame _lin_rf_220;
-                        lin_gc_push_traced(&_lin_rf_220, &_lin_t213, lin_gc_trace_str);
-                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t212, _lin_t213));
-                        lin_gc_top_frame = _lin_blk_frame;
-                    }
-                    LinString _lin_t214 = v_recvT;
+                    LinString _lin_t210 = v_mname;
+                    LinGcRootFrame _lin_rf_217;
+                    lin_gc_push_traced(&_lin_rf_217, &_lin_t210, lin_gc_trace_str);
+                    LinString _lin_t211 = lin_str_lit("Write", 5);
+                    LinGcRootFrame _lin_rf_218;
+                    lin_gc_push_traced(&_lin_rf_218, &_lin_t211, lin_gc_trace_str);
+                    LinString _lin_t212 = v_mname;
+                    LinGcRootFrame _lin_rf_219;
+                    lin_gc_push_traced(&_lin_rf_219, &_lin_t212, lin_gc_trace_str);
+                    LinString _lin_t213 = lin_str_lit("Add", 3);
+                    LinGcRootFrame _lin_rf_220;
+                    lin_gc_push_traced(&_lin_rf_220, &_lin_t213, lin_gc_trace_str);
+                    LinString _lin_t214 = v_mname;
                     LinGcRootFrame _lin_rf_221;
                     lin_gc_push_traced(&_lin_rf_221, &_lin_t214, lin_gc_trace_str);
-                    LinString _lin_t215 = lin_str_lit("String", 6);
+                    LinString _lin_t215 = lin_str_lit("Cast", 4);
                     LinGcRootFrame _lin_rf_222;
                     lin_gc_push_traced(&_lin_rf_222, &_lin_t215, lin_gc_trace_str);
                     LinString _lin_t216 = v_mname;
                     LinGcRootFrame _lin_rf_223;
                     lin_gc_push_traced(&_lin_rf_223, &_lin_t216, lin_gc_trace_str);
-                    LinString _lin_t217 = lin_str_lit("AsRawPtr", 8);
+                    LinString _lin_t217 = lin_str_lit("Free", 4);
                     LinGcRootFrame _lin_rf_224;
                     lin_gc_push_traced(&_lin_rf_224, &_lin_t217, lin_gc_trace_str);
-                    if ((((((lin_str_eq(_lin_t214, _lin_t215) || lin_fn_IsPtrType(v_recvT)) || lin_fn_IsListType(v_recvT)) || lin_fn_IsSliceType(v_recvT)) && lin_str_eq(_lin_t216, _lin_t217)) && (!((v_self)->f_inUnsafe)))) {
+                    if (((lin_fn_IsRawPtrType(v_recvT) && ((((lin_str_eq(_lin_t208, _lin_t209) || lin_str_eq(_lin_t210, _lin_t211)) || lin_str_eq(_lin_t212, _lin_t213)) || lin_str_eq(_lin_t214, _lin_t215)) || lin_str_eq(_lin_t216, _lin_t217))) && (!((v_self)->f_inUnsafe)))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        LinString _lin_t218 = lin_str_lit("error[SEM040]: ", 15);
+                        LinString _lin_t218 = lin_str_lit("error[SEM040]: RawPtr.", 22);
                         LinGcRootFrame _lin_rf_225;
                         lin_gc_push_traced(&_lin_rf_225, &_lin_t218, lin_gc_trace_str);
-                        LinString _lin_t219 = v_recvT;
+                        LinString _lin_t219 = v_mname;
                         LinGcRootFrame _lin_rf_226;
                         lin_gc_push_traced(&_lin_rf_226, &_lin_t219, lin_gc_trace_str);
                         LinString _lin_t220 = lin_str_concat(_lin_t218, _lin_t219);
                         LinGcRootFrame _lin_rf_227;
                         lin_gc_push_traced(&_lin_rf_227, &_lin_t220, lin_gc_trace_str);
-                        LinString _lin_t221 = lin_str_lit(".AsRawPtr 必须在 unsafe 块内调用", 39);
+                        LinString _lin_t221 = lin_str_lit(" 必须在 unsafe 块内调用", 30);
                         LinGcRootFrame _lin_rf_228;
                         lin_gc_push_traced(&_lin_rf_228, &_lin_t221, lin_gc_trace_str);
                         lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t220, _lin_t221));
+                        lin_gc_top_frame = _lin_blk_frame;
+                    }
+                    LinString _lin_t222 = v_recvT;
+                    LinGcRootFrame _lin_rf_229;
+                    lin_gc_push_traced(&_lin_rf_229, &_lin_t222, lin_gc_trace_str);
+                    LinString _lin_t223 = lin_str_lit("String", 6);
+                    LinGcRootFrame _lin_rf_230;
+                    lin_gc_push_traced(&_lin_rf_230, &_lin_t223, lin_gc_trace_str);
+                    LinString _lin_t224 = v_mname;
+                    LinGcRootFrame _lin_rf_231;
+                    lin_gc_push_traced(&_lin_rf_231, &_lin_t224, lin_gc_trace_str);
+                    LinString _lin_t225 = lin_str_lit("AsRawPtr", 8);
+                    LinGcRootFrame _lin_rf_232;
+                    lin_gc_push_traced(&_lin_rf_232, &_lin_t225, lin_gc_trace_str);
+                    if ((((((lin_str_eq(_lin_t222, _lin_t223) || lin_fn_IsPtrType(v_recvT)) || lin_fn_IsListType(v_recvT)) || lin_fn_IsSliceType(v_recvT)) && lin_str_eq(_lin_t224, _lin_t225)) && (!((v_self)->f_inUnsafe)))) {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        LinString _lin_t226 = lin_str_lit("error[SEM040]: ", 15);
+                        LinGcRootFrame _lin_rf_233;
+                        lin_gc_push_traced(&_lin_rf_233, &_lin_t226, lin_gc_trace_str);
+                        LinString _lin_t227 = v_recvT;
+                        LinGcRootFrame _lin_rf_234;
+                        lin_gc_push_traced(&_lin_rf_234, &_lin_t227, lin_gc_trace_str);
+                        LinString _lin_t228 = lin_str_concat(_lin_t226, _lin_t227);
+                        LinGcRootFrame _lin_rf_235;
+                        lin_gc_push_traced(&_lin_rf_235, &_lin_t228, lin_gc_trace_str);
+                        LinString _lin_t229 = lin_str_lit(".AsRawPtr 必须在 unsafe 块内调用", 39);
+                        LinGcRootFrame _lin_rf_236;
+                        lin_gc_push_traced(&_lin_rf_236, &_lin_t229, lin_gc_trace_str);
+                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t228, _lin_t229));
+                        lin_gc_top_frame = _lin_blk_frame;
+                    }
+                    LinString v_mOwner = lin_fn_StripPtr(v_recvT);
+                    LinGcRootFrame _lin_rf_237;
+                    lin_gc_push_traced(&_lin_rf_237, &v_mOwner, lin_gc_trace_str);
+                    if ((lin_map_has_Map_String_P_StructMeta((v_self)->f_structs, v_mOwner) || lin_map_has_Map_String_P_EnumMeta((v_self)->f_enums, v_mOwner))) {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        lin_T_FuncMeta * v_mfm = lin_m_TypeEnv_LookupMethod((*(v_self)), v_mOwner, v_mname);
+                        void **_lin_rs_238[] = { (void **)&v_mfm };
+                        LinGcRootFrame _lin_rf_238;
+                        lin_gc_push_frame(&_lin_rf_238, _lin_rs_238, 1);
+                        LinString _lin_t230 = (v_mfm)->f_name;
+                        LinGcRootFrame _lin_rf_239;
+                        lin_gc_push_traced(&_lin_rf_239, &_lin_t230, lin_gc_trace_str);
+                        LinString _lin_t231 = lin_str_lit("", 0);
+                        LinGcRootFrame _lin_rf_240;
+                        lin_gc_push_traced(&_lin_rf_240, &_lin_t231, lin_gc_trace_str);
+                        if ((((!lin_str_eq(_lin_t230, _lin_t231)) && lin_fn_IsUnsafeFunc((v_mfm)->f_decl)) && (!((v_self)->f_inUnsafe)))) {
+                            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                            LinString _lin_t232 = lin_str_lit("error[SEM040]: 调用 unsafe 方法 \"", 37);
+                            LinGcRootFrame _lin_rf_241;
+                            lin_gc_push_traced(&_lin_rf_241, &_lin_t232, lin_gc_trace_str);
+                            LinString _lin_t233 = v_mOwner;
+                            LinGcRootFrame _lin_rf_242;
+                            lin_gc_push_traced(&_lin_rf_242, &_lin_t233, lin_gc_trace_str);
+                            LinString _lin_t234 = lin_str_concat(_lin_t232, _lin_t233);
+                            LinGcRootFrame _lin_rf_243;
+                            lin_gc_push_traced(&_lin_rf_243, &_lin_t234, lin_gc_trace_str);
+                            LinString _lin_t235 = lin_str_lit(".", 1);
+                            LinGcRootFrame _lin_rf_244;
+                            lin_gc_push_traced(&_lin_rf_244, &_lin_t235, lin_gc_trace_str);
+                            LinString _lin_t236 = lin_str_concat(_lin_t234, _lin_t235);
+                            LinGcRootFrame _lin_rf_245;
+                            lin_gc_push_traced(&_lin_rf_245, &_lin_t236, lin_gc_trace_str);
+                            LinString _lin_t237 = v_mname;
+                            LinGcRootFrame _lin_rf_246;
+                            lin_gc_push_traced(&_lin_rf_246, &_lin_t237, lin_gc_trace_str);
+                            LinString _lin_t238 = lin_str_concat(_lin_t236, _lin_t237);
+                            LinGcRootFrame _lin_rf_247;
+                            lin_gc_push_traced(&_lin_rf_247, &_lin_t238, lin_gc_trace_str);
+                            LinString _lin_t239 = lin_str_lit("\" 必须在 unsafe 块内", 25);
+                            LinGcRootFrame _lin_rf_248;
+                            lin_gc_push_traced(&_lin_rf_248, &_lin_t239, lin_gc_trace_str);
+                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t238, _lin_t239));
+                            lin_gc_top_frame = _lin_blk_frame;
+                        }
                         lin_gc_top_frame = _lin_blk_frame;
                     }
                     lin_gc_top_frame = _lin_arm_frame;
@@ -36651,23 +36974,23 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
             lin_m_TypeEnv_CheckExpr(v_self, v_cond, v_locals, v_mutLocals, v_curRet);
             LinString v_ct = lin_m_TypeEnv_InferExpr((*(v_self)), v_cond, v_locals);
-            LinGcRootFrame _lin_rf_229;
-            lin_gc_push_traced(&_lin_rf_229, &v_ct, lin_gc_trace_str);
-            LinString _lin_t222 = v_ct;
-            LinGcRootFrame _lin_rf_230;
-            lin_gc_push_traced(&_lin_rf_230, &_lin_t222, lin_gc_trace_str);
-            LinString _lin_t223 = lin_str_lit("Bool", 4);
-            LinGcRootFrame _lin_rf_231;
-            lin_gc_push_traced(&_lin_rf_231, &_lin_t223, lin_gc_trace_str);
-            if ((!lin_str_eq(_lin_t222, _lin_t223))) {
+            LinGcRootFrame _lin_rf_249;
+            lin_gc_push_traced(&_lin_rf_249, &v_ct, lin_gc_trace_str);
+            LinString _lin_t240 = v_ct;
+            LinGcRootFrame _lin_rf_250;
+            lin_gc_push_traced(&_lin_rf_250, &_lin_t240, lin_gc_trace_str);
+            LinString _lin_t241 = lin_str_lit("Bool", 4);
+            LinGcRootFrame _lin_rf_251;
+            lin_gc_push_traced(&_lin_rf_251, &_lin_t241, lin_gc_trace_str);
+            if ((!lin_str_eq(_lin_t240, _lin_t241))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                LinString _lin_t224 = lin_str_lit("error[SEM012]: 条件表达式必须是 Bool，实际为 ", 57);
-                LinGcRootFrame _lin_rf_232;
-                lin_gc_push_traced(&_lin_rf_232, &_lin_t224, lin_gc_trace_str);
-                LinString _lin_t225 = v_ct;
-                LinGcRootFrame _lin_rf_233;
-                lin_gc_push_traced(&_lin_rf_233, &_lin_t225, lin_gc_trace_str);
-                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t224, _lin_t225));
+                LinString _lin_t242 = lin_str_lit("error[SEM012]: 条件表达式必须是 Bool，实际为 ", 57);
+                LinGcRootFrame _lin_rf_252;
+                lin_gc_push_traced(&_lin_rf_252, &_lin_t242, lin_gc_trace_str);
+                LinString _lin_t243 = v_ct;
+                LinGcRootFrame _lin_rf_253;
+                lin_gc_push_traced(&_lin_rf_253, &_lin_t243, lin_gc_trace_str);
+                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t242, _lin_t243));
                 lin_gc_top_frame = _lin_blk_frame;
             }
             lin_m_TypeEnv_CheckBlock((*(v_self)), v_tb, v_locals, v_mutLocals, v_curRet, false);
@@ -36689,11 +37012,11 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_m_TypeEnv_CheckExpr(v_self, v_ie, v_locals, v_mutLocals, v_curRet);
                 LinString v_it = lin_m_TypeEnv_InferExpr((*(v_self)), v_ie, v_locals);
-                LinGcRootFrame _lin_rf_234;
-                lin_gc_push_traced(&_lin_rf_234, &v_it, lin_gc_trace_str);
+                LinGcRootFrame _lin_rf_254;
+                lin_gc_push_traced(&_lin_rf_254, &v_it, lin_gc_trace_str);
                 LinString v_et = lin_str_lit("I64", 3);
-                LinGcRootFrame _lin_rf_235;
-                lin_gc_push_traced(&_lin_rf_235, &v_et, lin_gc_trace_str);
+                LinGcRootFrame _lin_rf_255;
+                lin_gc_push_traced(&_lin_rf_255, &v_et, lin_gc_trace_str);
                 if (lin_fn_IsListType(v_it)) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     v_et = lin_fn_ListElemType(v_it);
@@ -36707,24 +37030,24 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                     }
                     lin_gc_top_frame = _lin_blk_frame;
                 }
-                LinString _lin_t226 = v_vname;
-                LinGcRootFrame _lin_rf_236;
-                lin_gc_push_traced(&_lin_rf_236, &_lin_t226, lin_gc_trace_str);
-                LinString _lin_t227 = lin_str_lit("", 0);
-                LinGcRootFrame _lin_rf_237;
-                lin_gc_push_traced(&_lin_rf_237, &_lin_t227, lin_gc_trace_str);
-                LinString _lin_t228 = v_vname;
-                LinGcRootFrame _lin_rf_238;
-                lin_gc_push_traced(&_lin_rf_238, &_lin_t228, lin_gc_trace_str);
-                LinString _lin_t229 = lin_str_lit("_", 1);
-                LinGcRootFrame _lin_rf_239;
-                lin_gc_push_traced(&_lin_rf_239, &_lin_t229, lin_gc_trace_str);
-                if (((!lin_str_eq(_lin_t226, _lin_t227)) && (!lin_str_eq(_lin_t228, _lin_t229)))) {
+                LinString _lin_t244 = v_vname;
+                LinGcRootFrame _lin_rf_256;
+                lin_gc_push_traced(&_lin_rf_256, &_lin_t244, lin_gc_trace_str);
+                LinString _lin_t245 = lin_str_lit("", 0);
+                LinGcRootFrame _lin_rf_257;
+                lin_gc_push_traced(&_lin_rf_257, &_lin_t245, lin_gc_trace_str);
+                LinString _lin_t246 = v_vname;
+                LinGcRootFrame _lin_rf_258;
+                lin_gc_push_traced(&_lin_rf_258, &_lin_t246, lin_gc_trace_str);
+                LinString _lin_t247 = lin_str_lit("_", 1);
+                LinGcRootFrame _lin_rf_259;
+                lin_gc_push_traced(&_lin_rf_259, &_lin_t247, lin_gc_trace_str);
+                if (((!lin_str_eq(_lin_t244, _lin_t245)) && (!lin_str_eq(_lin_t246, _lin_t247)))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    LinString _lin_t230 = v_vname;
-                    LinGcRootFrame _lin_rf_240;
-                    lin_gc_push_traced(&_lin_rf_240, &_lin_t230, lin_gc_trace_str);
-                    lin_map_set_Map_String_String(v_locals, _lin_t230, v_et);
+                    LinString _lin_t248 = v_vname;
+                    LinGcRootFrame _lin_rf_260;
+                    lin_gc_push_traced(&_lin_rf_260, &_lin_t248, lin_gc_trace_str);
+                    lin_map_set_Map_String_String(v_locals, _lin_t248, v_et);
                     lin_gc_top_frame = _lin_blk_frame;
                 }
                 lin_gc_top_frame = _lin_blk_frame;
@@ -36733,23 +37056,23 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_m_TypeEnv_CheckExpr(v_self, v_ce, v_locals, v_mutLocals, v_curRet);
                 LinString v_ct = lin_m_TypeEnv_InferExpr((*(v_self)), v_ce, v_locals);
-                LinGcRootFrame _lin_rf_241;
-                lin_gc_push_traced(&_lin_rf_241, &v_ct, lin_gc_trace_str);
-                LinString _lin_t231 = v_ct;
-                LinGcRootFrame _lin_rf_242;
-                lin_gc_push_traced(&_lin_rf_242, &_lin_t231, lin_gc_trace_str);
-                LinString _lin_t232 = lin_str_lit("Bool", 4);
-                LinGcRootFrame _lin_rf_243;
-                lin_gc_push_traced(&_lin_rf_243, &_lin_t232, lin_gc_trace_str);
-                if ((!lin_str_eq(_lin_t231, _lin_t232))) {
+                LinGcRootFrame _lin_rf_261;
+                lin_gc_push_traced(&_lin_rf_261, &v_ct, lin_gc_trace_str);
+                LinString _lin_t249 = v_ct;
+                LinGcRootFrame _lin_rf_262;
+                lin_gc_push_traced(&_lin_rf_262, &_lin_t249, lin_gc_trace_str);
+                LinString _lin_t250 = lin_str_lit("Bool", 4);
+                LinGcRootFrame _lin_rf_263;
+                lin_gc_push_traced(&_lin_rf_263, &_lin_t250, lin_gc_trace_str);
+                if ((!lin_str_eq(_lin_t249, _lin_t250))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                    LinString _lin_t233 = lin_str_lit("error[SEM012]: 条件表达式必须是 Bool，实际为 ", 57);
-                    LinGcRootFrame _lin_rf_244;
-                    lin_gc_push_traced(&_lin_rf_244, &_lin_t233, lin_gc_trace_str);
-                    LinString _lin_t234 = v_ct;
-                    LinGcRootFrame _lin_rf_245;
-                    lin_gc_push_traced(&_lin_rf_245, &_lin_t234, lin_gc_trace_str);
-                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t233, _lin_t234));
+                    LinString _lin_t251 = lin_str_lit("error[SEM012]: 条件表达式必须是 Bool，实际为 ", 57);
+                    LinGcRootFrame _lin_rf_264;
+                    lin_gc_push_traced(&_lin_rf_264, &_lin_t251, lin_gc_trace_str);
+                    LinString _lin_t252 = v_ct;
+                    LinGcRootFrame _lin_rf_265;
+                    lin_gc_push_traced(&_lin_rf_265, &_lin_t252, lin_gc_trace_str);
+                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(_lin_t251, _lin_t252));
                     lin_gc_top_frame = _lin_blk_frame;
                 }
                 lin_gc_top_frame = _lin_blk_frame;
@@ -36762,20 +37085,20 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
             lin_m_TypeEnv_CheckExpr(v_self, v_scrut, v_locals, v_mutLocals, v_curRet);
             LinString v_st = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExpr((*(v_self)), v_scrut, v_locals));
-            LinGcRootFrame _lin_rf_246;
-            lin_gc_push_traced(&_lin_rf_246, &v_st, lin_gc_trace_str);
+            LinGcRootFrame _lin_rf_266;
+            lin_gc_push_traced(&_lin_rf_266, &v_st, lin_gc_trace_str);
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_t235 = v_arms;
-                void **_lin_rs_247[] = { (void **)&_lin_t235 };
-                LinGcRootFrame _lin_rf_247;
-                lin_gc_push_frame(&_lin_rf_247, _lin_rs_247, 1);
-                for (int64_t _lin_t236 = 0; _lin_t236 < _lin_t235->len; _lin_t236++) {
-                    lin_T_MatchArmNode v_arm = ((lin_T_MatchArmNode *)_lin_t235->data)[_lin_t236];
+                LinList * _lin_t253 = v_arms;
+                void **_lin_rs_267[] = { (void **)&_lin_t253 };
+                LinGcRootFrame _lin_rf_267;
+                lin_gc_push_frame(&_lin_rf_267, _lin_rs_267, 1);
+                for (int64_t _lin_t254 = 0; _lin_t254 < _lin_t253->len; _lin_t254++) {
+                    lin_T_MatchArmNode v_arm = ((lin_T_MatchArmNode *)_lin_t253->data)[_lin_t254];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
-                    LinGcRootFrame _lin_rf_248;
-                    lin_gc_push_traced(&_lin_rf_248, &v_arm, lin_trace_S_MatchArmNode);
+                    LinGcRootFrame _lin_rf_268;
+                    lin_gc_push_traced(&_lin_rf_268, &v_arm, lin_trace_S_MatchArmNode);
                     lin_m_TypeEnv_BindPatternLocals((*(v_self)), (v_arm).f_pat, v_st, v_locals);
                     lin_m_TypeEnv_CheckExpr(v_self, (v_arm).f_body, v_locals, v_mutLocals, v_curRet);
                     lin_gc_top_frame = _lin_loop_frame;
@@ -36794,33 +37117,33 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
             }
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_t237 = v_ps;
-                void **_lin_rs_249[] = { (void **)&_lin_t237 };
-                LinGcRootFrame _lin_rf_249;
-                lin_gc_push_frame(&_lin_rf_249, _lin_rs_249, 1);
-                for (int64_t _lin_t238 = 0; _lin_t238 < _lin_t237->len; _lin_t238++) {
-                    lin_T_ParamNode v_p = ((lin_T_ParamNode *)_lin_t237->data)[_lin_t238];
+                LinList * _lin_t255 = v_ps;
+                void **_lin_rs_269[] = { (void **)&_lin_t255 };
+                LinGcRootFrame _lin_rf_269;
+                lin_gc_push_frame(&_lin_rf_269, _lin_rs_269, 1);
+                for (int64_t _lin_t256 = 0; _lin_t256 < _lin_t255->len; _lin_t256++) {
+                    lin_T_ParamNode v_p = ((lin_T_ParamNode *)_lin_t255->data)[_lin_t256];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
-                    LinGcRootFrame _lin_rf_250;
-                    lin_gc_push_traced(&_lin_rf_250, &v_p, lin_trace_S_ParamNode);
-                    LinString _lin_t239 = {0};
+                    LinGcRootFrame _lin_rf_270;
+                    lin_gc_push_traced(&_lin_rf_270, &v_p, lin_trace_S_ParamNode);
+                    LinString _lin_t257 = {0};
                     if ((v_p).f_hasType) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        _lin_t239 = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_fn_TypeNodeToStr((v_p).f_typ));
+                        _lin_t257 = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_fn_TypeNodeToStr((v_p).f_typ));
                         lin_gc_top_frame = _lin_blk_frame;
                     } else {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                        _lin_t239 = lin_str_lit("I64", 3);
+                        _lin_t257 = lin_str_lit("I64", 3);
                         lin_gc_top_frame = _lin_blk_frame;
                     }
-                    LinString v_pt = _lin_t239;
-                    LinGcRootFrame _lin_rf_251;
-                    lin_gc_push_traced(&_lin_rf_251, &v_pt, lin_gc_trace_str);
-                    LinString _lin_t240 = (v_p).f_name;
-                    LinGcRootFrame _lin_rf_252;
-                    lin_gc_push_traced(&_lin_rf_252, &_lin_t240, lin_gc_trace_str);
-                    lin_map_set_Map_String_String(v_locals, _lin_t240, v_pt);
+                    LinString v_pt = _lin_t257;
+                    LinGcRootFrame _lin_rf_271;
+                    lin_gc_push_traced(&_lin_rf_271, &v_pt, lin_gc_trace_str);
+                    LinString _lin_t258 = (v_p).f_name;
+                    LinGcRootFrame _lin_rf_272;
+                    lin_gc_push_traced(&_lin_rf_272, &_lin_t258, lin_gc_trace_str);
+                    lin_map_set_Map_String_String(v_locals, _lin_t258, v_pt);
                     lin_gc_top_frame = _lin_loop_frame;
                 }
                 lin_gc_top_frame = _lin_iter_frame;
@@ -36841,17 +37164,17 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_t241 = v_targets;
-                void **_lin_rs_253[] = { (void **)&_lin_t241 };
-                LinGcRootFrame _lin_rf_253;
-                lin_gc_push_frame(&_lin_rf_253, _lin_rs_253, 1);
-                for (int64_t _lin_t242 = 0; _lin_t242 < _lin_t241->len; _lin_t242++) {
-                    lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t241->data)[_lin_t242];
+                LinList * _lin_t259 = v_targets;
+                void **_lin_rs_273[] = { (void **)&_lin_t259 };
+                LinGcRootFrame _lin_rf_273;
+                lin_gc_push_frame(&_lin_rf_273, _lin_rs_273, 1);
+                for (int64_t _lin_t260 = 0; _lin_t260 < _lin_t259->len; _lin_t260++) {
+                    lin_E_ExprNode * v_tg = ((lin_E_ExprNode * *)_lin_t259->data)[_lin_t260];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
-                    void **_lin_rs_254[] = { (void **)&v_tg };
-                    LinGcRootFrame _lin_rf_254;
-                    lin_gc_push_frame(&_lin_rf_254, _lin_rs_254, 1);
+                    void **_lin_rs_274[] = { (void **)&v_tg };
+                    LinGcRootFrame _lin_rf_274;
+                    lin_gc_push_frame(&_lin_rf_274, _lin_rs_274, 1);
                     lin_m_TypeEnv_CheckExpr(v_self, v_tg, v_locals, v_mutLocals, v_curRet);
                     lin_gc_top_frame = _lin_loop_frame;
                 }

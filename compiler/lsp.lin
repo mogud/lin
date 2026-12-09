@@ -447,6 +447,9 @@ func LspLineDeclares(trimmed: String, word: String) -> Bool {
 	if rest.StartsWith("pub ") {
 		rest = TrimSpaces(rest.Slice(4, rest.Len()))
 	}
+	if rest.StartsWith("unsafe ") {
+		rest = TrimSpaces(rest.Slice(7, rest.Len()))
+	}
 	let prefixes = List[String].New()
 	prefixes.Push("func ")
 	prefixes.Push("struct ")

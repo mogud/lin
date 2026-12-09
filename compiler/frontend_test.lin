@@ -131,6 +131,30 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e8.errors[0].Contains("SEM040"))
 	t.Assert(e8.errors[1].Contains("SEM040"))
 	t.Assert(e8.errors[2].Contains("SEM044"))
+
+	let badUnsafeFn = "unsafe func Danger(p: RawPtr[I64]) -> I64 {\n\tp.Read()\n}\nfunc Caller(p: RawPtr[I64]) -> I64 {\n\tDanger(p)\n}\n"
+	let r9 = ParseSource(badUnsafeFn)
+	t.Equal(r9.errors.Len(), 0)
+	let f9 = List[FileNode].New()
+	f9.Push(r9.file)
+	let e9 = BuildTypeEnv(f9)
+	e9.CheckAll()
+	t.Equal(e9.errors.Len(), 2)
+	t.Assert(e9.errors[0].Contains("line 2:"))
+	t.Assert(e9.errors[0].Contains("SEM040"))
+	t.Assert(e9.errors[1].Contains("line 5:"))
+	t.Assert(e9.errors[1].Contains("SEM040"))
+
+	let badUnsafePrec = "func Prec(p: RawPtr[I64]) -> I64 {\n\tunsafe p.Read() + p.Add(1).Read()\n}\n"
+	let r10 = ParseSource(badUnsafePrec)
+	t.Equal(r10.errors.Len(), 0)
+	let f10 = List[FileNode].New()
+	f10.Push(r10.file)
+	let e10 = BuildTypeEnv(f10)
+	e10.CheckAll()
+	t.Assert(e10.errors.Len() >= 1)
+	t.Assert(e10.errors[0].Contains("line 2:"))
+	t.Assert(e10.errors[0].Contains("SEM040"))
 }
 
 @Test

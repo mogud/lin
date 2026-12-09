@@ -236,6 +236,11 @@ impl Parser {
 		if self.IsKw("impl") {
 			return self.ParseImpl()
 		}
+		var isUnsafe = false
+		if self.IsKw("unsafe") {
+			self.Next()
+			isUnsafe = true
+		}
 		if self.IsKw("func") {
 			var bodyOptional = false
 			for a in attrs {
@@ -243,7 +248,7 @@ impl Parser {
 					bodyOptional = true
 				}
 			}
-			let fn = self.ParseFunc(attrs, isPub, !bodyOptional)
+			let fn = self.ParseFunc(attrs, isPub, isUnsafe, !bodyOptional)
 			return &DeclNode.Func(fn)
 		}
 		self.Error("expected top-level declaration")
@@ -391,7 +396,12 @@ impl Parser {
 				self.Next()
 				mPub = true
 			}
-			methods.Push(self.ParseFunc(mAttrs, mPub, false))
+			var mUnsafe = false
+			if self.IsKw("unsafe") {
+				self.Next()
+				mUnsafe = true
+			}
+			methods.Push(self.ParseFunc(mAttrs, mPub, mUnsafe, false))
 			self.SkipSeps()
 		}
 		self.ExpectPunct("}", "expected '}'")
@@ -424,20 +434,25 @@ impl Parser {
 				self.Next()
 				mPub = true
 			}
+			var mUnsafe = false
+			if self.IsKw("unsafe") {
+				self.Next()
+				mUnsafe = true
+			}
 			var mBodyOptional = false
 			for a in mAttrs {
 				if a == "Intrinsic" || a.StartsWith("Intrinsic:") || a == "Extern" || a.StartsWith("Extern:") {
 					mBodyOptional = true
 				}
 			}
-			methods.Push(self.ParseFunc(mAttrs, mPub, !mBodyOptional))
+			methods.Push(self.ParseFunc(mAttrs, mPub, mUnsafe, !mBodyOptional))
 			self.SkipSeps()
 		}
 		self.ExpectPunct("}", "expected '}'")
 		&DeclNode.Impl(tps, hasTrait, traitName, targetName, methods)
 	}
 
-	func ParseFunc(var self, attrs: List[String], isPub: Bool, requireBody: Bool) -> FuncDeclNode {
+	func ParseFunc(var self, attrs: List[String], isPub: Bool, isUnsafe: Bool, requireBody: Bool) -> FuncDeclNode {
 		let fnLine = self.Peek().line
 		self.Next() // func
 		let name = self.ExpectIdent("expected func name")
@@ -461,6 +476,7 @@ impl Parser {
 		FuncDeclNode{
 			attrs: attrs
 			pubFlag: isPub
+			isUnsafe: isUnsafe
 			name: name
 			line: fnLine
 			typeParams: tps
@@ -754,7 +770,10 @@ impl Parser {
 			}
 			if t.text == "unsafe" {
 				self.Next()
-				return &ExprNode.Unsafe(self.ParseBlock())
+				if self.IsPunct("{") {
+					return &ExprNode.Unsafe(self.ParseBlock())
+				}
+				return &ExprNode.Unsafe(self.ParseExpr(100))
 			}
 			if t.text == "pin" {
 				self.Next()

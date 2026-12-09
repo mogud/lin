@@ -187,7 +187,7 @@ impl LinFormatter {
 
 	func FormatFunc(var self, fn: FuncDeclNode) {
 		for a in fn.attrs { self.Line("@" + a) }
-		let pfx = if fn.pubFlag { "pub func " } else { "func " }
+		let pfx = (if fn.pubFlag { "pub " } else { "" }) + (if fn.isUnsafe { "unsafe func " } else { "func " })
 		let retStr = if fn.hasRet { " -> " + self.FormatType(fn.retType) } else { "" }
 		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatParams(fn.params) + retStr
 		if !fn.hasBody {
@@ -264,6 +264,21 @@ impl LinFormatter {
 				self.FormatBlockBody(body)
 				self.indent -= 1
 				self.Line("}")
+			}
+			ExprNode.Unsafe(inner) => {
+				let isBlock = match *inner {
+					ExprNode.Block(_, _, _) => true
+					_ => false
+				}
+				if isBlock {
+					self.Line("unsafe {")
+					self.indent += 1
+					self.FormatBlockBody(inner)
+					self.indent -= 1
+					self.Line("}")
+				} else {
+					self.Line("unsafe " + self.FormatExpr(inner))
+				}
 			}
 			_ => self.Line(self.FormatExpr(e))
 		}
@@ -359,6 +374,7 @@ impl LinFormatter {
 				sb.Build()
 			}
 			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
+			ExprNode.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
 			_ => ""
 		}
 	}

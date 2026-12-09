@@ -230,6 +230,10 @@ pub func IsNoGCFunc(attrs: List[String]) -> Bool {
 	false
 }
 
+pub func IsUnsafeFunc(decl: FuncDeclNode) -> Bool {
+	decl.isUnsafe || HasExternAttr(decl.attrs)
+}
+
 pub func IsSliceType(t: String) -> Bool {
 	t.StartsWith("Slice[") && t.ByteAt(t.Len() - 1) == 93
 }
@@ -899,6 +903,7 @@ impl TypeEnv {
 		let dummyDecl = FuncDeclNode{
 			attrs: List[String].New()
 			pubFlag: false
+			isUnsafe: false
 			name: ""
 			line: 0
 			typeParams: List[String].New()
@@ -965,6 +970,7 @@ impl TypeEnv {
 			decl: FuncDeclNode{
 				attrs: List[String].New()
 				pubFlag: false
+				isUnsafe: false
 				name: ""
 				line: 0
 				typeParams: List[String].New()
@@ -1398,6 +1404,7 @@ impl TypeEnv {
 		let dummyDecl = FuncDeclNode{
 			attrs: List[String].New()
 			pubFlag: false
+			isUnsafe: false
 			name: ""
 			line: 0
 			typeParams: List[String].New()
@@ -1707,8 +1714,8 @@ impl TypeEnv {
 						if locals.Has(name) { return }
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
-							if HasExternAttr(fm.decl.attrs) && !self.inUnsafe {
-								self.AddError("error[SEM040]: 调用 @Extern 函数 \"" + name + "\" 必须在 unsafe 块内")
+							if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
+								self.AddError("error[SEM040]: 调用 unsafe 函数 \"" + name + "\" 必须在 unsafe 块内")
 							}
 							if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + name + "\"")
@@ -1720,8 +1727,8 @@ impl TypeEnv {
 						}
 						if self.funcs.Has(name) {
 							let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
-							if HasExternAttr(fm.decl.attrs) && !self.inUnsafe {
-								self.AddError("error[SEM040]: 调用 @Extern 函数 \"" + name + "\" 必须在 unsafe 块内")
+							if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
+								self.AddError("error[SEM040]: 调用 unsafe 函数 \"" + name + "\" 必须在 unsafe 块内")
 							}
 							if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + name + "\"")
@@ -1750,6 +1757,9 @@ impl TypeEnv {
 							if self.structs.Has(baseIdent) {
 								let fm = self.LookupMethod(baseIdent, mname)
 								if fm.name != "" {
+									if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
+										self.AddError("error[SEM040]: 调用 unsafe 关联函数 \"" + baseIdent + "." + mname + "\" 必须在 unsafe 块内")
+									}
 									if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 										self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 关联函数 \"" + baseIdent + "." + mname + "\"")
 									}
@@ -1762,8 +1772,8 @@ impl TypeEnv {
 							let qkey = baseIdent + "." + mname
 							if self.importedFuncs.Has(qkey) {
 								let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
-								if HasExternAttr(fm.decl.attrs) && !self.inUnsafe {
-									self.AddError("error[SEM040]: 调用 @Extern 函数 \"" + qkey + "\" 必须在 unsafe 块内")
+								if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
+									self.AddError("error[SEM040]: 调用 unsafe 函数 \"" + qkey + "\" 必须在 unsafe 块内")
 								}
 								if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 									self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + qkey + "\"")
@@ -1797,6 +1807,13 @@ impl TypeEnv {
 						}
 						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT) || IsSliceType(recvT)) && mname == "AsRawPtr" && !self.inUnsafe {
 							self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
+						}
+						let mOwner = StripPtr(recvT)
+						if self.structs.Has(mOwner) || self.enums.Has(mOwner) {
+							let mfm = self.LookupMethod(mOwner, mname)
+							if mfm.name != "" && IsUnsafeFunc(mfm.decl) && !self.inUnsafe {
+								self.AddError("error[SEM040]: 调用 unsafe 方法 \"" + mOwner + "." + mname + "\" 必须在 unsafe 块内")
+							}
 						}
 					}
 					_ => self.CheckExpr(callee, locals, mutLocals, curRet)

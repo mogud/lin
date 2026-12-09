@@ -82,6 +82,7 @@ pub enum StmtNode {
 pub struct FuncDeclNode {
 	pub attrs: List[String]
 	pub pubFlag: Bool
+	pub isUnsafe: Bool
 	pub name: String
 	pub line: I64
 	pub typeParams: List[String]

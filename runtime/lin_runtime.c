@@ -1215,6 +1215,12 @@ void lin_bench_run(const char *name, void (*fn)(void)) {
 }
 
 void lin_bench_iter(LinString name, int64_t bytes_per_op, void (*fn)(void *), void *env) {
+    void *_env_root = env;
+    void **_env_slots[] = { &_env_root };
+    LinGcRootFrame _rf_env;
+    lin_gc_push_frame(&_rf_env, _env_slots, 1);
+    LinGcRootFrame _rf_name;
+    lin_gc_push_traced(&_rf_name, &name, lin_gc_trace_str);
     // Warmup
     fn(env);
     int64_t iters = 1;
@@ -1243,6 +1249,8 @@ void lin_bench_iter(LinString name, int64_t bytes_per_op, void (*fn)(void *), vo
             nlen, name.data ? name.data : "", (long long)iters, (long long)ns_per_op);
     }
     fflush(stdout);
+    lin_gc_pop_frame(&_rf_name);
+    lin_gc_pop_frame(&_rf_env);
 }
 
 static volatile const void *lin_bench_sink = NULL;
