@@ -8,6 +8,8 @@
 #define _WIN32_WINNT 0x0600
 #endif
 #define WIN32_LEAN_AND_MEAN
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #else
 #include <dirent.h>
@@ -1256,6 +1258,78 @@ int64_t lin_os_run_cmd(LinString cmd) {
     int rc = system(ccmd);
     free(ccmd);
     return (int64_t)rc;
+}
+
+static void lin_os_ensure_binary_stdio(void) {
+#ifdef _WIN32
+    static bool initialized = false;
+    if (!initialized) {
+        _setmode(_fileno(stdin), _O_BINARY);
+        _setmode(_fileno(stdout), _O_BINARY);
+        initialized = true;
+    }
+#endif
+}
+
+LinString lin_os_read_stdin_line(void) {
+    lin_os_ensure_binary_stdio();
+    size_t cap = 128;
+    size_t len = 0;
+    char *tmp = (char *)malloc(cap);
+    if (tmp == NULL) return lin_str_lit("", 0);
+    int ch;
+    while ((ch = fgetc(stdin)) != EOF) {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            char *next = (char *)realloc(tmp, cap);
+            if (next == NULL) {
+                free(tmp);
+                return lin_str_lit("", 0);
+            }
+            tmp = next;
+        }
+        tmp[len++] = (char)ch;
+        if (ch == '\n') break;
+    }
+    if (len == 0) {
+        free(tmp);
+        return lin_str_lit("", 0);
+    }
+    char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, len + 1);
+    memcpy(buf, tmp, len);
+    buf[len] = '\0';
+    free(tmp);
+    return lin_str_heap(buf, (int64_t)len);
+}
+
+LinString lin_os_read_stdin_bytes(int64_t n) {
+    lin_os_ensure_binary_stdio();
+    if (n <= 0) return lin_str_lit("", 0);
+    char *tmp = (char *)malloc((size_t)n + 1);
+    if (tmp == NULL) return lin_str_lit("", 0);
+    size_t got = 0;
+    while (got < (size_t)n) {
+        size_t r = fread(tmp + got, 1, (size_t)n - got, stdin);
+        if (r == 0) break;
+        got += r;
+    }
+    if (got == 0) {
+        free(tmp);
+        return lin_str_lit("", 0);
+    }
+    char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, got + 1);
+    memcpy(buf, tmp, got);
+    buf[got] = '\0';
+    free(tmp);
+    return lin_str_heap(buf, (int64_t)got);
+}
+
+void lin_os_write_stdout(LinString s) {
+    lin_os_ensure_binary_stdio();
+    if (s.len > 0 && s.data != NULL) {
+        fwrite(s.data, 1, (size_t)s.len, stdout);
+    }
+    fflush(stdout);
 }
 
 void lin_os_exit(int64_t code) {

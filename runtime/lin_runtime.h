@@ -148,6 +148,9 @@ bool lin_os_mkdir_all(LinString dir);
 bool lin_os_remove(LinString path);
 int64_t lin_os_now_nanos(void);
 int64_t lin_os_run_cmd(LinString cmd);
+LinString lin_os_read_stdin_line(void);
+LinString lin_os_read_stdin_bytes(int64_t n);
+void lin_os_write_stdout(LinString s);
 void lin_os_exit(int64_t code);
 
 LinMutex *lin_mutex_new(void);

@@ -1,0 +1,42 @@
+import std.testing
+
+@Test
+func TestLspInitializeAndShutdown(t: *testing.Test) {
+	var st = NewLspState()
+	let initResp = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
+	t.Equal(initResp.Len(), 1)
+	t.Assert(initResp[0].Contains("\"documentFormattingProvider\":true"))
+	t.Assert(initResp[0].Contains("\"hoverProvider\":true"))
+	t.Assert(initResp[0].Contains("\"definitionProvider\":true"))
+
+	let shutResp = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":null}")
+	t.Equal(shutResp.Len(), 1)
+	t.Assert(st.shutdown)
+}
+
+@Test
+func TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
+	var st = NewLspState()
+	let uri = "file:///tmp/demo_lsp_test.lin"
+	let src = "func Add(a: I64, b: I64) -> I64 {\n\ta + b\n}\nfunc Main() -> I64 {\n\tAdd(1, 2)\n}\n"
+	let openMsg = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(src) + "\"}}}"
+	let diagMsgs = LspHandleRequest(st, openMsg)
+	t.Equal(diagMsgs.Len(), 1)
+	t.Assert(diagMsgs[0].Contains("\"diagnostics\":[]"))
+
+	let hoverMsg = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":4,\"character\":2}}}"
+	let hoverResp = LspHandleRequest(st, hoverMsg)
+	t.Equal(hoverResp.Len(), 1)
+	t.Assert(hoverResp[0].Contains("func Add(a: I64, b: I64) -> I64"))
+
+	let defMsg = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":4,\"character\":2}}}"
+	let defResp = LspHandleRequest(st, defMsg)
+	t.Equal(defResp.Len(), 1)
+	t.Assert(defResp[0].Contains("\"line\":0"))
+
+	let badSrc = "func Bad() -> I64 {\n\tlet x: I64 = \"oops\"\n\tx\n}\n"
+	let changeMsg = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(badSrc) + "\"}]}}"
+	let badDiags = LspHandleRequest(st, changeMsg)
+	t.Equal(badDiags.Len(), 1)
+	t.Assert(badDiags[0].Contains("SEM"))
+}

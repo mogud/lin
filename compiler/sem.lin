@@ -1177,11 +1177,11 @@ impl TypeEnv {
 				}
 				if name == "Spawn" { return "Task" }
 				if name == "NewStringBuilder" { return "StringBuilder" }
-				if name == "I64ToString" || name == "ReadFile" || name == "Env" || name == "TypeName" { return "String" }
+				if name == "I64ToString" || name == "ReadFile" || name == "Env" || name == "TypeName" || name == "ReadStdinLine" || name == "ReadStdinBytes" { return "String" }
 				if name == "WriteFile" || name == "IsDir" || name == "MkdirAll" || name == "RemoveFile" { return "Bool" }
 				if name == "RunCmd" || name == "NowNanos" { return "I64" }
 				if name == "Args" || name == "ListDir" { return "List[String]" }
-				if name == "Println" || name == "Print" || name == "Assert" || name == "Exit" || name == "GcCollect" { return "Unit" }
+				if name == "Println" || name == "Print" || name == "WriteStdout" || name == "Assert" || name == "Exit" || name == "GcCollect" { return "Unit" }
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
@@ -1629,6 +1629,6 @@ func IsBuiltinFuncName(name: String) -> Bool {
 	if name == "NewList" || name == "NewMap" || name == "NewSet" || name == "NewChannel" || name == "NewMutex" || name == "NewStringBuilder" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
 	if name == "Args" || name == "Env" || name == "ReadFile" || name == "WriteFile" || name == "IsDir" || name == "ListDir" || name == "MkdirAll" || name == "RemoveFile" { return true }
-	if name == "RunCmd" || name == "NowNanos" || name == "GcCollect" || name == "Exit" { return true }
+	if name == "RunCmd" || name == "NowNanos" || name == "ReadStdinLine" || name == "ReadStdinBytes" || name == "WriteStdout" || name == "GcCollect" || name == "Exit" { return true }
 	false
 }

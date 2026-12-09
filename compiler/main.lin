@@ -295,7 +295,8 @@ func PrintUsage() {
 	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [-f <filter>])")
 	Println("  fmt      格式化 Lin 源码 ([-w] <file.lin>)")
 	Println("  gen      运行 Source Generator (<file.lin | dir> [-o <out.gen.lin>])")
-	Println("  emit-c   生成 C17 源码 (<file.lin | dir> -o <out.c>)")
+	Println("  emit-c   生成 C17 源码 ([file.lin | dir] -o <out.c>)")
+	Println("  lsp      启动 Language Server (stdio JSON-RPC)")
 	Println("  version  显示版本信息")
 }
 
@@ -313,6 +314,9 @@ pub func Main() -> I64 {
 	if cmd == "help" || cmd == "--help" || cmd == "-h" {
 		PrintUsage()
 		return 0
+	}
+	if cmd == "lsp" {
+		return RunLspServer()
 	}
 	if cmd == "init" {
 		var dir = "."

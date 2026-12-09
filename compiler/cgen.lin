@@ -1755,6 +1755,9 @@ impl CEmitter {
 				if name == "RemoveFile" { return "lin_os_remove(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "RunCmd" { return "lin_os_run_cmd(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "NowNanos" { return "lin_os_now_nanos()" }
+				if name == "ReadStdinLine" { return "lin_os_read_stdin_line()" }
+				if name == "ReadStdinBytes" { return "lin_os_read_stdin_bytes(" + self.EmitExpr(args[0], locals) + ")" }
+				if name == "WriteStdout" { return "lin_os_write_stdout(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "GcCollect" { return "lin_gc_collect()" }
 				if name == "Exit" { return "lin_os_exit(" + self.EmitExpr(args[0], locals) + ")" }
 

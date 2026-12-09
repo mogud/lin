@@ -83,3 +83,21 @@ update-seed: bootstrap
 update-seed: bootstrap
     cp .lin/bin/stage2.c bootstrap/lin.c
     echo 'Updated bootstrap/lin.c from stage2.c'
+
+# 将 editors/vscode 以软链/Junction 方式安装到本地 VS Code 扩展目录（可传自定义扩展目录）
+[windows]
+install-vscode ext_dir="": build
+    $base = if ('{{ext_dir}}' -ne '') { '{{ext_dir}}' } else { Join-Path $env:USERPROFILE '.vscode\extensions' }; New-Item -ItemType Directory -Force -Path $base | Out-Null; $dst = Join-Path $base 'lin-lang'; if (Test-Path $dst) { cmd /c rmdir "$dst" 2>$null; if (Test-Path $dst) { Remove-Item -Recurse -Force $dst } }; $src = (Resolve-Path 'editors\vscode').Path; New-Item -ItemType Junction -Path $dst -Target $src | Out-Null; Write-Output "Installed Lin VS Code extension: $dst -> $src"
+
+[unix]
+install-vscode ext_dir="": build
+    base="{{ext_dir}}"; [ -z "$base" ] && base="$HOME/.vscode/extensions"; mkdir -p "$base"; dst="$base/lin-lang"; rm -rf "$dst"; src="$(pwd)/editors/vscode"; ln -s "$src" "$dst"; echo "Installed Lin VS Code extension: $dst -> $src"
+
+# 卸载本地 VS Code 扩展目录中的 lin-lang 链接
+[windows]
+uninstall-vscode ext_dir="":
+    $base = if ('{{ext_dir}}' -ne '') { '{{ext_dir}}' } else { Join-Path $env:USERPROFILE '.vscode\extensions' }; $dst = Join-Path $base 'lin-lang'; if (Test-Path $dst) { cmd /c rmdir "$dst" 2>$null; if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }; Write-Output "Removed $dst" } else { Write-Output "Not installed: $dst" }
+
+[unix]
+uninstall-vscode ext_dir="":
+    base="{{ext_dir}}"; [ -z "$base" ] && base="$HOME/.vscode/extensions"; dst="$base/lin-lang"; if [ -L "$dst" ] || [ -e "$dst" ]; then rm -rf "$dst"; echo "Removed $dst"; else echo "Not installed: $dst"; fi

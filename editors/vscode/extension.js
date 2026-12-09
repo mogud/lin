@@ -3,7 +3,6 @@
 const vscode = require('vscode');
 const cp = require('child_process');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 
 function resolveWorkspaceRoot(uri) {
@@ -37,67 +36,316 @@ function resolveLinExecutable(uri) {
 	return 'lin';
 }
 
-function formatWithLin(exe, text, cwd) {
-	return new Promise((resolve, reject) => {
-		const tmpName = `lin-fmt-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.lin`;
-		const tmpPath = path.join(os.tmpdir(), tmpName);
-		try {
-			fs.writeFileSync(tmpPath, text, 'utf8');
-		} catch (err) {
-			reject(err);
+class LinLspClient {
+	constructor(output, diagnostics) {
+		this.output = output;
+		this.diagnostics = diagnostics;
+		this.proc = null;
+		this.nextId = 1;
+		this.pending = new Map();
+		this.buffer = Buffer.alloc(0);
+		this.ready = false;
+	}
+
+	async start(exe, cwd) {
+		if (this.proc) {
 			return;
 		}
-		cp.execFile(exe, ['fmt', tmpPath], { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-			try {
-				fs.unlinkSync(tmpPath);
-			} catch (_) {
-				// Ignore cleanup errors for temp files.
+		this.output.appendLine(`Starting Lin LSP: ${exe} lsp (cwd=${cwd || ''})`);
+		this.proc = cp.spawn(exe, ['lsp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+		this.proc.stdout.on('data', (chunk) => this._onData(chunk));
+		this.proc.stderr.on('data', (chunk) => {
+			this.output.append(chunk.toString('utf8'));
+		});
+		this.proc.on('exit', (code) => {
+			this.output.appendLine(`Lin LSP exited with code ${code}`);
+			this.ready = false;
+			this.proc = null;
+			for (const [, p] of this.pending) {
+				p.reject(new Error('Lin LSP exited'));
 			}
-			if (err) {
-				reject(new Error(stderr || err.message));
+			this.pending.clear();
+		});
+		this.proc.on('error', (err) => {
+			this.output.appendLine(`Lin LSP error: ${err.message}`);
+		});
+
+		await this.request('initialize', {
+			processId: process.pid,
+			rootUri: cwd ? vscode.Uri.file(cwd).toString() : null,
+			capabilities: {}
+		});
+		this.notify('initialized', {});
+		this.ready = true;
+	}
+
+	_sendRaw(obj) {
+		if (!this.proc || !this.proc.stdin.writable) {
+			return;
+		}
+		const payload = Buffer.from(JSON.stringify(obj), 'utf8');
+		const header = Buffer.from(`Content-Length: ${payload.length}\r\n\r\n`, 'utf8');
+		this.proc.stdin.write(Buffer.concat([header, payload]));
+	}
+
+	notify(method, params) {
+		this._sendRaw({ jsonrpc: '2.0', method, params });
+	}
+
+	request(method, params) {
+		return new Promise((resolve, reject) => {
+			if (!this.proc) {
+				reject(new Error('Lin LSP is not running'));
 				return;
 			}
-			resolve(stdout);
+			const id = this.nextId++;
+			this.pending.set(id, { resolve, reject });
+			this._sendRaw({ jsonrpc: '2.0', id, method, params });
 		});
-	});
+	}
+
+	_onData(chunk) {
+		this.buffer = Buffer.concat([this.buffer, chunk]);
+		while (true) {
+			const headerEnd = this.buffer.indexOf('\r\n\r\n');
+			if (headerEnd < 0) {
+				return;
+			}
+			const headerStr = this.buffer.slice(0, headerEnd).toString('ascii');
+			const match = /Content-Length:\s*(\d+)/i.exec(headerStr);
+			if (!match) {
+				this.buffer = this.buffer.slice(headerEnd + 4);
+				continue;
+			}
+			const len = parseInt(match[1], 10);
+			const bodyStart = headerEnd + 4;
+			if (this.buffer.length < bodyStart + len) {
+				return;
+			}
+			const bodyStr = this.buffer.slice(bodyStart, bodyStart + len).toString('utf8');
+			this.buffer = this.buffer.slice(bodyStart + len);
+			try {
+				const msg = JSON.parse(bodyStr);
+				this._handleMessage(msg);
+			} catch (err) {
+				this.output.appendLine(`Lin LSP JSON parse error: ${err.message}`);
+			}
+		}
+	}
+
+	_handleMessage(msg) {
+		if (msg.id !== undefined && this.pending.has(msg.id)) {
+			const p = this.pending.get(msg.id);
+			this.pending.delete(msg.id);
+			if (msg.error) {
+				p.reject(new Error(msg.error.message || 'LSP error'));
+			} else {
+				p.resolve(msg.result);
+			}
+			return;
+		}
+		if (msg.method === 'textDocument/publishDiagnostics' && msg.params) {
+			const uri = vscode.Uri.parse(msg.params.uri);
+			const list = (msg.params.diagnostics || []).map((d) => {
+				const range = new vscode.Range(
+					d.range.start.line,
+					d.range.start.character,
+					d.range.end.line,
+					d.range.end.character
+				);
+				const sev = d.severity === 2
+					? vscode.DiagnosticSeverity.Warning
+					: vscode.DiagnosticSeverity.Error;
+				const diag = new vscode.Diagnostic(range, d.message, sev);
+				diag.source = d.source || 'lin';
+				return diag;
+			});
+			this.diagnostics.set(uri, list);
+		}
+	}
+
+	async stop() {
+		if (!this.proc) {
+			return;
+		}
+		try {
+			await this.request('shutdown', null);
+			this.notify('exit', null);
+		} catch (_) {
+			// Ignore shutdown errors.
+		}
+		if (this.proc) {
+			this.proc.kill();
+			this.proc = null;
+		}
+		this.ready = false;
+	}
+}
+
+let lspClient = null;
+
+async function ensureLsp(uri, output, diagnostics) {
+	const cfg = vscode.workspace.getConfiguration('lin', uri);
+	if (!cfg.get('lsp.enable', true)) {
+		return null;
+	}
+	if (!lspClient) {
+		lspClient = new LinLspClient(output, diagnostics);
+	}
+	if (!lspClient.ready) {
+		const exe = resolveLinExecutable(uri);
+		const root = resolveWorkspaceRoot(uri);
+		try {
+			await lspClient.start(exe, root);
+		} catch (err) {
+			output.appendLine(`Failed to start Lin LSP: ${err.message}`);
+			return null;
+		}
+	}
+	return lspClient;
 }
 
 function activate(context) {
 	const output = vscode.window.createOutputChannel('Lin');
-	context.subscriptions.push(output);
+	const diagnostics = vscode.languages.createDiagnosticCollection('lin');
+	context.subscriptions.push(output, diagnostics);
 
-	const formatter = vscode.languages.registerDocumentFormattingEditProvider('lin', {
-		async provideDocumentFormattingEdits(document) {
-			const cfg = vscode.workspace.getConfiguration('lin', document.uri);
-			if (!cfg.get('format.enable', true)) {
-				return [];
+	const syncOpen = async (doc) => {
+		if (doc.languageId !== 'lin') return;
+		const client = await ensureLsp(doc.uri, output, diagnostics);
+		if (!client) return;
+		client.notify('textDocument/didOpen', {
+			textDocument: {
+				uri: doc.uri.toString(),
+				languageId: 'lin',
+				version: doc.version,
+				text: doc.getText()
 			}
-			const exe = resolveLinExecutable(document.uri);
-			const cwd = resolveWorkspaceRoot(document.uri) || path.dirname(document.uri.fsPath);
-			const original = document.getText();
-			try {
-				const formatted = await formatWithLin(exe, original, cwd);
-				if (!formatted || formatted === original) {
-					return [];
-				}
-				const lastLine = document.lineAt(document.lineCount - 1);
-				const fullRange = new vscode.Range(0, 0, lastLine.lineNumber, lastLine.text.length);
-				return [vscode.TextEdit.replace(fullRange, formatted)];
-			} catch (err) {
-				output.appendLine(`lin fmt failed: ${err.message}`);
-				return [];
-			}
-		}
-	});
-	context.subscriptions.push(formatter);
+		});
+	};
+
+	for (const doc of vscode.workspace.textDocuments) {
+		syncOpen(doc);
+	}
 
 	context.subscriptions.push(
-		vscode.commands.registerCommand('lin.formatDocument', async () => {
-			await vscode.commands.executeCommand('editor.action.formatDocument');
+		vscode.workspace.onDidOpenTextDocument((doc) => {
+			syncOpen(doc);
+		}),
+		vscode.workspace.onDidChangeTextDocument(async (ev) => {
+			const doc = ev.document;
+			if (doc.languageId !== 'lin') return;
+			const client = await ensureLsp(doc.uri, output, diagnostics);
+			if (!client) return;
+			client.notify('textDocument/didChange', {
+				textDocument: { uri: doc.uri.toString(), version: doc.version },
+				contentChanges: [{ text: doc.getText() }]
+			});
+		}),
+		vscode.workspace.onDidSaveTextDocument(async (doc) => {
+			if (doc.languageId !== 'lin') return;
+			const client = await ensureLsp(doc.uri, output, diagnostics);
+			if (!client) return;
+			client.notify('textDocument/didSave', {
+				textDocument: { uri: doc.uri.toString() }
+			});
+		}),
+		vscode.workspace.onDidCloseTextDocument((doc) => {
+			if (doc.languageId !== 'lin') return;
+			diagnostics.delete(doc.uri);
+			if (lspClient && lspClient.ready) {
+				lspClient.notify('textDocument/didClose', {
+					textDocument: { uri: doc.uri.toString() }
+				});
+			}
 		})
 	);
 
 	context.subscriptions.push(
+		vscode.languages.registerDocumentFormattingEditProvider('lin', {
+			async provideDocumentFormattingEdits(document) {
+				const cfg = vscode.workspace.getConfiguration('lin', document.uri);
+				if (!cfg.get('format.enable', true)) {
+					return [];
+				}
+				const client = await ensureLsp(document.uri, output, diagnostics);
+				if (!client) {
+					return [];
+				}
+				try {
+					const edits = await client.request('textDocument/formatting', {
+						textDocument: { uri: document.uri.toString() },
+						options: { tabSize: 4, insertSpaces: false }
+					});
+					if (!Array.isArray(edits)) {
+						return [];
+					}
+					return edits.map((e) => {
+						const range = new vscode.Range(
+							e.range.start.line,
+							e.range.start.character,
+							e.range.end.line,
+							e.range.end.character
+						);
+						return vscode.TextEdit.replace(range, e.newText);
+					});
+				} catch (err) {
+					output.appendLine(`formatting failed: ${err.message}`);
+					return [];
+				}
+			}
+		})
+	);
+
+	context.subscriptions.push(
+		vscode.languages.registerHoverProvider('lin', {
+			async provideHover(document, position) {
+				const client = await ensureLsp(document.uri, output, diagnostics);
+				if (!client) return null;
+				try {
+					const res = await client.request('textDocument/hover', {
+						textDocument: { uri: document.uri.toString() },
+						position: { line: position.line, character: position.character }
+					});
+					if (!res || !res.contents) return null;
+					const value = typeof res.contents === 'string' ? res.contents : res.contents.value;
+					return new vscode.Hover(new vscode.MarkdownString(value));
+				} catch (_) {
+					return null;
+				}
+			}
+		})
+	);
+
+	context.subscriptions.push(
+		vscode.languages.registerDefinitionProvider('lin', {
+			async provideDefinition(document, position) {
+				const client = await ensureLsp(document.uri, output, diagnostics);
+				if (!client) return null;
+				try {
+					const res = await client.request('textDocument/definition', {
+						textDocument: { uri: document.uri.toString() },
+						position: { line: position.line, character: position.character }
+					});
+					if (!res || !res.uri || !res.range) return null;
+					const range = new vscode.Range(
+						res.range.start.line,
+						res.range.start.character,
+						res.range.end.line,
+						res.range.end.character
+					);
+					return new vscode.Location(vscode.Uri.parse(res.uri), range);
+				} catch (_) {
+					return null;
+				}
+			}
+		})
+	);
+
+	context.subscriptions.push(
+		vscode.commands.registerCommand('lin.formatDocument', async () => {
+			await vscode.commands.executeCommand('editor.action.formatDocument');
+		}),
 		vscode.commands.registerCommand('lin.runWorkspaceTests', () => {
 			const editor = vscode.window.activeTextEditor;
 			const uri = editor ? editor.document.uri : undefined;
@@ -110,7 +358,12 @@ function activate(context) {
 	);
 }
 
-function deactivate() {}
+async function deactivate() {
+	if (lspClient) {
+		await lspClient.stop();
+		lspClient = null;
+	}
+}
 
 module.exports = {
 	activate,
