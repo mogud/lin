@@ -358,3 +358,35 @@ func TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
 		RawPtr[I64].Free(rp)
 	}
 }
+
+@NoGC
+func PinAndBarrierNoGC(s: String, p: *Vec2) -> I64 {
+	pin (s, p) {
+		unsafe {
+			asm("nop")
+			asm("", "memory")
+			let b0 = s.AsRawPtr().Read()
+			let vx = p.AsRawPtr().Read().x
+			(b0 as I64) + (vx as I64)
+		}
+	}
+}
+
+@Test
+func TestPinAndInlineAsm(t: *testing.Test) {
+	let box = &Vec2{ x: 40; y: 2 }
+	let sum = PinAndBarrierNoGC("A", box)
+	t.Equal(sum, 105)
+
+	let xs = List[I64].New()
+	xs.Push(11)
+	xs.Push(22)
+	xs.Push(33)
+	let listSum = pin (xs) {
+		unsafe {
+			let p = xs.AsRawPtr()
+			p.Read() + p.Add(1).Read() + p.Add(2).Read()
+		}
+	}
+	t.Equal(listSum, 66)
+}

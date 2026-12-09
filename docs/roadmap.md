@@ -61,6 +61,6 @@
 目标：补齐实用标准库，引入显式隔离的底层能力，为纯 Lin Runtime 与零外部工具链跨平台交叉编译铺路。
 
 - [ ] 高频标准库扩充（`std.strings`、`std.time`、`std.net` 等）
-- [ ] 底层逃生舱：`RawPtr[T]`、`unsafe { ... }`、`Pin`、`@NoGC` 局部检查与内嵌 `asm`
+- [x] 底层逃生舱：`RawPtr[T]`、`unsafe { ... }`、`Pin`、`@NoGC`、`@Extern`/`@ReprC` 与内嵌 `asm`
 - [ ] 用纯 Lin 重写 Runtime（Mark-Sweep GC / 并发 / OS 适配）
 - [ ] 原生交叉编译后端（摆脱外部 C 工具链，实现开箱即用跨平台编译）与 LSP 持续增强

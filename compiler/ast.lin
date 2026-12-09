@@ -65,6 +65,7 @@ pub enum ExprNode {
 	Match(*ExprNode, List[MatchArmNode])
 	Lambda(List[ParamNode], *ExprNode)
 	Unsafe(*ExprNode)
+	Pin(List[*ExprNode], *ExprNode)
 }
 
 pub enum StmtNode {

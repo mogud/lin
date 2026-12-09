@@ -756,6 +756,22 @@ impl Parser {
 				self.Next()
 				return &ExprNode.Unsafe(self.ParseBlock())
 			}
+			if t.text == "pin" {
+				self.Next()
+				self.ExpectPunct("(", "expected '(' after pin")
+				let targets = List[*ExprNode].New()
+				self.SkipSeps()
+				for !self.IsPunct(")") && !self.AtEOF() {
+					targets.Push(self.ParseExpr(0))
+					self.SkipSeps()
+					if !self.MatchPunct(",") {
+						break
+					}
+					self.SkipSeps()
+				}
+				self.ExpectPunct(")", "expected ')'")
+				return &ExprNode.Pin(targets, self.ParseBlock())
+			}
 		}
 		if t.kind == TOK_PUNCT {
 			if t.text == "(" {

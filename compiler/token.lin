@@ -27,7 +27,7 @@ pub func IsKeyword(s: String) -> Bool {
 	if s == "let" || s == "var" || s == "const" || s == "struct" || s == "enum" {
 		return true
 	}
-	if s == "trait" || s == "impl" || s == "import" || s == "pub" || s == "self" || s == "unsafe" {
+	if s == "trait" || s == "impl" || s == "import" || s == "pub" || s == "self" || s == "unsafe" || s == "pin" {
 		return true
 	}
 	false

@@ -155,7 +155,7 @@
         },
         {
           "name": "keyword.other.lin",
-          "match": "\\b(import|impl|where|dyn|as|unsafe|func|struct|enum|trait)\\b"
+          "match": "\\b(import|impl|where|dyn|as|unsafe|pin|func|struct|enum|trait)\\b"
         },
         {
           "name": "storage.modifier.lin",

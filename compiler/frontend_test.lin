@@ -119,6 +119,18 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let r7 = ParseSource(badCommaInBrace)
 	t.Assert(r7.errors.Len() >= 1)
 	t.Assert(r7.errors[0].Contains("';'"))
+
+	let badPinAsm = "func Bad(s: String, xs: List[I64]) {\n\tasm(\"nop\")\n\tpin (s, xs) {\n\t\tlet _ = xs.AsRawPtr()\n\t\tunsafe { asm(s) }\n\t}\n}\n"
+	let r8 = ParseSource(badPinAsm)
+	t.Equal(r8.errors.Len(), 0)
+	let f8 = List[FileNode].New()
+	f8.Push(r8.file)
+	let e8 = BuildTypeEnv(f8)
+	e8.CheckAll()
+	t.Assert(e8.errors.Len() >= 3)
+	t.Assert(e8.errors[0].Contains("SEM040"))
+	t.Assert(e8.errors[1].Contains("SEM040"))
+	t.Assert(e8.errors[2].Contains("SEM044"))
 }
 
 @Test

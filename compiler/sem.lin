@@ -1131,6 +1131,7 @@ impl TypeEnv {
 				self.InferExpr(thenBlk, locals)
 			}
 			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals)
+			ExprNode.Pin(targets, blk) => self.InferExpr(blk, locals)
 			ExprNode.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
 				for st in stmts {
@@ -1232,7 +1233,7 @@ impl TypeEnv {
 			ExprNode.Ident(name) => {
 				if name == "Spawn" { return "Task" }
 				if name == "I64ToString" || name == "TypeName" || name == "DebugString" { return "String" }
-				if name == "Println" || name == "Print" || name == "Assert" { return "Unit" }
+				if name == "Println" || name == "Print" || name == "Assert" || name == "asm" { return "Unit" }
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
@@ -1315,6 +1316,11 @@ impl TypeEnv {
 					if mname == "AsRawPtr" { return "RawPtr[U8]" }
 					if mname == "Slice" { return "String" }
 					if mname == "Contains" || mname == "StartsWith" { return "Bool" }
+				}
+				if mname == "AsRawPtr" {
+					if IsPtrType(rt) { return "RawPtr[" + StripPtr(rt) + "]" }
+					if IsListType(rt) { return "RawPtr[" + ListElemType(rt) + "]" }
+					if IsSliceType(rt) { return "RawPtr[" + SliceElemType(rt) + "]" }
 				}
 				if rt == "StringBuilder" {
 					if mname == "Build" { return "String" }
@@ -1661,6 +1667,29 @@ impl TypeEnv {
 				}
 			}
 			ExprNode.Call(callee, targs, args) => {
+				let directName = match *callee {
+					ExprNode.Ident(nm) => nm
+					_ => ""
+				}
+				if directName == "asm" {
+					if !self.inUnsafe {
+						self.AddError("error[SEM040]: 内嵌汇编 asm 必须在 unsafe 块内调用")
+					}
+					if args.Len() < 1 || args.Len() > 2 {
+						self.AddError("error[SEM026]: asm 期望 1 或 2 个字符串字面量参数")
+						return
+					}
+					for a in args {
+						let isLit = match *a {
+							ExprNode.StrLit(_) => true
+							_ => false
+						}
+						if !isLit {
+							self.AddError("error[SEM044]: asm 参数必须是字符串字面量")
+						}
+					}
+					return
+				}
 				for a in args {
 					self.CheckExpr(a, locals, mutLocals, curRet)
 				}
@@ -1766,8 +1795,8 @@ impl TypeEnv {
 						if IsRawPtrType(recvT) && (mname == "Read" || mname == "Write" || mname == "Add" || mname == "Cast" || mname == "Free") && !self.inUnsafe {
 							self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 						}
-						if recvT == "String" && mname == "AsRawPtr" && !self.inUnsafe {
-							self.AddError("error[SEM040]: String.AsRawPtr 必须在 unsafe 块内调用")
+						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT) || IsSliceType(recvT)) && mname == "AsRawPtr" && !self.inUnsafe {
+							self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
 						}
 					}
 					_ => self.CheckExpr(callee, locals, mutLocals, curRet)
@@ -1832,6 +1861,12 @@ impl TypeEnv {
 				self.CheckBlock(blk, locals, mutLocals, curRet, false)
 				self.inUnsafe = prev
 			}
+			ExprNode.Pin(targets, blk) => {
+				for tg in targets {
+					self.CheckExpr(tg, locals, mutLocals, curRet)
+				}
+				self.CheckBlock(blk, locals, mutLocals, curRet, false)
+			}
 			_ => {}
 		}
 	}
@@ -1844,11 +1879,12 @@ func IsIntType(t: String) -> Bool {
 func IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
+	if name == "asm" { return true }
 	false
 }
 
 func IsUnsafeBuiltin(name: String) -> Bool {
-	false
+	name == "asm"
 }
 
 func IsAllocatingBuiltin(name: String) -> Bool {

@@ -97,6 +97,9 @@ impl[T] List[T] {
 
 	@Intrinsic
 	pub func Clear(var self)
+
+	@Intrinsic
+	pub func AsRawPtr(self) -> RawPtr[T]
 }
 
 @Intrinsic
@@ -105,6 +108,9 @@ pub struct Slice[T] {}
 impl[T] Slice[T] {
 	@Intrinsic
 	pub func Len(self) -> I64
+
+	@Intrinsic
+	pub func AsRawPtr(self) -> RawPtr[T]
 }
 
 @Intrinsic
@@ -259,3 +265,6 @@ pub func TypeName[T]() -> String
 
 @Intrinsic
 pub func Spawn(f: () -> Unit) -> Task
+
+@Intrinsic
+pub func asm(template: String)
