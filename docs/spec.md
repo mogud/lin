@@ -54,7 +54,7 @@
 ## 5. 标准库核心命名
 
 - 文本：`String`、`StringBuilder`
-- 容器：`List[T]`（动态增长列表，引用语义，序列字面量默认类型）、`Slice[T]`（2 字 `{data, len}` 零拷贝连续视图，无 `cap` 不可扩容）、`Map[K, V]`、`Set[T]`
+- 容器：`List[T]`（动态增长列表，引用语义，序列字面量默认类型）、`Array[T, N]`（字面量定长值数组，栈/内联分配、满足 `@NoGC`、可 `.AsSlice()` 零拷贝视图或 `unsafe` `.AsRawPtr()`，不做 const generics）、`Slice[T]`（2 字 `{data, len}` 零拷贝连续视图，无 `cap` 不可扩容）、`Map[K, V]`、`Set[T]`
 - 基础类型：`Option[T]`、`Result[T, E]`、`Unit`
 - 元数据：`std.reflect`（极简只读 `TypeInfo`，服务通用打印、测试发现等少量动态场景）
 
@@ -68,7 +68,7 @@
 在保持日常 95% 业务代码「默认 GC + 值类型 `struct`」简洁心智的前提下，为关键热路径优化、FFI、内嵌汇编与纯 Lin Runtime 提供显式隔离的底层能力（不引入跨函数借用证明，保持 O(N) 局部快速编译）：
 
 - **`unsafe` 表达式与边界（Rust 2024 风格）**：支持 `unsafe { ... }` 块表达式（返回尾表达式值）与一元前缀 `unsafe expr`（同 `-`/`!`/`*`/`&` 优先级，紧密绑定后缀链与 `as`，不吞并二元运算符，如 `unsafe p.Read() + 1` 等价于 `(unsafe p.Read()) + 1`）。支持 `unsafe func`（及 `pub unsafe func`）声明带有前置契约的不安全函数，调用点必须在 `unsafe` 内；`unsafe func` 函数体内部仍需显式使用 `unsafe` 包裹具体危险操作，保持最小化审计范围。
-- **非托管裸指针 `RawPtr[T]`**：复用现有 `[T]` 泛型语法（含 `RawPtr[Void]` 对应 C `void*`，不引入 `^T` 等新指针符号），零运行时封装开销；GC 绝对不扫描 `RawPtr[T]`。指针读写、算术、强转与分配（`Read` / `Write` / `Add` / `Cast` / `Alloc` / `Free` / `FromAddr`）仅允许在 `unsafe { ... }` 块中执行。
+- **非托管裸指针 `RawPtr[T]` 与布局原语**：复用现有 `[T]` 泛型语法（含 `RawPtr[Void]` 对应 C `void*`，不引入 `^T` 等新指针符号），零运行时封装开销；GC 绝对不扫描 `RawPtr[T]`。指针读写、算术、强转、分配与栈变量取址（`Read` / `Write` / `Add` / `Cast` / `Alloc` / `Free` / `FromAddr` / `RawPtr.Of`）仅允许在 `unsafe` 内执行；`SizeOf[T]()` 与 `AlignOf[T]()` 为安全 `@NoGC` 布局原语。`Array[T, N]` 在元素类型 `T` 为 FFI-safe 时同样为 FFI-safe，可直接嵌入 `@ReprC struct`。
 - **托管与非托管严格隔离**：`*T`（GC 托管）与 `RawPtr[T]`（非托管）禁止隐式互转；`String` 是纯粹的 `{ ptr, len }` 视图，**不承诺 `\0` 结尾**（`(ptr, len)` 类 API 用 `AsRawPtr` + `Len` 零拷贝传递，`\0` 结尾 C API 显式用 `ToCString` / `StringFromC` / `StringFromBytes` 转换）。托管对象临时移交底层接口时通过作用域 `Pin` 保活（兼容未来移动式/分代 GC）。
 - **C FFI（`@Extern("symbol")`）**：复用注解 + 无函数体 `func` 声明外部 C 符号；调用 `@Extern` 函数必须在 `unsafe { ... }` 内，且 `@Extern` 默认满足 `@NoGC`（无需重复标注）。
 - **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配（`&`、容器/列表字面量、闭包等）及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。

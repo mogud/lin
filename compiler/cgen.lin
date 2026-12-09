@@ -11,6 +11,8 @@ struct CEmitter {
 	allocSet: Set[String]
 	listElems: List[String]
 	listSet: Set[String]
+	arrayList: List[String]
+	arraySet: Set[String]
 	mapList: List[String]
 	mapSet: Set[String]
 	setElems: List[String]
@@ -61,6 +63,7 @@ func CTypeOf(env: *TypeEnv, t: String) -> String {
 	if IsPtrType(t) { return CTypeOf(env, StripPtr(t)) + " *" }
 	if IsListType(t) { return "LinList *" }
 	if IsSliceType(t) { return "LinSlice" }
+	if IsArrayType(t) { return "lin_Arr_" + TypeKeyStr(ArrayElemType(t)) + "_" + ArrayLenStr(t) }
 	if IsMapType(t) || IsSetType(t) { return "LinMap *" }
 	if IsChannelType(t) { return "LinChannel *" }
 	if IsMutexType(t) { return "LinMutex *" }
@@ -154,6 +157,14 @@ impl CEmitter {
 				self.listElems.Push(elem)
 			}
 			self.RegisterType(elem)
+			return
+		}
+		if IsArrayType(t) {
+			if !self.arraySet.Has(t) {
+				self.arraySet.Add(t)
+				self.arrayList.Push(t)
+			}
+			self.RegisterType(ArrayElemType(t))
 			return
 		}
 		if IsMapType(t) {
@@ -409,6 +420,17 @@ impl CEmitter {
 			self.Line("lin_trace_E_" + t + "(&(" + expr + "));")
 			return
 		}
+		if IsArrayType(t) {
+			let elem = ArrayElemType(t)
+			if IsPtrType(elem) || IsListType(elem) || IsMapType(elem) || IsSetType(elem) || IsChannelType(elem) || IsMutexType(elem) || elem == "String" || elem == "StringBuilder" || elem == "Task" || self.env.structs.Has(elem) || self.env.enums.Has(elem) {
+				self.Line("for (int64_t _lin_ai = 0; _lin_ai < " + ArrayLenStr(t) + "; _lin_ai++) {")
+				self.indent += 1
+				self.EmitTraceField(elem, "(" + expr + ").data[_lin_ai]")
+				self.indent -= 1
+				self.Line("}")
+			}
+			return
+		}
 	}
 
 	func ElemKindAndDesc(self, t: String) -> String {
@@ -542,6 +564,14 @@ impl CEmitter {
 		}
 		self.Line("")
 
+		// 1.5. Define scalar/ptr fixed-size Array types before structs so @ReprC structs can embed them
+		for arrT in self.arrayList {
+			let elem = self.env.ResolveTypeStr(ArrayElemType(arrT))
+			if !self.env.structs.Has(elem) && !self.env.enums.Has(elem) && !IsArrayType(elem) {
+				self.Line("typedef struct { " + CTypeOf(self.env, elem) + " data[" + ArrayLenStr(arrT) + "]; } " + CTypeOf(self.env, arrT) + ";")
+			}
+		}
+
 		// 2. Define structs, enums & trait vtables
 		for sName in self.env.structOrder {
 			let sm = self.env.structs.GetOr(sName, DummyStructMeta())
@@ -619,6 +649,12 @@ impl CEmitter {
 		self.Line("")
 
 		// 3. Emit exact GC tracers & TypeDescs
+		for arrT in self.arrayList {
+			let elem = self.env.ResolveTypeStr(ArrayElemType(arrT))
+			if self.env.structs.Has(elem) || self.env.enums.Has(elem) || IsArrayType(elem) {
+				self.Line("typedef struct { " + CTypeOf(self.env, elem) + " data[" + ArrayLenStr(arrT) + "]; } " + CTypeOf(self.env, arrT) + ";")
+			}
+		}
 		for sName in self.env.structOrder {
 			self.Line("static void lin_trace_S_" + sName + "(void *raw);")
 		}
@@ -1036,7 +1072,7 @@ impl CEmitter {
 					let rv = self.EmitExpr(inner, locals)
 					self.Line(assignTarget + " = " + rv + ";")
 				} else {
-					self.EmitExprStmt(inner, locals)
+					self.EmitExprAsStmt(inner, locals)
 				}
 			}
 			ExprNode.Block(stmts, hasTail, tail) => {
@@ -1233,7 +1269,7 @@ impl CEmitter {
 					self.indent -= 1
 					self.Line("}")
 				} else {
-					self.EmitExprStmt(inner, locals)
+					self.EmitExprAsStmt(inner, locals)
 				}
 			}
 			ExprNode.Pin(targets, inner) => {
@@ -1489,6 +1525,9 @@ impl CEmitter {
 				let bt = self.env.InferExpr(base, locals)
 				let bs = self.EmitExpr(base, locals)
 				let is = self.EmitExpr(idx, locals)
+				if IsArrayType(bt) {
+					return "((" + bs + ").data[" + is + "])"
+				}
 				if IsListType(bt) {
 					return "(*lin_list_at_" + TypeKeyStr(ListElemType(bt)) + "(" + bs + ", " + is + "))"
 				}
@@ -2101,6 +2140,16 @@ impl CEmitter {
 					let msg = if args.Len() > 1 { self.EmitExpr(args[1], locals) } else { "lin_str_lit(\"assertion failed\", 16)" }
 					return "lin_assert(" + self.EmitExpr(args[0], locals) + ", " + msg + ")"
 				}
+				if name == "SizeOf" && targs.Len() == 1 {
+					let rt = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(targs[0]), self.curTypeSubst))
+					self.RegisterType(rt)
+					return "((int64_t)sizeof(" + CTypeOf(self.env, rt) + "))"
+				}
+				if name == "AlignOf" && targs.Len() == 1 {
+					let rt = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(targs[0]), self.curTypeSubst))
+					self.RegisterType(rt)
+					return "((int64_t)_Alignof(" + CTypeOf(self.env, rt) + "))"
+				}
 				if name == "Spawn" {
 					self.usesSpawn = true
 					self.RegisterType("Func()->Unit")
@@ -2288,6 +2337,28 @@ impl CEmitter {
 						if mname == "Free" {
 							return "lin_raw_free((void *)(" + self.EmitExpr(args[0], locals) + "))"
 						}
+						if mname == "Of" {
+							return "((" + ptrCT + ")&(" + self.EmitExpr(args[0], locals) + "))"
+						}
+					}
+					if IsArrayType(genTypeRef) {
+						let arrT = self.env.ResolveTypeStr(genTypeRef)
+						self.RegisterType(arrT)
+						if mname == "Zero" {
+							return "((" + CTypeOf(self.env, arrT) + "){0})"
+						}
+						if mname == "Of" {
+							let sb = StringBuilder.New()
+							sb.Append("((" + CTypeOf(self.env, arrT) + "){ .data = { ")
+							var ai = 0
+							for ai < args.Len() {
+								if ai > 0 { sb.Append(", ") }
+								sb.Append(self.EmitExpr(args[ai], locals))
+								ai += 1
+							}
+							sb.Append(" } })")
+							return sb.Build()
+						}
 					}
 				}
 				let genEnum = self.env.TryResolveGenericEnumRef(base)
@@ -2307,6 +2378,9 @@ impl CEmitter {
 				if baseIdent != "" && !locals.Has(baseIdent) {
 					if baseIdent == "StringBuilder" && mname == "New" {
 						return "lin_sb_new()"
+					}
+					if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
+						return "(&(" + self.EmitExpr(args[0], locals) + "))"
 					}
 					if baseIdent != "" && !locals.Has(baseIdent) && self.env.structs.Has(baseIdent) {
 						let fm = self.env.LookupMethod(baseIdent, mname)
@@ -2355,6 +2429,17 @@ impl CEmitter {
 					}
 					sb.Append(")")
 					return sb.Build()
+				}
+				if IsArrayType(rt) {
+					let elem = self.env.ResolveTypeStr(ArrayElemType(rt))
+					if mname == "Len" { return "((int64_t)" + ArrayLenStr(rt) + ")" }
+					if mname == "AsSlice" {
+						self.RegisterType("Slice[" + elem + "]")
+						return "((LinSlice){ .data = (void *)((" + rv + ").data), .len = " + ArrayLenStr(rt) + " })"
+					}
+					if mname == "AsRawPtr" {
+						return "((" + CTypeOf(self.env, elem) + " *)((" + rv + ").data))"
+					}
 				}
 				if rt == "String" {
 					if mname == "Len" { return "lin_str_len(" + rv + ")" }
@@ -2557,6 +2642,8 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		allocSet: Set[String].New()
 		listElems: List[String].New()
 		listSet: Set[String].New()
+		arrayList: List[String].New()
+		arraySet: Set[String].New()
 		mapList: List[String].New()
 		mapSet: Set[String].New()
 		setElems: List[String].New()

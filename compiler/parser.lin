@@ -610,6 +610,9 @@ impl Parser {
 			self.ExpectOp("->", "expected '->'")
 			let ret = self.ParseType()
 			base = &TypeNode.Func(ps, ret)
+		} else if self.Peek().kind == TOK_INT {
+			let num = self.Next().val
+			base = &TypeNode.Named(num, List[*TypeNode].New())
 		} else {
 			var name = self.ExpectIdent("expected type name")
 			for self.MatchOp(".") {

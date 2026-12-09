@@ -272,6 +272,31 @@ impl[T] RawPtr[T] {
 
 	@Intrinsic
 	pub func Free(self)
+
+	@Intrinsic
+	@NoGC
+	pub unsafe func Of(var target: T) -> RawPtr[T]
+}
+
+@Intrinsic
+pub struct Array[T, N] {}
+
+impl[T, N] Array[T, N] {
+	@Intrinsic
+	@NoGC
+	pub func Zero() -> Array[T, N]
+
+	@Intrinsic
+	@NoGC
+	pub func Len(self) -> I64
+
+	@Intrinsic
+	@NoGC
+	pub func AsSlice(self) -> Slice[T]
+
+	@Intrinsic
+	@NoGC
+	pub unsafe func AsRawPtr(self) -> RawPtr[T]
 }
 
 // --- Minimal Global Prelude Functions ---
@@ -293,6 +318,14 @@ pub func TypeName[T]() -> String
 
 @Intrinsic
 pub func Spawn(f: () -> Unit) -> Task
+
+@Intrinsic
+@NoGC
+pub func SizeOf[T]() -> I64
+
+@Intrinsic
+@NoGC
+pub func AlignOf[T]() -> I64
 
 @Intrinsic
 pub func asm(template: String)

@@ -201,6 +201,9 @@ pub func ResolveGenericTypeRef(base: *ExprNode) -> String {
 			if gname == "RawPtr" && targs.Len() == 1 {
 				return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
 			}
+			if gname == "Array" && targs.Len() == 2 {
+				return "Array[" + TypeNodeToStr(targs[0]) + "," + TypeNodeToStr(targs[1]) + "]"
+			}
 			""
 		}
 		_ => ""
@@ -285,6 +288,42 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 
 pub func IsUnsafeFunc(decl: FuncDeclNode) -> Bool {
 	decl.isUnsafe || HasExternAttr(decl.attrs)
+}
+
+pub func IsArrayType(t: String) -> Bool {
+	t.StartsWith("Array[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func ArrayElemType(t: String) -> String {
+	let inner = t.Slice(6, t.Len() - 1)
+	var depth = 0
+	var i = 0
+	for i < inner.Len() {
+		let b = inner.ByteAt(i)
+		if b == 91 { depth += 1 }
+		if b == 93 { depth -= 1 }
+		if b == 44 && depth == 0 {
+			return inner.Slice(0, i)
+		}
+		i += 1
+	}
+	inner
+}
+
+pub func ArrayLenStr(t: String) -> String {
+	let inner = t.Slice(6, t.Len() - 1)
+	var depth = 0
+	var i = 0
+	for i < inner.Len() {
+		let b = inner.ByteAt(i)
+		if b == 91 { depth += 1 }
+		if b == 93 { depth -= 1 }
+		if b == 44 && depth == 0 {
+			return inner.Slice(i + 1, inner.Len())
+		}
+		i += 1
+	}
+	"0"
 }
 
 pub func IsSliceType(t: String) -> Bool {
@@ -534,6 +573,9 @@ pub func TypeKeyStr(t: String) -> String {
 	}
 	if IsSliceType(t) {
 		return "Slice_" + TypeKeyStr(SliceElemType(t))
+	}
+	if IsArrayType(t) {
+		return "Arr_" + TypeKeyStr(ArrayElemType(t)) + "_" + ArrayLenStr(t)
 	}
 	if IsMapType(t) {
 		return "Map_" + TypeKeyStr(MapKeyType(t)) + "_" + TypeKeyStr(MapValType(t))
@@ -870,6 +912,7 @@ impl TypeEnv {
 		if IsPtrType(t) { return "*" + self.ResolveTypeStr(StripPtr(t)) }
 		if IsListType(t) { return "List[" + self.ResolveTypeStr(ListElemType(t)) + "]" }
 		if IsSliceType(t) { return "Slice[" + self.ResolveTypeStr(SliceElemType(t)) + "]" }
+		if IsArrayType(t) { return "Array[" + self.ResolveTypeStr(ArrayElemType(t)) + "," + ArrayLenStr(t) + "]" }
 		if IsMapType(t) { return "Map[" + self.ResolveTypeStr(MapKeyType(t)) + "," + self.ResolveTypeStr(MapValType(t)) + "]" }
 		if IsSetType(t) { return "Set[" + self.ResolveTypeStr(SetElemType(t)) + "]" }
 		if IsChannelType(t) { return "Channel[" + self.ResolveTypeStr(ChannelElemType(t)) + "]" }
@@ -1196,6 +1239,7 @@ impl TypeEnv {
 				let bt = self.InferExpr(base, locals)
 				if IsListType(bt) { return ListElemType(bt) }
 				if IsSliceType(bt) { return SliceElemType(bt) }
+				if IsArrayType(bt) { return ArrayElemType(bt) }
 				"I64"
 			}
 			ExprNode.Slice(base, hs, s, he, en, inc) => {
@@ -1373,6 +1417,7 @@ impl TypeEnv {
 		match *callee {
 			ExprNode.Ident(name) => {
 				if name == "Spawn" { return "Task" }
+				if name == "SizeOf" || name == "AlignOf" { return "I64" }
 				if name == "I64ToString" || name == "TypeName" || name == "DebugString" { return "String" }
 				if name == "Println" || name == "Print" || name == "Assert" || name == "asm" { return "Unit" }
 				if locals.Has(name) {
@@ -1435,6 +1480,9 @@ impl TypeEnv {
 				if baseIdent == "StringBuilder" && mname == "New" {
 					return "StringBuilder"
 				}
+				if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
+					return "RawPtr[" + self.ResolveTypeStr(self.InferExpr(args[0], locals)) + "]"
+				}
 				if baseIdent != "" && !locals.Has(baseIdent) && self.structs.Has(baseIdent) {
 					let fm = self.LookupMethod(baseIdent, mname)
 					if fm.name != "" { return fm.retType }
@@ -1442,8 +1490,10 @@ impl TypeEnv {
 				let genTypeRef = ResolveGenericTypeRef(base)
 				if genTypeRef != "" {
 					if IsRawPtrType(genTypeRef) {
-						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" { return genTypeRef }
+						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" || mname == "Of" { return genTypeRef }
 						if mname == "Free" { return "Unit" }
+					} else if IsArrayType(genTypeRef) {
+						if mname == "Zero" || mname == "Of" { return genTypeRef }
 					} else if mname == "New" {
 						return genTypeRef
 					}
@@ -1488,6 +1538,11 @@ impl TypeEnv {
 					if IsPtrType(rt) { return "RawPtr[" + StripPtr(rt) + "]" }
 					if IsListType(rt) { return "RawPtr[" + ListElemType(rt) + "]" }
 					if IsSliceType(rt) { return "RawPtr[" + SliceElemType(rt) + "]" }
+					if IsArrayType(rt) { return "RawPtr[" + ArrayElemType(rt) + "]" }
+				}
+				if IsArrayType(rt) {
+					if mname == "Len" { return "I64" }
+					if mname == "AsSlice" { return "Slice[" + ArrayElemType(rt) + "]" }
 				}
 				if rt == "StringBuilder" {
 					if mname == "Build" { return "String" }
@@ -1637,6 +1692,7 @@ impl TypeEnv {
 		if rt == "Unit" || rt == "Void" || rt == "Bool" || rt == "Char" || rt == "F32" || rt == "F64" { return true }
 		if IsIntType(rt) { return true }
 		if IsRawPtrType(rt) { return true }
+		if IsArrayType(rt) { return self.IsFfiSafeType(ArrayElemType(rt)) }
 		if self.structs.Has(rt) {
 			let sm = self.structs.GetOr(rt, DummyStructMeta())
 			return HasAttrName(sm.attrs, "ReprC")
@@ -2162,6 +2218,15 @@ impl TypeEnv {
 								}
 								return
 							}
+							if baseIdent == "RawPtr" && mname == "Of" {
+								if !self.inUnsafe {
+									self.AddError("error[SEM040]: RawPtr.Of 必须在 unsafe 块内调用")
+								}
+								if args.Len() != 1 {
+									self.AddError("error[SEM026]: RawPtr.Of 期望 1 个参数")
+								}
+								return
+							}
 							if self.structs.Has(baseIdent) {
 								let fm = self.LookupMethod(baseIdent, mname)
 								if fm.name != "" {
@@ -2200,9 +2265,11 @@ impl TypeEnv {
 						let genTypeRef = ResolveGenericTypeRef(base)
 						if genTypeRef != "" {
 							if IsRawPtrType(genTypeRef) {
-								if (mname == "Alloc" || mname == "FromAddr" || mname == "Free") && !self.inUnsafe {
+								if (mname == "Alloc" || mname == "FromAddr" || mname == "Free" || mname == "Of") && !self.inUnsafe {
 									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 								}
+							} else if IsArrayType(genTypeRef) {
+								return
 							} else if self.inNoGC {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的关联函数 \"" + genTypeRef + "." + mname + "\"")
 							}
@@ -2213,7 +2280,7 @@ impl TypeEnv {
 						if IsRawPtrType(recvT) && (mname == "Read" || mname == "Write" || mname == "Add" || mname == "Cast" || mname == "Free") && !self.inUnsafe {
 							self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 						}
-						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT) || IsSliceType(recvT)) && mname == "AsRawPtr" && !self.inUnsafe {
+						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT) || IsSliceType(recvT) || IsArrayType(recvT)) && mname == "AsRawPtr" && !self.inUnsafe {
 							self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
 						}
 						let mOwner = StripPtr(recvT)
@@ -2304,6 +2371,7 @@ func IsIntType(t: String) -> Bool {
 func IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
+	if name == "SizeOf" || name == "AlignOf" { return true }
 	if name == "asm" { return true }
 	false
 }

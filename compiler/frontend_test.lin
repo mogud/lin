@@ -190,6 +190,16 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	}
 	t.Assert(hasSem048)
 	t.Assert(hasSem049)
+
+	let badRawOf = "func BadOf() -> I64 {\n\tvar x = 1\n\tlet p = RawPtr.Of(x)\n\tx\n}\n"
+	let r13 = ParseSource(badRawOf)
+	t.Equal(r13.errors.Len(), 0)
+	let f13 = List[FileNode].New()
+	f13.Push(r13.file)
+	let e13 = BuildTypeEnv(f13)
+	e13.CheckAll()
+	t.Assert(e13.errors.Len() >= 1)
+	t.Assert(e13.errors[0].Contains("SEM040"))
 }
 
 @Test

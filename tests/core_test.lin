@@ -475,3 +475,51 @@ func TestTupleStructNamedEnumAndImplicitVariant(t: *testing.Test) {
 	e2 = .Click{ x: 11 }
 	t.Equal(EvalEvent(e2), 111)
 }
+
+@ReprC
+struct CBufferPacket {
+	tag: I32
+	data: Array[U8, 8]
+}
+
+@NoGC
+func SumSliceNoGC(s: Slice[I64]) -> I64 {
+	var acc = 0
+	var i = 0
+	for i < s.Len() {
+		acc += s[i]
+		i += 1
+	}
+	acc
+}
+
+@NoGC
+func WriteOutNoGC(out: RawPtr[I64], v: I64) {
+	unsafe out.Write(v)
+}
+
+@Test
+func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
+	var arr = Array[I64, 4].Of(10, 20, 30, 40)
+	t.Equal(arr.Len(), 4)
+	t.Equal(arr[0], 10)
+	t.Equal(arr[3], 40)
+	arr[1] = 25
+	t.Equal(SumSliceNoGC(arr.AsSlice()), 105)
+	let firstViaRaw = unsafe arr.AsRawPtr().Add(1).Read()
+	t.Equal(firstViaRaw, 25)
+
+	var zeroArr = Array[U8, 8].Zero()
+	t.Equal(zeroArr.Len(), 8)
+	t.Equal(zeroArr[0] as I64, 0)
+
+	var outVal = 0
+	WriteOutNoGC(unsafe RawPtr.Of(outVal), 777)
+	t.Equal(outVal, 777)
+
+	t.Equal(SizeOf[I64](), 8)
+	t.Equal(AlignOf[I64](), 8)
+	t.Equal(SizeOf[Array[U8, 8]](), 8)
+	t.Equal(SizeOf[CBufferPacket](), 12)
+	t.Equal(AlignOf[CBufferPacket](), 4)
+}
