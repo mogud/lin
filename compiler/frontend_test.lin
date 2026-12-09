@@ -330,11 +330,29 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let fmtDefer = FormatSource("func F() {\n\tdefer {\n\t\tPrintln(\"a\")\n\t}\n}\n")
 	t.Assert(fmtDefer.Contains("defer {\n\t\tPrintln(\"a\")\n\t}"))
 
-	var modPriv = ParseSource("pub struct SecretBox {\n\tsecret: I64\n\tpub open: I64\n}\npub struct SecretTuple(I64)\n").file
+	var modPriv = ParseSource(#"""
+		pub struct SecretBox {
+			secret: I64
+			pub open: I64
+		}
+		pub struct SecretTuple(I64)
+		"""#).file
 	modPriv.modAlias = "sec"
 	let f26 = List[FileNode].New()
 	f26.Push(modPriv)
-	let r26Imp = ParseSource("import sec { SecretBox }\nfunc UseBad(var b: SecretBox) -> I64 {\n\tlet x = b.secret\n\tb.secret = 1\n\tlet y = b.open\n\tb.open = y + 1\n\tlet _ = SecretBox{ secret: 1; open: 2 }\n\tlet _ = sec.SecretBox{ secret: 1; open: 2 }\n\tlet _ = sec.SecretTuple(9)\n\tx + y\n}\n")
+	let r26Imp = ParseSource(#"""
+		import sec { SecretBox }
+		func UseBad(var b: SecretBox) -> I64 {
+			let x = b.secret
+			b.secret = 1
+			let y = b.open
+			b.open = y + 1
+			let _ = SecretBox{ secret: 1; open: 2 }
+			let _ = sec.SecretBox{ secret: 1; open: 2 }
+			let _ = sec.SecretTuple(9)
+			x + y
+		}
+		"""#)
 	t.Equal(r26Imp.errors.Len(), 0)
 	f26.Push(r26Imp.file)
 	let e26 = BuildTypeEnv(f26)
@@ -352,9 +370,20 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Equal(privFieldReadWriteErrs, 2)
 	t.Equal(privCtorErrs, 3)
 
-	var modPub = ParseSource("pub struct OpenBox {\n\tpub x: I64\n}\n").file
+	var modPub = ParseSource(#"""
+		pub struct OpenBox {
+			pub x: I64
+		}
+		"""#).file
 	modPub.modAlias = "pubm"
-	let r27 = ParseSource("import pubm { OpenBox }\nfunc UseGood() -> I64 {\n\tvar o = OpenBox{ x: 42 }\n\to.x += 1\n\to.x\n}\n")
+	let r27 = ParseSource(#"""
+		import pubm { OpenBox }
+		func UseGood() -> I64 {
+			var o = OpenBox{ x: 42 }
+			o.x += 1
+			o.x
+		}
+		"""#)
 	t.Equal(r27.errors.Len(), 0)
 	let f27 = List[FileNode].New()
 	f27.Push(modPub)
@@ -369,12 +398,47 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badLetParam = ParseSource("func BadP(let x: I64) {}\n")
 	t.Assert(badLetParam.errors.Len() >= 1)
 
-	let fmtLetField = FormatSource("pub struct User {\n\tpub let id: I64\n\tname: String\n}\npub struct Tag(pub let I64, String)\nfunc F() {\n\tvar x = 1\n\tSwap(var x)\n}\n")
+	let fmtLetField = FormatSource(#"""
+		pub struct User {
+			pub let id: I64
+			name: String
+		}
+		pub struct Tag(pub let I64, String)
+		func F() {
+			var x = 1
+			Swap(var x)
+		}
+		"""#)
 	t.Assert(fmtLetField.Contains("pub let id: I64"))
 	t.Assert(fmtLetField.Contains("pub struct Tag(pub let I64, String)"))
 	t.Assert(fmtLetField.Contains("Swap(var x)"))
 
-	let letFieldAndVarSrc = "struct Acc {\n\tpub let id: I64\n\tbal: I64\n\tmut: Bool\n}\nimpl Acc {\n\tfunc Bump(var self) { self.bal += 1 }\n}\nfunc Inc(var x: I64) { x += 1 }\nfunc ReadOnly(x: I64) -> I64 { x }\nfunc BadUsage() {\n\tvar a = Acc{ id: 7; bal: 10; mut: true }\n\ta.id = 8\n\tInc(var a.id)\n\tlet b = Acc{ id: 1; bal: 2; mut: false }\n\tb.Bump()\n\tvar z = 3\n\tInc(z)\n\tReadOnly(var z)\n\tlet c = 5\n\tInc(var c)\n\tInc(var 9)\n\tlet _ = unsafe RawPtr.Of(z)\n}\n"
+	let letFieldAndVarSrc = #"""
+		struct Acc {
+			pub let id: I64
+			bal: I64
+			mut: Bool
+		}
+		impl Acc {
+			func Bump(var self) { self.bal += 1 }
+		}
+		func Inc(var x: I64) { x += 1 }
+		func ReadOnly(x: I64) -> I64 { x }
+		func BadUsage() {
+			var a = Acc{ id: 7; bal: 10; mut: true }
+			a.id = 8
+			Inc(var a.id)
+			let b = Acc{ id: 1; bal: 2; mut: false }
+			b.Bump()
+			var z = 3
+			Inc(z)
+			ReadOnly(var z)
+			let c = 5
+			Inc(var c)
+			Inc(var 9)
+			let _ = unsafe RawPtr.Of(z)
+		}
+		"""#
 	let r28 = ParseSource(letFieldAndVarSrc)
 	t.Equal(r28.errors.Len(), 0)
 	let f28 = List[FileNode].New()
@@ -393,13 +457,34 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 
 @Test
 func TestAnonStructAndUnitUnification(t: *testing.Test) {
-	let fmtSrc = FormatSource("func Id(x: struct(I64, String)) -> struct(I64, String) { x }\nfunc Make() -> struct{ a: I64; b: Bool } {\n\tstruct{ a: 1; b: true }\n}\nfunc Empty(u: struct()) -> struct{} {\n\tstruct()\n}\n")
+	let fmtSrc = FormatSource(#"""
+		func Id(x: struct(I64, String)) -> struct(I64, String) { x }
+		func Make() -> struct{ a: I64; b: Bool } {
+			struct{ a: 1; b: true }
+		}
+		func Empty(u: struct()) -> struct{} {
+			struct()
+		}
+		"""#)
 	t.Assert(fmtSrc.Contains("struct(I64, String)"), "fmt pos: " + fmtSrc)
 	t.Assert(fmtSrc.Contains("struct{ a: I64; b: Bool }"), "fmt rec: " + fmtSrc)
 	t.Assert(fmtSrc.Contains("struct()"), "fmt empty pos: " + fmtSrc)
 	t.Assert(fmtSrc.Contains("struct{}"), "fmt empty rec: " + fmtSrc)
 
-	let okSrc = "func SwapPair(p: struct(I64, String)) -> struct(String, I64) {\n\tstruct(p.1, p.0)\n}\nfunc UsePos() -> struct(String, I64) {\n\tSwapPair(struct(42, \"ok\"))\n}\nfunc TakeUnit(u: Unit) -> Unit { u }\nfunc UseUnit() -> Unit {\n\tlet a: struct() = struct{}\n\tlet b: struct{} = a\n\tTakeUnit(b)\n}\n"
+	let okSrc = #"""
+		func SwapPair(p: struct(I64, String)) -> struct(String, I64) {
+			struct(p.1, p.0)
+		}
+		func UsePos() -> struct(String, I64) {
+			SwapPair(struct(42, "ok"))
+		}
+		func TakeUnit(u: Unit) -> Unit { u }
+		func UseUnit() -> Unit {
+			let a: struct() = struct{}
+			let b: struct{} = a
+			TakeUnit(b)
+		}
+		"""#
 	let rOk = ParseSource(okSrc)
 	t.Equal(rOk.errors.Len(), 0)
 	let fOk = List[FileNode].New()
@@ -408,7 +493,15 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 	eOk.CheckAll()
 	t.Equal(eOk.errors.Len(), 0)
 
-	let badSrc = "struct NewId(I64)\nstruct Empty {}\nfunc Mismatch() {\n\tlet a: struct(I64) = NewId(1)\n\tlet b: struct{ a: I64; b: I64 } = struct{ b: 1; a: 2 }\n\tlet c: Unit = Empty{}\n}\n"
+	let badSrc = #"""
+		struct NewId(I64)
+		struct Empty {}
+		func Mismatch() {
+			let a: struct(I64) = NewId(1)
+			let b: struct{ a: I64; b: I64 } = struct{ b: 1; a: 2 }
+			let c: Unit = Empty{}
+		}
+		"""#
 	let rBad = ParseSource(badSrc)
 	t.Equal(rBad.errors.Len(), 0)
 	let fBad = List[FileNode].New()
@@ -425,6 +518,79 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 	t.Assert(badDecl.errors.Len() >= 1, "bad decl errs")
 	let badAnonMod = ParseSource("func BadAnonMod(x: struct{ let a: I64 }) {}\n")
 	t.Assert(badAnonMod.errors.Len() >= 1, "bad anon mod errs")
+}
+
+@Test
+func TestMultilineStringsAndInterpolation(t: *testing.Test) {
+	let lexGood = LexSource(##"""
+		let a = "hello ${name}!"
+		let b = #"raw \n ${lit} \#n $#{x}"#
+		let c = """
+			line1
+			\tline2\
+			joined
+			"""
+		"""##)
+	if lexGood.errors.Len() > 0 {
+		t.Log(lexGood.errors[0])
+	}
+	t.Equal(lexGood.errors.Len(), 0)
+
+	let lexBadNewline = LexSource("\"unclosed\nline\"")
+	t.Assert(lexBadNewline.errors.Len() >= 1)
+
+	let lexBadIndent = LexSource("let s = \"\"\"\nno_tab\n\t\"\"\"")
+	t.Assert(lexBadIndent.errors.Len() >= 1)
+
+	let interpSrc = #"""
+		struct Plain { x: I64 }
+		@NoGC
+		func BadNoGC(x: I64) -> String {
+			"x=${x}"
+		}
+		func BadType(p: Plain) -> String {
+			"p=${p}"
+		}
+		func Good(x: I64, y: String) -> String {
+			"""
+				x = ${x}
+				y = ${y}
+				"""
+		}
+		"""#
+	let rInt = ParseSource(interpSrc)
+	t.Equal(rInt.errors.Len(), 0)
+	let fInt = List[FileNode].New()
+	fInt.Push(rInt.file)
+	let eInt = BuildTypeEnv(fInt)
+	eInt.CheckAll()
+	var sem041 = 0
+	var sem057 = 0
+	for err in eInt.errors {
+		if err.Contains("SEM041") { sem041 += 1 }
+		if err.Contains("SEM057") { sem057 += 1 }
+	}
+	t.Equal(sem041, 1)
+	t.Equal(sem057, 1)
+
+	let fmtInterp = FormatSource(#"""
+		func Greet(name: String, n: I64) -> String {
+			"hi ${name}: ${n + 1}"
+		}
+		"""#)
+	t.Assert(fmtInterp.Contains(#""hi ${name}: ${n + 1}""#))
+
+	let fmtMulti = FormatSource(#"""
+		func Doc(x: I64) -> String {
+			"""
+				alpha
+				beta ${x}
+				gamma
+				"""
+		}
+		"""#)
+	t.Assert(fmtMulti.Contains("\"\"\""))
+	t.Assert(fmtMulti.Contains(#"beta ${x}"#))
 }
 
 @Test

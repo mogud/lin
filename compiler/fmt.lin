@@ -438,7 +438,47 @@ impl LinFormatter {
 		match *e {
 			ExprNode.IntLit(v) => v
 			ExprNode.FloatLit(v) => v
-			ExprNode.StrLit(v) => QuoteCString(v)
+			ExprNode.StrLit(v) => {
+				if CountNewlines(v) >= 2 && !v.Contains("\r") && !v.Contains("\0") {
+					return FormatMultilineParts(List[String].New(), v, self.indent + 1)
+				}
+				QuoteCString(v)
+			}
+			ExprNode.StrInterp(parts, exprs) => {
+				var hasMulti = false
+				var hasBadCtrl = false
+				for p in parts {
+					if p.Contains("\n") { hasMulti = true }
+					if p.Contains("\r") || p.Contains("\0") { hasBadCtrl = true }
+				}
+				if hasMulti && !hasBadCtrl {
+					let es = StringBuilder.New()
+					let indentTabs = MakeTabs(self.indent + 1)
+					es.Append("\"\"\"\n")
+					var i = 0
+					for i < parts.Len() {
+						if i > 0 {
+							es.Append("$" + "{" + self.FormatExpr(exprs[i - 1]) + "}")
+						}
+						AppendMultilineText(es, parts[i], indentTabs, i == 0, i + 1 == parts.Len())
+						i += 1
+					}
+					es.Append("\n" + indentTabs + "\"\"\"")
+					return es.Build()
+				}
+				let sb = StringBuilder.New()
+				sb.Append("\"")
+				var i = 0
+				for i < parts.Len() {
+					if i > 0 {
+						sb.Append("$" + "{" + self.FormatExpr(exprs[i - 1]) + "}")
+					}
+					sb.Append(EscapeInterpInlinePart(parts[i]))
+					i += 1
+				}
+				sb.Append("\"")
+				sb.Build()
+			}
 			ExprNode.CharLit(v) => "'" + v + "'"
 			ExprNode.BoolLit(v) => if v { "true" } else { "false" }
 			ExprNode.Ident(name) => name
@@ -570,6 +610,92 @@ impl LinFormatter {
 			_ => ""
 		}
 	}
+}
+
+func CountNewlines(s: String) -> I64 {
+	var c = 0
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == 10 { c += 1 }
+		i += 1
+	}
+	c
+}
+
+func MakeTabs(n: I64) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < n {
+		sb.Append("\t")
+		i += 1
+	}
+	sb.Build()
+}
+
+func EscapeInterpInlinePart(s: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == 10 {
+			sb.Append("\\n")
+		} else if b == 13 {
+			sb.Append("\\r")
+		} else if b == 9 {
+			sb.Append("\\t")
+		} else if b == 92 {
+			sb.Append("\\\\")
+		} else if b == 34 {
+			sb.Append("\\\"")
+		} else if b == 0 {
+			sb.Append("\\0")
+		} else if b == 36 && i + 1 < s.Len() && s.ByteAt(i + 1) == 123 {
+			sb.Append("\\$")
+		} else {
+			sb.Append(s.Slice(i, i + 1))
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+func AppendMultilineText(sb: StringBuilder, s: String, indentTabs: String, isFirstPart: Bool, isLastPart: Bool) {
+	if isFirstPart && (s.Len() == 0 || s.ByteAt(0) != 10) {
+		sb.Append(indentTabs)
+	}
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == 10 {
+			sb.Append("\n")
+			if i + 1 < s.Len() {
+				if s.ByteAt(i + 1) != 10 {
+					sb.Append(indentTabs)
+				}
+			} else if !isLastPart {
+				sb.Append(indentTabs)
+			}
+		} else if b == 92 {
+			sb.Append("\\\\")
+		} else if b == 36 && i + 1 < s.Len() && s.ByteAt(i + 1) == 123 {
+			sb.Append("\\$")
+		} else if b == 34 && i + 2 < s.Len() && s.ByteAt(i + 1) == 34 && s.ByteAt(i + 2) == 34 {
+			sb.Append("\\\"\\\"\\\"")
+			i += 2
+		} else {
+			sb.Append(s.Slice(i, i + 1))
+		}
+		i += 1
+	}
+}
+
+func FormatMultilineParts(unused: List[String], v: String, indentLevel: I64) -> String {
+	let sb = StringBuilder.New()
+	let indentTabs = MakeTabs(indentLevel)
+	sb.Append("\"\"\"\n")
+	AppendMultilineText(sb, v, indentTabs, true, true)
+	sb.Append("\n" + indentTabs + "\"\"\"")
+	sb.Build()
 }
 
 pub func FormatSource(src: String) -> String {

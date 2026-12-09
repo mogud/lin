@@ -532,10 +532,68 @@ void lin_sb_append_i64(LinStringBuilder *sb, int64_t n) {
     sb->len += len;
 }
 
+void lin_sb_append_u64(LinStringBuilder *sb, uint64_t n) {
+    char tmp[32];
+    int len = snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)n);
+    lin_sb_grow(sb, len);
+    memcpy(sb->data + sb->len, tmp, (size_t)len);
+    sb->len += len;
+}
+
+void lin_sb_append_f64(LinStringBuilder *sb, double v) {
+    char tmp[64];
+    int len = snprintf(tmp, sizeof(tmp), "%.15g", v);
+    lin_sb_grow(sb, len);
+    memcpy(sb->data + sb->len, tmp, (size_t)len);
+    sb->len += len;
+}
+
+void lin_sb_append_bool(LinStringBuilder *sb, bool b) {
+    if (b) {
+        lin_sb_grow(sb, 4);
+        memcpy(sb->data + sb->len, "true", 4);
+        sb->len += 4;
+    } else {
+        lin_sb_grow(sb, 5);
+        memcpy(sb->data + sb->len, "false", 5);
+        sb->len += 5;
+    }
+}
+
 void lin_sb_append_char(LinStringBuilder *sb, uint32_t c) {
     char ch = (char)c;
     lin_sb_grow(sb, 1);
     sb->data[sb->len++] = ch;
+}
+
+void lin_sb_append_rune(LinStringBuilder *sb, uint32_t cp) {
+    char buf[4];
+    int len = 0;
+    if (cp <= 0x7Fu) {
+        buf[0] = (char)cp;
+        len = 1;
+    } else if (cp <= 0x7FFu) {
+        buf[0] = (char)(0xC0u | (cp >> 6));
+        buf[1] = (char)(0x80u | (cp & 0x3Fu));
+        len = 2;
+    } else if (cp <= 0xFFFFu) {
+        buf[0] = (char)(0xE0u | (cp >> 12));
+        buf[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        buf[2] = (char)(0x80u | (cp & 0x3Fu));
+        len = 3;
+    } else if (cp <= 0x10FFFFu) {
+        buf[0] = (char)(0xF0u | (cp >> 18));
+        buf[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+        buf[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        buf[3] = (char)(0x80u | (cp & 0x3Fu));
+        len = 4;
+    } else {
+        buf[0] = '?';
+        len = 1;
+    }
+    lin_sb_grow(sb, len);
+    memcpy(sb->data + sb->len, buf, (size_t)len);
+    sb->len += len;
 }
 
 int64_t lin_sb_len(LinStringBuilder *sb) {

@@ -71,6 +71,10 @@ pub trait Close {
 	func Close(var self)
 }
 
+pub trait ToString {
+	func ToString(self) -> String
+}
+
 // --- Built-in Primitive Scalar Types ---
 
 @Intrinsic

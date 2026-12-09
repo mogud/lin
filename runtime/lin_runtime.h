@@ -145,7 +145,11 @@ LinString lin_i64_to_str(int64_t n);
 LinStringBuilder *lin_sb_new(void);
 void lin_sb_append(LinStringBuilder *sb, LinString s);
 void lin_sb_append_i64(LinStringBuilder *sb, int64_t n);
+void lin_sb_append_u64(LinStringBuilder *sb, uint64_t n);
+void lin_sb_append_f64(LinStringBuilder *sb, double v);
+void lin_sb_append_bool(LinStringBuilder *sb, bool b);
 void lin_sb_append_char(LinStringBuilder *sb, uint32_t c);
+void lin_sb_append_rune(LinStringBuilder *sb, uint32_t cp);
 int64_t lin_sb_len(LinStringBuilder *sb);
 LinString lin_sb_build(LinStringBuilder *sb);
 

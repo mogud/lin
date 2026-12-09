@@ -66,6 +66,7 @@ pub enum ExprNode {
 	IntLit(String)
 	FloatLit(String)
 	StrLit(String)
+	StrInterp(List[String], List[*ExprNode])
 	CharLit(String)
 	BoolLit(Bool)
 	Ident(String)

@@ -934,3 +934,67 @@ func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	let _ = ch.Recv()
 	ch.Close()
 }
+
+struct InterpCoord {
+	pub x: I64
+	pub y: I64
+}
+
+impl ToString for InterpCoord {
+	func ToString(self) -> String {
+		"(${self.x}, ${self.y})"
+	}
+}
+
+struct InterpBox {
+	pub label: String
+}
+
+impl InterpBox {
+	func ToString(self) -> String {
+		"[${self.label}]"
+	}
+}
+
+@Test
+func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
+	let ml = """
+		line1
+			indented "q" and ""qq""
+		joined:\
+		ok
+
+		"""
+	t.Equal(ml, "line1\n\tindented \"q\" and \"\"qq\"\"\njoined:ok\n")
+
+	let raw1 = #"C:\new\path and ${raw} and \#n"ok"!"#
+	t.Equal(raw1, "C:\\new\\path and \${raw} and \n\"ok\"!")
+
+	let nestedHash = ##"""
+		outer sees #""" and ${nope} and $#{nope}
+		live interp: $##{20 + 22}
+		escape: \##t$
+		"""##
+	t.Equal(nestedHash, "outer sees #\"\"\" and \${nope} and \$#{nope}\nlive interp: 42\nescape: \t$")
+
+	let n: I64 = -42
+	let u: U64 = 18446744073709551615u64
+	let f: F64 = 3.5
+	let ok = true
+	let ch = unsafe Char.FromCodeUnchecked(0x4E2Du32)
+	let pt = InterpCoord{ x: 3; y: 4 }
+	let bx = InterpBox{ label: "box" }
+	let d: dyn ToString = pt as dyn ToString
+
+	let msg = """
+		n=${n}, u=${u}, f=${f}, ok=${ok}, ch=${ch}
+		pt=${pt}, bx=${bx}, dyn=${d}
+		nested=${"hi ${bx.label}!"}
+		"""
+	t.Equal(msg, "n=-42, u=18446744073709551615, f=3.5, ok=true, ch=中\npt=(3, 4), bx=[box], dyn=(3, 4)\nnested=hi box!")
+
+	let captured = 99
+	let fn = () => "captured=${captured}"
+	t.Equal(fn(), "captured=99")
+	t.Equal("literal \${x} and \$100 and $PATH", "literal $" + "{x} and $100 and $PATH")
+}

@@ -91,7 +91,7 @@ impl Lexer {
 			return false
 		}
 		let k = self.tokens[n - 1].kind
-		if k == TOK_IDENT || k == TOK_INT || k == TOK_FLOAT || k == TOK_STR || k == TOK_CHAR || k == TOK_BOOL {
+		if k == TOK_IDENT || k == TOK_INT || k == TOK_FLOAT || k == TOK_STR || k == TOK_STR_END || k == TOK_CHAR || k == TOK_BOOL {
 			return true
 		}
 		if k == TOK_PUNCT {
@@ -208,53 +208,442 @@ impl Lexer {
 		self.tokens.Push(Token{ kind: kind; text: text; val: raw; line: ln })
 	}
 
-	func LexString(var self) {
-		let start = self.pos
-		let ln = self.line
-		self.Advance() // opening '"'
-		let sb = StringBuilder.New()
-		for self.pos < self.src.Len() {
+	func MatchesHashesAt(self, pos: I64, n: I64) -> Bool {
+		if n == 0 { return true }
+		if pos + n > self.src.Len() { return false }
+		var i = 0
+		for i < n {
+			if self.src.ByteAt(pos + i) != 35 { return false }
+			i += 1
+		}
+		true
+	}
+
+	func MatchesCloseAt(self, pos: I64, isMultiline: Bool, hashCount: I64) -> Bool {
+		let qLen = if isMultiline { 3 } else { 1 }
+		if pos + qLen + hashCount > self.src.Len() { return false }
+		var i = 0
+		for i < qLen {
+			if self.src.ByteAt(pos + i) != 34 { return false }
+			i += 1
+		}
+		self.MatchesHashesAt(pos + qLen, hashCount)
+	}
+
+	func AppendDecodedEscape(var self, sb: StringBuilder) {
+		let escPos = self.pos
+		let esc = self.Advance()
+		if esc == 110 {
+			sb.Append("\n")
+		} else if esc == 114 {
+			sb.Append("\r")
+		} else if esc == 116 {
+			sb.Append("\t")
+		} else if esc == 92 {
+			sb.Append("\\")
+		} else if esc == 34 {
+			sb.Append("\"")
+		} else if esc == 39 {
+			sb.Append("'")
+		} else if esc == 36 {
+			sb.Append("$")
+		} else if esc == 48 {
+			sb.Append("\0")
+		} else if esc >= 0 {
+			sb.Append(self.src.Slice(escPos, self.pos))
+		}
+	}
+
+	func SkipInnerStringForInterp(var self, innerHashes: I64) {
+		let slen = self.src.Len()
+		let innerMulti = self.MatchesCloseAt(self.pos, true, 0)
+		self.pos += if innerMulti { 3 } else { 1 }
+		for self.pos < slen {
 			let b = self.Peek()
-			if b == 34 {
-				self.Advance()
-				let text = self.src.Slice(start, self.pos)
-				self.tokens.Push(Token{ kind: TOK_STR; text: text; val: sb.Build(); line: ln })
+			if !innerMulti && (b == 10 || (b == 13 && self.PeekAt(1) == 10)) {
 				return
 			}
-			if b == 92 {
-				self.Advance()
-				let esc = self.Advance()
-				if esc == 110 {
-					sb.Append("\n")
-				} else if esc == 114 {
-					sb.Append("\r")
-				} else if esc == 116 {
-					sb.Append("\t")
-				} else if esc == 92 {
-					sb.Append("\\")
-				} else if esc == 34 {
-					sb.Append("\"")
-				} else if esc == 39 {
-					sb.Append("'")
-				} else if esc == 48 {
-					sb.Append("\0")
-				} else {
-					sb.Append(self.src.Slice(self.pos - 1, self.pos))
+			if self.MatchesCloseAt(self.pos, innerMulti, innerHashes) {
+				self.pos += (if innerMulti { 3 } else { 1 }) + innerHashes
+				return
+			}
+			if b == 92 && self.MatchesHashesAt(self.pos + 1, innerHashes) {
+				self.pos += 1 + innerHashes
+				if self.pos < slen {
+					self.Advance()
 				}
 				continue
 			}
+			if b == 36 && self.MatchesHashesAt(self.pos + 1, innerHashes) && self.PeekAt(1 + innerHashes) == 123 {
+				self.pos += 1 + innerHashes + 1
+				let _ = self.ScanInterpExpr()
+				continue
+			}
+			self.Advance()
+		}
+	}
+
+	func ScanInterpExpr(var self) -> String {
+		let slen = self.src.Len()
+		let start = self.pos
+		let startLine = self.line
+		var depth = 1
+		for self.pos < slen && depth > 0 {
+			let b = self.Peek()
+			if b == 123 {
+				depth += 1
+				self.Advance()
+			} else if b == 125 {
+				depth -= 1
+				if depth == 0 {
+					let exprSrc = self.src.Slice(start, self.pos)
+					self.Advance()
+					return exprSrc
+				}
+				self.Advance()
+			} else if b == 47 && self.PeekAt(1) == 47 {
+				self.Advance()
+				self.Advance()
+				for self.pos < slen && self.Peek() != 10 {
+					self.Advance()
+				}
+			} else if b == 47 && self.PeekAt(1) == 42 {
+				self.Advance()
+				self.Advance()
+				var cdepth = 1
+				for self.pos < slen && cdepth > 0 {
+					if self.Peek() == 47 && self.PeekAt(1) == 42 {
+						self.Advance()
+						self.Advance()
+						cdepth += 1
+					} else if self.Peek() == 42 && self.PeekAt(1) == 47 {
+						self.Advance()
+						self.Advance()
+						cdepth -= 1
+					} else {
+						self.Advance()
+					}
+				}
+			} else if b == 39 {
+				self.Advance()
+				if self.Peek() == 92 {
+					self.Advance()
+					if self.pos < slen { self.Advance() }
+				} else if self.pos < slen {
+					self.Advance()
+				}
+				if self.Peek() == 39 {
+					self.Advance()
+				}
+			} else if b == 34 {
+				self.SkipInnerStringForInterp(0)
+			} else if b == 35 {
+				var hc = 0
+				for self.pos + hc < slen && self.src.ByteAt(self.pos + hc) == 35 {
+					hc += 1
+				}
+				if self.pos + hc < slen && self.src.ByteAt(self.pos + hc) == 34 {
+					self.pos += hc
+					self.SkipInnerStringForInterp(hc)
+				} else {
+					self.pos += hc
+				}
+			} else {
+				self.Advance()
+			}
+		}
+		self.errors.Push("unterminated string interpolation at line " + I64ToString(startLine))
+		self.src.Slice(start, self.pos)
+	}
+
+	func EmitInterpOrLiteral(var self, startPos: I64, startLine: I64, parts: List[String], exprSrcs: List[String], exprLines: List[I64]) {
+		let text = self.src.Slice(startPos, self.pos)
+		if exprSrcs.Len() == 0 {
+			self.tokens.Push(Token{ kind: TOK_STR; text: text; val: parts[0]; line: startLine })
+			return
+		}
+		self.tokens.Push(Token{ kind: TOK_STR_START; text: text; val: parts[0]; line: startLine })
+		var ei = 0
+		for ei < exprSrcs.Len() {
+			let subRes = LexSubSource(exprSrcs[ei], exprLines[ei])
+			for err in subRes.errors {
+				self.errors.Push(err)
+			}
+			var tEnd = subRes.tokens.Len()
+			for tEnd > 0 && (subRes.tokens[tEnd - 1].kind == TOK_EOF || subRes.tokens[tEnd - 1].kind == TOK_SEP) {
+				tEnd -= 1
+			}
+			var ti = 0
+			for ti < tEnd && subRes.tokens[ti].kind == TOK_SEP {
+				ti += 1
+			}
+			for ti < tEnd {
+				self.tokens.Push(subRes.tokens[ti])
+				ti += 1
+			}
+			let nextKind = if ei + 1 < exprSrcs.Len() { TOK_STR_MID } else { TOK_STR_END }
+			self.tokens.Push(Token{ kind: nextKind; text: text; val: parts[ei + 1]; line: self.line })
+			ei += 1
+		}
+	}
+
+	func LexSingleLineString(var self, startPos: I64, ln: I64, hashCount: I64) {
+		let slen = self.src.Len()
+		self.Advance() // opening '"'
+		var curSb = StringBuilder.New()
+		let parts = List[String].New()
+		let exprSrcs = List[String].New()
+		let exprLines = List[I64].New()
+		for self.pos < slen {
+			let b = self.Peek()
+			if b == 10 || (b == 13 && self.PeekAt(1) == 10) {
+				self.errors.Push("unterminated string at line " + I64ToString(ln))
+				return
+			}
+			if self.MatchesCloseAt(self.pos, false, hashCount) {
+				self.pos += 1 + hashCount
+				parts.Push(curSb.Build())
+				self.EmitInterpOrLiteral(startPos, ln, parts, exprSrcs, exprLines)
+				return
+			}
+			if b == 92 && self.MatchesHashesAt(self.pos + 1, hashCount) {
+				self.pos += 1 + hashCount
+				if self.pos >= slen || self.Peek() == 10 || (self.Peek() == 13 && self.PeekAt(1) == 10) {
+					self.errors.Push("unterminated string at line " + I64ToString(ln))
+					return
+				}
+				self.AppendDecodedEscape(curSb)
+				continue
+			}
+			if b == 36 && self.MatchesHashesAt(self.pos + 1, hashCount) && self.PeekAt(1 + hashCount) == 123 {
+				parts.Push(curSb.Build())
+				curSb = StringBuilder.New()
+				let exprLn = self.line
+				self.pos += 1 + hashCount + 1
+				exprSrcs.Push(self.ScanInterpExpr())
+				exprLines.Push(exprLn)
+				continue
+			}
 			let segStart = self.pos
-			for self.pos < self.src.Len() {
+			for self.pos < slen {
 				let nb = self.src.ByteAt(self.pos)
-				if nb == 34 || nb == 92 { break }
-				if nb == 10 { self.line += 1 }
+				if nb == 10 || nb == 13 || nb == 34 || nb == 92 || nb == 36 { break }
 				self.pos += 1
 			}
 			if self.pos > segStart {
-				sb.Append(self.src.Slice(segStart, self.pos))
+				curSb.Append(self.src.Slice(segStart, self.pos))
+			} else {
+				curSb.Append(self.src.Slice(self.pos, self.pos + 1))
+				self.pos += 1
 			}
 		}
 		self.errors.Push("unterminated string at line " + I64ToString(ln))
+	}
+
+	func LexMultilineString(var self, startPos: I64, ln: I64, hashCount: I64) {
+		let slen = self.src.Len()
+		self.pos += 3 // opening '"""'
+		if self.Peek() == 13 && self.PeekAt(1) == 10 {
+			self.pos += 2
+			self.line += 1
+		} else if self.Peek() == 10 {
+			self.Advance()
+		} else {
+			self.errors.Push("multiline string literal content must begin on a new line at line " + I64ToString(ln))
+		}
+		let segKinds = List[I64].New()
+		let segTexts = List[String].New()
+		let segLines = List[I64].New()
+		var closed = false
+		var indentPrefix = ""
+		for self.pos < slen {
+			let lineNum = self.line
+			let wsStart = self.pos
+			for self.pos < slen && (self.Peek() == 32 || self.Peek() == 9) {
+				self.pos += 1
+			}
+			let ws = self.src.Slice(wsStart, self.pos)
+			if self.MatchesCloseAt(self.pos, true, hashCount) {
+				indentPrefix = ws
+				self.pos += 3 + hashCount
+				if segKinds.Len() > 0 && segKinds[segKinds.Len() - 1] == 2 {
+					segKinds.Pop()
+					segTexts.Pop()
+					segLines.Pop()
+				}
+				closed = true
+				break
+			}
+			if self.Peek() == 13 && self.PeekAt(1) == 10 {
+				self.pos += 2
+				self.line += 1
+				segKinds.Push(2)
+				segTexts.Push("\n")
+				segLines.Push(lineNum)
+				continue
+			}
+			if self.Peek() == 10 {
+				self.Advance()
+				segKinds.Push(2)
+				segTexts.Push("\n")
+				segLines.Push(lineNum)
+				continue
+			}
+			segKinds.Push(0)
+			segTexts.Push(ws)
+			segLines.Push(lineNum)
+			var lineSb = StringBuilder.New()
+			for self.pos < slen {
+				let c = self.Peek()
+				if c == 13 && self.PeekAt(1) == 10 {
+					if lineSb.Len() > 0 {
+						segKinds.Push(1)
+						segTexts.Push(lineSb.Build())
+						segLines.Push(lineNum)
+					}
+					self.pos += 2
+					self.line += 1
+					segKinds.Push(2)
+					segTexts.Push("\n")
+					segLines.Push(lineNum)
+					break
+				}
+				if c == 10 {
+					if lineSb.Len() > 0 {
+						segKinds.Push(1)
+						segTexts.Push(lineSb.Build())
+						segLines.Push(lineNum)
+					}
+					self.Advance()
+					segKinds.Push(2)
+					segTexts.Push("\n")
+					segLines.Push(lineNum)
+					break
+				}
+				if c == 34 && self.MatchesCloseAt(self.pos, true, hashCount) {
+					if lineSb.Len() > 0 {
+						segKinds.Push(1)
+						segTexts.Push(lineSb.Build())
+						segLines.Push(lineNum)
+					}
+					self.errors.Push("closing multiline string delimiter must be on its own line at line " + I64ToString(self.line))
+					self.pos += 3 + hashCount
+					closed = true
+					break
+				}
+				if c == 92 && self.MatchesHashesAt(self.pos + 1, hashCount) {
+					self.pos += 1 + hashCount
+					var look = self.pos
+					for look < slen && (self.src.ByteAt(look) == 32 || self.src.ByteAt(look) == 9) {
+						look += 1
+					}
+					if look < slen && self.src.ByteAt(look) == 13 && look + 1 < slen && self.src.ByteAt(look + 1) == 10 {
+						if lineSb.Len() > 0 {
+							segKinds.Push(1)
+							segTexts.Push(lineSb.Build())
+							segLines.Push(lineNum)
+						}
+						self.pos = look + 2
+						self.line += 1
+						break
+					}
+					if look < slen && self.src.ByteAt(look) == 10 {
+						if lineSb.Len() > 0 {
+							segKinds.Push(1)
+							segTexts.Push(lineSb.Build())
+							segLines.Push(lineNum)
+						}
+						self.pos = look + 1
+						self.line += 1
+						break
+					}
+					if self.pos < slen {
+						self.AppendDecodedEscape(lineSb)
+					}
+					continue
+				}
+				if c == 36 && self.MatchesHashesAt(self.pos + 1, hashCount) && self.PeekAt(1 + hashCount) == 123 {
+					if lineSb.Len() > 0 {
+						segKinds.Push(1)
+						segTexts.Push(lineSb.Build())
+						segLines.Push(lineNum)
+					}
+					let curExprLn = self.line
+					self.pos += 1 + hashCount + 1
+					segKinds.Push(3)
+					segTexts.Push(self.ScanInterpExpr())
+					segLines.Push(curExprLn)
+					lineSb = StringBuilder.New()
+					continue
+				}
+				let segStart = self.pos
+				for self.pos < slen {
+					let nb = self.src.ByteAt(self.pos)
+					if nb == 10 || nb == 13 || nb == 34 || nb == 92 || nb == 36 { break }
+					self.pos += 1
+				}
+				if self.pos > segStart {
+					lineSb.Append(self.src.Slice(segStart, self.pos))
+				} else {
+					lineSb.Append(self.src.Slice(self.pos, self.pos + 1))
+					self.pos += 1
+				}
+			}
+			if closed { break }
+			if self.pos >= slen {
+				if lineSb.Len() > 0 {
+					segKinds.Push(1)
+					segTexts.Push(lineSb.Build())
+					segLines.Push(lineNum)
+				}
+				break
+			}
+		}
+		if !closed {
+			self.errors.Push("unterminated multiline string at line " + I64ToString(ln))
+			return
+		}
+		let parts = List[String].New()
+		let exprSrcs = List[String].New()
+		let exprLines = List[I64].New()
+		var curSb = StringBuilder.New()
+		var si = 0
+		for si < segKinds.Len() {
+			let sk = segKinds[si]
+			let st = segTexts[si]
+			let sl = segLines[si]
+			if sk == 0 {
+				if indentPrefix != "" {
+					if !st.StartsWith(indentPrefix) {
+						self.errors.Push("insufficient indentation in multiline string literal at line " + I64ToString(sl))
+						curSb.Append(st)
+					} else {
+						curSb.Append(st.Slice(indentPrefix.Len(), st.Len()))
+					}
+				} else {
+					curSb.Append(st)
+				}
+			} else if sk == 1 || sk == 2 {
+				curSb.Append(st)
+			} else if sk == 3 {
+				parts.Push(curSb.Build())
+				curSb = StringBuilder.New()
+				exprSrcs.Push(st)
+				exprLines.Push(sl)
+			}
+			si += 1
+		}
+		parts.Push(curSb.Build())
+		self.EmitInterpOrLiteral(startPos, ln, parts, exprSrcs, exprLines)
+	}
+
+	func LexStringWithHashes(var self, startPos: I64, hashCount: I64) {
+		let ln = self.line
+		if self.MatchesCloseAt(self.pos, true, 0) {
+			self.LexMultilineString(startPos, ln, hashCount)
+		} else {
+			self.LexSingleLineString(startPos, ln, hashCount)
+		}
 	}
 
 	func LexChar(var self) {
@@ -351,7 +740,7 @@ impl Lexer {
 				continue
 			}
 			if b == 34 {
-				self.LexString()
+				self.LexStringWithHashes(self.pos, 0)
 				continue
 			}
 			if b == 39 {
@@ -381,6 +770,20 @@ impl Lexer {
 				self.tokens.Push(Token{ kind: TOK_OP; text: s; val: s; line: ln })
 				continue
 			}
+			if b == 35 {
+				let sPos = self.pos
+				var hc = 0
+				for self.pos < slen && self.Peek() == 35 {
+					self.pos += 1
+					hc += 1
+				}
+				if self.Peek() == 34 {
+					self.LexStringWithHashes(sPos, hc)
+				} else {
+					self.errors.Push("unexpected byte 35 at line " + I64ToString(ln))
+				}
+				continue
+			}
 			self.errors.Push("unexpected byte " + I64ToString(b) + " at line " + I64ToString(ln))
 			self.Advance()
 		}
@@ -393,14 +796,18 @@ pub struct LexResult {
 	pub errors: List[String]
 }
 
-pub func LexSource(src: String) -> LexResult {
+pub func LexSubSource(src: String, startLine: I64) -> LexResult {
 	var l = Lexer{
 		src: src
 		pos: 0
-		line: 1
+		line: startLine
 		tokens: List[Token].New()
 		errors: List[String].New()
 	}
 	l.Run()
 	LexResult{ tokens: l.tokens; errors: l.errors }
+}
+
+pub func LexSource(src: String) -> LexResult {
+	LexSubSource(src, 1)
 }

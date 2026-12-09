@@ -9,6 +9,9 @@ const TOK_CHAR: I64 = 7
 const TOK_BOOL: I64 = 8
 const TOK_OP: I64 = 9
 const TOK_PUNCT: I64 = 10
+const TOK_STR_START: I64 = 11
+const TOK_STR_MID: I64 = 12
+const TOK_STR_END: I64 = 13
 
 pub struct Token {
 	pub kind: I64

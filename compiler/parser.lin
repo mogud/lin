@@ -947,6 +947,26 @@ impl Parser {
 			self.pos += 1
 			return &ExprNode.StrLit(t.val)
 		}
+		if tk == TOK_STR_START {
+			let parts = List[String].New()
+			let exprs = List[*ExprNode].New()
+			parts.Push(self.Next().val)
+			for !self.AtEOF() {
+				self.SkipSeps()
+				exprs.Push(self.ParseExpr(0))
+				self.SkipSeps()
+				if self.Peek().kind == TOK_STR_MID {
+					parts.Push(self.Next().val)
+				} else if self.Peek().kind == TOK_STR_END {
+					parts.Push(self.Next().val)
+					break
+				} else {
+					self.Error("expected string interpolation continuation or closing quote")
+					break
+				}
+			}
+			return &ExprNode.StrInterp(parts, exprs)
+		}
 		if tk == TOK_CHAR {
 			self.pos += 1
 			return &ExprNode.CharLit(t.val)

@@ -424,6 +424,11 @@ impl CEmitter {
 					self.ScanExpr(el, locals)
 				}
 			}
+			ExprNode.StrInterp(_, exprs) => {
+				for ex in exprs {
+					self.ScanExpr(ex, locals)
+				}
+			}
 			ExprNode.Unsafe(blk) => self.ScanExpr(blk, locals)
 			ExprNode.VarArg(sub) => self.ScanExpr(sub, locals)
 			ExprNode.Panic(arg) => self.ScanExpr(arg, locals)
@@ -1548,7 +1553,28 @@ impl CEmitter {
 					}
 				}
 			}
-			_ => {}
+			_ => {
+				if retTail {
+					if self.env.ExprDiverges(blk) {
+						self.EmitExprAsStmt(blk, locals)
+					} else {
+						let rv = self.EmitExprExpected(blk, locals, self.curRet)
+						self.Line(CTypeOf(self.env, self.curRet) + " _lin_ret = " + rv + ";")
+						if self.curHasDefer { self.Line("lin_defer_run_until(_lin_entry_defer);") }
+						self.Line("lin_gc_top_frame = _lin_entry_frame;")
+						self.Line("return _lin_ret;")
+					}
+				} else if assignTarget != "" {
+					if self.env.ExprDiverges(blk) {
+						self.EmitExprAsStmt(blk, locals)
+					} else {
+						let rv = self.EmitExpr(blk, locals)
+						self.Line(assignTarget + " = " + rv + ";")
+					}
+				} else {
+					self.EmitExprAsStmt(blk, locals)
+				}
+			}
 		}
 	}
 
@@ -1917,6 +1943,58 @@ impl CEmitter {
 			ExprNode.IntLit(v) => "((int64_t)" + v + ")"
 			ExprNode.FloatLit(v) => "((double)" + v + ")"
 			ExprNode.StrLit(v) => "lin_str_lit(" + QuoteCString(v) + ", " + I64ToString(v.Len()) + ")"
+			ExprNode.StrInterp(parts, exprs) => {
+				let sbVar = self.NextTmp()
+				self.Line("LinStringBuilder *" + sbVar + " = lin_sb_new();")
+				let frameVar = self.NextTmp()
+				self.Line("LinGcRootFrame *" + frameVar + " = lin_gc_top_frame;")
+				self.EmitRootPush(sbVar, "StringBuilder")
+				var i = 0
+				for i < parts.Len() {
+					if parts[i] != "" {
+						self.Line("lin_sb_append(" + sbVar + ", lin_str_lit(" + QuoteCString(parts[i]) + ", " + I64ToString(parts[i].Len()) + "));")
+					}
+					if i < exprs.Len() {
+						let ex = exprs[i]
+						let rt = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(ex, locals), self.curTypeSubst))
+						let ev = self.EmitExpr(ex, locals)
+						if rt == "String" {
+							self.Line("lin_sb_append(" + sbVar + ", " + ev + ");")
+						} else if rt == "Bool" {
+							self.Line("lin_sb_append_bool(" + sbVar + ", " + ev + ");")
+						} else if rt == "Char" {
+							self.Line("lin_sb_append_rune(" + sbVar + ", " + ev + ");")
+						} else if rt == "F32" || rt == "F64" {
+							self.Line("lin_sb_append_f64(" + sbVar + ", (double)(" + ev + "));")
+						} else if rt == "U64" || rt == "USize" || rt == "CULong" || rt == "CULongLong" || rt == "CSize" {
+							self.Line("lin_sb_append_u64(" + sbVar + ", (uint64_t)(" + ev + "));")
+						} else if IsIntType(rt) {
+							self.Line("lin_sb_append_i64(" + sbVar + ", (int64_t)(" + ev + "));")
+						} else if IsDynType(rt) {
+							let dtmp = self.NextTmp()
+							self.Line(CTypeOf(self.env, rt) + " " + dtmp + " = " + ev + ";")
+							self.Line("lin_sb_append(" + sbVar + ", " + dtmp + ".vtable->m_ToString(" + dtmp + ".data));")
+						} else {
+							let fm = self.env.LookupMethodOrExt(StripPtr(rt), "ToString", false)
+							let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
+							let wantsPtr = fm.decl.params.Len() > 0 && fm.decl.params[0].isVar
+							let recvArg = if wantsPtr && !IsPtrType(rt) {
+								"&(" + ev + ")"
+							} else if !wantsPtr && IsPtrType(rt) {
+								"(*(" + ev + "))"
+							} else {
+								ev
+							}
+							self.Line("lin_sb_append(" + sbVar + ", " + callName + "(" + recvArg + "));")
+						}
+					}
+					i += 1
+				}
+				let outVar = self.NextTmp()
+				self.Line("LinString " + outVar + " = lin_sb_build(" + sbVar + ");")
+				self.Line("lin_gc_top_frame = " + frameVar + ";")
+				outVar
+			}
 			ExprNode.CharLit(v) => {
 				if v.Len() == 0 { return "((uint32_t)0)" }
 				"((uint32_t)" + I64ToString(v.ByteAt(0)) + ")"
@@ -2390,6 +2468,12 @@ impl CEmitter {
 
 	func EmitExprExpected(var self, e: *ExprNode, locals: Map[String, String], expected: String) -> String {
 		match *e {
+			ExprNode.IntLit(v) => {
+				if expected == "U64" || expected == "USize" || expected == "CULong" || expected == "CULongLong" || expected == "CSize" {
+					return "((uint64_t)" + v + "ULL)"
+				}
+				"((int64_t)" + v + ")"
+			}
 			ExprNode.Lambda(params, body) => self.EmitClosure(params, body, locals, expected)
 			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
 				if (isNamed && namedFields.Len() == 0) || (!isNamed && posArgs.Len() == 0) {
@@ -2556,6 +2640,11 @@ impl CEmitter {
 			ExprNode.ListLit(elems) => {
 				for el in elems {
 					self.CollectFreeExpr(el, bound, outer, out, seen)
+				}
+			}
+			ExprNode.StrInterp(_, exprs) => {
+				for ex in exprs {
+					self.CollectFreeExpr(ex, bound, outer, out, seen)
 				}
 			}
 			ExprNode.Unsafe(blk) => self.CollectFreeExpr(blk, bound, outer, out, seen)

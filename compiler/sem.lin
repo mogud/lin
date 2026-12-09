@@ -575,6 +575,25 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 		variantFieldTypes: resVfts
 		methods: Map[String, *FuncMeta].New()
 	})
+
+	let toStrMethods = List[FuncDeclNode].New()
+	let toStrParams = List[ParamNode].New()
+	toStrParams.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: false; isSelf: true })
+	toStrMethods.Push(FuncDeclNode{
+		attrs: List[AttrNode].New()
+		pubFlag: true
+		isUnsafe: false
+		name: "ToString"
+		line: 0
+		typeParams: List[String].New()
+		params: toStrParams
+		hasRet: true
+		retType: &TypeNode.Named("String", List[*TypeNode].New())
+		hasBody: false
+		body: DummyExpr()
+	})
+	env.traits.Set("ToString", &TraitMeta{ name: "ToString"; modAlias: "__prelude__"; methods: toStrMethods })
+	env.traitOrder.Push("ToString")
 }
 
 pub func IsUnsafeFunc(decl: FuncDeclNode) -> Bool {
@@ -1120,9 +1139,12 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 				}
 				DeclNode.Trait(isPub, name, methods) => {
+					let already = env.traits.Has(name)
 					let tm = &TraitMeta{ name: name; modAlias: if f.modAlias != "" { f.modAlias } else { "_root_" }; methods: methods }
 					env.traits.Set(name, tm)
-					env.traitOrder.Push(name)
+					if !already {
+						env.traitOrder.Push(name)
+					}
 				}
 				DeclNode.Const(attrs, isPub, name, hasType, typ, val) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
@@ -1852,6 +1874,7 @@ impl TypeEnv {
 			ExprNode.IntLit(v) => "I64"
 			ExprNode.FloatLit(v) => "F64"
 			ExprNode.StrLit(v) => "String"
+			ExprNode.StrInterp(_, _) => "String"
 			ExprNode.CharLit(v) => "Char"
 			ExprNode.BoolLit(v) => "Bool"
 			ExprNode.Ident(name) => {
@@ -3686,6 +3709,27 @@ impl TypeEnv {
 				rArgs.Push(okT)
 				rArgs.Push("String")
 				self.EnsureEnumInst("Result", rArgs)
+			}
+			ExprNode.StrInterp(_, exprs) => {
+				if self.inNoGC {
+					self.AddError("error[SEM041]: @NoGC 函数内禁止使用字符串内插")
+				}
+				for ex in exprs {
+					self.CheckExpr(ex, locals, mutLocals, curRet)
+					let et = self.ResolveTypeStr(self.InferExpr(ex, locals))
+					if et == "String" || et == "Bool" || et == "Char" || et == "F32" || et == "F64" || IsIntType(et) {
+						continue
+					}
+					if IsDynType(et) && DynTraitName(et) == "ToString" {
+						continue
+					}
+					let baseT = StripPtr(et)
+					let m = self.LookupMethodOrExt(baseT, "ToString", true)
+					if m.name == "ToString" && m.paramTypes.Len() == 1 && self.ResolveTypeStr(m.retType) == "String" {
+						continue
+					}
+					self.AddError("error[SEM057]: 类型 \"" + et + "\" 无法用于字符串内插（仅支持 String/Bool/Char/数值 或实现 ToString() -> String 的类型）")
+				}
 			}
 			_ => {}
 		}
