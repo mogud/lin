@@ -1015,19 +1015,16 @@ struct InterpCoord {
 }
 
 impl ToString for InterpCoord {
-
 	func ToString(self) -> String {
 		"(${self.x}, ${self.y})"
 	}
 }
 
 struct InterpBox {
-
 	pub label: String
 }
 
 impl InterpBox {
-
 	func ToString(self) -> String {
 		"[${self.label}]"
 	}
