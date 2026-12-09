@@ -1048,3 +1048,151 @@ func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
 	let sameArr: Array[I64, 4] = arr
 	t.Equal(sameArr[3], 4)
 }
+
+@NoGC
+func VarSumNoGC(nums: ...I64) -> I64 {
+	var total = 0
+	var i = 0
+	for i < nums.Len() {
+		total += nums[i]
+		i += 1
+	}
+	total
+}
+
+func ForwardVarSum(prefix: I64, nums: ...I64) -> I64 {
+	prefix + VarSumNoGC(...nums)
+}
+
+func FirstOrHead[T](head: T, tail: ...T) -> T {
+	if tail.Len() > 0 { tail[tail.Len() - 1] } else { head }
+}
+
+func PushAllTo[T](out: List[T], items: ...T) -> I64 {
+	for x in items {
+		out.Push(x)
+	}
+	items.Len()
+}
+
+func JoinVarStrings(sep: String, parts: ...String) -> String {
+	if parts.Len() == 0 { return "" }
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < parts.Len() {
+		if i > 0 { sb.Append(sep) }
+		sb.Append(parts[i])
+		i += 1
+	}
+	sb.Build()
+}
+
+enum VarTag {
+	Alpha
+	Beta
+	Gamma
+}
+
+func SumVarTags(tags: ...VarTag) -> I64 {
+	var acc = 0
+	for tg in tags {
+		acc += match tg {
+			.Alpha => 1
+			.Beta => 10
+			.Gamma => 100
+		}
+	}
+	acc
+}
+
+struct VarAcc {
+	base: I64
+}
+
+impl VarAcc {
+	func AddAll(var self, nums: ...I64) -> I64 {
+		for n in nums {
+			self.base += n
+		}
+		self.base
+	}
+}
+
+trait VarCollector {
+	func CollectSum(self, mult: I64, items: ...I64) -> I64
+}
+
+struct ScaleCollector {
+	bias: I64
+}
+
+impl VarCollector for ScaleCollector {
+	func CollectSum(self, mult: I64, items: ...I64) -> I64 {
+		var s = self.bias
+		for x in items {
+			s += x * mult
+		}
+		s
+	}
+}
+
+@Extern("snprintf")
+unsafe func CSnprintfVar(buf: RawPtr[ffi.CChar], sz: ffi.CSize, fmt: RawPtr[ffi.CChar], ...) -> ffi.CInt
+
+@Test
+func TestVariadicAndCVarArgsE2E(t: *testing.Test) {
+	t.Equal(VarSumNoGC(), 0)
+	t.Equal(VarSumNoGC(42), 42)
+	t.Equal(VarSumNoGC(1, 2, 3, 4), 10)
+	t.Equal(ForwardVarSum(100, 10, 20, 30), 160)
+
+	let arr = Array[I64, 4].Of(5, 6, 7, 8)
+	t.Equal(VarSumNoGC(...arr.AsSlice()), 26)
+	t.Equal(ForwardVarSum(1000, ...arr.AsSlice()), 1026)
+
+	let lst = [11, 22, 33, 44]
+	t.Equal(VarSumNoGC(...lst[1..3]), 55)
+
+	t.Equal(FirstOrHead(9), 9)
+	t.Equal(FirstOrHead(9, 8, 7), 7)
+	let sl = List[String].New()
+	t.Equal(PushAllTo(sl, "a", "b", "c"), 3)
+	t.Equal(sl.Len(), 3)
+	t.Equal(sl[0] + sl[2], "ac")
+	let sArr = Array[String, 2].Of("x", "y")
+	let sl2 = List[String].New()
+	t.Equal(PushAllTo(sl2, ...sArr.AsSlice()), 2)
+	t.Equal(sl2.Len(), 2)
+	t.Equal(sl2[0] + sl2[1], "xy")
+
+	let j0 = JoinVarStrings(",")
+	let j1 = JoinVarStrings("-", "p" + "1", "q" + "2", "r" + "3")
+	t.Equal(j0, "")
+	t.Equal(j1, "p1-q2-r3")
+
+	t.Equal(SumVarTags(.Alpha, .Gamma, .Beta, .Alpha), 112)
+
+	var acc = VarAcc{ base: 5 }
+	t.Equal(acc.AddAll(1, 2, 3), 11)
+	t.Equal(acc.AddAll(...arr.AsSlice()), 37)
+	t.Equal(acc.base, 37)
+
+	let sc = ScaleCollector{ bias: 4 }
+	let dc: dyn VarCollector = sc
+	t.Equal(dc.CollectSum(2, 3, 5, 7), 34)
+	t.Equal(dc.CollectSum(10, ...lst[0..2]), 334)
+
+	unsafe {
+		var buf = Array[ffi.CChar, 64].Zero()
+		let cFmt = ffi.ToCString("%s:%d:%lld")
+		let cTag = ffi.ToCString("lin")
+		defer unsafe {
+			ffi.Free(cFmt.Cast[ffi.CVoid]())
+			ffi.Free(cTag.Cast[ffi.CVoid]())
+		}
+		let n = CSnprintfVar(buf.AsRawPtr(), 64 as ffi.CSize, cFmt.Cast[ffi.CChar](), cTag.Cast[ffi.CChar](), 7 as ffi.CInt, 9876543210i64)
+		t.Assert((n as I64) > 0)
+		let res = ffi.StringFromC(buf.AsRawPtr().Cast[U8]())
+		t.Equal(res, "lin:7:9876543210")
+	}
+}

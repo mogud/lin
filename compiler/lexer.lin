@@ -938,6 +938,11 @@ impl Lexer {
 		let b0 = self.src.ByteAt(self.pos)
 		let b1 = self.src.ByteAt(self.pos + 1)
 		if b0 == ('.' as I64) && b1 == ('.' as I64) {
+			if rem >= 3 && self.src.ByteAt(self.pos + 2) == ('.' as I64) {
+				self.pos += 3
+				self.tokens.Push(Token{ kind: TOK_OP; text: "..."; val: "..."; line: ln })
+				return true
+			}
 			if rem >= 3 && self.src.ByteAt(self.pos + 2) == ('=' as I64) {
 				self.pos += 3
 				self.tokens.Push(Token{ kind: TOK_OP; text: "..="; val: "..="; line: ln })

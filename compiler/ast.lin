@@ -13,6 +13,7 @@ pub struct ParamNode {
 	pub typ: *TypeNode
 	pub isVar: Bool
 	pub isSelf: Bool
+	pub isVariadic: Bool
 }
 
 pub struct AttrArgNode {
@@ -92,6 +93,7 @@ pub enum ExprNode {
 	Panic(*ExprNode)
 	Recover(*ExprNode)
 	VarArg(*ExprNode)
+	Spread(*ExprNode)
 	AnonStructLit(Bool, List[*ExprNode], List[FieldInitNode])
 }
 
@@ -114,6 +116,7 @@ pub struct FuncDeclNode {
 	pub line: I64
 	pub typeParams: List[String]
 	pub params: List[ParamNode]
+	pub isCVarArgs: Bool
 	pub hasRet: Bool
 	pub retType: *TypeNode
 	pub hasBody: Bool

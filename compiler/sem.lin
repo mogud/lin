@@ -578,7 +578,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 
 	let toStrMethods = List[FuncDeclNode].New()
 	let toStrParams = List[ParamNode].New()
-	toStrParams.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: false; isSelf: true })
+	toStrParams.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: false; isSelf: true; isVariadic: false })
 	toStrMethods.Push(FuncDeclNode{
 		attrs: List[AttrNode].New()
 		pubFlag: true
@@ -587,6 +587,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 		line: 0
 		typeParams: List[String].New()
 		params: toStrParams
+		isCVarArgs: false
 		hasRet: true
 		retType: &TypeNode.Named("String", List[*TypeNode].New())
 		hasBody: false
@@ -1086,6 +1087,11 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 				}
 				.Trait(isPub, name, methods) => {
+					for m in methods {
+						env.curLine = m.line
+						env.CheckFuncDeclRules(m)
+					}
+					env.curLine = 0
 					let already = env.traits.Has(name)
 					let tm = &TraitMeta{ name: name; modAlias: if f.modAlias != "" { f.modAlias } else { "_root_" }; methods: methods }
 					env.traits.Set(name, tm)
@@ -1170,6 +1176,9 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 			match *d {
 				.Func(fn) => {
 					if !MatchesWhenAttrs(fn.attrs, hostOS, hostArch) { continue }
+					env.curLine = fn.line
+					env.CheckFuncDeclRules(fn)
+					env.curLine = 0
 					if f.modAlias != "" {
 						let qkey = f.modAlias + "." + fn.name
 						let fm = env.MakeFuncMetaSubst("", fn, Map[String, String].New(), "lin_fn_mod_" + f.modAlias + "_" + fn.name)
@@ -1190,6 +1199,11 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 				}
 				.Impl(tps, hasTrait, traitName, targetName, methods) => {
+					for m in methods {
+						env.curLine = m.line
+						env.CheckFuncDeclRules(m)
+					}
+					env.curLine = 0
 					var actualTarget = targetName
 					var targetOwner = "__prelude__"
 					if targetName.Contains(".") {
@@ -1608,6 +1622,7 @@ impl TypeEnv {
 			line: 0
 			typeParams: List[String].New()
 			params: List[ParamNode].New()
+			isCVarArgs: false
 			hasRet: false
 			retType: DummyType()
 			hasBody: false
@@ -1675,6 +1690,7 @@ impl TypeEnv {
 				line: 0
 				typeParams: List[String].New()
 				params: List[ParamNode].New()
+				isCVarArgs: false
 				hasRet: false
 				retType: DummyType()
 				hasBody: false
@@ -1986,6 +2002,7 @@ impl TypeEnv {
 			}
 			.Unsafe(blk) => self.InferExpr(blk, locals)
 			.VarArg(sub) => self.InferExpr(sub, locals)
+			.Spread(sub) => self.InferExpr(sub, locals)
 			.Pin(targets, blk) => self.InferExpr(blk, locals)
 			.Panic(_) => "Unit"
 			.Recover(blk) => {
@@ -2331,6 +2348,7 @@ impl TypeEnv {
 			line: 0
 			typeParams: List[String].New()
 			params: List[ParamNode].New()
+			isCVarArgs: false
 			hasRet: false
 			retType: DummyType()
 			hasBody: false
@@ -2346,7 +2364,39 @@ impl TypeEnv {
 			let inferred = Map[String, String].New()
 			var i = 0
 			for i < fn.params.Len() && i < args.Len() {
-				let pt = TypeNodeToStr(fn.params[i].typ)
+				let p = fn.params[i]
+				if p.isVariadic {
+					let elemPat = match *(p.typ) {
+						.Named(_, ta) => if ta.Len() > 0 { TypeNodeToStr(ta[0]) } else { TypeNodeToStr(p.typ) }
+						_ => TypeNodeToStr(p.typ)
+					}
+					let firstArg = args[i]
+					let isSp = match *firstArg {
+						.Spread(_) => true
+						_ => false
+					}
+					if isSp {
+						let spSub = match *firstArg {
+							.Spread(sub) => sub
+							_ => firstArg
+						}
+						let st = self.ResolveTypeStr(self.InferExpr(spSub, locals))
+						if IsSliceType(st) {
+							inferred.Set(elemPat, SliceElemType(st))
+						}
+					} else {
+						var ai = i
+						for ai < args.Len() {
+							let at = self.ResolveTypeStr(self.InferExpr(args[ai], locals))
+							if at != "__implicit_enum__" && !inferred.Has(elemPat) {
+								inferred.Set(elemPat, at)
+							}
+							ai += 1
+						}
+					}
+					break
+				}
+				let pt = TypeNodeToStr(p.typ)
 				let at = self.InferExpr(args[i], locals)
 				inferred.Set(pt, at)
 				i += 1
@@ -2461,7 +2511,52 @@ impl TypeEnv {
 		}
 	}
 
-	func RejectUnexpectedVarArgs(var self, args: List[*ExprNode]) {
+	pub func IsFuncVariadic(self, fm: *FuncMeta) -> Bool {
+		fm.decl.params.Len() > 0 && fm.decl.params[fm.decl.params.Len() - 1].isVariadic
+	}
+
+	pub func LookupDynTraitMethodMeta(self, traitName: String, methodName: String) -> *FuncMeta {
+		if !self.traits.Has(traitName) { return self.LookupMethod("", "") }
+		let tm = self.traits.GetOr(traitName, DummyTraitMeta())
+		for m in tm.methods {
+			if m.name == methodName {
+				return self.MakeFuncMetaSubst("", m, Map[String, String].New(), "")
+			}
+		}
+		self.LookupMethod("", "")
+	}
+
+	pub func CheckFuncDeclRules(self, fn: FuncDeclNode) {
+		if fn.isCVarArgs {
+			if !HasExternAttr(fn.attrs) || fn.hasBody {
+				self.AddError("error[SEM058]: C 可变参数 '...' 仅允许用于无函数体的 @Extern 声明")
+			}
+			if fn.params.Len() == 0 {
+				self.AddError("error[SEM058]: C 可变参数 '...' 前至少需要一个固定参数")
+			}
+		}
+		var pi = 0
+		for pi < fn.params.Len() {
+			let p = fn.params[pi]
+			if p.isVariadic {
+				if pi != fn.params.Len() - 1 {
+					self.AddError("error[SEM058]: 可变参数 \"" + p.name + "\" 必须是参数列表的最后一个参数")
+				}
+				if fn.isCVarArgs {
+					self.AddError("error[SEM058]: 同一函数不能同时声明 Lin 可变参数与 C 可变参数 '...'")
+				}
+				if p.isVar {
+					self.AddError("error[SEM058]: 可变参数 \"" + p.name + "\" 禁止使用 var 修饰")
+				}
+				if HasExternAttr(fn.attrs) {
+					self.AddError("error[SEM058]: @Extern 函数不支持 Lin 可变参数 '...T'，请使用 C 可变参数 '...'")
+				}
+			}
+			pi += 1
+		}
+	}
+
+	func RejectUnexpectedSpecialArgs(var self, args: List[*ExprNode]) {
 		for a in args {
 			let isVarArg = match *a {
 				.VarArg(_) => true
@@ -2470,29 +2565,163 @@ impl TypeEnv {
 			if isVarArg {
 				self.AddError("error[SEM056]: 非 var 参数禁止使用 var 实参传递")
 			}
+			let isSpread = match *a {
+				.Spread(_) => true
+				_ => false
+			}
+			if isSpread {
+				self.AddError("error[SEM058]: '...' 展开实参只能用于 Lin 可变参数（...T）函数调用的可变参数位置")
+			}
 		}
 	}
 
-	func CheckCallVarArgs(var self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode], locals: Map[String, String], mutLocals: Set[String]) {
+	func FillCallExpectedParams(self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode], expParams: List[String]) {
+		if fm.paramTypes.Len() < paramOffset { return }
+		let isVar = self.IsFuncVariadic(fm)
+		var i = 0
+		for i < args.Len() {
+			let pIdx = i + paramOffset
+			if isVar && pIdx >= fm.paramTypes.Len() - 1 {
+				let sliceT = fm.paramTypes[fm.paramTypes.Len() - 1]
+				let isSp = match *(args[i]) {
+					.Spread(_) => true
+					_ => false
+				}
+				if isSp {
+					expParams.Push(sliceT)
+				} else {
+					expParams.Push(SliceElemType(sliceT))
+				}
+			} else if pIdx < fm.paramTypes.Len() {
+				expParams.Push(fm.paramTypes[pIdx])
+			} else {
+				expParams.Push("")
+			}
+			i += 1
+		}
+	}
+
+	func CheckSingleCallVarArg(var self, arg: *ExprNode, expectsVar: Bool, locals: Map[String, String], mutLocals: Set[String]) {
+		let argIsVar = match *arg {
+			.VarArg(_) => true
+			_ => false
+		}
+		if expectsVar && !argIsVar {
+			self.AddError("error[SEM056]: var 参数必须显式使用 var 实参传递")
+		} else if !expectsVar && argIsVar {
+			self.AddError("error[SEM056]: 非 var 参数禁止使用 var 实参传递")
+		}
+		if expectsVar || argIsVar {
+			let inner = match *arg {
+				.VarArg(sub) => sub
+				_ => arg
+			}
+			self.CheckMutableLvalue(inner, locals, mutLocals, true)
+		}
+	}
+
+	func CheckCallSignatureAndArgs(var self, fm: *FuncMeta, paramOffset: I64, label: String, isMethod: Bool, args: List[*ExprNode], locals: Map[String, String], mutLocals: Set[String]) {
+		let kind = if isMethod { "方法" } else { "函数" }
+		let totalParams = fm.paramTypes.Len() - paramOffset
+		if fm.decl.isCVarArgs {
+			if args.Len() < totalParams {
+				self.AddError("error[SEM026]: " + kind + " \"" + label + "\" 参数数量不足：至少期望 " + I64ToString(totalParams) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+			}
+			var ai = 0
+			for ai < args.Len() {
+				if ai < totalParams {
+					let pidx = ai + paramOffset
+					let expectsVar = pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx]
+					self.CheckSingleCallVarArg(args[ai], expectsVar, locals, mutLocals)
+					let isSp = match *(args[ai]) {
+						.Spread(_) => true
+						_ => false
+					}
+					if isSp {
+						self.AddError("error[SEM058]: '...' 展开实参只能用于 Lin 可变参数（...T）函数调用的可变参数位置")
+					}
+				} else {
+					self.CheckSingleCallVarArg(args[ai], false, locals, mutLocals)
+					let isSp = match *(args[ai]) {
+						.Spread(_) => true
+						_ => false
+					}
+					if isSp {
+						self.AddError("error[SEM058]: C 可变参数 '...' 调用禁止使用 '...' 展开实参")
+					} else {
+						let at = self.ResolveTypeStr(self.InferExpr(args[ai], locals))
+						if !self.IsFfiSafeType(at) {
+							self.AddError("error[SEM043]: C 可变参数实参类型 \"" + at + "\" 不是 FFI-safe 类型")
+						}
+					}
+				}
+				ai += 1
+			}
+			return
+		}
+		if self.IsFuncVariadic(fm) {
+			let fixedCount = totalParams - 1
+			let sliceT = fm.paramTypes[fm.paramTypes.Len() - 1]
+			let elemT = SliceElemType(sliceT)
+			if args.Len() < fixedCount {
+				self.AddError("error[SEM026]: " + kind + " \"" + label + "\" 参数数量不足：至少期望 " + I64ToString(fixedCount) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+			}
+			var ai = 0
+			for ai < args.Len() {
+				if ai < fixedCount {
+					let pidx = ai + paramOffset
+					let expectsVar = pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx]
+					self.CheckSingleCallVarArg(args[ai], expectsVar, locals, mutLocals)
+					let isSp = match *(args[ai]) {
+						.Spread(_) => true
+						_ => false
+					}
+					if isSp {
+						self.AddError("error[SEM058]: '...' 展开实参只能用于可变参数位置")
+					}
+				} else {
+					self.CheckSingleCallVarArg(args[ai], false, locals, mutLocals)
+					let isSp = match *(args[ai]) {
+						.Spread(_) => true
+						_ => false
+					}
+					if isSp {
+						if args.Len() - fixedCount != 1 {
+							self.AddError("error[SEM058]: '...' 展开实参只能单独作为可变参数位置的唯一实参")
+						}
+						let sub = match *(args[ai]) {
+							.Spread(s) => s
+							_ => args[ai]
+						}
+						let at = self.ResolveTypeStr(self.InferExpr(sub, locals))
+						if !self.ExprDiverges(sub) && !self.TypesCompatible(sliceT, at) {
+							self.AddError("error[SEM010]: '...' 展开实参类型不匹配：期望 " + sliceT + "，实际 " + at)
+						}
+					} else {
+						let at = self.ResolveTypeStr(self.InferExpr(args[ai], locals))
+						if !self.ExprDiverges(args[ai]) && !self.TypesCompatible(elemT, at) {
+							self.AddError("error[SEM010]: 可变参数实参类型不匹配：期望 " + elemT + "，实际 " + at)
+						}
+					}
+				}
+				ai += 1
+			}
+			return
+		}
+		if args.Len() != totalParams {
+			self.AddError("error[SEM026]: " + kind + " \"" + label + "\" 参数数量不匹配：期望 " + I64ToString(totalParams) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+		}
 		var ai = 0
 		for ai < args.Len() {
 			let pidx = ai + paramOffset
 			let expectsVar = pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx]
-			let argIsVar = match *(args[ai]) {
-				.VarArg(_) => true
+			self.CheckSingleCallVarArg(args[ai], expectsVar, locals, mutLocals)
+			let isSp = match *(args[ai]) {
+				.Spread(_) => true
 				_ => false
 			}
-			if expectsVar && !argIsVar {
-				self.AddError("error[SEM056]: var 参数必须显式使用 var 实参传递")
-			} else if !expectsVar && argIsVar {
-				self.AddError("error[SEM056]: 非 var 参数禁止使用 var 实参传递")
-			}
-			if expectsVar || argIsVar {
-				let inner = match *(args[ai]) {
-					.VarArg(sub) => sub
-					_ => args[ai]
-				}
-				self.CheckMutableLvalue(inner, locals, mutLocals, true)
+			if isSp {
+				self.AddError("error[SEM058]: '...' 展开实参只能用于 Lin 可变参数（...T）函数调用的可变参数位置")
 			}
 			ai += 1
 		}
@@ -2540,6 +2769,7 @@ impl TypeEnv {
 			}
 			.Unsafe(blk) => self.ExprDiverges(blk)
 			.VarArg(sub) => self.ExprDiverges(sub)
+			.Spread(sub) => self.ExprDiverges(sub)
 			.Pin(_, blk) => self.ExprDiverges(blk)
 			.Panic(_) => true
 			.Recover(_) => false
@@ -2827,9 +3057,12 @@ impl TypeEnv {
 					self.curLine = fm.decl.line
 					var pi = 0
 					for pi < fm.paramTypes.Len() {
-						let pt = fm.paramTypes[pi]
-						if !self.IsFfiSafeType(pt) {
-							self.AddError("error[SEM043]: @Extern 函数 \"" + fm.name + "\" 的参数类型 \"" + pt + "\" 不是 FFI-safe 类型")
+						let isVarParam = pi < fm.decl.params.Len() && fm.decl.params[pi].isVariadic
+						if !isVarParam {
+							let pt = fm.paramTypes[pi]
+							if !self.IsFfiSafeType(pt) {
+								self.AddError("error[SEM043]: @Extern 函数 \"" + fm.name + "\" 的参数类型 \"" + pt + "\" 不是 FFI-safe 类型")
+							}
 						}
 						pi += 1
 					}
@@ -3017,6 +3250,7 @@ impl TypeEnv {
 					self.AddError("error[SEM049]: 枚举 \"" + exp + "\" 中不存在成员 \"" + vName + "\"")
 					return
 				}
+				self.RejectUnexpectedSpecialArgs(posArgs)
 				var i = 0
 				for i < posArgs.Len() {
 					let ft = self.VariantFieldType(exp, vi, i)
@@ -3115,6 +3349,13 @@ impl TypeEnv {
 					}
 				} else {
 					self.CheckExpr(e, locals, mutLocals, curRet)
+				}
+			}
+			.Spread(sub) => {
+				if expected != "" {
+					self.CheckExprExpected(sub, locals, mutLocals, curRet, expected)
+				} else {
+					self.CheckExpr(sub, locals, mutLocals, curRet)
 				}
 			}
 			_ => self.CheckExpr(e, locals, mutLocals, curRet)
@@ -3327,10 +3568,13 @@ impl TypeEnv {
 					.Ident(nm) => {
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + nm) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + nm, self.LookupMethod("", ""))
-							for pt in fm.paramTypes { expParams.Push(pt) }
+							self.FillCallExpectedParams(fm, 0, args, expParams)
 						} else if self.funcs.Has(nm) {
 							let fm = self.funcs.GetOr(nm, self.LookupMethod("", ""))
-							for pt in fm.paramTypes { expParams.Push(pt) }
+							self.FillCallExpectedParams(fm, 0, args, expParams)
+						} else if self.genericFuncs.Has(nm) {
+							let fm = self.ResolveGenericFuncCall(nm, targs, args, locals)
+							self.FillCallExpectedParams(fm, 0, args, expParams)
 						} else if self.structs.Has(nm) {
 							let sm = self.structs.GetOr(nm, DummyStructMeta())
 							for ft in sm.fieldTypes { expParams.Push(ft) }
@@ -3340,7 +3584,7 @@ impl TypeEnv {
 						let staticBase = self.ResolveStaticTypeBase(fBase, locals)
 						if staticBase != "" {
 							let sfm = self.LookupMethodOrExt(staticBase, mname, false)
-							for pt in sfm.paramTypes { expParams.Push(pt) }
+							self.FillCallExpectedParams(sfm, 0, args, expParams)
 						} else {
 							let fIdent = match *fBase {
 								.Ident(nm) => nm
@@ -3348,7 +3592,20 @@ impl TypeEnv {
 							}
 							if fIdent != "" && !locals.Has(fIdent) && self.importedFuncs.Has(fIdent + "." + mname) {
 								let fm = self.importedFuncs.GetOr(fIdent + "." + mname, self.LookupMethod("", ""))
-								for pt in fm.paramTypes { expParams.Push(pt) }
+								self.FillCallExpectedParams(fm, 0, args, expParams)
+							} else if self.TryResolveGenericEnumRef(fBase) == "" && ResolveGenericTypeRef(fBase) == "" {
+								let rtPre = self.ResolveTypeStr(self.InferExpr(fBase, locals))
+								if IsDynType(rtPre) {
+									let dfm = self.LookupDynTraitMethodMeta(DynTraitName(rtPre), mname)
+									if dfm.name != "" {
+										self.FillCallExpectedParams(dfm, 1, args, expParams)
+									}
+								} else if rtPre != "" {
+									let mfm = self.LookupMethodOrExt(StripPtr(rtPre), mname, false)
+									if mfm.name != "" {
+										self.FillCallExpectedParams(mfm, 1, args, expParams)
+									}
+								}
 							}
 						}
 					}
@@ -3356,8 +3613,9 @@ impl TypeEnv {
 				}
 				var ai = 0
 				for ai < args.Len() {
-					if ai < expParams.Len() {
-						self.CheckExprExpected(args[ai], locals, mutLocals, curRet, expParams[ai])
+					let expT = if ai < expParams.Len() { expParams[ai] } else { "" }
+					if expT != "" {
+						self.CheckExprExpected(args[ai], locals, mutLocals, curRet, expT)
 					} else {
 						self.CheckExpr(args[ai], locals, mutLocals, curRet)
 					}
@@ -3372,11 +3630,11 @@ impl TypeEnv {
 							if self.inNoGC && IsAllocatingBuiltin(name) {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的内建函数 \"" + name + "\"")
 							}
-							self.RejectUnexpectedVarArgs(args)
+							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
 						if locals.Has(name) {
-							self.RejectUnexpectedVarArgs(args)
+							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
@@ -3387,10 +3645,7 @@ impl TypeEnv {
 							if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + name + "\"")
 							}
-							if args.Len() != fm.paramTypes.Len() {
-								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
-							}
-							self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
+							self.CheckCallSignatureAndArgs(fm, 0, name, false, args, locals, mutLocals)
 							return
 						}
 						if self.funcs.Has(name) {
@@ -3401,24 +3656,21 @@ impl TypeEnv {
 							if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + name + "\"")
 							}
-							if args.Len() != fm.paramTypes.Len() {
-								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
-							}
-							self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
+							self.CheckCallSignatureAndArgs(fm, 0, name, false, args, locals, mutLocals)
 							return
 						}
 						if self.genericFuncs.Has(name) {
 							let fm = self.ResolveGenericFuncCall(name, targs, args, locals)
-							self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
+							self.CheckCallSignatureAndArgs(fm, 0, name, false, args, locals, mutLocals)
 							return
 						}
 						if self.structs.Has(name) || self.genericStructs.Has(name) || (self.curModAlias != "" && self.structs.Has("mod_" + self.curModAlias + "_" + name)) {
-							self.RejectUnexpectedVarArgs(args)
+							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
 						if self.selectiveTypes.Has(name) {
 							self.CheckStructLiteralAccess(self.selectiveTypes.GetOr(name, name))
-							self.RejectUnexpectedVarArgs(args)
+							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
 						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
@@ -3429,11 +3681,15 @@ impl TypeEnv {
 							_ => ""
 						}
 						if baseIdent != "" && !locals.Has(baseIdent) {
-							if self.enums.Has(baseIdent) { return }
+							if self.enums.Has(baseIdent) {
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
 							if baseIdent == "StringBuilder" && mname == "New" {
 								if self.inNoGC {
 									self.AddError("error[SEM041]: @NoGC 函数内禁止调用 StringBuilder.New")
 								}
+								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
 							if baseIdent == "RawPtr" && mname == "Of" {
@@ -3465,6 +3721,7 @@ impl TypeEnv {
 								if args.Len() != 1 {
 									self.AddError("error[SEM026]: Char.FromCodeUnchecked 期望 1 个参数")
 								}
+								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
 							let qkey = baseIdent + "." + mname
@@ -3476,15 +3733,12 @@ impl TypeEnv {
 								if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 									self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + qkey + "\"")
 								}
-								if args.Len() != fm.paramTypes.Len() {
-									self.AddError("error[SEM026]: 函数 \"" + qkey + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
-								}
-								self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
+								self.CheckCallSignatureAndArgs(fm, 0, qkey, false, args, locals, mutLocals)
 								return
 							}
 							if self.importedTypes.Has(qkey) {
 								self.CheckStructLiteralAccess(self.importedTypes.GetOr(qkey, ""))
-								self.RejectUnexpectedVarArgs(args)
+								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
 							if self.privateImported.Has(qkey) {
@@ -3494,7 +3748,10 @@ impl TypeEnv {
 						}
 						let staticBase = self.ResolveStaticTypeBase(base, locals)
 						if staticBase != "" {
-							if self.enums.Has(staticBase) && self.VariantIndex(staticBase, mname) >= 0 { return }
+							if self.enums.Has(staticBase) && self.VariantIndex(staticBase, mname) >= 0 {
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
 							let fm = self.LookupMethodOrExt(staticBase, mname, true)
 							if fm.name != "" {
 								if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
@@ -3503,16 +3760,16 @@ impl TypeEnv {
 								if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
 									self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 关联函数 \"" + staticBase + "." + mname + "\"")
 								}
-								if args.Len() != fm.paramTypes.Len() {
-									self.AddError("error[SEM026]: 函数 \"" + staticBase + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
-								}
-								self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
+								self.CheckCallSignatureAndArgs(fm, 0, staticBase + "." + mname, false, args, locals, mutLocals)
 							} else {
 								self.AddError("error[SEM015]: 类型 \"" + staticBase + "\" 中不存在关联方法 \"" + mname + "\"")
 							}
 							return
 						}
-						if self.TryResolveGenericEnumRef(base) != "" { return }
+						if self.TryResolveGenericEnumRef(base) != "" {
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
 						let genTypeRef = ResolveGenericTypeRef(base)
 						if genTypeRef != "" {
 							if IsRawPtrType(genTypeRef) {
@@ -3520,10 +3777,12 @@ impl TypeEnv {
 									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 								}
 							} else if IsArrayType(genTypeRef) {
+								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if self.inNoGC {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的关联函数 \"" + genTypeRef + "." + mname + "\"")
 							}
+							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
 						self.CheckExpr(base, locals, mutLocals, curRet)
@@ -3534,6 +3793,15 @@ impl TypeEnv {
 						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT) || IsSliceType(recvT) || IsArrayType(recvT)) && mname == "AsRawPtr" && !self.inUnsafe {
 							self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
 						}
+						if IsDynType(recvT) {
+							let dfm = self.LookupDynTraitMethodMeta(DynTraitName(recvT), mname)
+							if dfm.name != "" {
+								self.CheckCallSignatureAndArgs(dfm, 1, recvT + "." + mname, true, args, locals, mutLocals)
+							} else {
+								self.RejectUnexpectedSpecialArgs(args)
+							}
+							return
+						}
 						let mOwner = StripPtr(recvT)
 						let mfm = self.LookupMethodOrExt(mOwner, mname, true)
 						if mfm.name != "" {
@@ -3543,19 +3811,19 @@ impl TypeEnv {
 							if self.inNoGC && !IsNoGCFunc(mfm.decl.attrs) {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 方法 \"" + mOwner + "." + mname + "\"")
 							}
-							if args.Len() + 1 != mfm.paramTypes.Len() {
-								self.AddError("error[SEM026]: 方法 \"" + mOwner + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(mfm.paramTypes.Len() - 1) + " 个，实际 " + I64ToString(args.Len()) + " 个")
-							}
 							let wantsMutSelf = mfm.decl.params.Len() > 0 && mfm.decl.params[0].isSelf && mfm.decl.params[0].isVar
 							if wantsMutSelf && !IsPtrType(recvT) && (self.structs.Has(recvT) || IsArrayType(recvT)) {
 								self.CheckMutableLvalue(base, locals, mutLocals, true)
 							}
-							self.CheckCallVarArgs(mfm, 1, args, locals, mutLocals)
+							self.CheckCallSignatureAndArgs(mfm, 1, mOwner + "." + mname, true, args, locals, mutLocals)
 						} else {
-							self.RejectUnexpectedVarArgs(args)
+							self.RejectUnexpectedSpecialArgs(args)
 						}
 					}
-					_ => self.CheckExpr(callee, locals, mutLocals, curRet)
+					_ => {
+						self.CheckExpr(callee, locals, mutLocals, curRet)
+						self.RejectUnexpectedSpecialArgs(args)
+					}
 				}
 			}
 			.Block(stmts, hasTail, tail) => {
@@ -3634,6 +3902,9 @@ impl TypeEnv {
 				self.inUnsafe = prev
 			}
 			.VarArg(sub) => {
+				self.CheckExpr(sub, locals, mutLocals, curRet)
+			}
+			.Spread(sub) => {
 				self.CheckExpr(sub, locals, mutLocals, curRet)
 			}
 			.Pin(targets, blk) => {

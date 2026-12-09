@@ -261,6 +261,10 @@ impl LinFormatter {
 	}
 
 	func FormatParams(self, ps: List[ParamNode]) -> String {
+		self.FormatFuncParams(ps, false)
+	}
+
+	func FormatFuncParams(self, ps: List[ParamNode], isCVarArgs: Bool) -> String {
 		let sb = StringBuilder.New()
 		sb.Append("(")
 		var i = 0
@@ -273,10 +277,22 @@ impl LinFormatter {
 				if p.isVar { sb.Append("var ") }
 				sb.Append(p.name)
 				if p.hasType {
-					sb.Append(": " + self.FormatType(p.typ))
+					if p.isVariadic {
+						let elemStr = match *p.typ {
+							.Named(_, targs) => if targs.Len() > 0 { self.FormatType(targs[0]) } else { self.FormatType(p.typ) }
+							_ => self.FormatType(p.typ)
+						}
+						sb.Append(": ..." + elemStr)
+					} else {
+						sb.Append(": " + self.FormatType(p.typ))
+					}
 				}
 			}
 			i += 1
+		}
+		if isCVarArgs {
+			if ps.Len() > 0 { sb.Append(", ") }
+			sb.Append("...")
 		}
 		sb.Append(")")
 		sb.Build()
@@ -286,7 +302,7 @@ impl LinFormatter {
 		for a in fn.attrs { self.Line(self.FormatAttr(a)) }
 		let pfx = (if fn.pubFlag { "pub " } else { "" }) + (if fn.isUnsafe { "unsafe func " } else { "func " })
 		let retStr = if fn.hasRet { " -> " + self.FormatType(fn.retType) } else { "" }
-		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatParams(fn.params) + retStr
+		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatFuncParams(fn.params, fn.isCVarArgs) + retStr
 		if !fn.hasBody {
 			self.Line(sig)
 			return
@@ -566,6 +582,7 @@ impl LinFormatter {
 			.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
 			.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
 			.VarArg(inner) => "var " + self.FormatExpr(inner)
+			.Spread(inner) => "..." + self.FormatExpr(inner)
 			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let sb = StringBuilder.New()
 				if isNamed {

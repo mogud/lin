@@ -565,7 +565,22 @@ impl Parser {
 		self.Next() // func
 		let name = self.ExpectIdent("expected func name")
 		let tps = self.ParseTypeParams()
-		let params = self.ParseParams(true)
+		let rawParams = self.ParseParams(true)
+		var isCVarArgs = false
+		let params = List[ParamNode].New()
+		var pi = 0
+		for pi < rawParams.Len() {
+			let rp = rawParams[pi]
+			if rp.isVariadic && !rp.hasType && rp.name == "..." {
+				if pi != rawParams.Len() - 1 {
+					self.Error("C 可变参数 '...' 必须是参数列表的最后一项")
+				}
+				isCVarArgs = true
+			} else {
+				params.Push(rp)
+			}
+			pi += 1
+		}
 		var hasRet = false
 		var retType = self.dummyType
 		if self.MatchOp("->") {
@@ -589,6 +604,7 @@ impl Parser {
 			line: fnLine
 			typeParams: tps
 			params: params
+			isCVarArgs: isCVarArgs
 			hasRet: hasRet
 			retType: retType
 			hasBody: hasBody
@@ -612,20 +628,43 @@ impl Parser {
 				self.Error("函数参数默认不可变，禁止写显式 let（仅支持可选 var）")
 				self.Next()
 			}
-			if self.IsKw("self") {
+			if self.MatchOp("...") {
+				if !requireTypes {
+					self.Error("lambda 不支持可变参数 '...'")
+				}
+				if isVar {
+					self.Error("可变参数 '...' 禁止使用 var 修饰")
+				}
+				params.Push(ParamNode{ name: "..."; hasType: false; typ: self.dummyType; isVar: false; isSelf: false; isVariadic: true })
+			} else if self.IsKw("self") {
 				self.Next()
-				params.Push(ParamNode{ name: "self"; hasType: false; typ: self.dummyType; isVar: isVar; isSelf: true })
+				params.Push(ParamNode{ name: "self"; hasType: false; typ: self.dummyType; isVar: isVar; isSelf: true; isVariadic: false })
 			} else {
 				let pName = self.ExpectIdent("expected param name")
 				var hasT = false
+				var isVarArg = false
 				var pType = self.dummyType
 				if self.MatchPunct(":") {
 					hasT = true
-					pType = self.ParseType()
+					if self.MatchOp("...") {
+						if !requireTypes {
+							self.Error("lambda 不支持可变参数 '...T'")
+						}
+						if isVar {
+							self.Error("可变参数禁止使用 var 修饰")
+						}
+						isVarArg = true
+						let elemT = self.ParseType()
+						let targs = List[*TypeNode].New()
+						targs.Push(elemT)
+						pType = &TypeNode.Named("Slice", targs)
+					} else {
+						pType = self.ParseType()
+					}
 				} else if requireTypes {
 					self.Error("expected ':' after param " + pName)
 				}
-				params.Push(ParamNode{ name: pName; hasType: hasT; typ: pType; isVar: isVar; isSelf: false })
+				params.Push(ParamNode{ name: pName; hasType: hasT; typ: pType; isVar: isVar; isSelf: false; isVariadic: isVarArg })
 			}
 			if !self.MatchPunct(",") {
 				break
@@ -933,7 +972,7 @@ impl Parser {
 			if self.pos + 1 < self.tokens.Len() && self.tokens[self.pos + 1].kind == TOK_OP && self.tokens[self.pos + 1].text == "=>" {
 				self.pos += 2
 				let ps = List[ParamNode].New()
-				ps.Push(ParamNode{ name: t.text; hasType: false; typ: self.dummyType; isVar: false; isSelf: false })
+				ps.Push(ParamNode{ name: t.text; hasType: false; typ: self.dummyType; isVar: false; isSelf: false; isVariadic: false })
 				return &ExprNode.Lambda(ps, self.ParseExpr(0))
 			}
 			self.pos += 1
@@ -1094,6 +1133,8 @@ impl Parser {
 						if self.IsKw("var") {
 				self.Next()
 				args.Push(&ExprNode.VarArg(self.ParseExpr(0)))
+			} else if self.MatchOp("...") {
+				args.Push(&ExprNode.Spread(self.ParseExpr(0)))
 			} else {
 				args.Push(self.ParseExpr(0))
 			}
@@ -1294,7 +1335,7 @@ impl Parser {
 		} else if self.Peek().kind == TOK_IDENT && self.PeekN(1).kind == TOK_OP && self.PeekN(1).text == "=>" {
 			let pName = self.Next().text
 			self.Next() // =>
-			ps.Push(ParamNode{ name: pName; hasType: false; typ: self.dummyType; isVar: false; isSelf: false })
+			ps.Push(ParamNode{ name: pName; hasType: false; typ: self.dummyType; isVar: false; isSelf: false; isVariadic: false })
 		}
 		self.SkipSeps()
 		let stmts = List[*StmtNode].New()
@@ -1334,6 +1375,8 @@ impl Parser {
 			if self.IsKw("var") {
 				self.Next()
 				args.Push(&ExprNode.VarArg(self.ParseExpr(0)))
+			} else if self.MatchOp("...") {
+				args.Push(&ExprNode.Spread(self.ParseExpr(0)))
 			} else {
 				args.Push(self.ParseExpr(0))
 			}

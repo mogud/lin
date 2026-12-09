@@ -127,6 +127,7 @@ func HasDeferInExpr(e: *ExprNode) -> Bool {
 		.Unsafe(blk) => HasDeferInExpr(blk)
 		.Pin(_, blk) => HasDeferInExpr(blk)
 		.VarArg(sub) => HasDeferInExpr(sub)
+		.Spread(sub) => HasDeferInExpr(sub)
 		_ => false
 	}
 }
@@ -431,6 +432,7 @@ impl CEmitter {
 			}
 			.Unsafe(blk) => self.ScanExpr(blk, locals)
 			.VarArg(sub) => self.ScanExpr(sub, locals)
+			.Spread(sub) => self.ScanExpr(sub, locals)
 			.Panic(arg) => self.ScanExpr(arg, locals)
 			.Recover(blk) => {
 				let okT = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(blk, locals), self.curTypeSubst))
@@ -969,6 +971,7 @@ impl CEmitter {
 			if HasExternAttr(fm.decl.attrs) {
 				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
 				if sym.StartsWith("lin_") { continue }
+				if sym == "printf" || sym == "fprintf" || sym == "sprintf" || sym == "snprintf" || sym == "sscanf" { continue }
 				let nr = if HasAttrName(fm.decl.attrs, "NoReturn") { "_Noreturn " } else { "" }
 				let rct = CTypeOf(self.env, fm.retType)
 				let sb = StringBuilder.New()
@@ -979,7 +982,12 @@ impl CEmitter {
 					sb.Append(CTypeOf(self.env, fm.paramTypes[pi]))
 					pi += 1
 				}
-				if fm.paramTypes.Len() == 0 { sb.Append("void") }
+				if fm.decl.isCVarArgs {
+					if fm.paramTypes.Len() > 0 { sb.Append(", ") }
+					sb.Append("...")
+				} else if fm.paramTypes.Len() == 0 {
+					sb.Append("void")
+				}
 				sb.Append(");")
 				self.Line("#if defined(__GNUC__) && !defined(__clang__)")
 				self.Line("#pragma GCC diagnostic push")
@@ -2383,6 +2391,7 @@ impl CEmitter {
 			}
 			.Call(callee, targs, args) => self.EmitCall(callee, targs, args, locals)
 			.VarArg(sub) => self.EmitExpr(sub, locals)
+			.Spread(sub) => self.EmitExpr(sub, locals)
 			.If(cond, thenBlk, hasElse, elseBlk) => {
 				let rt = self.env.InferExpr(e, locals)
 				if rt == "Unit" {
@@ -2658,6 +2667,7 @@ impl CEmitter {
 			}
 			.Unsafe(blk) => self.CollectFreeExpr(blk, bound, outer, out, seen)
 			.VarArg(sub) => self.CollectFreeExpr(sub, bound, outer, out, seen)
+			.Spread(sub) => self.CollectFreeExpr(sub, bound, outer, out, seen)
 			.Panic(arg) => self.CollectFreeExpr(arg, bound, outer, out, seen)
 			.Recover(blk) => self.CollectFreeExpr(blk, bound, outer, out, seen)
 			.Pin(targets, blk) => {
@@ -2999,6 +3009,106 @@ impl CEmitter {
 		sb.Build()
 	}
 
+	func EmitCallArgList(var self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode], locals: Map[String, String]) -> List[String] {
+		let argVals = List[String].New()
+		if fm.decl.isCVarArgs {
+			let fixedCount = fm.paramTypes.Len() - paramOffset
+			var ai = 0
+			for ai < args.Len() {
+				if ai < fixedCount {
+					let expT = fm.paramTypes[ai + paramOffset]
+					var av = self.EmitExprExpected(args[ai], locals, expT)
+					if (ai + paramOffset) < fm.paramIsVar.Len() && fm.paramIsVar[ai + paramOffset] {
+						av = "&(" + av + ")"
+					} else if args.Len() > 1 {
+						av = self.SpillGC(av, expT)
+					}
+					argVals.Push(av)
+				} else {
+					argVals.Push(self.EmitExpr(args[ai], locals))
+				}
+				ai += 1
+			}
+			return argVals
+		}
+		if self.env.IsFuncVariadic(fm) {
+			let fixedCount = fm.paramTypes.Len() - paramOffset - 1
+			let sliceT = fm.paramTypes[fm.paramTypes.Len() - 1]
+			let elemT = SliceElemType(sliceT)
+			self.RegisterType(sliceT)
+			var ai = 0
+			for ai < fixedCount && ai < args.Len() {
+				let pidx = ai + paramOffset
+				let expT = fm.paramTypes[pidx]
+				var av = self.EmitExprExpected(args[ai], locals, expT)
+				if pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx] {
+					av = "&(" + av + ")"
+				} else if args.Len() > 1 {
+					av = self.SpillGC(av, expT)
+				}
+				argVals.Push(av)
+				ai += 1
+			}
+			let tailCount = args.Len() - fixedCount
+			if tailCount <= 0 {
+				argVals.Push("((LinSlice){ .data = NULL, .len = 0 })")
+				return argVals
+			}
+			if tailCount == 1 {
+				let isSp = match *(args[fixedCount]) {
+					.Spread(_) => true
+					_ => false
+				}
+				if isSp {
+					let spSub = match *(args[fixedCount]) {
+						.Spread(s) => s
+						_ => args[fixedCount]
+					}
+					var sv = self.EmitExprExpected(spSub, locals, sliceT)
+					if fixedCount > 0 {
+						sv = self.SpillGC(sv, sliceT)
+					}
+					argVals.Push(sv)
+					return argVals
+				}
+			}
+			let elems = List[String].New()
+			var ei = fixedCount
+			for ei < args.Len() {
+				var ev = self.EmitExprExpected(args[ei], locals, elemT)
+				ev = self.SpillGC(ev, elemT)
+				elems.Push(ev)
+				ei += 1
+			}
+			let elemCT = CFieldTypeOf(self.env, elemT)
+			let lsb = StringBuilder.New()
+			lsb.Append("((LinSlice){ .data = (" + elemCT + "[]){ ")
+			var ki = 0
+			for ki < elems.Len() {
+				if ki > 0 { lsb.Append(", ") }
+				lsb.Append(elems[ki])
+				ki += 1
+			}
+			lsb.Append(" }, .len = " + I64ToString(elems.Len()) + " })")
+			argVals.Push(lsb.Build())
+			return argVals
+		}
+		var ai = 0
+		for ai < args.Len() {
+			let pidx = ai + paramOffset
+			let expT = if pidx < fm.paramTypes.Len() { fm.paramTypes[pidx] } else { "" }
+			var av = self.EmitExprExpected(args[ai], locals, expT)
+			if pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx] {
+				av = "&(" + av + ")"
+			} else if args.Len() > 1 {
+				av = self.SpillGC(av, if expT != "" { expT } else { self.env.InferExpr(args[ai], locals) })
+			}
+			argVals.Push(av)
+			ai += 1
+		}
+		argVals
+	}
+
 	func EmitCall(var self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
 		match *callee {
 			.Ident(name) => {
@@ -3080,19 +3190,7 @@ impl CEmitter {
 				} else if self.env.genericFuncs.Has(name) {
 					fm = self.env.ResolveGenericFuncCall(name, targs, args, locals)
 				}
-				let argVals = List[String].New()
-				var ai = 0
-				for ai < args.Len() {
-					let expT = if ai < fm.paramTypes.Len() { fm.paramTypes[ai] } else { "" }
-					var av = self.EmitExprExpected(args[ai], locals, expT)
-					if ai < fm.paramIsVar.Len() && fm.paramIsVar[ai] {
-						av = "&(" + av + ")"
-					} else if args.Len() > 1 {
-						av = self.SpillGC(av, if expT != "" { expT } else { self.env.InferExpr(args[ai], locals) })
-					}
-					argVals.Push(av)
-					ai += 1
-				}
+				let argVals = self.EmitCallArgList(fm, 0, args, locals)
 				let sb = StringBuilder.New()
 				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 				sb.Append(callName + "(")
@@ -3229,13 +3327,14 @@ impl CEmitter {
 					let qkey = baseIdent + "." + mname
 					if self.env.importedFuncs.Has(qkey) {
 						let fm = self.env.importedFuncs.GetOr(qkey, self.env.LookupMethod("", ""))
+						let argVals = self.EmitCallArgList(fm, 0, args, locals)
 						let sb = StringBuilder.New()
 						let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 						sb.Append(callName + "(")
 						var ai = 0
-						for ai < args.Len() {
+						for ai < argVals.Len() {
 							if ai > 0 { sb.Append(", ") }
-							sb.Append(self.EmitExpr(args[ai], locals))
+							sb.Append(argVals[ai])
 							ai += 1
 						}
 						sb.Append(")")
@@ -3254,19 +3353,7 @@ impl CEmitter {
 				if staticBase != "" && (!self.env.enums.Has(staticBase) || self.env.VariantIndex(staticBase, mname) < 0) {
 					let fm = self.env.LookupMethodOrExt(staticBase, mname, false)
 					if fm.name != "" {
-						let argVals = List[String].New()
-						var ai = 0
-						for ai < args.Len() {
-							let expT = if ai < fm.paramTypes.Len() { fm.paramTypes[ai] } else { "" }
-							var av = self.EmitExprExpected(args[ai], locals, expT)
-							if ai < fm.paramIsVar.Len() && fm.paramIsVar[ai] {
-								av = "&(" + av + ")"
-							} else if args.Len() > 1 {
-								av = self.SpillGC(av, if expT != "" { expT } else { self.env.InferExpr(args[ai], locals) })
-							}
-							argVals.Push(av)
-							ai += 1
-						}
+						let argVals = self.EmitCallArgList(fm, 0, args, locals)
 						let sb = StringBuilder.New()
 						sb.Append(fm.mangled + "(")
 						var i = 0
@@ -3282,12 +3369,20 @@ impl CEmitter {
 				let rt = self.env.InferExpr(base, locals)
 				var rv = self.EmitExpr(base, locals)
 				if IsDynType(rt) {
+					let dfm = self.env.LookupDynTraitMethodMeta(DynTraitName(rt), mname)
+					let argVals = if dfm.name != "" { self.EmitCallArgList(dfm, 1, args, locals) } else { List[String].New() }
 					let dtmp = self.NextTmp()
 					self.Line(CTypeOf(self.env, rt) + " " + dtmp + " = " + rv + ";")
 					let sb = StringBuilder.New()
 					sb.Append(dtmp + ".vtable->m_" + mname + "(" + dtmp + ".data")
-					for a in args {
-						sb.Append(", " + self.EmitExpr(a, locals))
+					if dfm.name != "" {
+						for av in argVals {
+							sb.Append(", " + av)
+						}
+					} else {
+						for a in args {
+							sb.Append(", " + self.EmitExpr(a, locals))
+						}
 					}
 					sb.Append(")")
 					return sb.Build()
@@ -3442,19 +3537,7 @@ impl CEmitter {
 				if args.Len() > 0 && rt == "String" {
 					rv = self.SpillGC(rv, "String")
 				}
-				let argVals = List[String].New()
-				var i = 0
-				for i < args.Len() {
-					let expT = if i + 1 < fm.paramTypes.Len() { fm.paramTypes[i + 1] } else { "" }
-					var av = self.EmitExprExpected(args[i], locals, expT)
-					if i + 1 < fm.paramIsVar.Len() && fm.paramIsVar[i + 1] {
-						av = "&(" + av + ")"
-					} else if args.Len() > 1 {
-						av = self.SpillGC(av, if expT != "" { expT } else { self.env.InferExpr(args[i], locals) })
-					}
-					argVals.Push(av)
-					i += 1
-				}
+				let argVals = self.EmitCallArgList(fm, 1, args, locals)
 				let sb = StringBuilder.New()
 				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 				sb.Append(callName + "(")
