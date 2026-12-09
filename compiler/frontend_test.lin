@@ -94,6 +94,38 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(r4.errors.Len() >= 1)
 	t.Assert(r4.errors[0].Contains("line 2:"))
 	t.Assert(r4.errors[0].Contains("import"))
+
+	let badReprC = "@ReprC\nstruct BadC { name: String }\n@Extern(\"c_foo\")\nfunc c_foo(s: String) -> I64\n"
+	let r5 = ParseSource(badReprC)
+	t.Equal(r5.errors.Len(), 0)
+	let f5 = NewList[FileNode]()
+	f5.Push(r5.file)
+	let e5 = BuildTypeEnv(f5)
+	e5.CheckAll()
+	t.Assert(e5.errors.Len() >= 2)
+	t.Assert(e5.errors[0].Contains("SEM042"))
+	t.Assert(e5.errors[1].Contains("SEM043"))
+
+	let goodFfi = "@ReprC\nstruct GoodC { x: ISize, y: USize, p: RawPtr[U8] }\n@Extern(\"c_bar\")\nfunc c_bar(v: GoodC) -> I32\n"
+	let r6 = ParseSource(goodFfi)
+	t.Equal(r6.errors.Len(), 0)
+	let f6 = NewList[FileNode]()
+	f6.Push(r6.file)
+	let e6 = BuildTypeEnv(f6)
+	e6.CheckAll()
+	t.Equal(e6.errors.Len(), 0)
+}
+
+@Test
+func TestPreludeParsesCleanly(t: *testing.Test) {
+	let src = fs.ReadText("std/prelude/prelude.lin")
+	t.Assert(src.Len() > 0, "failed to read std/prelude/prelude.lin")
+	let res = ParseSource(src)
+	if res.errors.Len() > 0 {
+		t.Log("prelude error: " + res.errors[0])
+	}
+	t.Equal(res.errors.Len(), 0)
+	t.Assert(res.file.decls.Len() >= 25)
 }
 
 @Bench

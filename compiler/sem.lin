@@ -1,5 +1,6 @@
 pub struct StructMeta {
 	pub name: String,
+	pub attrs: List[String],
 	pub typeParams: List[String],
 	pub fields: List[FieldDeclNode],
 	pub fieldTypes: List[String],
@@ -80,6 +81,7 @@ pub struct TypeEnv {
 pub func DummyStructMeta() -> *StructMeta {
 	&StructMeta{
 		name: "",
+		attrs: NewList[String](),
 		typeParams: NewList[String](),
 		fields: NewList[FieldDeclNode](),
 		fieldTypes: NewList[String](),
@@ -167,6 +169,37 @@ pub func ListElemType(t: String) -> String {
 
 pub func IsRawPtrType(t: String) -> Bool {
 	t.StartsWith("RawPtr[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func ResolveGenericTypeRef(base: *ExprNode) -> String {
+	match *base {
+		ExprNode.GenericRef(inner, targs) => {
+			let gname = match *inner {
+				ExprNode.Ident(nm) => nm,
+				_ => "",
+			}
+			if gname == "List" && targs.Len() == 1 {
+				return "List[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			if gname == "Map" && targs.Len() == 2 {
+				return "Map[" + TypeNodeToStr(targs[0]) + "," + TypeNodeToStr(targs[1]) + "]"
+			}
+			if gname == "Set" && targs.Len() == 1 {
+				return "Set[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			if gname == "Channel" && targs.Len() == 1 {
+				return "Channel[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			if gname == "Mutex" && targs.Len() == 1 {
+				return "Mutex[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			if gname == "RawPtr" && targs.Len() == 1 {
+				return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			""
+		},
+		_ => "",
+	}
 }
 
 pub func RawPtrElemType(t: String) -> String {
@@ -523,6 +556,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let sm = &StructMeta{
 						name: actualName,
+						attrs: attrs,
 						typeParams: tps,
 						fields: fields,
 						fieldTypes: fts,
@@ -792,6 +826,7 @@ impl TypeEnv {
 		}
 		let inst = &StructMeta{
 			name: mname,
+			attrs: tmpl.attrs,
 			typeParams: NewList[String](),
 			fields: tmpl.fields,
 			fieldTypes: fts,
@@ -1261,6 +1296,22 @@ impl TypeEnv {
 				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
 					return baseIdent
 				}
+				if baseIdent == "StringBuilder" && mname == "New" {
+					return "StringBuilder"
+				}
+				if baseIdent != "" && !locals.Has(baseIdent) && self.structs.Has(baseIdent) {
+					let fm = self.LookupMethod(baseIdent, mname)
+					if fm.name != "" { return fm.retType }
+				}
+				let genTypeRef = ResolveGenericTypeRef(base)
+				if genTypeRef != "" {
+					if IsRawPtrType(genTypeRef) {
+						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" { return genTypeRef }
+						if mname == "Free" { return "Unit" }
+					} else if mname == "New" {
+						return genTypeRef
+					}
+				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
 					let qkey = baseIdent + "." + mname
 					if self.importedFuncs.Has(qkey) {
@@ -1437,11 +1488,54 @@ impl TypeEnv {
 		}
 	}
 
+	pub func IsFfiSafeType(self, t: String) -> Bool {
+		let rt = self.ResolveTypeStr(t)
+		if rt == "Unit" || rt == "Void" || rt == "Bool" || rt == "Char" || rt == "F32" || rt == "F64" { return true }
+		if IsIntType(rt) { return true }
+		if IsRawPtrType(rt) { return true }
+		if self.structs.Has(rt) {
+			let sm = self.structs.GetOr(rt, DummyStructMeta())
+			return HasAttrName(sm.attrs, "ReprC")
+		}
+		false
+	}
+
 	pub func CheckAll(var self) {
+		for sName in self.structOrder {
+			let sm = self.structs.GetOr(sName, DummyStructMeta())
+			if HasAttrName(sm.attrs, "ReprC") {
+				var fi = 0
+				for fi < sm.fieldTypes.Len() {
+					let ft = sm.fieldTypes[fi]
+					if !self.IsFfiSafeType(ft) {
+						self.curLine = 0
+						self.AddError("error[SEM042]: @ReprC struct \"" + sm.name + "\" 的字段 \"" + sm.fields[fi].name + "\" 类型 \"" + ft + "\" 不是 FFI-safe 类型")
+					}
+					fi += 1
+				}
+			}
+		}
 		var i = 0
 		for i < self.funcOrder.Len() {
 			let fm = self.funcOrder[i]
 			i += 1
+			if HasExternAttr(fm.decl.attrs) {
+				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
+				if !sym.StartsWith("lin_") {
+					self.curLine = fm.decl.line
+					var pi = 0
+					for pi < fm.paramTypes.Len() {
+						let pt = fm.paramTypes[pi]
+						if !self.IsFfiSafeType(pt) {
+							self.AddError("error[SEM043]: @Extern 函数 \"" + fm.name + "\" 的参数类型 \"" + pt + "\" 不是 FFI-safe 类型")
+						}
+						pi += 1
+					}
+					if !self.IsFfiSafeType(fm.retType) {
+						self.AddError("error[SEM043]: @Extern 函数 \"" + fm.name + "\" 的返回值类型 \"" + fm.retType + "\" 不是 FFI-safe 类型")
+					}
+				}
+			}
 			if !fm.decl.hasBody { continue }
 			self.curModAlias = fm.modAlias
 			self.curLine = fm.decl.line
@@ -1649,6 +1743,24 @@ impl TypeEnv {
 						}
 						if baseIdent != "" && !locals.Has(baseIdent) {
 							if self.enums.Has(baseIdent) { return }
+							if baseIdent == "StringBuilder" && mname == "New" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用 StringBuilder.New")
+								}
+								return
+							}
+							if self.structs.Has(baseIdent) {
+								let fm = self.LookupMethod(baseIdent, mname)
+								if fm.name != "" {
+									if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
+										self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 关联函数 \"" + baseIdent + "." + mname + "\"")
+									}
+									if args.Len() != fm.paramTypes.Len() {
+										self.AddError("error[SEM026]: 函数 \"" + baseIdent + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+									}
+									return
+								}
+							}
 							let qkey = baseIdent + "." + mname
 							if self.importedFuncs.Has(qkey) {
 								let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
@@ -1669,6 +1781,17 @@ impl TypeEnv {
 							}
 						}
 						if self.TryResolveGenericEnumRef(base) != "" { return }
+						let genTypeRef = ResolveGenericTypeRef(base)
+						if genTypeRef != "" {
+							if IsRawPtrType(genTypeRef) {
+								if (mname == "Alloc" || mname == "FromAddr" || mname == "Free") && !self.inUnsafe {
+									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
+								}
+							} else if self.inNoGC {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的关联函数 \"" + genTypeRef + "." + mname + "\"")
+							}
+							return
+						}
 						self.CheckExpr(base, locals, mutLocals, curRet)
 						let recvT = self.ResolveTypeStr(self.InferExpr(base, locals))
 						if IsRawPtrType(recvT) && (mname == "Read" || mname == "Write" || mname == "Add" || mname == "Cast") && !self.inUnsafe {
@@ -1746,7 +1869,7 @@ impl TypeEnv {
 }
 
 func IsIntType(t: String) -> Bool {
-	t == "I8" || t == "I16" || t == "I32" || t == "I64" || t == "U8" || t == "U16" || t == "U32" || t == "U64"
+	t == "I8" || t == "I16" || t == "I32" || t == "I64" || t == "ISize" || t == "U8" || t == "U16" || t == "U32" || t == "U64" || t == "USize"
 }
 
 func IsBuiltinFuncName(name: String) -> Bool {

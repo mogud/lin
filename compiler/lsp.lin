@@ -510,6 +510,17 @@ func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, St
 			_ => {}
 		}
 	}
+
+	// Fallback to std/prelude/prelude.lin for compiler-builtin types/methods/functions
+	let preludeDir = LspResolveImportDir("std.prelude", dir)
+	if preludeDir != "" {
+		let preludePath = preludeDir + "/prelude.lin"
+		let preludeText = fs.ReadText(preludePath)
+		if preludeText.Len() > 0 {
+			let m = LspScanDeclInText(word, LspPathToUri(preludePath), preludeText)
+			if m.found { return m }
+		}
+	}
 	LspSymbolMatch{ found: false, uri: "", line: 0, signature: "" }
 }
 

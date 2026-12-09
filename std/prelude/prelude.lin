@@ -1,0 +1,288 @@
+// std.prelude: compiler-builtin types, traits, methods, associated functions,
+// and minimal global prelude declarations (implemented via @Intrinsic).
+
+// --- Core Traits ---
+
+pub trait Eq {
+	func Eq(self, other: Self) -> Bool
+}
+
+pub trait Hash {
+	func Hash(self) -> U64
+}
+
+pub trait Close {
+	func Close(var self)
+}
+
+// --- Built-in Algebraic Types ---
+
+@Intrinsic
+pub enum Option[T] {
+	None,
+	Some(T),
+}
+
+@Intrinsic
+pub enum Result[T, E] {
+	Ok(T),
+	Err(E),
+}
+
+// --- Built-in Text Types ---
+
+@Intrinsic
+pub struct String {}
+
+impl String {
+	@Intrinsic
+	pub func Len(self) -> I64
+
+	@Intrinsic
+	pub func ByteAt(self, idx: I64) -> I64
+
+	@Intrinsic
+	pub func Slice(self, start: I64, end: I64) -> String
+
+	@Intrinsic
+	pub func Contains(self, sub: String) -> Bool
+
+	@Intrinsic
+	pub func StartsWith(self, prefix: String) -> Bool
+
+	@Intrinsic
+	pub func AsRawPtr(self) -> RawPtr[U8]
+}
+
+@Intrinsic
+pub struct StringBuilder {}
+
+impl StringBuilder {
+	@Intrinsic
+	pub func New() -> StringBuilder
+
+	@Intrinsic
+	pub func Append(var self, s: String)
+
+	@Intrinsic
+	pub func AppendI64(var self, n: I64)
+
+	@Intrinsic
+	pub func AppendChar(var self, c: I64)
+
+	@Intrinsic
+	pub func Len(self) -> I64
+
+	@Intrinsic
+	pub func Build(self) -> String
+}
+
+// --- Built-in Containers ---
+
+@Intrinsic
+pub struct List[T] {}
+
+impl[T] List[T] {
+	@Intrinsic
+	pub func New() -> List[T]
+
+	@Intrinsic
+	pub func Push(var self, val: T)
+
+	@Intrinsic
+	pub func Pop(var self) -> T
+
+	@Intrinsic
+	pub func Len(self) -> I64
+
+	@Intrinsic
+	pub func Clear(var self)
+}
+
+@Intrinsic
+pub struct Slice[T] {}
+
+impl[T] Slice[T] {
+	@Intrinsic
+	pub func Len(self) -> I64
+}
+
+@Intrinsic
+pub struct Map[K, V] {}
+
+impl[K, V] Map[K, V] {
+	@Intrinsic
+	pub func New() -> Map[K, V]
+
+	@Intrinsic
+	pub func Set(var self, key: K, val: V)
+
+	@Intrinsic
+	pub func GetOr(self, key: K, fallback: V) -> V
+
+	@Intrinsic
+	pub func Has(self, key: K) -> Bool
+
+	@Intrinsic
+	pub func Delete(var self, key: K) -> Bool
+
+	@Intrinsic
+	pub func Len(self) -> I64
+}
+
+@Intrinsic
+pub struct Set[T] {}
+
+impl[T] Set[T] {
+	@Intrinsic
+	pub func New() -> Set[T]
+
+	@Intrinsic
+	pub func Add(var self, val: T)
+
+	@Intrinsic
+	pub func Has(self, val: T) -> Bool
+
+	@Intrinsic
+	pub func Delete(var self, val: T) -> Bool
+
+	@Intrinsic
+	pub func Len(self) -> I64
+}
+
+// --- Built-in Concurrency Types ---
+
+@Intrinsic
+pub struct Task {}
+
+impl Task {
+	@Intrinsic
+	pub func Join(self)
+}
+
+@Intrinsic
+pub struct Channel[T] {}
+
+impl[T] Channel[T] {
+	@Intrinsic
+	pub func New(cap: I64) -> Channel[T]
+
+	@Intrinsic
+	pub func Send(self, val: T)
+
+	@Intrinsic
+	pub func Recv(self) -> Option[T]
+
+	@Intrinsic
+	pub func Close(self)
+
+	@Intrinsic
+	pub func Len(self) -> I64
+
+	@Intrinsic
+	pub func IsClosed(self) -> Bool
+}
+
+@Intrinsic
+pub struct Mutex[T] {}
+
+impl[T] Mutex[T] {
+	@Intrinsic
+	pub func New(init: T) -> Mutex[T]
+
+	@Intrinsic
+	pub func Get(self) -> T
+
+	@Intrinsic
+	pub func Set(self, val: T)
+
+	@Intrinsic
+	pub func With(self, f: (T) -> Unit)
+}
+
+// --- Unmanaged Raw Pointer (NoGC / FFI) ---
+
+@Intrinsic
+pub struct RawPtr[T] {}
+
+impl[T] RawPtr[T] {
+	@Intrinsic
+	pub func Alloc(count: I64) -> RawPtr[T]
+
+	@Intrinsic
+	pub func Null() -> RawPtr[T]
+
+	@Intrinsic
+	pub func FromAddr(addr: I64) -> RawPtr[T]
+
+	@Intrinsic
+	pub func Free(ptr: RawPtr[T])
+
+	@Intrinsic
+	pub func Read(self) -> T
+
+	@Intrinsic
+	pub func Write(self, val: T)
+
+	@Intrinsic
+	pub func Add(self, offset: I64) -> RawPtr[T]
+
+	@Intrinsic
+	pub func Cast[U](self) -> RawPtr[U]
+
+	@Intrinsic
+	pub func Addr(self) -> I64
+
+	@Intrinsic
+	pub func IsNull(self) -> Bool
+}
+
+// --- Minimal Global Prelude Functions ---
+
+@Intrinsic
+pub func Print(val: String)
+
+@Intrinsic
+pub func Println(val: String)
+
+@Intrinsic
+pub func Assert(cond: Bool, msg: String)
+
+@Intrinsic
+pub func I64ToString(n: I64) -> String
+
+@Intrinsic
+pub func TypeName[T]() -> String
+
+@Intrinsic
+pub func Spawn(f: () -> Unit) -> Task
+
+@Intrinsic
+pub func NewList[T]() -> List[T]
+
+@Intrinsic
+pub func NewMap[K, V]() -> Map[K, V]
+
+@Intrinsic
+pub func NewSet[T]() -> Set[T]
+
+@Intrinsic
+pub func NewStringBuilder() -> StringBuilder
+
+@Intrinsic
+pub func NewChannel[T](cap: I64) -> Channel[T]
+
+@Intrinsic
+pub func NewMutex[T](init: T) -> Mutex[T]
+
+@Intrinsic
+pub func RawAlloc[T](count: I64) -> RawPtr[T]
+
+@Intrinsic
+pub func RawFree[T](ptr: RawPtr[T])
+
+@Intrinsic
+pub func RawNull[T]() -> RawPtr[T]
+
+@Intrinsic
+pub func RawPtrFromAddr[T](addr: I64) -> RawPtr[T]

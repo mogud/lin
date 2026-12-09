@@ -46,10 +46,12 @@ func CTypeOf(env: *TypeEnv, t: String) -> String {
 	if t == "I16" { return "int16_t" }
 	if t == "I32" { return "int32_t" }
 	if t == "I64" { return "int64_t" }
+	if t == "ISize" { return "intptr_t" }
 	if t == "U8" { return "uint8_t" }
 	if t == "U16" { return "uint16_t" }
 	if t == "U32" { return "uint32_t" }
 	if t == "U64" { return "uint64_t" }
+	if t == "USize" { return "uintptr_t" }
 	if t == "F32" { return "float" }
 	if t == "F64" { return "double" }
 	if t == "Char" { return "uint32_t" }
@@ -1922,6 +1924,44 @@ impl CEmitter {
 					sb.Append(" } })")
 					return sb.Build()
 				}
+				let genTypeRef = ResolveGenericTypeRef(base)
+				if genTypeRef != "" {
+					if IsListType(genTypeRef) && mname == "New" {
+						return "lin_list_new_" + TypeKeyStr(ListElemType(genTypeRef)) + "(4)"
+					}
+					if IsMapType(genTypeRef) && mname == "New" {
+						return "lin_map_new_" + TypeKeyStr(genTypeRef) + "()"
+					}
+					if IsSetType(genTypeRef) && mname == "New" {
+						return "lin_set_new_" + TypeKeyStr(SetElemType(genTypeRef)) + "()"
+					}
+					if IsChannelType(genTypeRef) && mname == "New" {
+						let cap = if args.Len() > 0 { self.EmitExpr(args[0], locals) } else { "0" }
+						return "lin_chan_new_" + TypeKeyStr(ChannelElemType(genTypeRef)) + "(" + cap + ")"
+					}
+					if IsMutexType(genTypeRef) && mname == "New" {
+						return "lin_mutex_new_" + TypeKeyStr(MutexElemType(genTypeRef)) + "(" + self.EmitExpr(args[0], locals) + ")"
+					}
+					if IsRawPtrType(genTypeRef) {
+						let elem = self.env.ResolveTypeStr(RawPtrElemType(genTypeRef))
+						let ptrCT = if elem == "Void" || elem == "Unit" { "void *" } else { CTypeOf(self.env, elem) + " *" }
+						if mname == "Alloc" {
+							let cnt = self.EmitExpr(args[0], locals)
+							if elem == "Void" || elem == "Unit" { return "lin_raw_alloc(" + cnt + ")" }
+							let ct = CTypeOf(self.env, elem)
+							return "((" + ct + " *)lin_raw_alloc((int64_t)(" + cnt + ") * (int64_t)sizeof(" + ct + ")))"
+						}
+						if mname == "Null" {
+							return "((" + ptrCT + ")NULL)"
+						}
+						if mname == "FromAddr" {
+							return "((" + ptrCT + ")(uintptr_t)(" + self.EmitExpr(args[0], locals) + "))"
+						}
+						if mname == "Free" {
+							return "lin_raw_free((void *)(" + self.EmitExpr(args[0], locals) + "))"
+						}
+					}
+				}
 				let genEnum = self.env.TryResolveGenericEnumRef(base)
 				if genEnum != "" {
 					let vi = self.env.VariantIndex(genEnum, mname)
@@ -1937,6 +1977,24 @@ impl CEmitter {
 					return sb.Build()
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
+					if baseIdent == "StringBuilder" && mname == "New" {
+						return "lin_sb_new()"
+					}
+					if baseIdent != "" && !locals.Has(baseIdent) && self.env.structs.Has(baseIdent) {
+						let fm = self.env.LookupMethod(baseIdent, mname)
+						if fm.name != "" {
+							let sb = NewStringBuilder()
+							sb.Append(fm.mangled + "(")
+							var ai = 0
+							for ai < args.Len() {
+								if ai > 0 { sb.Append(", ") }
+								sb.Append(self.EmitExpr(args[ai], locals))
+								ai += 1
+							}
+							sb.Append(")")
+							return sb.Build()
+						}
+					}
 					let qkey = baseIdent + "." + mname
 					if self.env.importedFuncs.Has(qkey) {
 						let fm = self.env.importedFuncs.GetOr(qkey, self.env.LookupMethod("", ""))

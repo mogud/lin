@@ -221,13 +221,13 @@ impl Parser {
 			return self.ParseImpl()
 		}
 		if self.IsKw("func") {
-			var isExtern = false
+			var bodyOptional = false
 			for a in attrs {
-				if a == "Extern" || a.StartsWith("Extern:") {
-					isExtern = true
+				if a == "Extern" || a.StartsWith("Extern:") || a == "Intrinsic" || a.StartsWith("Intrinsic:") {
+					bodyOptional = true
 				}
 			}
-			let fn = self.ParseFunc(attrs, isPub, !isExtern)
+			let fn = self.ParseFunc(attrs, isPub, !bodyOptional)
 			return &DeclNode.Func(fn)
 		}
 		self.Error("expected top-level declaration")
@@ -410,7 +410,13 @@ impl Parser {
 				self.Next()
 				mPub = true
 			}
-			methods.Push(self.ParseFunc(mAttrs, mPub, true))
+			var mBodyOptional = false
+			for a in mAttrs {
+				if a == "Intrinsic" || a.StartsWith("Intrinsic:") || a == "Extern" || a.StartsWith("Extern:") {
+					mBodyOptional = true
+				}
+			}
+			methods.Push(self.ParseFunc(mAttrs, mPub, !mBodyOptional))
 			self.SkipSeps()
 		}
 		self.ExpectPunct("}", "expected '}'")
