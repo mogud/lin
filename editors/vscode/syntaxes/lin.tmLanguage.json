@@ -155,7 +155,7 @@
         },
         {
           "name": "keyword.other.lin",
-          "match": "\\b(import|impl|where|dyn|as|func|struct|enum|trait)\\b"
+          "match": "\\b(import|impl|where|dyn|as|unsafe|func|struct|enum|trait)\\b"
         },
         {
           "name": "storage.modifier.lin",
@@ -173,7 +173,7 @@
     },
     "builtin-types": {
       "name": "support.type.primitive.lin",
-      "match": "\\b(I8|I16|I32|I64|ISize|U8|U16|U32|U64|USize|F32|F64|Bool|Char|String|Void|Unit|List|Slice|Map|Set|Option|Result|StringBuilder|Task|Channel|Mutex|TypeInfo)\\b"
+      "match": "\\b(I8|I16|I32|I64|ISize|U8|U16|U32|U64|USize|F32|F64|Bool|Char|String|Void|Unit|RawPtr|List|Slice|Map|Set|Option|Result|StringBuilder|Task|Channel|Mutex|TypeInfo)\\b"
     },
     "function-calls": {
       "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=(\\(|\\[[^\\]]*\\]\\s*\\())",

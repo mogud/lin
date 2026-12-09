@@ -66,9 +66,10 @@
 
 在保持日常 95% 业务代码「默认 GC + 值类型 `struct`」简洁心智的前提下，为关键热路径优化、FFI、内嵌汇编与纯 Lin Runtime 提供显式隔离的底层能力（不引入跨函数借用证明，保持 O(N) 局部快速编译）：
 
-- **非托管裸指针 `RawPtr[T]`**：复用现有 `[T]` 泛型语法（不引入 `^T` 等新指针符号），零运行时封装开销；GC 绝对不扫描 `RawPtr[T]`。指针读写与算术（`Read` / `Write` / `Add` / `Cast` / `Addr`）仅允许在 `unsafe { ... }` 块中执行。
-- **托管与非托管严格隔离**：`*T`（GC 托管）与 `RawPtr[T]`（非托管）禁止隐式互转。托管对象或 `Slice[T]` 临时移交底层裸指针 / FFI / syscall 时，必须通过作用域 `Pin(...) { ptr => ... }` 保活（兼容当前非移动 Mark-Sweep GC 与未来移动式/分代 GC）。
-- **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。
+- **非托管裸指针 `RawPtr[T]`**：复用现有 `[T]` 泛型语法（含 `RawPtr[Void]` 对应 C `void*`，不引入 `^T` 等新指针符号），零运行时封装开销；GC 绝对不扫描 `RawPtr[T]`。指针读写、算术、强转与分配（`Read` / `Write` / `Add` / `Cast` / `RawAlloc` / `RawFree` / `RawPtrFromAddr`）仅允许在 `unsafe { ... }` 块中执行。
+- **托管与非托管严格隔离**：`*T`（GC 托管）与 `RawPtr[T]`（非托管）禁止隐式互转；`String` 是纯粹的 `{ ptr, len }` 视图，**不承诺 `\0` 结尾**（`(ptr, len)` 类 API 用 `AsRawPtr` + `Len` 零拷贝传递，`\0` 结尾 C API 显式用 `ToCString` / `StringFromC` / `StringFromBytes` 转换）。托管对象临时移交底层接口时通过作用域 `Pin` 保活（兼容未来移动式/分代 GC）。
+- **C FFI（`@Extern("symbol")`）**：复用注解 + 无函数体 `func` 声明外部 C 符号；调用 `@Extern` 函数必须在 `unsafe { ... }` 内，且 `@Extern` 默认满足 `@NoGC`（无需重复标注）。
+- **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配（`&`、容器/列表字面量、闭包等）及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。
 - **内嵌 `asm` 与纯 Lin Runtime**：面向未来用纯 Lin 重写 GC/调度器/OS Runtime 与原生交叉编译后端，提供显式隔离的内嵌汇编与底层 Intrinsic 入口。
 
 ## 8. 硬红线（严禁引入核心编译器）

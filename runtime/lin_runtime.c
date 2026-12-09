@@ -1332,6 +1332,48 @@ void lin_os_write_stdout(LinString s) {
     fflush(stdout);
 }
 
+void *lin_raw_alloc(int64_t bytes) {
+    if (bytes <= 0) return NULL;
+    return calloc(1, (size_t)bytes);
+}
+
+void lin_raw_free(void *ptr) {
+    if (ptr != NULL) free(ptr);
+}
+
+uint8_t *lin_str_as_raw_ptr(LinString s) {
+    return (uint8_t *)s.data;
+}
+
+uint8_t *lin_str_to_cstr(LinString s) {
+    int64_t n = s.len > 0 ? s.len : 0;
+    uint8_t *buf = (uint8_t *)malloc((size_t)n + 1);
+    if (buf == NULL) return NULL;
+    if (n > 0 && s.data != NULL) {
+        memcpy(buf, s.data, (size_t)n);
+    }
+    buf[n] = '\0';
+    return buf;
+}
+
+LinString lin_str_from_cstr(const uint8_t *p) {
+    if (p == NULL) return lin_str_lit("", 0);
+    int64_t n = (int64_t)strlen((const char *)p);
+    if (n == 0) return lin_str_lit("", 0);
+    char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)n + 1);
+    memcpy(buf, p, (size_t)n);
+    buf[n] = '\0';
+    return lin_str_heap(buf, n);
+}
+
+LinString lin_str_from_bytes(const uint8_t *p, int64_t len) {
+    if (p == NULL || len <= 0) return lin_str_lit("", 0);
+    char *buf = (char *)lin_gc_alloc_raw(&lin_raw_bytes_desc, (size_t)len + 1);
+    memcpy(buf, p, (size_t)len);
+    buf[len] = '\0';
+    return lin_str_heap(buf, len);
+}
+
 void lin_os_exit(int64_t code) {
     lin_gc_shutdown();
     exit((int)code);

@@ -33,8 +33,13 @@ struct CEmitter {
 }
 
 func CTypeOf(env: *TypeEnv, t: String) -> String {
-	if t == "Unit" { return "void" }
+	if t == "Unit" || t == "Void" { return "void" }
 	if t == "Bool" { return "bool" }
+	if IsRawPtrType(t) {
+		let elem = RawPtrElemType(t)
+		if elem == "Void" || elem == "Unit" { return "void *" }
+		return CTypeOf(env, elem) + " *"
+	}
 	if t == "I8" { return "int8_t" }
 	if t == "I16" { return "int16_t" }
 	if t == "I32" { return "int32_t" }
@@ -278,6 +283,7 @@ impl CEmitter {
 					self.ScanExpr(el, locals)
 				}
 			},
+			ExprNode.Unsafe(blk) => self.ScanExpr(blk, locals),
 			ExprNode.Block(stmts, hasTail, tail) => {
 				for st in stmts {
 					self.ScanStmt(st, locals)
@@ -735,6 +741,29 @@ impl CEmitter {
 		for fm in self.env.funcOrder {
 			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
 			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
+			if HasExternAttr(fm.decl.attrs) {
+				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
+				let rct = CTypeOf(self.env, fm.retType)
+				let sb = NewStringBuilder()
+				sb.Append("extern " + rct + " " + sym + "(")
+				var pi = 0
+				for pi < fm.paramTypes.Len() {
+					if pi > 0 { sb.Append(", ") }
+					sb.Append(CTypeOf(self.env, fm.paramTypes[pi]))
+					pi += 1
+				}
+				if fm.paramTypes.Len() == 0 { sb.Append("void") }
+				sb.Append(");")
+				self.Line("#if defined(__GNUC__) && !defined(__clang__)")
+				self.Line("#pragma GCC diagnostic push")
+				self.Line("#pragma GCC diagnostic ignored \"-Wbuiltin-declaration-mismatch\"")
+				self.Line("#endif")
+				self.Line(sb.Build())
+				self.Line("#if defined(__GNUC__) && !defined(__clang__)")
+				self.Line("#pragma GCC diagnostic pop")
+				self.Line("#endif")
+				continue
+			}
 			self.Line("static " + self.FuncHeader(fm) + ";")
 		}
 		self.Line("")
@@ -934,6 +963,7 @@ impl CEmitter {
 
 	func EmitBlock(var self, blk: *ExprNode, locals: Map[String, String], retTail: Bool, assignTarget: String) {
 		match *blk {
+			ExprNode.Unsafe(inner) => self.EmitBlock(inner, locals, retTail, assignTarget),
 			ExprNode.Block(stmts, hasTail, tail) => {
 				for st in stmts {
 					self.EmitStmt(st, locals)
@@ -1110,6 +1140,15 @@ impl CEmitter {
 				}
 			},
 			ExprNode.Match(scrut, arms) => self.EmitMatchStmt(scrut, arms, locals, ""),
+			ExprNode.Unsafe(inner) => {
+				self.Line("{")
+				self.indent += 1
+				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
+				self.EmitBlock(inner, locals, false, "")
+				self.Line("lin_gc_top_frame = _lin_blk_frame;")
+				self.indent -= 1
+				self.Line("}")
+			},
 			ExprNode.Block(stmts, hasTail, tail) => {
 				self.Line("{")
 				self.indent += 1
@@ -1365,6 +1404,29 @@ impl CEmitter {
 				sb.Append(" }, " + I64ToString(elems.Len()) + ")")
 				sb.Build()
 			},
+			ExprNode.Unsafe(blk) => {
+				let rt = self.env.InferExpr(blk, locals)
+				if rt == "Unit" {
+					self.Line("{")
+					self.indent += 1
+					self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
+					self.EmitBlock(blk, locals, false, "")
+					self.Line("lin_gc_top_frame = _lin_blk_frame;")
+					self.indent -= 1
+					self.Line("}")
+					return "(void)0"
+				}
+				let tmp = self.NextTmp()
+				self.Line(CTypeOf(self.env, rt) + " " + tmp + " = {0};")
+				self.Line("{")
+				self.indent += 1
+				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
+				self.EmitBlock(blk, locals, false, tmp)
+				self.Line("lin_gc_top_frame = _lin_blk_frame;")
+				self.indent -= 1
+				self.Line("}")
+				tmp
+			},
 			ExprNode.Call(callee, targs, args) => self.EmitCall(callee, targs, args, locals),
 			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
 				let rt = self.env.InferExpr(e, locals)
@@ -1451,6 +1513,7 @@ impl CEmitter {
 					self.CollectFreeExpr(el, bound, outer, out, seen)
 				}
 			},
+			ExprNode.Unsafe(blk) => self.CollectFreeExpr(blk, bound, outer, out, seen),
 			ExprNode.Block(stmts, hasTail, tail) => {
 				let innerBound = NewSet[String]()
 				for st in stmts {
@@ -1759,6 +1822,29 @@ impl CEmitter {
 				if name == "ReadStdinLine" { return "lin_os_read_stdin_line()" }
 				if name == "ReadStdinBytes" { return "lin_os_read_stdin_bytes(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "WriteStdout" { return "lin_os_write_stdout(" + self.EmitExpr(args[0], locals) + ")" }
+				if name == "RawAlloc" && targs.Len() == 1 {
+					let elem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
+					let cnt = self.EmitExpr(args[0], locals)
+					if elem == "Void" || elem == "Unit" {
+						return "lin_raw_alloc(" + cnt + ")"
+					}
+					let ct = CTypeOf(self.env, elem)
+					return "((" + ct + " *)lin_raw_alloc((int64_t)(" + cnt + ") * (int64_t)sizeof(" + ct + ")))"
+				}
+				if name == "RawFree" { return "lin_raw_free((void *)(" + self.EmitExpr(args[0], locals) + "))" }
+				if name == "RawPtrFromAddr" && targs.Len() == 1 {
+					let elem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
+					let ptrCT = if elem == "Void" || elem == "Unit" { "void *" } else { CTypeOf(self.env, elem) + " *" }
+					return "((" + ptrCT + ")(uintptr_t)(" + self.EmitExpr(args[0], locals) + "))"
+				}
+				if name == "RawNull" && targs.Len() == 1 {
+					let elem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
+					let ptrCT = if elem == "Void" || elem == "Unit" { "void *" } else { CTypeOf(self.env, elem) + " *" }
+					return "((" + ptrCT + ")NULL)"
+				}
+				if name == "ToCString" { return "lin_str_to_cstr(" + self.EmitExpr(args[0], locals) + ")" }
+				if name == "StringFromC" { return "lin_str_from_cstr(" + self.EmitExpr(args[0], locals) + ")" }
+				if name == "StringFromBytes" { return "lin_str_from_bytes(" + self.EmitExpr(args[0], locals) + ", " + self.EmitExpr(args[1], locals) + ")" }
 				if name == "GcCollect" { return "lin_gc_collect()" }
 				if name == "Exit" { return "lin_os_exit(" + self.EmitExpr(args[0], locals) + ")" }
 
@@ -1799,7 +1885,8 @@ impl CEmitter {
 					ai += 1
 				}
 				let sb = NewStringBuilder()
-				sb.Append(fm.mangled + "(")
+				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
+				sb.Append(callName + "(")
 				var i = 0
 				for i < argVals.Len() {
 					if i > 0 { sb.Append(", ") }
@@ -1890,6 +1977,19 @@ impl CEmitter {
 					if mname == "Slice" { return "lin_str_slice(" + rv + ", " + self.EmitExpr(args[0], locals) + ", " + self.EmitExpr(args[1], locals) + ")" }
 					if mname == "Contains" { return "lin_str_contains(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
 					if mname == "StartsWith" { return "lin_str_starts_with(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "AsRawPtr" { return "lin_str_as_raw_ptr(" + rv + ")" }
+				}
+				if IsRawPtrType(rt) {
+					if mname == "Read" { return "(*(" + rv + "))" }
+					if mname == "Write" { return "((*(" + rv + ")) = (" + self.EmitExpr(args[0], locals) + "))" }
+					if mname == "Add" { return "((" + rv + ") + (" + self.EmitExpr(args[0], locals) + "))" }
+					if mname == "Cast" && targs.Len() == 1 {
+						let targetElem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
+						let ptrCT = if targetElem == "Void" || targetElem == "Unit" { "void *" } else { CTypeOf(self.env, targetElem) + " *" }
+						return "((" + ptrCT + ")(" + rv + "))"
+					}
+					if mname == "Addr" { return "((int64_t)(uintptr_t)(" + rv + "))" }
+					if mname == "IsNull" { return "((" + rv + ") == NULL)" }
 				}
 				if rt == "StringBuilder" {
 					if mname == "Append" { return "lin_sb_append(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
@@ -1990,7 +2090,8 @@ impl CEmitter {
 				}
 				let fm = self.env.LookupMethod(target, mname)
 				let sb = NewStringBuilder()
-				sb.Append(fm.mangled + "(")
+				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
+				sb.Append(callName + "(")
 				let wantsPtr = fm.decl.params.Len() > 0 && fm.decl.params[0].isVar
 				if wantsPtr && !IsPtrType(rt) {
 					sb.Append("&(" + rv + ")")

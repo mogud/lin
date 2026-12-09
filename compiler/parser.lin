@@ -159,16 +159,29 @@ impl Parser {
 		for self.IsPunct("@") {
 			self.Next()
 			let name = self.ExpectIdent("expected attr name")
+			var argStr = ""
 			if self.MatchPunct("(") {
+				var first = true
 				for !self.IsPunct(")") && !self.AtEOF() {
-					self.ParseExpr(0)
+					let ae = self.ParseExpr(0)
+					if first {
+						match *ae {
+							ExprNode.StrLit(sv) => { argStr = sv },
+							_ => {},
+						}
+						first = false
+					}
 					if !self.MatchPunct(",") {
 						break
 					}
 				}
 				self.ExpectPunct(")", "expected ')'")
 			}
-			attrs.Push(name)
+			if argStr != "" {
+				attrs.Push(name + ":" + argStr)
+			} else {
+				attrs.Push(name)
+			}
 			self.SkipSeps()
 		}
 		attrs
@@ -200,7 +213,13 @@ impl Parser {
 			return self.ParseImpl()
 		}
 		if self.IsKw("func") {
-			let fn = self.ParseFunc(attrs, isPub, true)
+			var isExtern = false
+			for a in attrs {
+				if a == "Extern" || a.StartsWith("Extern:") {
+					isExtern = true
+				}
+			}
+			let fn = self.ParseFunc(attrs, isPub, !isExtern)
 			return &DeclNode.Func(fn)
 		}
 		self.Error("expected top-level declaration")
@@ -704,6 +723,10 @@ impl Parser {
 			}
 			if t.text == "match" {
 				return self.ParseMatch()
+			}
+			if t.text == "unsafe" {
+				self.Next()
+				return &ExprNode.Unsafe(self.ParseBlock())
 			}
 		}
 		if t.kind == TOK_PUNCT {

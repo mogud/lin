@@ -64,6 +64,7 @@ pub enum ExprNode {
 	For(String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode),
 	Match(*ExprNode, List[MatchArmNode]),
 	Lambda(List[ParamNode], *ExprNode),
+	Unsafe(*ExprNode),
 }
 
 pub enum StmtNode {

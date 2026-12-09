@@ -219,3 +219,80 @@ func TestNowNanosMonotonic(t: *testing.Test) {
 	t.Assert(t1 >= t0)
 	t.Equal(acc, 499500)
 }
+
+@Extern("strlen")
+func c_strlen(s: RawPtr[U8]) -> I64
+
+@Extern("memcmp")
+func c_memcmp(a: RawPtr[Void], b: RawPtr[Void], n: I64) -> I32
+
+@NoGC
+func SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
+	var sum = 0
+	unsafe {
+		var i = 0
+		for i < n {
+			sum += ptr.Add(i).Read()
+			i += 1
+		}
+	}
+	sum
+}
+
+@NoGC
+func CStrLenNoGC(p: RawPtr[U8]) -> I64 {
+	unsafe {
+		c_strlen(p)
+	}
+}
+
+@Test
+func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
+	let nullPtr = RawNull[I64]()
+	t.Assert(nullPtr.IsNull())
+
+	let total = unsafe {
+		let buf = RawAlloc[I64](8)
+		for i in 0..8 {
+			buf.Add(i).Write((i + 1) * 10)
+		}
+		let opaque = buf.Cast[Void]()
+		let back = opaque.Cast[I64]()
+		let addr = back.Addr()
+		let viaAddr = RawPtrFromAddr[I64](addr)
+		let s = SumRawBuffer(viaAddr, 8)
+		RawFree(buf)
+		s
+	}
+	t.Equal(total, 360)
+
+	let cstr = unsafe { ToCString("hello-lin") }
+	t.Equal(CStrLenNoGC(cstr), 9)
+	let backStr = unsafe { StringFromC(cstr) }
+	t.Equal(backStr, "hello-lin")
+	let subStr = unsafe { StringFromBytes(cstr, 5) }
+	t.Equal(subStr, "hello")
+	let cmpEq = unsafe {
+		let a = "abc".AsRawPtr().Cast[Void]()
+		let b = "abc".AsRawPtr().Cast[Void]()
+		c_memcmp(a, b, 3)
+	}
+	t.Equal(cmpEq, 0)
+	unsafe { RawFree(cstr) }
+}
+
+@Bench
+func BenchNoGCRawSum(b: *testing.Bench) {
+	let n = 1024
+	let buf = unsafe { RawAlloc[I64](n) }
+	unsafe {
+		for i in 0..n {
+			buf.Add(i).Write(i)
+		}
+	}
+	b.SetBytes(n * 8)
+	b.Iter { =>
+		b.Keep(SumRawBuffer(buf, n))
+	}
+	unsafe { RawFree(buf) }
+}

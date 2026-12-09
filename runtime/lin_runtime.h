@@ -151,6 +151,12 @@ int64_t lin_os_run_cmd(LinString cmd);
 LinString lin_os_read_stdin_line(void);
 LinString lin_os_read_stdin_bytes(int64_t n);
 void lin_os_write_stdout(LinString s);
+void *lin_raw_alloc(int64_t bytes);
+void lin_raw_free(void *ptr);
+uint8_t *lin_str_as_raw_ptr(LinString s);
+uint8_t *lin_str_to_cstr(LinString s);
+LinString lin_str_from_cstr(const uint8_t *p);
+LinString lin_str_from_bytes(const uint8_t *p, int64_t len);
 void lin_os_exit(int64_t code);
 
 LinMutex *lin_mutex_new(void);

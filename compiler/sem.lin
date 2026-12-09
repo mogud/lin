@@ -72,6 +72,8 @@ pub struct TypeEnv {
 	pub privateImported: Set[String],
 	pub curModAlias: String,
 	pub curLine: I64,
+	pub inUnsafe: Bool,
+	pub inNoGC: Bool,
 	pub errors: List[String],
 }
 
@@ -161,6 +163,38 @@ pub func IsListType(t: String) -> Bool {
 
 pub func ListElemType(t: String) -> String {
 	t.Slice(5, t.Len() - 1)
+}
+
+pub func IsRawPtrType(t: String) -> Bool {
+	t.StartsWith("RawPtr[") && t.ByteAt(t.Len() - 1) == 93
+}
+
+pub func RawPtrElemType(t: String) -> String {
+	t.Slice(7, t.Len() - 1)
+}
+
+pub func HasExternAttr(attrs: List[String]) -> Bool {
+	for a in attrs {
+		if a == "Extern" || a.StartsWith("Extern:") { return true }
+	}
+	false
+}
+
+pub func ExternSymbolName(attrs: List[String], fallback: String) -> String {
+	for a in attrs {
+		if a.StartsWith("Extern:") {
+			return a.Slice(7, a.Len())
+		}
+	}
+	fallback
+}
+
+pub func IsNoGCFunc(attrs: List[String]) -> Bool {
+	if HasExternAttr(attrs) { return true }
+	for a in attrs {
+		if a == "NoGC" { return true }
+	}
+	false
 }
 
 pub func IsSliceType(t: String) -> Bool {
@@ -469,6 +503,8 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		privateImported: NewSet[String](),
 		curModAlias: "",
 		curLine: 0,
+		inUnsafe: false,
+		inNoGC: false,
 		errors: NewList[String](),
 	}
 
@@ -1059,6 +1095,7 @@ impl TypeEnv {
 				if !hasElse { return "Unit" }
 				self.InferExpr(thenBlk, locals)
 			},
+			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals),
 			ExprNode.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
 				for st in stmts {
@@ -1181,6 +1218,18 @@ impl TypeEnv {
 				}
 				if name == "Spawn" { return "Task" }
 				if name == "NewStringBuilder" { return "StringBuilder" }
+				if name == "RawAlloc" && targs.Len() == 1 {
+					return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
+				}
+				if name == "RawPtrFromAddr" && targs.Len() == 1 {
+					return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
+				}
+				if name == "RawNull" && targs.Len() == 1 {
+					return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
+				}
+				if name == "ToCString" { return "RawPtr[U8]" }
+				if name == "RawFree" { return "Unit" }
+				if name == "StringFromC" || name == "StringFromBytes" { return "String" }
 				if name == "I64ToString" || name == "ReadFile" || name == "Env" || name == "TypeName" || name == "ReadStdinLine" || name == "ReadStdinBytes" { return "String" }
 				if name == "WriteFile" || name == "IsDir" || name == "MkdirAll" || name == "RemoveFile" { return "Bool" }
 				if name == "RunCmd" || name == "NowNanos" { return "I64" }
@@ -1236,8 +1285,19 @@ impl TypeEnv {
 				if IsDynType(rt) {
 					return self.LookupTraitMethodRet(DynTraitName(rt), mname)
 				}
+				if IsRawPtrType(rt) {
+					if mname == "Read" { return RawPtrElemType(rt) }
+					if mname == "Write" { return "Unit" }
+					if mname == "Add" { return rt }
+					if mname == "Cast" && targs.Len() == 1 {
+						return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
+					}
+					if mname == "Addr" { return "I64" }
+					if mname == "IsNull" { return "Bool" }
+				}
 				if rt == "String" {
 					if mname == "Len" || mname == "ByteAt" { return "I64" }
+					if mname == "AsRawPtr" { return "RawPtr[U8]" }
 					if mname == "Slice" { return "String" }
 					if mname == "Contains" || mname == "StartsWith" { return "Bool" }
 				}
@@ -1390,6 +1450,8 @@ impl TypeEnv {
 			if !fm.decl.hasBody { continue }
 			self.curModAlias = fm.modAlias
 			self.curLine = fm.decl.line
+			self.inUnsafe = false
+			self.inNoGC = IsNoGCFunc(fm.decl.attrs)
 			let locals = NewMap[String, String]()
 			let mutLocals = NewSet[String]()
 			var pi = 0
@@ -1483,7 +1545,12 @@ impl TypeEnv {
 				if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) { return }
 				self.AddError("error[SEM015]: 未定义的标识符 \"" + name + "\"")
 			},
-			ExprNode.Unary(op, sub) => self.CheckExpr(sub, locals, mutLocals, curRet),
+			ExprNode.Unary(op, sub) => {
+				if op == "&" && self.inNoGC {
+					self.AddError("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (&)")
+				}
+				self.CheckExpr(sub, locals, mutLocals, curRet)
+			},
 			ExprNode.Binary(op, l, r) => {
 				self.CheckExpr(l, locals, mutLocals, curRet)
 				self.CheckExpr(r, locals, mutLocals, curRet)
@@ -1528,6 +1595,9 @@ impl TypeEnv {
 				}
 			},
 			ExprNode.ListLit(elems) => {
+				if self.inNoGC {
+					self.AddError("error[SEM041]: @NoGC 函数内禁止构造 GC 列表字面量")
+				}
 				for el in elems {
 					self.CheckExpr(el, locals, mutLocals, curRet)
 				}
@@ -1538,9 +1608,24 @@ impl TypeEnv {
 				}
 				match *callee {
 					ExprNode.Ident(name) => {
-						if IsBuiltinFuncName(name) || locals.Has(name) { return }
+						if IsBuiltinFuncName(name) {
+							if IsUnsafeBuiltin(name) && !self.inUnsafe {
+								self.AddError("error[SEM040]: 调用底层原语 \"" + name + "\" 必须在 unsafe 块内")
+							}
+							if self.inNoGC && IsAllocatingBuiltin(name) {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的内建函数 \"" + name + "\"")
+							}
+							return
+						}
+						if locals.Has(name) { return }
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
+							if HasExternAttr(fm.decl.attrs) && !self.inUnsafe {
+								self.AddError("error[SEM040]: 调用 @Extern 函数 \"" + name + "\" 必须在 unsafe 块内")
+							}
+							if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + name + "\"")
+							}
 							if args.Len() != fm.paramTypes.Len() {
 								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
@@ -1548,6 +1633,12 @@ impl TypeEnv {
 						}
 						if self.funcs.Has(name) {
 							let fm = self.funcs.GetOr(name, self.LookupMethod("", ""))
+							if HasExternAttr(fm.decl.attrs) && !self.inUnsafe {
+								self.AddError("error[SEM040]: 调用 @Extern 函数 \"" + name + "\" 必须在 unsafe 块内")
+							}
+							if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + name + "\"")
+							}
 							if args.Len() != fm.paramTypes.Len() {
 								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
@@ -1566,6 +1657,12 @@ impl TypeEnv {
 							let qkey = baseIdent + "." + mname
 							if self.importedFuncs.Has(qkey) {
 								let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
+								if HasExternAttr(fm.decl.attrs) && !self.inUnsafe {
+									self.AddError("error[SEM040]: 调用 @Extern 函数 \"" + qkey + "\" 必须在 unsafe 块内")
+								}
+								if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 函数 \"" + qkey + "\"")
+								}
 								if args.Len() != fm.paramTypes.Len() {
 									self.AddError("error[SEM026]: 函数 \"" + qkey + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 								}
@@ -1578,6 +1675,13 @@ impl TypeEnv {
 						}
 						if self.TryResolveGenericEnumRef(base) != "" { return }
 						self.CheckExpr(base, locals, mutLocals, curRet)
+						let recvT = self.ResolveTypeStr(self.InferExpr(base, locals))
+						if IsRawPtrType(recvT) && (mname == "Read" || mname == "Write" || mname == "Add" || mname == "Cast") && !self.inUnsafe {
+							self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
+						}
+						if recvT == "String" && mname == "AsRawPtr" && !self.inUnsafe {
+							self.AddError("error[SEM040]: String.AsRawPtr 必须在 unsafe 块内调用")
+						}
 					},
 					_ => self.CheckExpr(callee, locals, mutLocals, curRet),
 				}
@@ -1626,11 +1730,20 @@ impl TypeEnv {
 				}
 			},
 			ExprNode.Lambda(ps, body) => {
+				if self.inNoGC {
+					self.AddError("error[SEM041]: @NoGC 函数内禁止创建闭包")
+				}
 				for p in ps {
 					let pt = if p.hasType { self.ResolveTypeStr(TypeNodeToStr(p.typ)) } else { "I64" }
 					locals.Set(p.name, pt)
 				}
 				self.CheckExpr(body, locals, mutLocals, "Unit")
+			},
+			ExprNode.Unsafe(blk) => {
+				let prev = self.inUnsafe
+				self.inUnsafe = true
+				self.CheckBlock(blk, locals, mutLocals, curRet, false)
+				self.inUnsafe = prev
 			},
 			_ => {},
 		}
@@ -1644,8 +1757,19 @@ func IsIntType(t: String) -> Bool {
 func IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "NewList" || name == "NewMap" || name == "NewSet" || name == "NewChannel" || name == "NewMutex" || name == "NewStringBuilder" { return true }
+	if name == "RawAlloc" || name == "RawFree" || name == "RawPtrFromAddr" || name == "RawNull" || name == "ToCString" || name == "StringFromC" || name == "StringFromBytes" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
 	if name == "Args" || name == "Env" || name == "ReadFile" || name == "WriteFile" || name == "IsDir" || name == "ListDir" || name == "MkdirAll" || name == "RemoveFile" { return true }
 	if name == "RunCmd" || name == "NowNanos" || name == "ReadStdinLine" || name == "ReadStdinBytes" || name == "WriteStdout" || name == "GcCollect" || name == "Exit" { return true }
+	false
+}
+
+func IsUnsafeBuiltin(name: String) -> Bool {
+	name == "RawAlloc" || name == "RawFree" || name == "RawPtrFromAddr" || name == "ToCString" || name == "StringFromC" || name == "StringFromBytes"
+}
+
+func IsAllocatingBuiltin(name: String) -> Bool {
+	if name == "NewList" || name == "NewMap" || name == "NewSet" || name == "NewChannel" || name == "NewMutex" || name == "NewStringBuilder" { return true }
+	if name == "Spawn" || name == "I64ToString" || name == "Args" || name == "Env" || name == "ReadFile" || name == "ListDir" || name == "ReadStdinLine" || name == "ReadStdinBytes" || name == "StringFromC" || name == "StringFromBytes" { return true }
 	false
 }

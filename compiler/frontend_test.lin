@@ -55,6 +55,40 @@ func TestSelfParseFrontend(t: *testing.Test) {
 	t.Assert(totalDecls >= 25, "expected at least 25 top-level declarations across compiler frontend")
 }
 
+@Test
+func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
+	let badUnsafe = "@Extern(\"strlen\")\nfunc c_strlen(s: RawPtr[U8]) -> I64\nfunc Bad() -> I64 {\n\tlet p = RawAlloc[U8](4)\n\tc_strlen(p)\n}\n"
+	let r1 = ParseSource(badUnsafe)
+	t.Equal(r1.errors.Len(), 0)
+	let f1 = NewList[FileNode]()
+	f1.Push(r1.file)
+	let e1 = BuildTypeEnv(f1)
+	e1.CheckAll()
+	t.Assert(e1.errors.Len() >= 2)
+	t.Assert(e1.errors[0].Contains("SEM040"))
+	t.Assert(e1.errors[0].Contains("line 4:"))
+
+	let badNoGC = "func AllocHelper() -> I64 { 1 }\n@NoGC\nfunc Fast() -> I64 {\n\tlet xs = [1, 2]\n\tAllocHelper()\n}\n"
+	let r2 = ParseSource(badNoGC)
+	t.Equal(r2.errors.Len(), 0)
+	let f2 = NewList[FileNode]()
+	f2.Push(r2.file)
+	let e2 = BuildTypeEnv(f2)
+	e2.CheckAll()
+	t.Assert(e2.errors.Len() >= 2)
+	t.Assert(e2.errors[0].Contains("SEM041"))
+	t.Assert(e2.errors[0].Contains("line 4:"))
+
+	let goodNoGCExtern = "@Extern(\"strlen\")\nfunc c_strlen(s: RawPtr[U8]) -> I64\n@NoGC\nfunc Ok(p: RawPtr[U8]) -> I64 {\n\tunsafe { c_strlen(p) }\n}\n"
+	let r3 = ParseSource(goodNoGCExtern)
+	t.Equal(r3.errors.Len(), 0)
+	let f3 = NewList[FileNode]()
+	f3.Push(r3.file)
+	let e3 = BuildTypeEnv(f3)
+	e3.CheckAll()
+	t.Equal(e3.errors.Len(), 0)
+}
+
 @Bench
 func BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64, y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
