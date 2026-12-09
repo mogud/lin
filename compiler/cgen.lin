@@ -288,7 +288,14 @@ impl CEmitter {
 				self.ScanExpr(r, locals)
 			}
 			ExprNode.Cast(sub, typ) => {
-				self.RegisterType(TypeNodeToStr(typ))
+				let dt = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(typ), self.curTypeSubst))
+				self.RegisterType(dt)
+				if IsDynType(dt) {
+					let st = self.env.ResolveTypeStr(self.env.InferExpr(sub, locals))
+					if st != "" && !IsDynType(st) {
+						self.RegisterType("*" + st)
+					}
+				}
 				self.ScanExpr(sub, locals)
 			}
 			ExprNode.Field(base, fld) => self.ScanExpr(base, locals)
@@ -1514,7 +1521,19 @@ impl CEmitter {
 				}
 				"(" + ls + " " + op + " " + rs + ")"
 			}
-			ExprNode.Cast(sub, typ) => "((" + CTypeOf(self.env, TypeNodeToStr(typ)) + ")(" + self.EmitExpr(sub, locals) + "))"
+			ExprNode.Cast(sub, typ) => {
+				let st = self.env.ResolveTypeStr(self.env.InferExpr(sub, locals))
+				let dt = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(typ), self.curTypeSubst))
+				let sv = self.EmitExpr(sub, locals)
+				if self.env.enums.Has(st) && IsIntType(dt) {
+					return "((" + CTypeOf(self.env, dt) + ")((" + sv + ").tag))"
+				}
+				if IsDynType(dt) {
+					if st == dt { return sv }
+					return "lin_box_" + DynTraitName(dt) + "_" + st + "(" + sv + ")"
+				}
+				"((" + CTypeOf(self.env, dt) + ")(" + sv + "))"
+			}
 			ExprNode.Field(base, fld) => {
 				let baseIdent = match *base {
 					ExprNode.Ident(nm) => nm
@@ -2409,6 +2428,9 @@ impl CEmitter {
 					}
 					if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
 						return "(&(" + self.EmitExpr(args[0], locals) + "))"
+					}
+					if baseIdent == "Char" && mname == "FromCodeUnchecked" && args.Len() == 1 {
+						return "((uint32_t)(" + self.EmitExpr(args[0], locals) + "))"
 					}
 					if baseIdent != "" && !locals.Has(baseIdent) && self.env.structs.Has(baseIdent) {
 						let fm = self.env.LookupMethod(baseIdent, mname)

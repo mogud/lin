@@ -230,6 +230,22 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	e16.CheckAll()
 	t.Assert(e16.errors.Len() >= 1)
 	t.Assert(e16.errors[0].Contains("SEM049"))
+
+	let badCasts = "enum E { A(I64) }\nfunc BadCast(p: RawPtr[I64], e: E) -> I64 {\n\tlet x = p as I64\n\tlet y = 1 as Bool\n\tlet z = 65 as Char\n\tlet w = e as I64\n\tlet q = Char.FromCodeUnchecked(65 as U32)\n\tx + (z as I64) + w + (q as I64) + (if y { 1 } else { 0 })\n}\n"
+	let r17 = ParseSource(badCasts)
+	t.Equal(r17.errors.Len(), 0)
+	let f17 = List[FileNode].New()
+	f17.Push(r17.file)
+	let e17 = BuildTypeEnv(f17)
+	e17.CheckAll()
+	var sem050Count = 0
+	var hasUnsafeChar = false
+	for err in e17.errors {
+		if err.Contains("SEM050") { sem050Count += 1 }
+		if err.Contains("SEM040") { hasUnsafeChar = true }
+	}
+	t.Equal(sem050Count, 4)
+	t.Assert(hasUnsafeChar)
 }
 
 @Test

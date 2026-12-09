@@ -22,7 +22,36 @@
 - **Tracing GC**：
   - 内存安全由运行时 **自研极简 Mark-Sweep GC** 兜底，物理上消除悬垂指针与 UAF，无需 `weak` / 循环引用心智负担。
   - `var` 参数提供简单的原位修改能力（类似 C# `ref`），内存安全由 GC 保障，不需要跨函数借用来源证明。
+- **类型转换与边界（`as` vs `.Cast` vs 库构造）**：
+  - `expr as T`（安全值转换，无需 `unsafe`）：仅用于数值标量互转、`Bool as <Int>`、`Char as <Int>`、`U8 as Char`、无载荷 `enum as <Int>` 以及 `T as dyn Trait` 显式装箱（`@NoGC` 下禁止 `as dyn Trait`）。
+  - 裸指针重解释与地址互转统一走 `unsafe` 原语（`.Cast[U]()` / `.Addr()` / `.FromAddr()` / `.AsRawPtr()`）；校验失败可能失败的转换（如整数转 `Char`、文本解析）由标准库具名函数承担，不引入类似 `From[T]` 的多实现泛型转换 Trait。
 - **确定性外部资源释放**：使用 `defer` 配合标准库 `Close` 接口管理文件、锁、网络连接等非内存资源，不引入 RAII `Drop` 自动析构链。
+
+### 类型转换矩阵（覆盖审计基线）
+
+| 源类型 | 目标类型 | 转换方式 | 约束与说明 | 状态 |
+|---|---|---|---|---|
+| 数值标量（固定宽整数 / `ISize` / `USize` / `std.ffi` C 整数 / `F32` / `F64`） | 数值标量 | `x as T` | 安全值转换（截断/浮点舍入同 C17） | 已实现 |
+| `Bool` | 整数（`<Int>`） | `b as I64` | `false -> 0`、`true -> 1` | 已实现 |
+| 整数（`<Int>`） | `Bool` | 禁止 `as` | 显式写 `x != 0`（`SEM050` 拦截） | 已禁止 |
+| `Char` | 整数（`<Int>`） | `c as U32` / `c as I64` | `Char` 为 32 位 Unicode 标量 | 已实现 |
+| `U8` | `Char` | `b as Char` | `0..255` 恒为合法 Unicode 标量 | 已实现 |
+| 其他整数（`I64` / `U32` 等） | `Char` | 库校验 + 原语 | 禁止 `as`（`SEM050`）；底层 `unsafe Char.FromCodeUnchecked`，标准库补 `Option[Char]` 封装 | 原语已实现 / 库封装待补 |
+| 无载荷 `enum` | 整数（`<Int>`） | `e as I64` | 读取枚举 `.tag` 序号 | 已实现 |
+| 带载荷 `enum` / `struct` | 整数（`<Int>`） | 禁止 `as` | 用 `match` 解构或读字段（`SEM050` 拦截） | 已禁止 |
+| 具体类型 `T` | `dyn Trait` | `x as dyn Trait` 或期望类型隐式装箱 | `impl Trait for T` 成立；触发 GC 堆分配，`@NoGC` 禁用（`SEM041`） | 已实现 |
+| `dyn Trait` | 具体类型 `T` | 禁止向下转型 | 不引入 RTTI / `as? T` 向下强转 | 已禁止 |
+| `RawPtr[T]` | `RawPtr[U]` | `unsafe p.Cast[U]()` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
+| `RawPtr[T]` | `I64` / `USize` | `p.Addr()` | 禁止 `as`（`SEM050`）；满足 `@NoGC` | 已实现 |
+| `I64` | `RawPtr[T]` | `unsafe RawPtr[T].FromAddr(a)` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
+| `var x: T`（栈变量/字段） | `RawPtr[T]` | `unsafe RawPtr.Of(x)` | 零分配取址，仅在调用栈帧有效，满足 `@NoGC` | 已实现 |
+| `*T` / `String` / `List[T]` / `Slice[T]` / `Array[T, N]` | `RawPtr[...]` | `pin (x) { unsafe x.AsRawPtr() }` | 托管对象须配合 `pin` 保活（兼容未来移动式 GC） | 已实现 |
+| `RawPtr[T]` / `I64` | `*T` | 禁止转换 | 隔离托管与非托管堆，杜绝悬垂 `*T` | 已禁止 |
+| `Array[T, N]` | `Slice[T]` | `arr.AsSlice()` | 零拷贝值视图，满足 `@NoGC` | 已实现 |
+| `String` | `RawPtr[U8]`（`\0` 结尾 C 字符串） | `unsafe ffi.ToCString(s)` | 堆分配并拷贝加 `\0`，需 `unsafe Free` | 已实现 |
+| `RawPtr[U8]` / `RawPtr[CChar]` | `String` | `unsafe ffi.StringFromC(p)` / `StringFromBytes(p, n)` | 拷贝进 GC 托管 `String` | 已实现 |
+| 整数 / 浮点 / 枚举 | `String` | 显式命名函数 | `I64ToString`（`prelude`）已实现；其余格式化由标准库提供，无通用 `From`/`ToString` 隐式转换 | `I64ToString` 已实现 / 标准库待扩充 |
+| `String` | 整数 / 浮点 | 库解析函数 | 返回 `Option` / `Result`（如 `std.strings` / `std.strconv`） | 标准库待补 |
 
 ## 3. 泛型与 Trait
 

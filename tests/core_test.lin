@@ -555,3 +555,47 @@ func TestUnsafeGlobalVarWhenAndExternLib(t: *testing.Test) {
 	t.Assert(PLATFORM_TAG == "windows" || PLATFORM_TAG == "non-windows")
 	t.Assert(PlatformPidPositive())
 }
+
+enum PermFlag {
+	None
+	Read
+	Write
+}
+
+func SafeCharFromCode(code: I64) -> Option[Char] {
+	if code < 0 || code > 1114111 || (code >= 55296 && code <= 57343) {
+		return .None
+	}
+	.Some(unsafe Char.FromCodeUnchecked(code as U32))
+}
+
+@Test
+func TestAsCastBoundariesAndCharConversion(t: *testing.Test) {
+	t.Equal(true as I64, 1)
+	t.Equal(false as I64, 0)
+	t.Equal('A' as I64, 65)
+
+	let b: U8 = 66
+	let cb = b as Char
+	t.Equal(cb as I64, 66)
+
+	t.Equal(PermFlag.None as I64, 0)
+	t.Equal(PermFlag.Write as I64, 2)
+
+	let gs = [Dog{ name: "a" } as dyn Greeter, Dog{ name: "b" } as dyn Greeter]
+	t.Equal(gs.Len(), 2)
+	t.Equal(gs[0].Greet(), "woof:a")
+	t.Equal(gs[1].Greet(), "woof:b")
+
+	let cOk = match SafeCharFromCode(955) {
+		.Some(c) => c as I64
+		.None => -1
+	}
+	t.Equal(cOk, 955)
+
+	let cSurrogate = match SafeCharFromCode(55296) {
+		.Some(c) => c as I64
+		.None => -1
+	}
+	t.Equal(cSurrogate, -1)
+}

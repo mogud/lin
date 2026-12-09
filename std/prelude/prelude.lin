@@ -85,6 +85,15 @@ pub enum Result[T, E] {
 // --- Built-in Text Types ---
 
 @Intrinsic
+pub struct Char {}
+
+impl Char {
+	@Intrinsic
+	@NoGC
+	pub unsafe func FromCodeUnchecked(code: U32) -> Char
+}
+
+@Intrinsic
 pub struct String {}
 
 impl String {
