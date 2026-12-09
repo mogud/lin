@@ -146,6 +146,8 @@ impl LinFormatter {
 					var i = 0
 					for i < fields.Len() {
 						if i > 0 { sb.Append(", ") }
+						if fields[i].pubFlag { sb.Append("pub ") }
+						if fields[i].isLet { sb.Append("let ") }
 						sb.Append(self.FormatType(fields[i].typ))
 						if fields[i].hasDefault {
 							sb.Append(" = " + self.FormatExpr(fields[i].defaultVal))
@@ -160,7 +162,7 @@ impl LinFormatter {
 				self.indent += 1
 				for fld in fields {
 					for fa in fld.attrs { self.Line(self.FormatAttr(fa)) }
-					let fp = if fld.pubFlag { "pub " } else { "" }
+					let fp = (if fld.pubFlag { "pub " } else { "" }) + (if fld.isLet { "let " } else { "" })
 					let defStr = if fld.hasDefault { " = " + self.FormatExpr(fld.defaultVal) } else { "" }
 					self.Line(fp + fld.name + ": " + self.FormatType(fld.typ) + defStr)
 				}
@@ -496,6 +498,7 @@ impl LinFormatter {
 			}
 			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
 			ExprNode.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
+			ExprNode.VarArg(inner) => "var " + self.FormatExpr(inner)
 			ExprNode.Recover(inner) => "recover " + self.FormatExpr(inner)
 			ExprNode.Panic(inner) => "panic " + self.FormatExpr(inner)
 			ExprNode.Pin(targets, inner) => {

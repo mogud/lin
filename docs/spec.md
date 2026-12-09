@@ -13,7 +13,7 @@
 
 ## 2. 数据模型与内存模型
 
-- **值类型 `struct`**：默认按值拷贝、栈分配友好，适合基础数据结构与小对象；支持具名结构（`struct Point { x: I64; y: I64 = 0 }`）与位置元组结构（`struct Pair(I64, String)`，按 `.0`/`.1` 访问），字段均支持可选默认值与字段注解（`@Attr`）；字段均支持等值比较的纯值 `struct` 默认支持结构相等 `==` / `!=`（允许显式 `impl Eq` 覆盖）。
+- **值类型 `struct`**：默认按值拷贝、栈分配友好，适合基础数据结构与小对象；支持具名结构（`struct Point { x: I64; y: I64 = 0 }`）与位置元组结构（`struct Pair(I64, String)`，按 `.0`/`.1` 访问），字段均支持可选默认值、字段注解（`@Attr`）、`pub` 修饰与可选 `let` 不可变修饰（`let id: I64` / `pub let id: I64` / `struct Tag(pub let I64)`；字段默认随宿主可变，禁止写显式 `var`）；字段均支持等值比较的纯值 `struct` 默认支持结构相等 `==` / `!=`（允许显式 `impl Eq` 覆盖）。
 - **代数数据类型 `enum`**：与 `struct` 完全对称，支持无载荷变体（`Quit`）、位置载荷变体（`Resize(I64, I64)`）与具名载荷变体（`Click { x: I64; y: I64 = 0 }`，支持默认值）及穷尽 `match` 模式匹配；在存在局部期望类型的语境（`match`、`return`、带类型 `let`、赋值、函数实参、`==`/`!=`）中支持 `.Variant` / `.Variant(...)` / `.Variant{ ... }` 隐式枚举成员（O(1) 局部确定，无期望类型时报错，不做全局回溯）；同样在载荷均可比较时默认支持结构相等 `==` / `!=`。
 - **Go 风格托管引用 `*T`**：
   - 不引入 `class` 与类继承，多态统一通过 `trait` 表达。
@@ -21,7 +21,7 @@
   - 标准库容器（`List[T]`、`Map[K, V]`、`Set[T]`）及并发原语（`Channel[T]`、`Mutex[T]`）内部持有 GC 托管引用句柄，对外天然呈现引用语义，无 CoW 陷阱。
 - **Tracing GC**：
   - 内存安全由运行时 **自研极简 Mark-Sweep GC** 兜底，物理上消除悬垂指针与 UAF，无需 `weak` / 循环引用心智负担。
-  - `var` 参数提供简单的原位修改能力（类似 C# `ref`），内存安全由 GC 保障，不需要跨函数借用来源证明。
+  - `var` 参数提供简单的原位修改能力（类似 C# `ref`）：形参默认不可变（禁止写显式 `let` 参数），只有需要原位修改时写 `var x: T` 或 `var self`；非 `self` 的 `var` 参数在调用点**必须显式写 `var <lvalue>`**（`SEM056`），禁止传入右值、`let` 绑定或 `struct` 的 `let` 字段（`SEM016`）；内存安全由 GC 保障，不需要跨函数借用来源证明。
 - **类型转换与边界（`as` vs `.Cast` vs 库构造）**：
   - `expr as T`（安全值转换，无需 `unsafe`）：仅用于数值标量互转、`Bool as <Int>`、`Char as <Int>`、`U8 as Char`、无载荷 `enum as <Int>` 以及 `T as dyn Trait` 显式装箱（`@NoGC` 下禁止 `as dyn Trait`）。
   - 裸指针重解释与地址互转统一走 `unsafe` 原语（`.Cast[U]()` / `.Addr()` / `.FromAddr()` / `.AsRawPtr()`）；校验失败可能失败的转换（如整数转 `Char`、文本解析）由标准库具名函数承担，不引入类似 `From[T]` 的多实现泛型转换 Trait。
@@ -44,7 +44,7 @@
 | `RawPtr[T]` | `RawPtr[U]` | `unsafe p.Cast[U]()` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
 | `RawPtr[T]` | `I64` / `USize` | `p.Addr()` | 禁止 `as`（`SEM050`）；满足 `@NoGC` | 已实现 |
 | `I64` | `RawPtr[T]` | `unsafe RawPtr[T].FromAddr(a)` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
-| `var x: T`（栈变量/字段） | `RawPtr[T]` | `unsafe RawPtr.Of(x)` | 零分配取址，仅在调用栈帧有效，满足 `@NoGC` | 已实现 |
+| `var x: T`（栈变量/字段） | `RawPtr[T]` | `unsafe RawPtr.Of(var x)` | 零分配取址，仅在调用栈帧有效，满足 `@NoGC` | 已实现 |
 | `*T` / `String` / `List[T]` / `Slice[T]` / `Array[T, N]` | `RawPtr[...]` | `pin (x) { unsafe x.AsRawPtr() }` | 托管对象须配合 `pin` 保活（兼容未来移动式 GC） | 已实现 |
 | `RawPtr[T]` / `I64` | `*T` | 禁止转换 | 隔离托管与非托管堆，杜绝悬垂 `*T` | 已禁止 |
 | `Array[T, N]` | `Slice[T]` | `arr.AsSlice()` | 零拷贝值视图，满足 `@NoGC` | 已实现 |
@@ -86,8 +86,8 @@
 - **平台条件编译（`@When`）**：统一使用显式声明级注解 `@When(os: .Windows, arch: .X86_64)`（不支持隐式文件名后缀魔法，避免新增平台时破坏已有文件名），在语义分析前 O(N) 线性剪枝，零 CTFE 与编译耗时负担。
 - **绑定与常量性（`const` / `let` / `var`）**：
   - `const`：编译期常量（纯值标量/`String`），允许位于模块顶层或局部。
-  - `let`：运行期不可变绑定，禁止重赋值（`x = ...`）以及对值类型结构体/定长数组的字段或元素写入（引用句柄 `*T`、`List`、`Map` 内部状态可变）。
-  - `var`：运行期可变绑定；**模块顶层禁止裸 `var`**，底层 Runtime/全局状态必须显式声明为 `unsafe var` 且读写必须在 `unsafe` 内（业务代码应使用显式传参或 `Mutex[T]`）。
+  - `let`：运行期不可变绑定，禁止重赋值（`x = ...`）以及对值类型结构体/定长数组的字段或元素写入（引用句柄 `*T`、`List`、`Map` 内部状态可变）；在 `struct` 字段声明上作为可选修饰符（`let id: I64`），表示构造后禁止单独写入或传给 `var` 参数（`var` 宿主整体重赋值仍允许）。
+  - `var`：运行期可变绑定；**模块顶层禁止裸 `var`**，底层 Runtime/全局状态必须显式声明为 `unsafe var` 且读写必须在 `unsafe` 内（业务代码应使用显式传参或 `Mutex[T]`）；在函数参数声明与非 `self` 调用实参上作为显式可变引用修饰（禁止用于 `struct` 字段声明）。
 
 ## 5. 标准库核心命名
 

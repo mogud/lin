@@ -517,7 +517,7 @@ func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 	t.Equal(zeroArr[0] as I64, 0)
 
 	var outVal = 0
-	WriteOutNoGC(unsafe RawPtr.Of(outVal), 777)
+	WriteOutNoGC(unsafe RawPtr.Of(var outVal), 777)
 	t.Equal(outVal, 777)
 
 	t.Equal(SizeOf[I64](), 8)
@@ -826,4 +826,40 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	t.Equal(deferOrder.Len(), 2)
 	t.Equal(deferOrder[0], "second-panics")
 	t.Equal(deferOrder[1], "first-survived")
+}
+
+struct LetUser {
+	pub let id: I64
+	pub name: String
+}
+
+func SwapI64(var a: I64, var b: I64) {
+	let tmp = a
+	a = b
+	b = tmp
+}
+
+func RenameUser(var dst: String, nextName: String) {
+	dst = nextName
+}
+
+@Test
+func TestStructLetFieldsAndVarParams(t: *testing.Test) {
+	var u = LetUser{ id: 100; name: "alice" }
+	u.name = "bob"
+	t.Equal(u.id, 100)
+	t.Equal(u.name, "bob")
+
+	RenameUser(var u.name, "carol")
+	t.Equal(u.name, "carol")
+
+	u = LetUser{ id: 200; name: "dave" }
+	t.Equal(u.id, 200)
+	t.Equal(u.name, "dave")
+
+	var x = 10
+	var y = 25
+	SwapI64(var x, var y)
+	t.Equal(x, 25)
+	t.Equal(y, 10)
 }

@@ -191,7 +191,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(hasSem048)
 	t.Assert(hasSem049)
 
-	let badRawOf = "func BadOf() -> I64 {\n\tvar x = 1\n\tlet p = RawPtr.Of(x)\n\tx\n}\n"
+	let badRawOf = "func BadOf() -> I64 {\n\tvar x = 1\n\tlet p = RawPtr.Of(var x)\n\tx\n}\n"
 	let r13 = ParseSource(badRawOf)
 	t.Equal(r13.errors.Len(), 0)
 	let f13 = List[FileNode].New()
@@ -362,6 +362,33 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let e27 = BuildTypeEnv(f27)
 	e27.CheckAll()
 	t.Equal(e27.errors.Len(), 0)
+
+	let badVarField = ParseSource("struct BadF {\n\tvar x: I64\n}\n")
+	t.Assert(badVarField.errors.Len() >= 1)
+
+	let badLetParam = ParseSource("func BadP(let x: I64) {}\n")
+	t.Assert(badLetParam.errors.Len() >= 1)
+
+	let fmtLetField = FormatSource("pub struct User {\n\tpub let id: I64\n\tname: String\n}\npub struct Tag(pub let I64, String)\nfunc F() {\n\tvar x = 1\n\tSwap(var x)\n}\n")
+	t.Assert(fmtLetField.Contains("pub let id: I64"))
+	t.Assert(fmtLetField.Contains("pub struct Tag(pub let I64, String)"))
+	t.Assert(fmtLetField.Contains("Swap(var x)"))
+
+	let letFieldAndVarSrc = "struct Acc {\n\tpub let id: I64\n\tbal: I64\n\tmut: Bool\n}\nimpl Acc {\n\tfunc Bump(var self) { self.bal += 1 }\n}\nfunc Inc(var x: I64) { x += 1 }\nfunc ReadOnly(x: I64) -> I64 { x }\nfunc BadUsage() {\n\tvar a = Acc{ id: 7; bal: 10; mut: true }\n\ta.id = 8\n\tInc(var a.id)\n\tlet b = Acc{ id: 1; bal: 2; mut: false }\n\tb.Bump()\n\tvar z = 3\n\tInc(z)\n\tReadOnly(var z)\n\tlet c = 5\n\tInc(var c)\n\tInc(var 9)\n\tlet _ = unsafe RawPtr.Of(z)\n}\n"
+	let r28 = ParseSource(letFieldAndVarSrc)
+	t.Equal(r28.errors.Len(), 0)
+	let f28 = List[FileNode].New()
+	f28.Push(r28.file)
+	let e28 = BuildTypeEnv(f28)
+	e28.CheckAll()
+	var sem016Count = 0
+	var sem056Count = 0
+	for err in e28.errors {
+		if err.Contains("SEM016") { sem016Count += 1 }
+		if err.Contains("SEM056") { sem056Count += 1 }
+	}
+	t.Equal(sem016Count, 5)
+	t.Equal(sem056Count, 3)
 }
 
 @Test

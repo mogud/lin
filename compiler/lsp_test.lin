@@ -3,13 +3,13 @@ import std.testing
 @Test
 func TestLspInitializeAndShutdown(t: *testing.Test) {
 	var st = NewLspState()
-	let initResp = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
+	let initResp = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
 	t.Equal(initResp.Len(), 1)
 	t.Assert(initResp[0].Contains("\"documentFormattingProvider\":true"))
 	t.Assert(initResp[0].Contains("\"hoverProvider\":true"))
 	t.Assert(initResp[0].Contains("\"definitionProvider\":true"))
 
-	let shutResp = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":null}")
+	let shutResp = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":null}")
 	t.Equal(shutResp.Len(), 1)
 	t.Assert(st.shutdown)
 }
@@ -20,50 +20,50 @@ func TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 	let uri = "file:///tmp/demo_lsp_test.lin"
 	let src = "func Add(a: I64, b: I64) -> I64 {\n\ta + b\n}\nfunc Main() -> I64 {\n\tAdd(1, 2)\n}\n"
 	let openMsg = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(src) + "\"}}}"
-	let diagMsgs = LspHandleRequest(st, openMsg)
+	let diagMsgs = LspHandleRequest(var st, openMsg)
 	t.Equal(diagMsgs.Len(), 1)
 	t.Assert(diagMsgs[0].Contains("\"diagnostics\":[]"))
 
 	let hoverMsg = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":4,\"character\":2}}}"
-	let hoverResp = LspHandleRequest(st, hoverMsg)
+	let hoverResp = LspHandleRequest(var st, hoverMsg)
 	t.Equal(hoverResp.Len(), 1)
 	t.Assert(hoverResp[0].Contains("func Add(a: I64, b: I64) -> I64"))
 
 	let defMsg = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":4,\"character\":2}}}"
-	let defResp = LspHandleRequest(st, defMsg)
+	let defResp = LspHandleRequest(var st, defMsg)
 	t.Equal(defResp.Len(), 1)
 	t.Assert(defResp[0].Contains("\"line\":0"))
 
 	let badSrc = "func Bad() -> I64 {\n\tlet x: I64 = \"oops\"\n\tx\n}\n"
 	let changeMsg = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(badSrc) + "\"}]}}"
-	let badDiags = LspHandleRequest(st, changeMsg)
+	let badDiags = LspHandleRequest(var st, changeMsg)
 	t.Equal(badDiags.Len(), 1)
 	t.Assert(badDiags[0].Contains("line 2: error[SEM010]"))
 	t.Assert(badDiags[0].Contains("\"line\":1"))
 
 	let impSrc = "import std.time\nfunc Now() -> I64 {\n\ttime.NowNanos()\n}\n"
 	let impOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(impSrc) + "\"}}}"
-	let _ = LspHandleRequest(st, impOpen)
-	let impHover = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
+	let _ = LspHandleRequest(var st, impOpen)
+	let impHover = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
 	t.Equal(impHover.Len(), 1)
 	t.Assert(impHover[0].Contains("pub func NowNanos() -> I64"))
-	let impDef = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
+	let impDef = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
 	t.Equal(impDef.Len(), 1)
 	t.Assert(impDef[0].Contains("std/time/time.lin"))
 
 	let preSrc = "func Hi(x: I64) {\n\tPrintln(\"ok\")\n}\n"
 	let preOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(preSrc) + "\"}}}"
-	LspHandleRequest(st, preOpen)
-	let preHover = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":3}}}")
+	LspHandleRequest(var st, preOpen)
+	let preHover = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":3}}}")
 	t.Equal(preHover.Len(), 1)
 	t.Assert(preHover[0].Contains("pub func Println(val: String)"))
-	let preDef = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":3}}}")
+	let preDef = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":3}}}")
 	t.Equal(preDef.Len(), 1)
 	t.Assert(preDef[0].Contains("std/prelude/prelude.lin"))
-	let primHover = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":0,\"character\":12}}}")
+	let primHover = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":0,\"character\":12}}}")
 	t.Equal(primHover.Len(), 1)
 	t.Assert(primHover[0].Contains("pub struct I64 {}"))
-	let primDef = LspHandleRequest(st, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":0,\"character\":12}}}")
+	let primDef = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":0,\"character\":12}}}")
 	t.Equal(primDef.Len(), 1)
 	t.Assert(primDef[0].Contains("std/prelude/prelude.lin"))
 }

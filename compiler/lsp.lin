@@ -742,7 +742,7 @@ pub func RunLspServer() -> I64 {
 		if msg.Len() == 0 {
 			break
 		}
-		let responses = LspHandleRequest(state, msg)
+		let responses = LspHandleRequest(var state, msg)
 		for resp in responses {
 			LspSendMessage(resp)
 		}

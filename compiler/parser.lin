@@ -373,6 +373,14 @@ impl Parser {
 					self.Next()
 					fPub = true
 				}
+				var fIsLet = false
+				if self.IsKw("let") {
+					self.Next()
+					fIsLet = true
+				} else if self.IsKw("var") {
+					self.Error("struct 字段默认随宿主可变，禁止写显式 var（仅支持可选 let）")
+					self.Next()
+				}
 				let fType = self.ParseType()
 				var hasDef = false
 				var defVal = DummyExpr()
@@ -380,7 +388,7 @@ impl Parser {
 					hasDef = true
 					defVal = self.ParseExpr(0)
 				}
-				fields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: fPub; name: I64ToString(idx); typ: fType; hasDefault: hasDef; defaultVal: defVal })
+				fields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: fPub; isLet: fIsLet; name: I64ToString(idx); typ: fType; hasDefault: hasDef; defaultVal: defVal })
 				idx += 1
 				self.SkipSeps()
 				if !self.MatchPunct(",") {
@@ -400,6 +408,14 @@ impl Parser {
 				self.Next()
 				fPub = true
 			}
+			var fIsLet = false
+			if self.IsKw("let") {
+				self.Next()
+				fIsLet = true
+			} else if self.IsKw("var") {
+				self.Error("struct 字段默认随宿主可变，禁止写显式 var（仅支持可选 let）")
+				self.Next()
+			}
 			let fName = self.ExpectIdent("expected field name")
 			self.ExpectPunct(":", "expected ':'")
 			let fType = self.ParseType()
@@ -409,7 +425,7 @@ impl Parser {
 				hasDef = true
 				defVal = self.ParseExpr(0)
 			}
-			fields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: fPub; name: fName; typ: fType; hasDefault: hasDef; defaultVal: defVal })
+			fields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: fPub; isLet: fIsLet; name: fName; typ: fType; hasDefault: hasDef; defaultVal: defVal })
 			self.ExpectBraceItemSep()
 		}
 		self.ExpectPunct("}", "expected '}'")
@@ -457,7 +473,7 @@ impl Parser {
 						defVal = self.ParseExpr(0)
 					}
 					vFields.Push(fType)
-					vNamedFields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: true; name: fName; typ: fType; hasDefault: hasDef; defaultVal: defVal })
+					vNamedFields.Push(FieldDeclNode{ attrs: fAttrs; pubFlag: true; isLet: false; name: fName; typ: fType; hasDefault: hasDef; defaultVal: defVal })
 					self.ExpectBraceItemSep()
 				}
 				self.ExpectPunct("}", "expected '}'")
@@ -594,6 +610,9 @@ impl Parser {
 			if self.IsKw("var") {
 				self.Next()
 				isVar = true
+			} else if self.IsKw("let") {
+				self.Error("函数参数默认不可变，禁止写显式 let（仅支持可选 var）")
+				self.Next()
 			}
 			if self.IsKw("self") {
 				self.Next()
@@ -953,7 +972,12 @@ impl Parser {
 					for !self.IsPunct(")") && !self.AtEOF() {
 						self.SkipSeps()
 						if self.IsPunct(")") { break }
-						args.Push(self.ParseExpr(0))
+						if self.IsKw("var") {
+				self.Next()
+				args.Push(&ExprNode.VarArg(self.ParseExpr(0)))
+			} else {
+				args.Push(self.ParseExpr(0))
+			}
 						if !self.MatchPunct(",") { break }
 					}
 					self.ExpectPunct(")", "expected ')'")
@@ -1188,7 +1212,12 @@ impl Parser {
 			if self.IsPunct(")") {
 				break
 			}
-			args.Push(self.ParseExpr(0))
+			if self.IsKw("var") {
+				self.Next()
+				args.Push(&ExprNode.VarArg(self.ParseExpr(0)))
+			} else {
+				args.Push(self.ParseExpr(0))
+			}
 			if !self.MatchPunct(",") {
 				break
 			}

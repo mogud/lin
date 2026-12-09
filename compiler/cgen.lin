@@ -124,6 +124,7 @@ func HasDeferInExpr(e: *ExprNode) -> Bool {
 		}
 		ExprNode.Unsafe(blk) => HasDeferInExpr(blk)
 		ExprNode.Pin(_, blk) => HasDeferInExpr(blk)
+		ExprNode.VarArg(sub) => HasDeferInExpr(sub)
 		_ => false
 	}
 }
@@ -391,6 +392,7 @@ impl CEmitter {
 				}
 			}
 			ExprNode.Unsafe(blk) => self.ScanExpr(blk, locals)
+			ExprNode.VarArg(sub) => self.ScanExpr(sub, locals)
 			ExprNode.Panic(arg) => self.ScanExpr(arg, locals)
 			ExprNode.Recover(blk) => {
 				let okT = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(blk, locals), self.curTypeSubst))
@@ -2165,6 +2167,7 @@ impl CEmitter {
 				self.EmitRecoverExpr(blk, locals, resType)
 			}
 			ExprNode.Call(callee, targs, args) => self.EmitCall(callee, targs, args, locals)
+			ExprNode.VarArg(sub) => self.EmitExpr(sub, locals)
 			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
 				let rt = self.env.InferExpr(e, locals)
 				if rt == "Unit" {
@@ -2364,6 +2367,7 @@ impl CEmitter {
 				}
 			}
 			ExprNode.Unsafe(blk) => self.CollectFreeExpr(blk, bound, outer, out, seen)
+			ExprNode.VarArg(sub) => self.CollectFreeExpr(sub, bound, outer, out, seen)
 			ExprNode.Panic(arg) => self.CollectFreeExpr(arg, bound, outer, out, seen)
 			ExprNode.Recover(blk) => self.CollectFreeExpr(blk, bound, outer, out, seen)
 			ExprNode.Pin(targets, blk) => {

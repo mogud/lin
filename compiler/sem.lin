@@ -449,6 +449,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 	extFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		pubFlag: true
+		isLet: false
 		name: "symbol"
 		typ: &TypeNode.Named("String", List[*TypeNode].New())
 		hasDefault: true
@@ -457,6 +458,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 	extFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		pubFlag: true
+		isLet: false
 		name: "lib"
 		typ: &TypeNode.Named("String", List[*TypeNode].New())
 		hasDefault: true
@@ -471,6 +473,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 	whenFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		pubFlag: true
+		isLet: false
 		name: "os"
 		typ: &TypeNode.Named("TargetOS", List[*TypeNode].New())
 		hasDefault: true
@@ -479,6 +482,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 	whenFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		pubFlag: true
+		isLet: false
 		name: "arch"
 		typ: &TypeNode.Named("TargetArch", List[*TypeNode].New())
 		hasDefault: true
@@ -1811,6 +1815,7 @@ impl TypeEnv {
 				self.InferExpr(thenBlk, locals)
 			}
 			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals)
+			ExprNode.VarArg(sub) => self.InferExpr(sub, locals)
 			ExprNode.Pin(targets, blk) => self.InferExpr(blk, locals)
 			ExprNode.Panic(_) => "Unit"
 			ExprNode.Recover(blk) => {
@@ -2192,6 +2197,137 @@ impl TypeEnv {
 		false
 	}
 
+	pub func IsStructFieldLet(self, structName: String, fieldName: String) -> Bool {
+		if !self.structs.Has(structName) { return false }
+		let sm = self.structs.GetOr(structName, DummyStructMeta())
+		for f in sm.fields {
+			if f.name == fieldName { return f.isLet }
+		}
+		false
+	}
+
+	func CheckMutableLvalue(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], isVarArg: Bool) {
+		let isChain = match *e {
+			ExprNode.Field(_, _) => true
+			ExprNode.Index(_, _) => true
+			_ => false
+		}
+		if isChain {
+			var cur = e
+			var rootName = ""
+			var hasIdentRoot = false
+			var hasRefHop = false
+			var nonLvalueRoot = false
+			for {
+				var stepped = false
+				match *cur {
+					ExprNode.Field(b, fldName) => {
+						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+						let st = StripPtr(pt)
+						if self.IsStructFieldLet(st, fldName) {
+							self.AddError("error[SEM016]: 不能修改或以 var 传递 struct 的 let 字段 \"" + st + "." + fldName + "\"")
+						}
+						if IsPtrType(pt) { hasRefHop = true }
+						cur = b
+						stepped = true
+					}
+					ExprNode.Index(b, _) => {
+						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+						if IsPtrType(pt) || IsListType(pt) || IsSliceType(pt) || IsMapType(pt) {
+							hasRefHop = true
+						}
+						cur = b
+						stepped = true
+					}
+					ExprNode.Ident(nm) => {
+						rootName = nm
+						hasIdentRoot = true
+					}
+					ExprNode.Unary(uop, _) => {
+						if uop == "*" { hasRefHop = true } else { nonLvalueRoot = true }
+					}
+					_ => { nonLvalueRoot = true }
+				}
+				if !stepped { break }
+			}
+			if hasIdentRoot && !hasRefHop {
+				if locals.Has(rootName) && !mutLocals.Has(rootName) {
+					let rt = self.ResolveTypeStr(locals.GetOr(rootName, ""))
+					if self.structs.Has(rt) || IsArrayType(rt) {
+						self.AddError("error[SEM016]: 不能修改不可变值绑定 \"" + rootName + "\" 的字段或元素")
+					}
+				} else if !locals.Has(rootName) && (self.consts.Has(rootName) || self.importedConsts.Has(rootName) || self.selectiveConsts.Has(rootName)) {
+					self.AddError("error[SEM016]: 不能修改常量 \"" + rootName + "\"")
+				}
+			} else if nonLvalueRoot && !hasRefHop {
+				self.AddError("error[SEM016]: 目标不是可修改的左值")
+			}
+			return
+		}
+		match *e {
+			ExprNode.Ident(nm) => {
+				if locals.Has(nm) {
+					if !mutLocals.Has(nm) {
+						if isVarArg {
+							self.AddError("error[SEM016]: 不能将不可变绑定 \"" + nm + "\" 传递给 var 参数")
+						} else {
+							self.AddError("error[SEM016]: 不能对不可变绑定 \"" + nm + "\" 赋值")
+						}
+					}
+					return
+				}
+				if self.consts.Has(nm) || self.importedConsts.Has(nm) || self.selectiveConsts.Has(nm) {
+					self.AddError("error[SEM016]: 不能修改或以 var 传递常量 \"" + nm + "\"")
+				}
+			}
+			ExprNode.Unary(op, _) => {
+				if op != "*" {
+					self.AddError("error[SEM016]: 目标不是可修改的左值")
+				}
+			}
+			_ => {
+				self.AddError("error[SEM016]: 目标不是可修改的左值")
+			}
+		}
+	}
+
+	func RejectUnexpectedVarArgs(var self, args: List[*ExprNode]) {
+		for a in args {
+			let isVarArg = match *a {
+				ExprNode.VarArg(_) => true
+				_ => false
+			}
+			if isVarArg {
+				self.AddError("error[SEM056]: 非 var 参数禁止使用 var 实参传递")
+			}
+		}
+	}
+
+	func CheckCallVarArgs(var self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode], locals: Map[String, String], mutLocals: Set[String]) {
+		var ai = 0
+		for ai < args.Len() {
+			let pidx = ai + paramOffset
+			let expectsVar = pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx]
+			let argIsVar = match *(args[ai]) {
+				ExprNode.VarArg(_) => true
+				_ => false
+			}
+			if expectsVar && !argIsVar {
+				self.AddError("error[SEM056]: var 参数必须显式使用 var 实参传递")
+			} else if !expectsVar && argIsVar {
+				self.AddError("error[SEM056]: 非 var 参数禁止使用 var 实参传递")
+			}
+			if expectsVar || argIsVar {
+				let inner = match *(args[ai]) {
+					ExprNode.VarArg(sub) => sub
+					_ => args[ai]
+				}
+				self.CheckMutableLvalue(inner, locals, mutLocals, true)
+			}
+			ai += 1
+		}
+	}
+
 	pub func CheckStructLiteralAccess(self, structName: String) {
 		var sm = DummyStructMeta()
 		if self.structs.Has(structName) {
@@ -2233,6 +2369,7 @@ impl TypeEnv {
 				hasTail && self.ExprDiverges(tail)
 			}
 			ExprNode.Unsafe(blk) => self.ExprDiverges(blk)
+			ExprNode.VarArg(sub) => self.ExprDiverges(sub)
 			ExprNode.Pin(_, blk) => self.ExprDiverges(blk)
 			ExprNode.Panic(_) => true
 			ExprNode.Recover(_) => false
@@ -2563,7 +2700,7 @@ impl TypeEnv {
 		self.curModAlias = ""
 	}
 
-	func CheckBlock(self, blk: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, checkTailRet: Bool) {
+	func CheckBlock(var self, blk: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, checkTailRet: Bool) {
 		match *blk {
 			ExprNode.Block(stmts, hasTail, tail) => {
 				for st in stmts {
@@ -2620,39 +2757,7 @@ impl TypeEnv {
 				self.CheckExpr(l, locals, mutLocals, curRet)
 				let lt = self.ResolveTypeStr(self.InferExpr(l, locals))
 				self.CheckExprExpected(r, locals, mutLocals, curRet, lt)
-				match *l {
-					ExprNode.Ident(nm) => {
-						if locals.Has(nm) && !mutLocals.Has(nm) {
-							self.AddError("error[SEM016]: 不能对不可变绑定 \"" + nm + "\" 赋值")
-						}
-					}
-					_ => {
-						var cur = l
-						var rootName = ""
-						for {
-							var stepped = false
-							match *cur {
-								ExprNode.Field(b, _) => {
-									cur = b
-									stepped = true
-								}
-								ExprNode.Index(b, _) => {
-									cur = b
-									stepped = true
-								}
-								ExprNode.Ident(nm) => { rootName = nm }
-								_ => {}
-							}
-							if !stepped { break }
-						}
-						if rootName != "" && locals.Has(rootName) && !mutLocals.Has(rootName) {
-							let rt = self.ResolveTypeStr(locals.GetOr(rootName, ""))
-							if self.structs.Has(rt) || IsArrayType(rt) {
-								self.AddError("error[SEM016]: 不能修改不可变值绑定 \"" + rootName + "\" 的字段或元素")
-							}
-						}
-					}
-				}
+				self.CheckMutableLvalue(l, locals, mutLocals, false)
 			}
 			StmtNode.Return(hasVal, val) => {
 				if self.inDefer {
@@ -3031,9 +3136,13 @@ impl TypeEnv {
 							if self.inNoGC && IsAllocatingBuiltin(name) {
 								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的内建函数 \"" + name + "\"")
 							}
+							self.RejectUnexpectedVarArgs(args)
 							return
 						}
-						if locals.Has(name) { return }
+						if locals.Has(name) {
+							self.RejectUnexpectedVarArgs(args)
+							return
+						}
 						if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) {
 							let fm = self.moduleFuncs.GetOr(self.curModAlias + "." + name, self.LookupMethod("", ""))
 							if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
@@ -3045,6 +3154,7 @@ impl TypeEnv {
 							if args.Len() != fm.paramTypes.Len() {
 								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
+							self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
 							return
 						}
 						if self.funcs.Has(name) {
@@ -3058,12 +3168,21 @@ impl TypeEnv {
 							if args.Len() != fm.paramTypes.Len() {
 								self.AddError("error[SEM026]: 函数 \"" + name + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
+							self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
 							return
 						}
-						if self.genericFuncs.Has(name) { return }
-						if self.structs.Has(name) || self.genericStructs.Has(name) || (self.curModAlias != "" && self.structs.Has("mod_" + self.curModAlias + "_" + name)) { return }
+						if self.genericFuncs.Has(name) {
+							let fm = self.ResolveGenericFuncCall(name, targs, args, locals)
+							self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
+							return
+						}
+						if self.structs.Has(name) || self.genericStructs.Has(name) || (self.curModAlias != "" && self.structs.Has("mod_" + self.curModAlias + "_" + name)) {
+							self.RejectUnexpectedVarArgs(args)
+							return
+						}
 						if self.selectiveTypes.Has(name) {
 							self.CheckStructLiteralAccess(self.selectiveTypes.GetOr(name, name))
+							self.RejectUnexpectedVarArgs(args)
 							return
 						}
 						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
@@ -3087,6 +3206,19 @@ impl TypeEnv {
 								}
 								if args.Len() != 1 {
 									self.AddError("error[SEM026]: RawPtr.Of 期望 1 个参数")
+								} else {
+									let argIsVar = match *(args[0]) {
+										ExprNode.VarArg(_) => true
+										_ => false
+									}
+									if !argIsVar {
+										self.AddError("error[SEM056]: RawPtr.Of 的 var 参数必须显式使用 var 实参传递")
+									}
+									let innerArg = match *(args[0]) {
+										ExprNode.VarArg(sub) => sub
+										_ => args[0]
+									}
+									self.CheckMutableLvalue(innerArg, locals, mutLocals, true)
 								}
 								return
 							}
@@ -3111,10 +3243,12 @@ impl TypeEnv {
 								if args.Len() != fm.paramTypes.Len() {
 									self.AddError("error[SEM026]: 函数 \"" + qkey + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 								}
+								self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
 								return
 							}
 							if self.importedTypes.Has(qkey) {
 								self.CheckStructLiteralAccess(self.importedTypes.GetOr(qkey, ""))
+								self.RejectUnexpectedVarArgs(args)
 								return
 							}
 							if self.privateImported.Has(qkey) {
@@ -3136,6 +3270,7 @@ impl TypeEnv {
 								if args.Len() != fm.paramTypes.Len() {
 									self.AddError("error[SEM026]: 函数 \"" + staticBase + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 								}
+								self.CheckCallVarArgs(fm, 0, args, locals, mutLocals)
 							} else {
 								self.AddError("error[SEM015]: 类型 \"" + staticBase + "\" 中不存在关联方法 \"" + mname + "\"")
 							}
@@ -3175,6 +3310,13 @@ impl TypeEnv {
 							if args.Len() + 1 != mfm.paramTypes.Len() {
 								self.AddError("error[SEM026]: 方法 \"" + mOwner + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(mfm.paramTypes.Len() - 1) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
+							let wantsMutSelf = mfm.decl.params.Len() > 0 && mfm.decl.params[0].isSelf && mfm.decl.params[0].isVar
+							if wantsMutSelf && !IsPtrType(recvT) && (self.structs.Has(recvT) || IsArrayType(recvT)) {
+								self.CheckMutableLvalue(base, locals, mutLocals, true)
+							}
+							self.CheckCallVarArgs(mfm, 1, args, locals, mutLocals)
+						} else {
+							self.RejectUnexpectedVarArgs(args)
 						}
 					}
 					_ => self.CheckExpr(callee, locals, mutLocals, curRet)
@@ -3254,6 +3396,9 @@ impl TypeEnv {
 				self.inUnsafe = true
 				self.CheckBlock(blk, locals, mutLocals, curRet, false)
 				self.inUnsafe = prev
+			}
+			ExprNode.VarArg(sub) => {
+				self.CheckExpr(sub, locals, mutLocals, curRet)
 			}
 			ExprNode.Pin(targets, blk) => {
 				for tg in targets {

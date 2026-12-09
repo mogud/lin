@@ -29,6 +29,7 @@ pub struct AttrNode {
 pub struct FieldDeclNode {
 	pub attrs: List[AttrNode]
 	pub pubFlag: Bool
+	pub isLet: Bool
 	pub name: String
 	pub typ: *TypeNode
 	pub hasDefault: Bool
@@ -88,6 +89,7 @@ pub enum ExprNode {
 	Pin(List[*ExprNode], *ExprNode)
 	Panic(*ExprNode)
 	Recover(*ExprNode)
+	VarArg(*ExprNode)
 }
 
 pub enum StmtNode {
