@@ -2,18 +2,7 @@ import std.testing
 
 @Test
 func TestParseManifestPackageAndDeps(t: *testing.Test) {
-	let toml = """
-		# comment
-		[package]
-		name = "demo"
-		version = "0.2.0"
-		entry = "src"
-
-		[dependencies]
-		utils = { path = "../utils" }
-		math = "./libs/math"
-
-		"""
+	let toml = "# comment\n[package]\nname = \"demo\"\nversion = \"0.2.0\"\nentry = \"src\"\n\n[dependencies]\nutils = { path = \"../utils\" }\nmath = \"./libs/math\"\n"
 	let m = ParseManifest(toml)
 	t.Assert(m.found)
 	t.Equal(m.name, "demo")
@@ -27,15 +16,7 @@ func TestParseManifestPackageAndDeps(t: *testing.Test) {
 
 @Test
 func TestParseManifestWorkspace(t: *testing.Test) {
-	let toml = """
-		[workspace]
-		members = [
-			"compiler",
-			"std/path",
-			"std/json",
-		]
-
-		"""
+	let toml = "[workspace]\nmembers = [\n\t\"compiler\",\n\t\"std/path\",\n\t\"std/json\",\n]\n"
 	let m = ParseManifest(toml)
 	t.Assert(m.found)
 	t.Equal(m.entry, "")

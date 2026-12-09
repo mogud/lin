@@ -20,19 +20,29 @@ struct FmtDeclHint {
 	itemLines: List[I64]
 }
 
-func ScanSourceComments(src: String) -> List[FmtComment] {
+struct FmtScanData {
+	comments: List[FmtComment]
+	blanks: List[Bool]
+}
+
+func ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 	let out = List[FmtComment].New()
+	let blanks = List[Bool].New()
+	blanks.Push(false)
 	let n = src.Len()
 	var i = 0
 	var line = 1
 	var hasCodeOnLine = false
+	var hasCommentOnLine = false
 	let interpBraces = List[I64].New()
 	let interpHashes = List[I64].New()
 	for i < n {
 		let b = src.ByteAt(i)
 		if b == '\n' as I64 {
+			blanks.Push(!hasCodeOnLine && !hasCommentOnLine)
 			line += 1
 			hasCodeOnLine = false
+			hasCommentOnLine = false
 			i += 1
 			continue
 		}
@@ -58,7 +68,7 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 					// Resume scanning rest of string starting after '}'
 					hasCodeOnLine = true
 					i += 1
-					let res = ScanStringBody(src, i, line, hashes, false)
+					let res = ScanStringBody(src, i, line, hashes, false, blanks)
 					i = res.nextPos
 					line = res.nextLine
 					if res.enteredInterp {
@@ -87,6 +97,7 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 				text: src.Slice(start, i)
 				trailing: hasCodeOnLine
 			})
+			hasCommentOnLine = true
 			continue
 		}
 		// `/* ... */` nested block comment
@@ -108,6 +119,7 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 					continue
 				}
 				if src.ByteAt(i) == '\n' as I64 {
+					blanks.Push(false)
 					line += 1
 				}
 				i += 1
@@ -118,6 +130,7 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 				text: src.Slice(start, i)
 				trailing: wasTrailing
 			})
+			hasCommentOnLine = true
 			if line > startLine {
 				hasCodeOnLine = true
 			}
@@ -134,7 +147,7 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 			if j < n && src.ByteAt(j) == '"' as I64 {
 				let isMulti = j + 2 < n && src.ByteAt(j + 1) == '"' as I64 && src.ByteAt(j + 2) == '"' as I64
 				let bodyStart = if isMulti { j + 3 } else { j + 1 }
-				let res = ScanStringBody(src, bodyStart, line, hc, isMulti)
+				let res = ScanStringBody(src, bodyStart, line, hc, isMulti, blanks)
 				i = res.nextPos
 				line = res.nextLine
 				hasCodeOnLine = true
@@ -149,7 +162,7 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 		if b == '"' as I64 {
 			let isMulti = i + 2 < n && src.ByteAt(i + 1) == '"' as I64 && src.ByteAt(i + 2) == '"' as I64
 			let bodyStart = if isMulti { i + 3 } else { i + 1 }
-			let res = ScanStringBody(src, bodyStart, line, 0, isMulti)
+			let res = ScanStringBody(src, bodyStart, line, 0, isMulti, blanks)
 			i = res.nextPos
 			line = res.nextLine
 			hasCodeOnLine = true
@@ -173,6 +186,7 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 					break
 				}
 				if cb == '\n' as I64 {
+					blanks.Push(false)
 					line += 1
 					i += 1
 					break
@@ -185,7 +199,8 @@ func ScanSourceComments(src: String) -> List[FmtComment] {
 		hasCodeOnLine = true
 		i += 1
 	}
-	out
+	blanks.Push(!hasCodeOnLine && !hasCommentOnLine)
+	FmtScanData{ comments: out; blanks: blanks }
 }
 
 struct StrScanRes {
@@ -194,13 +209,14 @@ struct StrScanRes {
 	enteredInterp: Bool
 }
 
-func ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti: Bool) -> StrScanRes {
+func ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti: Bool, blanks: List[Bool]) -> StrScanRes {
 	let n = src.Len()
 	var i = start
 	var line = startLine
 	for i < n {
 		let b = src.ByteAt(i)
 		if b == '\n' as I64 {
+			blanks.Push(false)
 			line += 1
 			i += 1
 			continue
@@ -220,6 +236,7 @@ func ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMult
 				i += 1 + hashes
 				if i < n {
 					if src.ByteAt(i) == '\n' as I64 {
+						blanks.Push(false)
 						line += 1
 					}
 					i += 1
@@ -409,10 +426,28 @@ struct LinFormatter {
 	sb: StringBuilder
 	indent: I64
 	comments: List[FmtComment]
+	blanks: List[Bool]
 	cidx: I64
 	curLine: I64
+	lastSrcLine: I64
+	lastEmittedBlank: Bool
 	curDeclItemLines: List[I64]
 	curDeclItemIdx: I64
+}
+
+pub func NewEmptyFormatter(indentLevel: I64) -> LinFormatter {
+	LinFormatter{
+		sb: StringBuilder.New()
+		indent: indentLevel
+		comments: List[FmtComment].New()
+		blanks: List[Bool].New()
+		cidx: 0
+		curLine: 0
+		lastSrcLine: 0
+		lastEmittedBlank: true
+		curDeclItemLines: List[I64].New()
+		curDeclItemIdx: 0
+	}
 }
 
 impl LinFormatter {
@@ -424,10 +459,27 @@ impl LinFormatter {
 		}
 	}
 
+	func HasBlankLineBetween(self, a: I64, b: I64) -> Bool {
+		if a <= 0 || b <= a + 1 { return false }
+		var ln = a + 1
+		for ln < b && ln < self.blanks.Len() {
+			if self.blanks[ln] { return true }
+			ln += 1
+		}
+		false
+	}
+
+	func MaybeBlankBefore(var self, targetLine: I64) {
+		if targetLine > 0 && self.lastSrcLine > 0 && !self.lastEmittedBlank && self.HasBlankLineBetween(self.lastSrcLine, targetLine) {
+			self.Line("")
+		}
+	}
+
 	func EmitCommentLine(var self, c: FmtComment) {
 		self.WriteIndent()
 		self.sb.Append(c.text)
 		self.sb.Append("\n")
+		self.lastEmittedBlank = false
 	}
 
 	func HasCommentsBefore(self, targetLine: I64) -> Bool {
@@ -436,14 +488,11 @@ impl LinFormatter {
 
 	func EmitCommentsBefore(var self, targetLine: I64) {
 		if targetLine <= 0 { return }
-		var lastEmittedEnd = -1
 		for self.cidx < self.comments.Len() && self.comments[self.cidx].line < targetLine {
 			let c = self.comments[self.cidx]
-			if lastEmittedEnd > 0 && c.line > lastEmittedEnd + 1 {
-				self.Line("")
-			}
+			self.MaybeBlankBefore(c.line)
 			self.EmitCommentLine(c)
-			lastEmittedEnd = c.endLine
+			self.lastSrcLine = c.endLine
 			self.cidx += 1
 		}
 	}
@@ -464,7 +513,10 @@ impl LinFormatter {
 
 	func LineAt(var self, s: String, origLine: I64) {
 		if s == "" {
-			self.sb.Append("\n")
+			if !self.lastEmittedBlank {
+				self.sb.Append("\n")
+				self.lastEmittedBlank = true
+			}
 			return
 		}
 		let trail = self.TakeTrailingComment(origLine)
@@ -472,6 +524,7 @@ impl LinFormatter {
 		self.sb.Append(s)
 		self.sb.Append(trail)
 		self.sb.Append("\n")
+		self.lastEmittedBlank = false
 	}
 
 	func DeclGroupKind(self, d: *DeclNode) -> I64 {
@@ -495,18 +548,27 @@ impl LinFormatter {
 			self.curDeclItemIdx = 0
 			let curGroup = self.DeclGroupKind(f.decls[i])
 			let isSameCompactGroup = curGroup > 0 && curGroup == prevGroup
-			if i > 0 && (!isSameCompactGroup || self.HasCommentsBefore(startLine)) {
-				self.Line("")
+			if i > 0 {
+				if !isSameCompactGroup || startLine > 0 && self.HasBlankLineBetween(self.lastSrcLine, startLine) {
+					self.Line("")
+				}
 			}
 			if startLine > 0 {
 				self.EmitCommentsBefore(startLine)
+				self.MaybeBlankBefore(startLine)
 			}
 			self.FormatDeclWithLines(f.decls[i], startLine, openLine, endLine)
+			if endLine > self.lastSrcLine {
+				self.lastSrcLine = endLine
+			}
 			prevGroup = curGroup
 			i += 1
 		}
 		for self.cidx < self.comments.Len() {
-			self.EmitCommentLine(self.comments[self.cidx])
+			let c = self.comments[self.cidx]
+			self.MaybeBlankBefore(c.line)
+			self.EmitCommentLine(c)
+			self.lastSrcLine = c.endLine
 			self.cidx += 1
 		}
 		self.sb.Build()
@@ -626,8 +688,12 @@ impl LinFormatter {
 		for a in attrs {
 			if a.line > 0 {
 				self.EmitCommentsBefore(a.line)
+				self.MaybeBlankBefore(a.line)
 			}
 			self.LineAt(self.FormatAttr(a), a.line)
+			if a.line > 0 {
+				self.lastSrcLine = a.line
+			}
 		}
 	}
 
@@ -711,16 +777,21 @@ impl LinFormatter {
 					return
 				}
 				self.LineAt(pfx + name + self.FormatTypeParams(tps) + " {", hdrLine)
+				self.lastSrcLine = hdrLine
 				self.indent += 1
 				for fld in fields {
 					let fline = self.NextDeclItemLine()
 					if fline > 0 && fld.attrs.Len() == 0 {
 						self.EmitCommentsBefore(fline)
+						self.MaybeBlankBefore(fline)
 					}
 					self.FormatAttrs(fld.attrs)
 					let fp = if fld.pubFlag { "pub " } else { "" } + if fld.isLet { "let " } else { "" }
 					let defStr = if fld.hasDefault { " = " + self.FormatExpr(fld.defaultVal) } else { "" }
 					self.LineAt(fp + fld.name + ": " + self.FormatType(fld.typ) + defStr, fline)
+					if fline > 0 {
+						self.lastSrcLine = fline
+					}
 				}
 				if endLine > 0 {
 					self.EmitCommentsBefore(endLine)
@@ -737,11 +808,13 @@ impl LinFormatter {
 					return
 				}
 				self.LineAt(pfx + name + self.FormatTypeParams(tps) + " {", hdrLine)
+				self.lastSrcLine = hdrLine
 				self.indent += 1
 				for v in variants {
 					let vline = self.NextDeclItemLine()
 					if vline > 0 {
 						self.EmitCommentsBefore(vline)
+						self.MaybeBlankBefore(vline)
 					}
 					if v.isNamed {
 						self.LineAt(v.name + " {", vline)
@@ -768,6 +841,9 @@ impl LinFormatter {
 						sb.Append(")")
 						self.LineAt(sb.Build(), vline)
 					}
+					if vline > 0 {
+						self.lastSrcLine = vline
+					}
 				}
 				if endLine > 0 {
 					self.EmitCommentsBefore(endLine)
@@ -783,6 +859,7 @@ impl LinFormatter {
 					return
 				}
 				self.LineAt(pfx + name + " {", hdrLine)
+				self.lastSrcLine = hdrLine
 				self.indent += 1
 				for m in methods {
 					self.FormatFuncWithEnd(m, 0)
@@ -803,6 +880,7 @@ impl LinFormatter {
 					return
 				}
 				self.LineAt(head, hdrLine)
+				self.lastSrcLine = hdrLine
 				self.indent += 1
 				var i = 0
 				for i < methods.Len() {
@@ -882,20 +960,24 @@ impl LinFormatter {
 		self.FormatAttrs(fn.attrs)
 		if fn.line > 0 {
 			self.EmitCommentsBefore(fn.line)
+			self.MaybeBlankBefore(fn.line)
 		}
 		let pfx = if fn.pubFlag { "pub " } else { "" } + if fn.isUnsafe { "unsafe func " } else { "func " }
 		let retStr = if fn.hasRet { " -> " + self.FormatType(fn.retType) } else { "" }
 		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatFuncParams(fn.params, fn.isCVarArgs) + retStr
 		if !fn.hasBody {
 			self.LineAt(sig, fn.line)
+			if fn.line > 0 { self.lastSrcLine = fn.line }
 			return
 		}
 		self.LineAt(sig + " {", fn.line)
+		self.lastSrcLine = fn.line
 		self.indent += 1
 		self.curLine = 0
 		self.FormatBlockBody(fn.body)
 		if endLine > 0 {
 			self.EmitCommentsBefore(endLine)
+			self.lastSrcLine = endLine
 		}
 		self.indent -= 1
 		self.LineAt("}", endLine)
@@ -920,6 +1002,7 @@ impl LinFormatter {
 			.LineMark(ln) => {
 				self.curLine = ln
 				self.EmitCommentsBefore(ln)
+				self.MaybeBlankBefore(ln)
 			}
 			.Binding(isVar, name, hasType, typ, val) => {
 				let ln = self.curLine
@@ -927,11 +1010,13 @@ impl LinFormatter {
 				let kw = if isVar { "var " } else { "let " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
 				self.LineAt(kw + name + ts + " = " + self.FormatExpr(val), ln)
+				if ln > 0 { self.lastSrcLine = ln }
 			}
 			.Assign(op, l, r) => {
 				let ln = self.curLine
 				self.curLine = 0
 				self.LineAt(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r), ln)
+				if ln > 0 { self.lastSrcLine = ln }
 			}
 			.Return(hasVal, val) => {
 				let ln = self.curLine
@@ -941,16 +1026,19 @@ impl LinFormatter {
 				} else {
 					self.LineAt("return", ln)
 				}
+				if ln > 0 { self.lastSrcLine = ln }
 			}
 			.Break => {
 				let ln = self.curLine
 				self.curLine = 0
 				self.LineAt("break", ln)
+				if ln > 0 { self.lastSrcLine = ln }
 			}
 			.Continue => {
 				let ln = self.curLine
 				self.curLine = 0
 				self.LineAt("continue", ln)
+				if ln > 0 { self.lastSrcLine = ln }
 			}
 			.Defer(e) => {
 				let ln = self.curLine
@@ -961,12 +1049,14 @@ impl LinFormatter {
 				}
 				if isBlk {
 					self.LineAt("defer {", ln)
+					if ln > 0 { self.lastSrcLine = ln }
 					self.indent += 1
 					self.FormatBlockBody(e)
 					self.indent -= 1
 					self.Line("}")
 				} else {
 					self.LineAt("defer " + self.FormatExpr(e), ln)
+					if ln > 0 { self.lastSrcLine = ln }
 				}
 			}
 			.Expr(e) => self.FormatExprStmt(e)
@@ -1067,10 +1157,12 @@ impl LinFormatter {
 					let guard = self.TryFormatSingleLineGuard(cond, thenBlk)
 					if guard != "" {
 						self.LineAt(guard, ln)
+						if ln > 0 { self.lastSrcLine = ln }
 						return
 					}
 				}
 				self.LineAt("if " + self.FormatExpr(cond) + " {", ln)
+				if ln > 0 { self.lastSrcLine = ln }
 				self.indent += 1
 				self.FormatBlockBody(thenBlk)
 				self.indent -= 1
@@ -1105,6 +1197,7 @@ impl LinFormatter {
 				} else {
 					self.LineAt("for {", ln)
 				}
+				if ln > 0 { self.lastSrcLine = ln }
 				self.indent += 1
 				self.FormatBlockBody(body)
 				self.indent -= 1
@@ -1112,6 +1205,7 @@ impl LinFormatter {
 			}
 			.Match(scrut, arms) => {
 				self.LineAt("match " + self.FormatExpr(scrut) + " {", ln)
+				if ln > 0 { self.lastSrcLine = ln }
 				self.indent += 1
 				for arm in arms {
 					self.FormatMatchArm(arm)
@@ -1121,6 +1215,7 @@ impl LinFormatter {
 			}
 			.Block(_, _, _) => {
 				self.LineAt("{", ln)
+				if ln > 0 { self.lastSrcLine = ln }
 				self.indent += 1
 				self.FormatBlockBody(e)
 				self.indent -= 1
@@ -1133,12 +1228,14 @@ impl LinFormatter {
 				}
 				if isBlock {
 					self.LineAt("unsafe {", ln)
+					if ln > 0 { self.lastSrcLine = ln }
 					self.indent += 1
 					self.FormatBlockBody(inner)
 					self.indent -= 1
 					self.Line("}")
 				} else {
 					self.LineAt("unsafe " + self.FormatExpr(inner), ln)
+					if ln > 0 { self.lastSrcLine = ln }
 				}
 			}
 			.Recover(inner) => {
@@ -1148,12 +1245,14 @@ impl LinFormatter {
 				}
 				if isBlock {
 					self.LineAt("recover {", ln)
+					if ln > 0 { self.lastSrcLine = ln }
 					self.indent += 1
 					self.FormatBlockBody(inner)
 					self.indent -= 1
 					self.Line("}")
 				} else {
 					self.LineAt("recover " + self.FormatExpr(inner), ln)
+					if ln > 0 { self.lastSrcLine = ln }
 				}
 			}
 			.Pin(targets, inner) => {
@@ -1174,15 +1273,20 @@ impl LinFormatter {
 				}
 				if isBlock {
 					self.LineAt(sb.Build() + " {", ln)
+					if ln > 0 { self.lastSrcLine = ln }
 					self.indent += 1
 					self.FormatBlockBody(inner)
 					self.indent -= 1
 					self.Line("}")
 				} else {
 					self.LineAt(sb.Build() + " " + self.FormatExpr(inner), ln)
+					if ln > 0 { self.lastSrcLine = ln }
 				}
 			}
-			_ => self.LineAt(self.FormatExpr(e), ln)
+			_ => {
+				self.LineAt(self.FormatExpr(e), ln)
+				if ln > 0 { self.lastSrcLine = ln }
+			}
 		}
 	}
 
@@ -1297,15 +1401,7 @@ impl LinFormatter {
 	}
 
 	func SpawnSubFormatter(self) -> LinFormatter {
-		LinFormatter{
-			sb: StringBuilder.New()
-			indent: self.indent
-			comments: List[FmtComment].New()
-			cidx: 0
-			curLine: 0
-			curDeclItemLines: List[I64].New()
-			curDeclItemIdx: 0
-		}
+		NewEmptyFormatter(self.indent)
 	}
 
 	func FormatExpr(self, e: *ExprNode) -> String {
@@ -1373,7 +1469,8 @@ impl LinFormatter {
 				let p = BinaryOpPrec(op)
 				let ls = self.FormatExprWithPrec(l, p)
 				let rs = self.FormatExprWithPrec(r, p + 1)
-				let res = ls + " " + op + " " + rs
+				let sep = if op == ".." || op == "..=" { op } else { " " + op + " " }
+				let res = ls + sep + rs
 				if p < minPrec { return "(" + res + ")" }
 				res
 			}
@@ -1643,13 +1740,9 @@ func FormatCharLit(v: String) -> String {
 
 func ShouldFormatMultilineStr(v: String) -> Bool {
 	if v.Contains("\r") || v.Contains("\0") { return false }
-	var end = v.Len()
-	for end > 0 && v.ByteAt(end - 1) == '\n' as I64 {
-		end -= 1
-	}
-	let trimmed = v.Slice(0, end)
-	let nl = CountNewlines(trimmed)
-	nl >= 2 || nl >= 1 && trimmed.Len() >= 60
+	if v.Len() > 0 && v.ByteAt(v.Len() - 1) == '\n' as I64 { return false }
+	let nl = CountNewlines(v)
+	nl >= 2 || nl >= 1 && v.Len() >= 60
 }
 
 func CountNewlines(s: String) -> I64 {
@@ -1751,14 +1844,17 @@ pub func TryFormatSource(src: String) -> FormatResult {
 	if res.errors.Len() > 0 {
 		return FormatResult{ ok: false; formatted: src; errors: res.errors }
 	}
-	let comments = ScanSourceComments(src)
+	let scan = ScanSourceCommentsAndBlanks(src)
 	let hints = CollectDeclHints(lexed.tokens)
 	var fm = LinFormatter{
 		sb: StringBuilder.New()
 		indent: 0
-		comments: comments
+		comments: scan.comments
+		blanks: scan.blanks
 		cidx: 0
 		curLine: 0
+		lastSrcLine: 0
+		lastEmittedBlank: true
 		curDeclItemLines: List[I64].New()
 		curDeclItemIdx: 0
 	}

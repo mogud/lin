@@ -1,6 +1,7 @@
 // std.path: cross-platform object-oriented Path wrapper (pure Lin).
+
 func IsSep(b: I64) -> Bool {
-	b == '/' as I64 || b == '\\' as I64
+	b == ('/' as I64) || b == ('\\' as I64)
 }
 
 pub struct Path(String)
@@ -34,7 +35,7 @@ impl Path {
 			i += 1
 		}
 		let out = sb.Build()
-		if out.Len() > 1 && out.ByteAt(out.Len() - 1) == '/' as I64 {
+		if out.Len() > 1 && out.ByteAt(out.Len() - 1) == ('/' as I64) {
 			return Path(out.Slice(0, out.Len() - 1))
 		}
 		Path(out)
@@ -46,7 +47,9 @@ impl Path {
 		if sub.Len() == 0 { return self.Normalize() }
 		let na = self.Normalize().0
 		let nb = Path(sub).Normalize().0
-		if nb.StartsWith("/") { return Path(na + nb) }
+		if nb.StartsWith("/") {
+			return Path(na + nb)
+		}
 		Path(na + "/" + nb)
 	}
 
@@ -55,9 +58,7 @@ impl Path {
 		var lastSep = -1
 		var i = 0
 		for i < n.Len() {
-			if n.ByteAt(i) == '/' as I64 {
-				lastSep = i
-			}
+			if n.ByteAt(i) == ('/' as I64) { lastSep = i }
 			i += 1
 		}
 		if lastSep < 0 { return Path(".") }
@@ -70,9 +71,7 @@ impl Path {
 		var lastSep = -1
 		var i = 0
 		for i < n.Len() {
-			if n.ByteAt(i) == '/' as I64 {
-				lastSep = i
-			}
+			if n.ByteAt(i) == ('/' as I64) { lastSep = i }
 			i += 1
 		}
 		if lastSep < 0 { return n }
@@ -84,9 +83,7 @@ impl Path {
 		var lastDot = -1
 		var i = 0
 		for i < b.Len() {
-			if b.ByteAt(i) == '.' as I64 {
-				lastDot = i
-			}
+			if b.ByteAt(i) == ('.' as I64) { lastDot = i }
 			i += 1
 		}
 		if lastDot <= 0 { return "" }
@@ -111,6 +108,6 @@ impl Path {
 		let p = self.0
 		if p.Len() == 0 { return false }
 		if IsSep(p.ByteAt(0)) { return true }
-		p.Len() >= 2 && p.ByteAt(1) == ':' as I64
+		p.Len() >= 2 && p.ByteAt(1) == (':' as I64)
 	}
 }

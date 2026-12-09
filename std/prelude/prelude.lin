@@ -2,6 +2,7 @@
 // and minimal global prelude declarations (implemented via @Intrinsic).
 
 // --- Built-in Attributes ---
+
 @Attribute
 pub struct Attribute {}
 
@@ -57,6 +58,7 @@ pub struct Intrinsic {}
 pub struct Serialize {}
 
 // --- Core Traits ---
+
 pub trait Eq {
 	func Eq(self, other: Self) -> Bool
 }
@@ -74,6 +76,7 @@ pub trait ToString {
 }
 
 // --- Built-in Primitive Scalar Types ---
+
 @Intrinsic
 pub struct Bool {}
 
@@ -117,6 +120,7 @@ pub struct F32 {}
 pub struct F64 {}
 
 // --- Built-in Algebraic Types ---
+
 @Intrinsic
 pub enum Option[T] {
 	None
@@ -130,6 +134,7 @@ pub enum Result[T, E] {
 }
 
 // --- Built-in Text Types ---
+
 @Intrinsic
 pub struct Char {}
 
@@ -186,6 +191,7 @@ impl StringBuilder {
 }
 
 // --- Built-in Containers ---
+
 @Intrinsic
 pub struct List[T] {}
 
@@ -264,6 +270,7 @@ impl[T] Set[T] {
 }
 
 // --- Built-in Concurrency Types ---
+
 @Intrinsic
 pub struct Task {}
 
@@ -313,6 +320,7 @@ impl[T] Mutex[T] {
 }
 
 // --- Unmanaged Raw Pointer (NoGC / FFI) ---
+
 @Intrinsic
 pub struct RawPtr[T] {}
 
@@ -377,6 +385,7 @@ impl[T, N] Array[T, N] {
 }
 
 // --- Minimal Global Prelude Functions ---
+
 @Intrinsic
 pub func Print(val: String)
 

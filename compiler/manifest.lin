@@ -75,7 +75,9 @@ func ExtractInlinePath(raw: String) -> String {
 		}
 		if eq > 0 {
 			let k = TrimSpaces(inner.Slice(0, eq))
-			if k == "path" { return UnquoteTomlString(inner.Slice(eq + 1, inner.Len())) }
+			if k == "path" {
+				return UnquoteTomlString(inner.Slice(eq + 1, inner.Len()))
+			}
 		}
 		return ""
 	}
@@ -120,6 +122,7 @@ pub func ParseManifest(src: String) -> Manifest {
 	var hasEntry = false
 	var section = ""
 	var inMembersArray = false
+
 	var pos = 0
 	for pos < src.Len() {
 		var nl = pos
@@ -128,14 +131,17 @@ pub func ParseManifest(src: String) -> Manifest {
 		}
 		let rawLine = src.Slice(pos, nl)
 		pos = nl + 1
+
 		let line = TrimSpaces(StripComment(rawLine))
 		if line.Len() == 0 { continue }
+
 		if inMembersArray {
 			if ExtractArrayStrings(line, members) {
 				inMembersArray = false
 			}
 			continue
 		}
+
 		if line.ByteAt(0) == 91 && line.ByteAt(line.Len() - 1) == 93 {
 			section = TrimSpaces(line.Slice(1, line.Len() - 1))
 			if section == "package" {
@@ -143,6 +149,7 @@ pub func ParseManifest(src: String) -> Manifest {
 			}
 			continue
 		}
+
 		var eq = -1
 		var i = 0
 		for i < line.Len() {
@@ -155,6 +162,7 @@ pub func ParseManifest(src: String) -> Manifest {
 		if eq <= 0 { continue }
 		let key = TrimSpaces(line.Slice(0, eq))
 		let val = TrimSpaces(line.Slice(eq + 1, line.Len()))
+
 		if section == "package" {
 			hasPackage = true
 			if key == "name" {
@@ -178,9 +186,11 @@ pub func ParseManifest(src: String) -> Manifest {
 			}
 		}
 	}
+
 	if hasPackage && !hasEntry {
 		entry = "src"
 	}
+
 	Manifest{
 		found: true
 		name: name
@@ -214,38 +224,15 @@ pub func InitProject(dir: String, pkgName: String) -> Bool {
 		fs.EnsureDir(dir)
 	}
 	fs.EnsureDir(rootPrefix + "src")
-	let toml = "[package]\nname = \"" + name + """
-		"
-		version = "0.1.0"
-		entry = "src"
 
-		[dependencies]
-
-		"""
+	let toml = "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nentry = \"src\"\n\n[dependencies]\n"
 	if !fs.WriteText(rootPrefix + "lin.toml", toml) { return false }
-	let mainLin = """
-		pub func Greet(who: String) -> String {
-			"hello, " + who
-		}
 
-		pub func Main() -> I64 {
-			Println(Greet("
-		""" + name + """
-		"))
-			0
-		}
-
-		"""
+	let mainLin = "pub func Greet(who: String) -> String {\n\t\"hello, \" + who\n}\n\npub func Main() -> I64 {\n\tPrintln(Greet(\"" + name + "\"))\n\t0\n}\n"
 	if !fs.WriteText(rootPrefix + "src/main.lin", mainLin) { return false }
-	let testLin = """
-		import std.testing
 
-		@Test
-		func TestGreet(t: *testing.Test) {
-			t.Equal(Greet("lin"), "hello, lin")
-		}
-
-		"""
+	let testLin = "import std.testing\n\n@Test\nfunc TestGreet(t: *testing.Test) {\n\tt.Equal(Greet(\"lin\"), \"hello, lin\")\n}\n"
 	if !fs.WriteText(rootPrefix + "src/main_test.lin", testLin) { return false }
+
 	true
 }

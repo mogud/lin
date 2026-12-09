@@ -11,14 +11,13 @@ func TestFfiAllocAndCStrings(t: *testing.Test) {
 		t.Equal(ip.Read() + ip.Add(1).Read(), 6912)
 		Free(p)
 	}
+
 	let cs = unsafe { ToCString("lin-ffi") }
 	let back = unsafe { StringFromC(cs) }
 	t.Equal(back, "lin-ffi")
 	let sub = unsafe { StringFromBytes(cs, 3) }
 	t.Equal(sub, "lin")
-	unsafe {
-		Free(cs.Cast[CVoid]())
-	}
+	unsafe { Free(cs.Cast[CVoid]()) }
 	GcCollect()
 }
 
@@ -41,10 +40,12 @@ func TestCAbiTypesAndSizes(t: *testing.Test) {
 	t.Equal(SizeOf[CLongLong](), 8)
 	t.Equal(SizeOf[CSize](), SizeOf[USize]())
 	t.Equal(SizeOf[CSSize](), SizeOf[ISize]())
+
 	let cs = unsafe ToCString("abcde")
 	let n = unsafe c_strlen(cs.Cast[CChar]())
 	t.Equal(n as I64, 5)
 	unsafe Free(cs.Cast[CVoid]())
+
 	let st = CSampleStruct{ code: 1; flags: 2; len: 3 }
 	t.Equal(st.code as I64 + st.flags as I64 + st.len as I64, 6)
 }

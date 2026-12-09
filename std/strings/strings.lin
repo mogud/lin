@@ -1,6 +1,7 @@
 // std.strings: object-oriented UTF-8/ASCII string, Char, and I64 extensions (zero global functions).
+
 func IsAsciiSpace(b: I64) -> Bool {
-	b == ' ' as I64 || b == '\t' as I64 || b == '\n' as I64 || b == '\r' as I64
+	b == (' ' as I64) || b == ('\t' as I64) || b == ('\n' as I64) || b == ('\r' as I64)
 }
 
 impl String {
@@ -36,7 +37,9 @@ impl String {
 		let limit = self.Len() - sub.Len()
 		var i = 0
 		for i <= limit {
-			if self.Slice(i, i + sub.Len()) == sub { return i }
+			if self.Slice(i, i + sub.Len()) == sub {
+				return i
+			}
 			i += 1
 		}
 		-1
@@ -70,9 +73,7 @@ impl String {
 		let sb = StringBuilder.New()
 		var i = 0
 		for i < parts.Len() {
-			if i > 0 {
-				sb.Append(sep)
-			}
+			if i > 0 { sb.Append(sep) }
 			sb.Append(parts[i])
 			i += 1
 		}
@@ -113,8 +114,8 @@ impl String {
 		var i = 0
 		for i < self.Len() {
 			let b = self.ByteAt(i)
-			if b >= 'A' as I64 && b <= 'Z' as I64 {
-				sb.AppendChar(b + ('a' as I64 - 'A' as I64))
+			if b >= ('A' as I64) && b <= ('Z' as I64) {
+				sb.AppendChar(b + (('a' as I64) - ('A' as I64)))
 			} else {
 				sb.AppendChar(b)
 			}
@@ -128,8 +129,8 @@ impl String {
 		var i = 0
 		for i < self.Len() {
 			let b = self.ByteAt(i)
-			if b >= 'a' as I64 && b <= 'z' as I64 {
-				sb.AppendChar(b - ('a' as I64 - 'A' as I64))
+			if b >= ('a' as I64) && b <= ('z' as I64) {
+				sb.AppendChar(b - (('a' as I64) - ('A' as I64)))
 			} else {
 				sb.AppendChar(b)
 			}
@@ -141,7 +142,7 @@ impl String {
 
 impl Char {
 	pub func FromCode(code: I64) -> Option[Char] {
-		if code < 0 || code > 0x10FFFF || code >= 0xD800 && code <= 0xDFFF {
+		if code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) {
 			return .None
 		}
 		.Some(unsafe Char.FromCodeUnchecked(code as U32))
@@ -155,23 +156,23 @@ impl I64 {
 		var i = 0
 		var neg = false
 		let first = t.ByteAt(0)
-		if first == '-' as I64 {
+		if first == ('-' as I64) {
 			neg = true
 			i = 1
-		} else if first == '+' as I64 {
+		} else if first == ('+' as I64) {
 			i = 1
 		}
 		if i >= t.Len() { return .None }
 		var acc: I64 = 0
 		let maxDiv10: I64 = 922337203685477580
 		for i < t.Len() {
-			let d = t.ByteAt(i) - '0' as I64
+			let d = t.ByteAt(i) - ('0' as I64)
 			if d < 0 || d > 9 { return .None }
 			if neg {
-				if acc < -maxDiv10 || acc == -maxDiv10 && d > 8 { return .None }
+				if acc < -maxDiv10 || (acc == -maxDiv10 && d > 8) { return .None }
 				acc = acc * 10 - d
 			} else {
-				if acc > maxDiv10 || acc == maxDiv10 && d > 7 { return .None }
+				if acc > maxDiv10 || (acc == maxDiv10 && d > 7) { return .None }
 				acc = acc * 10 + d
 			}
 			i += 1

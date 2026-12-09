@@ -11,6 +11,7 @@ func TestTcpLoopbackEcho(t: *testing.Test) {
 	}
 	let port = listener.Port()
 	t.Assert(port > 0)
+
 	let clientRes = TcpStream.Connect("127.0.0.1", port)
 	var client = match clientRes {
 		.Ok(s) => s
@@ -20,6 +21,7 @@ func TestTcpLoopbackEcho(t: *testing.Test) {
 			return
 		}
 	}
+
 	var server = match listener.Accept() {
 		.Ok(s) => s
 		.Err(e) => {
@@ -29,26 +31,31 @@ func TestTcpLoopbackEcho(t: *testing.Test) {
 			return
 		}
 	}
+
 	let sent = match client.Send("ping-lin") {
 		.Ok(n) => n
 		.Err(_) => -1
 	}
 	t.Equal(sent, 8)
+
 	let recvMsg = match server.Recv(64) {
 		.Ok(msg) => msg
 		.Err(_) => ""
 	}
 	t.Equal(recvMsg, "ping-lin")
+
 	let replySent = match server.Send("pong-net") {
 		.Ok(n) => n
 		.Err(_) => -1
 	}
 	t.Equal(replySent, 8)
+
 	let replyMsg = match client.Recv(64) {
 		.Ok(msg) => msg
 		.Err(_) => ""
 	}
 	t.Equal(replyMsg, "pong-net")
+
 	client.Close()
 	server.Close()
 	listener.Close()

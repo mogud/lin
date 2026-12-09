@@ -871,15 +871,7 @@ func LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[
 }
 
 func LspFormatTypeNode(t: *TypeNode) -> String {
-	var fm = LinFormatter{
-		sb: StringBuilder.New()
-		indent: 0
-		comments: List[FmtComment].New()
-		cidx: 0
-		curLine: 0
-		curDeclItemLines: List[I64].New()
-		curDeclItemIdx: 0
-	}
+	let fm = NewEmptyFormatter(0)
 	fm.FormatType(t)
 }
 
@@ -900,15 +892,7 @@ func LspFormatTypeParams(tps: List[String]) -> String {
 }
 
 func LspFormatFuncSig(fn: FuncDeclNode) -> String {
-	var fm = LinFormatter{
-		sb: StringBuilder.New()
-		indent: 0
-		comments: List[FmtComment].New()
-		cidx: 0
-		curLine: 0
-		curDeclItemLines: List[I64].New()
-		curDeclItemIdx: 0
-	}
+	let fm = NewEmptyFormatter(0)
 	let pfx = if fn.pubFlag { "pub " } else { "" } + if fn.isUnsafe { "unsafe func " } else { "func " }
 	let retStr = if fn.hasRet { " -> " + fm.FormatType(fn.retType) } else { "" }
 	pfx + fn.name + fm.FormatTypeParams(fn.typeParams) + fm.FormatFuncParams(fn.params, fn.isCVarArgs) + retStr

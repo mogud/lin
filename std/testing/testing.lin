@@ -16,6 +16,7 @@
 //       b.SetBytes(64)
 //       b.Iter { => ... }
 //   }
+
 pub struct Test {
 	pub name: String
 }

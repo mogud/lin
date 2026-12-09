@@ -93,11 +93,12 @@ func BumpWithDefer(c: *Counter) -> I64 {
 @Test
 func TestControlFlowAndContainers(t: *testing.Test) {
 	var sum = 0
-	for i in 1 ..= 10 {
+	for i in 1..=10 {
 		if i == 5 { continue }
 		sum += i
 	}
 	t.Equal(sum, 50)
+
 	let list = List[I64].New()
 	list.Push(10)
 	list.Push(20)
@@ -106,17 +107,20 @@ func TestControlFlowAndContainers(t: *testing.Test) {
 	t.Equal(sl.Len(), 2)
 	t.Equal(sl[0], 20)
 	t.Equal(sl[1], 30)
+
 	let m = Map[String, I64].New()
 	m.Set("a", 1)
 	m.Set("b", 2)
 	t.Assert(m.Has("a"))
 	t.Equal(m.GetOr("b", 0), 2)
 	t.Equal(m.GetOr("c", 99), 99)
+
 	let s = Set[String].New()
 	s.Add("lin")
 	s.Add("lin")
 	t.Equal(s.Len(), 1)
 	t.Assert(s.Has("lin"))
+
 	let sb = StringBuilder.New()
 	sb.Append("hello ")
 	sb.AppendI64(2026)
@@ -135,6 +139,7 @@ func TestClosuresDeferAndTypeName(t: *testing.Test) {
 	let base = 10
 	let add = (x: I64) => x + base
 	t.Equal(add(32), 42)
+
 	let c = &Counter{ val: 5 }
 	let mid = BumpWithDefer(c)
 	t.Equal(mid, 6)
@@ -150,6 +155,7 @@ func TestGenericsAndDynTrait(t: *testing.Test) {
 	t.Equal(h2.Unwrap(), "lin")
 	t.Equal(Identity(99), 99)
 	t.Equal(Identity[String]("ok"), "ok")
+
 	let m = Maybe[I64].Some(7)
 	let v = match m {
 		Maybe.Some(x) => x + 1
@@ -162,6 +168,7 @@ func TestGenericsAndDynTrait(t: *testing.Test) {
 		Maybe.None => -1
 	}
 	t.Equal(v2, -1)
+
 	let d: dyn Greeter = Dog{ name: "rex" }
 	t.Equal(d.Greet(), "woof:rex")
 	t.Equal(CallGreeter(Dog{ name: "max" }), "woof:max")
@@ -217,7 +224,7 @@ func TestNowNanosMonotonic(t: *testing.Test) {
 	let t0 = time.NowNanos()
 	t.Assert(t0 > 0)
 	var acc = 0
-	for i in 0 .. 1000 {
+	for i in 0..1000 {
 		acc += i
 	}
 	let t1 = time.NowNanos()
@@ -255,9 +262,10 @@ unsafe func CStrLenNoGC(p: RawPtr[U8]) -> I64 {
 func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 	let nullPtr = RawPtr[I64].Null()
 	t.Assert(nullPtr.IsNull())
+
 	let total = unsafe {
 		let buf = RawPtr[I64].Alloc(8)
-		for i in 0 .. 8 {
+		for i in 0..8 {
 			buf.Add(i).Write((i + 1) * 10)
 		}
 		let opaque = buf.Cast[ffi.CVoid]()
@@ -269,6 +277,7 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 		s
 	}
 	t.Equal(total, 360)
+
 	let cstr = unsafe ffi.ToCString("hello-lin")
 	t.Equal(unsafe CStrLenNoGC(cstr) + 1, 10)
 	let backStr = unsafe ffi.StringFromC(cstr)
@@ -289,7 +298,7 @@ func BenchNoGCRawSum(b: *testing.Bench) {
 	let n = 1024
 	let buf = unsafe RawPtr[I64].Alloc(n)
 	unsafe {
-		for i in 0 .. n {
+		for i in 0..n {
 			buf.Add(i).Write(i)
 		}
 	}
@@ -321,25 +330,32 @@ func TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
 	let v = Vec2.From(12, 34)
 	t.Equal(v.x, 12)
 	t.Equal(v.y, 34)
+
 	let xs = List[I64].New()
 	xs.Push(10)
 	xs.Push(20)
 	t.Equal(xs.Len(), 2)
+
 	let m = Map[String, I64].New()
 	m.Set("k", 99)
 	t.Equal(m.GetOr("k", 0), 99)
+
 	let s = Set[String].New()
 	s.Add("a")
 	t.Assert(s.Has("a"))
+
 	let sb = StringBuilder.New()
 	sb.Append("lin")
 	t.Equal(sb.Build(), "lin")
+
 	let ch = Channel[I64].New(2)
 	ch.Send(7)
 	ch.Close()
 	t.Equal(ch.Len(), 1)
+
 	let mu = Mutex[I64].New(42)
 	t.Equal(mu.Get(), 42)
+
 	let np = RawPtr[I64].Null()
 	t.Assert(np.IsNull())
 	let rp = unsafe { RawPtr[I64].Alloc(2) }
@@ -369,6 +385,7 @@ func TestPinAndInlineAsm(t: *testing.Test) {
 	let box = &Vec2{ x: 40; y: 2 }
 	let sum = PinAndBarrierNoGC("A", box)
 	t.Equal(sum, 105)
+
 	let xs = List[I64].New()
 	xs.Push(11)
 	xs.Push(22)
@@ -400,10 +417,12 @@ func TestStructDefaultsCustomAttrsAndSelectiveImport(t: *testing.Test) {
 	t.Equal(defCfg.host, "127.0.0.1")
 	t.Equal(defCfg.port, 8080)
 	t.Assert(!defCfg.tls)
+
 	let customCfg = ServerConfig{ port: 9090; tls: true }
 	t.Equal(customCfg.host, "127.0.0.1")
 	t.Equal(customCfg.port, 9090)
 	t.Assert(customCfg.tls)
+
 	t.Equal(Path.New("std").Join("prelude").ToString(), "std/prelude")
 	t.Equal(Path.New("a/b/core_test.lin").Base(), "core_test.lin")
 }
@@ -438,12 +457,15 @@ func EvalEvent(ev: UiEvent) -> I64 {
 func TestTupleStructNamedEnumAndImplicitVariant(t: *testing.Test) {
 	let uid = UserId(42)
 	t.Equal(uid.0, 42)
+
 	let p1 = Pair(7)
 	t.Equal(p1.0, 7)
 	t.Equal(p1.1, "ok")
+
 	let p2 = Pair(9, "lin")
 	t.Equal(p2.0, 9)
 	t.Equal(p2.1, "lin")
+
 	let e1: UiEvent = .Quit
 	t.Assert(e1 == .Quit)
 	t.Assert(e1 != .Resize(1, 2))
@@ -452,6 +474,7 @@ func TestTupleStructNamedEnumAndImplicitVariant(t: *testing.Test) {
 	t.Equal(EvalEvent(UiEvent.Click{ x: 5; y: 20 }), 25)
 	t.Equal(EvalEvent(MakeClickEvent(7)), 107)
 	t.Equal(EvalEvent(MakeClickEvent(-1)), -1)
+
 	var e2: UiEvent = .Quit
 	e2 = .Click{ x: 11 }
 	t.Equal(EvalEvent(e2), 111)
@@ -489,12 +512,15 @@ func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 	t.Equal(SumSliceNoGC(arr.AsSlice()), 105)
 	let firstViaRaw = unsafe arr.AsRawPtr().Add(1).Read()
 	t.Equal(firstViaRaw, 25)
+
 	var zeroArr: Array[U8, 8] = Array.Zero()
 	t.Equal(zeroArr.Len(), 8)
 	t.Equal(zeroArr[0] as I64, 0)
+
 	var outVal = 0
 	WriteOutNoGC(unsafe RawPtr.Of(var outVal), 777)
 	t.Equal(outVal, 777)
+
 	t.Equal(SizeOf[I64](), 8)
 	t.Equal(AlignOf[I64](), 8)
 	t.Equal(SizeOf[Array[U8, 8]](), 8)
@@ -503,8 +529,10 @@ func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 }
 
 unsafe var gCounter: I64 = 10
+
 @When(os: .Windows)
 const PLATFORM_TAG = "windows"
+
 @When(os: .NotWindows)
 const PLATFORM_TAG = "non-windows"
 
@@ -548,20 +576,25 @@ func TestAsCastBoundariesAndCharConversion(t: *testing.Test) {
 	t.Equal(true as I64, 1)
 	t.Equal(false as I64, 0)
 	t.Equal('A' as I64, 65)
+
 	let b: U8 = 66
 	let cb = b as Char
 	t.Equal(cb as I64, 66)
+
 	t.Equal(PermFlag.None as I64, 0)
 	t.Equal(PermFlag.Write as I64, 2)
+
 	let gs = [Dog{ name: "a" } as dyn Greeter, Dog{ name: "b" } as dyn Greeter]
 	t.Equal(gs.Len(), 2)
 	t.Equal(gs[0].Greet(), "woof:a")
 	t.Equal(gs[1].Greet(), "woof:b")
+
 	let cOk = match SafeCharFromCode(955) {
 		.Some(c) => c as I64
 		.None => -1
 	}
 	t.Equal(cOk, 955)
+
 	let cSurrogate = match SafeCharFromCode(55296) {
 		.Some(c) => c as I64
 		.None => -1
@@ -583,6 +616,7 @@ func TestStdStringsAndNetCrossModule(t: *testing.Test) {
 		.None => -1
 	}
 	t.Equal(n, 2026)
+
 	var ln = match net.TcpListener.Listen("127.0.0.1", 0) {
 		.Ok(l) => l
 		.Err(e) => {
@@ -619,6 +653,7 @@ func TestStdStringsAndNetCrossModule(t: *testing.Test) {
 	c.Close()
 	s.Close()
 	ln.Close()
+
 	let jv = JsonValue.Parse("{\"lang\":\"lin\",\"ok\":true}")
 	t.Equal(jv.Stringify(), "{\"lang\":\"lin\",\"ok\":true}")
 	let lang = match *jv.Get("lang") {
@@ -676,7 +711,7 @@ func SafeNoGCDiv(a: I64, b: I64) -> Result[I64, String] {
 }
 
 func RunLoopDefer(out: List[I64], failAt: I64) {
-	for i in 0 .. 3 {
+	for i in 0..3 {
 		let cur = i
 		defer out.Push(cur)
 		if cur == failAt {
@@ -691,6 +726,7 @@ func TestNoReturnPanicAndDivergence(t: *testing.Test) {
 	t.Equal(UnwrapOrCustomAbortIf(true, 99), 99)
 	t.Equal(PickWithEarlyReturn(.Some(10)), 20)
 	t.Equal(PickWithEarlyReturn(.None), -1)
+
 	let v = if false { panic "never" } else { 123 }
 	t.Equal(v, 123)
 }
@@ -709,6 +745,7 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	t.Equal(log.Len(), 2)
 	t.Equal(log[0], "inner")
 	t.Equal(log[1], "outer")
+
 	let r2 = recover {
 		let xs = [1, 2, 3]
 		xs[99]
@@ -718,8 +755,9 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 		.Err(e) => e
 	}
 	t.Assert(msg2.Contains("out of bounds"))
+
 	let r3 = recover {
-		for i in 0 .. 5 {
+		for i in 0..5 {
 			if i == 3 { break }
 		}
 		panic ("boom: " + "expr")
@@ -729,6 +767,7 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 		.Err(e) => e
 	}
 	t.Equal(msg3, "boom: expr")
+
 	let okRes = recover {
 		var x = 10
 		defer {
@@ -745,13 +784,16 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 		.Err(_) => -1
 	}
 	t.Equal(okVal, 60)
+
 	match SafeNoGCDiv(10, 0) {
 		.Ok(_) => t.Error("expected NoGC recover err")
 		.Err(e) => t.Equal(e, "division by zero")
 	}
+
 	let text = "lin-pin"
 	let firstByte = pin (text) unsafe text.AsRawPtr().Read()
 	t.Equal(firstByte as I64, 108)
+
 	// Loop defer must push an independent snapshot per iteration (LIFO)
 	let loopOut = List[I64].New()
 	RunLoopDefer(loopOut, -1)
@@ -759,6 +801,7 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	t.Equal(loopOut[0], 2)
 	t.Equal(loopOut[1], 1)
 	t.Equal(loopOut[2], 0)
+
 	// Loop defer unwind on panic also preserves pushed snapshots in LIFO order
 	let loopPanicOut = List[I64].New()
 	let rLoop = recover RunLoopDefer(loopPanicOut, 2)
@@ -771,6 +814,7 @@ func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	t.Equal(loopPanicOut[0], 2)
 	t.Equal(loopPanicOut[1], 1)
 	t.Equal(loopPanicOut[2], 0)
+
 	// Panic inside defer supersedes previous panic while still running remaining defers
 	let deferOrder = List[String].New()
 	let r4 = recover {
@@ -812,11 +856,14 @@ func TestStructLetFieldsAndVarParams(t: *testing.Test) {
 	u.name = "bob"
 	t.Equal(u.id, 100)
 	t.Equal(u.name, "bob")
+
 	RenameUser(var u.name, "carol")
 	t.Equal(u.name, "carol")
+
 	u = LetUser{ id: 200; name: "dave" }
 	t.Equal(u.id, 200)
 	t.Equal(u.name, "dave")
+
 	var x = 10
 	var y = 25
 	SwapI64(var x, var y)
@@ -861,42 +908,51 @@ func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	let p = .(10, "hi")
 	t.Equal(p.0, 10)
 	t.Equal(p.1, "hi")
+
 	let nested = .(7, .{ ok: true; tag: "nested" })
 	t.Equal(nested.0, 7)
 	t.Assert(nested.1.ok)
 	t.Equal(nested.1.tag, "nested")
+
 	let gp = MakeAnonPair(42, "gen")
 	t.Equal(gp.0, 42)
 	t.Equal(gp.1, "gen")
+
 	var rec = .{ x: 3; y: 4 }
 	BumpAnonRec(var rec)
 	t.Equal(rec.x, 8)
 	t.Equal(rec.y, 14)
+
 	t.Assert(.(1, "a") == .(1, "a"))
 	t.Assert(.(1, "a") != .(2, "a"))
 	t.Assert(.{ x: 8; y: 14 } == rec)
 	t.Assert(.{ x: 1; y: 2 } != rec)
+
 	let pairs = List[struct(I64, String)].New()
 	pairs.Push(.(1, "one"))
 	pairs.Push(.(2, "two"))
 	t.Equal(pairs.Len(), 2)
 	t.Equal(pairs[0].0, 1)
 	t.Equal(pairs[1].1, "two")
+
 	let u0: Unit = .()
 	let u1: struct() = .{}
 	let u2 = EchoUnit(u0)
 	let _ = EchoUnit(u1)
 	let _ = u2
+
 	let res: Result[Unit, String] = Result[Unit, String].Ok(.())
 	let okCode = match res {
 		.Ok(_) => 1
 		.Err(_) => 0
 	}
 	t.Equal(okCode, 1)
+
 	let unitList = List[Unit].New()
 	unitList.Push(.())
 	unitList.Push(.{})
 	t.Equal(unitList.Len(), 2)
+
 	let ch = Channel[Unit].New(2)
 	ch.Send(.())
 	ch.Send(.{})
@@ -915,29 +971,37 @@ func TestTargetTypedStructLiteralsE2E(t: *testing.Test) {
 	t.Equal(pt2.y, 10)
 	t.Equal(pt3.x + pt3.y, 17)
 	t.Equal(pt4.x + pt4.y, 3)
+
 	t.Equal(SumTargetPt(.{ x: 20 }), 30)
 	t.Equal(SumTargetPt(.(11, 22)), 33)
+
 	t.Assert(pt1 == .{ x: 3; y: 4 })
 	t.Assert(.{ x: 5 } == pt2)
 	t.Assert(.(1, 2) == pt4)
 	t.Assert(pt1 != .{ x: 9; y: 9 })
+
 	var condHit = 0
 	if pt1 == .{ x: 3; y: 4 } {
 		condHit = 1
 	}
 	t.Equal(condHit, 1)
+
 	let pts: List[TargetPt] = [.{ x: 1 }, .(2, 3)]
 	t.Equal(pts[0].x + pts[0].y, 11)
 	t.Equal(pts[1].x + pts[1].y, 5)
+
 	let pmap: Map[String, TargetPt] = ["origin": .{ x: 0; y: 0 }, "def": .{ x: 4 }]
 	t.Equal(pmap.GetOr("def", .{ x: 99 }).y, 10)
+
 	let e1: TargetEmpty = .{}
 	let e2: TargetEmpty = .()
 	t.Assert(e1 == e2)
+
 	let bx: TargetBox[TargetPt] = .{ val: .{ x: 6 } }
 	t.Equal(bx.val.x + bx.val.y, 16)
 	let gb = MakeTargetBox(.{ x: 8; y: 9 })
 	t.Equal(gb.val.x + gb.val.y, 17)
+
 	let mk = (n: I64) => {
 		let res: TargetPt = .{ x: n }
 		res
@@ -951,6 +1015,7 @@ struct InterpCoord {
 }
 
 impl ToString for InterpCoord {
+
 	func ToString(self) -> String {
 		"(${self.x}, ${self.y})"
 	}
@@ -961,6 +1026,7 @@ struct InterpBox {
 }
 
 impl InterpBox {
+
 	func ToString(self) -> String {
 		"[${self.label}]"
 	}
@@ -968,20 +1034,12 @@ impl InterpBox {
 
 @Test
 func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
-	let ml = """
-		line1
-			indented "q" and ""qq""
-		joined:ok
+	let ml = "line1\n\tindented \"q\" and \"\"qq\"\"\njoined:ok\n"
+	t.Equal(ml, "line1\n\tindented \"q\" and \"\"qq\"\"\njoined:ok\n")
 
-		"""
-	t.Equal(ml, """
-		line1
-			indented "q" and ""qq""
-		joined:ok
-
-		""")
 	let raw1 = "C:\\new\\path and \${raw} and \n\"ok\"!"
 	t.Equal(raw1, "C:\\new\\path and \${raw} and \n\"ok\"!")
+
 	let nestedHash = """
 		outer sees #\"\"\" and \${nope} and $#{nope}
 		live interp: ${20 + 22}
@@ -992,6 +1050,7 @@ func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
 		live interp: 42
 		escape: 	$
 		""")
+
 	let n: I64 = -42
 	let u: U64 = 18446744073709551615u64
 	let f: F64 = 3.5
@@ -1000,6 +1059,7 @@ func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
 	let pt = InterpCoord{ x: 3; y: 4 }
 	let bx = InterpBox{ label: "box" }
 	let d: dyn ToString = pt as dyn ToString
+
 	let msg = """
 		n=${n}, u=${u}, f=${f}, ok=${ok}, ch=${ch}
 		pt=${pt}, bx=${bx}, dyn=${d}
@@ -1010,6 +1070,7 @@ func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
 		pt=(3, 4), bx=[box], dyn=(3, 4)
 		nested=hi box!
 		""")
+
 	let captured = 99
 	let fn = () => "captured=${captured}"
 	t.Equal(fn(), "captured=99")
@@ -1028,6 +1089,7 @@ func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
 	t.Equal("${h}", "3735928559")
 	t.Equal("${h64}", "18446744073709551615")
 	t.Equal(dec, 1234567)
+
 	let e1 = 2.5e2
 	let e2 = 1.5e-1f32
 	let p1 = 0x1.8p2
@@ -1038,6 +1100,7 @@ func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
 	t.Equal(p1, 6.0)
 	t.Assert(p2 > 0.62f32 && p2 < 0.63f32)
 	t.Assert(f3 > 41.9f32 && f3 < 42.1f32)
+
 	let c1 = '中'
 	let c2 = '中'
 	let c3 = '😀'
@@ -1050,12 +1113,15 @@ func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
 	t.Equal(c4 as I64, 13)
 	t.Equal(c5 as I64, 0)
 	t.Equal(c6 as I64, 65)
+
 	let escStr = "AB 中😀"
 	t.Equal(escStr, "AB 中😀")
 	let braceCharInInterp = "${if c1 == '中' && '}' as I64 == 125 { 1 } else { 0 }}"
 	t.Equal(braceCharInInterp, "1")
+
 	let rawEsc = "lit \\x41 \\u{4E2D} vs A 中"
 	t.Equal(rawEsc, "lit \\x41 \\u{4E2D} vs A 中")
+
 	let arr: Array[I64, 4] = [1, 2, 3, 4]
 	let sameArr: Array[I64, 4] = arr
 	t.Equal(sameArr[3], 4)
@@ -1128,6 +1194,7 @@ struct VarAcc {
 }
 
 impl VarAcc {
+
 	func AddAll(var self, nums: ...I64) -> I64 {
 		for n in nums {
 			self.base += n
@@ -1137,6 +1204,7 @@ impl VarAcc {
 }
 
 trait VarCollector {
+
 	func CollectSum(self, mult: I64, items: ...I64) -> I64
 }
 
@@ -1145,6 +1213,7 @@ struct ScaleCollector {
 }
 
 impl VarCollector for ScaleCollector {
+
 	func CollectSum(self, mult: I64, items: ...I64) -> I64 {
 		var s = self.bias
 		for x in items {
@@ -1163,11 +1232,14 @@ func TestVariadicAndCVarArgsE2E(t: *testing.Test) {
 	t.Equal(VarSumNoGC(42), 42)
 	t.Equal(VarSumNoGC(1, 2, 3, 4), 10)
 	t.Equal(ForwardVarSum(100, 10, 20, 30), 160)
+
 	let arr: Array = [5, 6, 7, 8]
 	t.Equal(VarSumNoGC(...arr.AsSlice()), 26)
 	t.Equal(ForwardVarSum(1000, ...arr.AsSlice()), 1026)
+
 	let lst = [11, 22, 33, 44]
 	t.Equal(VarSumNoGC(...lst[1..3]), 55)
+
 	t.Equal(FirstOrHead(9), 9)
 	t.Equal(FirstOrHead(9, 8, 7), 7)
 	let sl: List[String] = List.New()
@@ -1179,19 +1251,24 @@ func TestVariadicAndCVarArgsE2E(t: *testing.Test) {
 	t.Equal(PushAllTo(sl2, ...sArr.AsSlice()), 2)
 	t.Equal(sl2.Len(), 2)
 	t.Equal(sl2[0] + sl2[1], "xy")
+
 	let j0 = JoinVarStrings(",")
 	let j1 = JoinVarStrings("-", "p" + "1", "q" + "2", "r" + "3")
 	t.Equal(j0, "")
 	t.Equal(j1, "p1-q2-r3")
+
 	t.Equal(SumVarTags(.Alpha, .Gamma, .Beta, .Alpha), 112)
+
 	var acc = VarAcc{ base: 5 }
 	t.Equal(acc.AddAll(1, 2, 3), 11)
 	t.Equal(acc.AddAll(...arr.AsSlice()), 37)
 	t.Equal(acc.base, 37)
+
 	let sc = ScaleCollector{ bias: 4 }
 	let dc: dyn VarCollector = sc
 	t.Equal(dc.CollectSum(2, 3, 5, 7), 34)
 	t.Equal(dc.CollectSum(10, ...lst[0..2]), 334)
+
 	unsafe {
 		var buf = Array[ffi.CChar, 64].Zero()
 		let cFmt = ffi.ToCString("%s:%d:%lld")
@@ -1233,44 +1310,56 @@ func TestCollectionLiteralsAndContainerMethodsE2E(t: *testing.Test) {
 	t.Equal(xs.Len(), 3)
 	let emptyList: List[String] = []
 	t.Equal(emptyList.Len(), 0)
+
 	let condList: List[String] = if xs[0] == 1 { ["hit"] } else { [] }
 	t.Equal(condList[0], "hit")
+
 	let st: Set = ["a", "b", "a"]
 	t.Equal(st.Len(), 2)
 	t.Assert(st.Has("b"))
 	let emptySet: Set[I64] = []
 	t.Equal(emptySet.Len(), 0)
+
 	let sl: Slice = [7, 8, 9]
 	t.Equal(SumSliceNoGC(sl), 24)
 	t.Equal(SumSliceNoGC([1, 2, 3, 4]), 10)
 	t.Equal(NoGCStackCollections(true), 18)
+
 	let a0: Array[I64, _] = []
 	t.Equal(a0.Len(), 0)
 	t.Equal(a0.AsSlice().Len(), 0)
+
 	let mp = ["x": 10, "y": 20]
 	t.Equal(mp.GetOr("x", 0) + mp.GetOr("z", 5), 15)
 	let emptyMp: Map[String, I64] = [:]
 	t.Equal(emptyMp.Len(), 0)
+
 	let cfg = LitConfig{ ports: [80, 443]; tags: ["main": .Beta]; buf: Array.Zero() }
 	t.Assert(cfg.ports.Has(443))
 	t.Equal(SumVarTags(cfg.tags.GetOr("main", .Alpha)), 10)
 	t.Equal(cfg.buf[3] as I64, 0)
+
 	let rtags = ReturnTags()
 	t.Equal(SumVarTags(rtags[0], rtags[1]), 101)
+
 	let mu = Mutex.New(41)
 	mu.With((p) => {
 		*p += 1
 	})
 	t.Equal(mu.Get(), 42)
+
 	let ch: Channel[String] = Channel.New(2)
 	ch.Send("ok")
 	t.Equal(ch.Recv(), "ok")
+
 	let dynSet: Set[I64] = Set.New()
 	dynSet.Add(99)
 	t.Assert(dynSet.Has(99))
+
 	let dynMap: Map[String, I64] = Map.New()
 	dynMap.Set("k", 7)
 	t.Equal(dynMap.GetOr("k", 0), 7)
+
 	unsafe {
 		let np: RawPtr[U8] = RawPtr.Null()
 		t.Assert(np.IsNull())

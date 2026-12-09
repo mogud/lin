@@ -1,4 +1,5 @@
 // std.fs: filesystem helpers backed by Lin runtime primitives.
+
 import std.strings
 
 @Extern("lin_os_read_file")
@@ -20,39 +21,27 @@ func raw_mkdir_all(dir: String) -> Bool
 func raw_remove(path: String) -> Bool
 
 pub func ReadText(path: String) -> String {
-	unsafe {
-		raw_read_file(path)
-	}
+	unsafe { raw_read_file(path) }
 }
 
 pub func WriteText(path: String, content: String) -> Bool {
-	unsafe {
-		raw_write_file(path, content)
-	}
+	unsafe { raw_write_file(path, content) }
 }
 
 pub func IsDirectory(path: String) -> Bool {
-	unsafe {
-		raw_is_dir(path)
-	}
+	unsafe { raw_is_dir(path) }
 }
 
 pub func ListEntries(dir: String) -> List[String] {
-	unsafe {
-		raw_list_dir(dir)
-	}
+	unsafe { raw_list_dir(dir) }
 }
 
 pub func EnsureDir(dir: String) -> Bool {
-	unsafe {
-		raw_mkdir_all(dir)
-	}
+	unsafe { raw_mkdir_all(dir) }
 }
 
 pub func Remove(path: String) -> Bool {
-	unsafe {
-		raw_remove(path)
-	}
+	unsafe { raw_remove(path) }
 }
 
 pub func ListWithExt(dir: String, ext: String) -> List[String] {

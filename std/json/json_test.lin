@@ -5,25 +5,28 @@ func TestJsonParseAndStringifyRoundTrip(t: *testing.Test) {
 	let raw = "{\"name\":\"lin\",\"ver\":2,\"ok\":true,\"nums\":[-1,0,42],\"meta\":{\"note\":\"a\\nb\"}}"
 	let v = JsonValue.Parse(raw)
 	t.Equal(v.Stringify(), raw)
-	t.Run("lookup_fields", (st) => {
+
+	t.Run("lookup_fields") { st =>
 		let nameVal = v.Get("name")
 		let nameStr = match *nameVal {
 			.Str(s) => s
 			_ => ""
 		}
 		st.Equal(nameStr, "lin")
+
 		let verVal = v.Get("ver")
 		let verInt = match *verVal {
 			.Int(n) => n
 			_ => -1
 		}
 		st.Equal(verInt, 2)
-		let noteStr = match *v.Get("meta").Get("note") {
+
+		let noteStr = match *(v.Get("meta").Get("note")) {
 			.Str(s) => s
 			_ => ""
 		}
 		st.Equal(noteStr, "a\nb")
-	})
+	}
 }
 
 @Test
@@ -36,9 +39,9 @@ func TestJsonWhitespaceAndNull(t: *testing.Test) {
 func BenchJsonParseAndStringify(b: *testing.Bench) {
 	let raw = "{\"name\":\"lin\",\"ver\":2,\"ok\":true,\"nums\":[-1,0,42],\"meta\":{\"note\":\"a\\nb\"}}"
 	b.SetBytes(raw.Len())
-	b.Iter(() => {
+	b.Iter { =>
 		let v = JsonValue.Parse(raw)
 		let out = v.Stringify()
 		b.Keep(out.Len())
-	})
+	}
 }
