@@ -246,6 +246,28 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	}
 	t.Equal(sem050Count, 4)
 	t.Assert(hasUnsafeChar)
+
+	let badOrphan = "impl Eq for String {\n\tfunc Eq(self, other: String) -> Bool { true }\n}\n"
+	let r18 = ParseSource(badOrphan)
+	t.Equal(r18.errors.Len(), 0)
+	let f18 = List[FileNode].New()
+	f18.Push(r18.file)
+	let e18 = BuildTypeEnv(f18)
+	e18.CheckAll()
+	t.Assert(e18.errors.Len() >= 1)
+	t.Assert(e18.errors[0].Contains("SEM052"))
+
+	let ambRoot = ParseSource("import a\nimport b\nfunc F() -> String { \"x\".ExtDup() }\n")
+	let extA = ParseSource("impl String { pub func ExtDup(self) -> String { self } }\n")
+	let extB = ParseSource("impl String { pub func ExtDup(self) -> String { self } }\n")
+	let f19 = List[FileNode].New()
+	f19.Push(ambRoot.file)
+	f19.Push(FileNode{ modAlias: "a"; decls: extA.file.decls })
+	f19.Push(FileNode{ modAlias: "b"; decls: extB.file.decls })
+	let e19 = BuildTypeEnv(f19)
+	e19.CheckAll()
+	t.Assert(e19.errors.Len() >= 1)
+	t.Assert(e19.errors[0].Contains("SEM051"))
 }
 
 @Test

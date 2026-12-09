@@ -133,7 +133,7 @@ impl CEmitter {
 	}
 
 	func SpillGC(var self, expr: String, t: String) -> String {
-		if t == "" || t == "I64" || t == "I32" || t == "I16" || t == "I8" || t == "U64" || t == "U32" || t == "U16" || t == "U8" || t == "F64" || t == "F32" || t == "Bool" || t == "Char" || t == "Unit" {
+		if t == "" || t == "I64" || t == "I32" || t == "I16" || t == "I8" || t == "U64" || t == "U32" || t == "U16" || t == "U8" || t == "ISize" || t == "USize" || t == "F64" || t == "F32" || t == "Bool" || t == "Char" || t == "Unit" || IsCIntType(t) || IsRawPtrType(t) {
 			return expr
 		}
 		let tmp = self.NextTmp()
@@ -1064,7 +1064,7 @@ impl CEmitter {
 			locals.Set(pn, pt)
 			if fm.paramIsVar[i] {
 				self.curVarParams.Add(pn)
-			} else if pn != "self" {
+			} else if pn != "self" || pt == "String" {
 				self.EmitRootPush("v_" + pn, pt)
 			}
 			i += 1
@@ -1456,6 +1456,15 @@ impl CEmitter {
 						return "(*v_" + name + ")"
 					}
 					return "v_" + name
+				}
+				if self.env.curModAlias != "" {
+					let mkey = self.env.curModAlias + "." + name
+					if self.env.moduleConsts.Has(mkey) {
+						return "lin_c_mod_" + self.env.curModAlias + "_" + name
+					}
+					if self.env.moduleGlobalVars.Has(mkey) {
+						return "lin_g_mod_" + self.env.curModAlias + "_" + name
+					}
 				}
 				if self.env.selectiveConsts.Has(name) {
 					return "lin_c_" + self.env.selectiveConsts.GetOr(name, name)
@@ -2432,21 +2441,6 @@ impl CEmitter {
 					if baseIdent == "Char" && mname == "FromCodeUnchecked" && args.Len() == 1 {
 						return "((uint32_t)(" + self.EmitExpr(args[0], locals) + "))"
 					}
-					if baseIdent != "" && !locals.Has(baseIdent) && self.env.structs.Has(baseIdent) {
-						let fm = self.env.LookupMethod(baseIdent, mname)
-						if fm.name != "" {
-							let sb = StringBuilder.New()
-							sb.Append(fm.mangled + "(")
-							var ai = 0
-							for ai < args.Len() {
-								if ai > 0 { sb.Append(", ") }
-								sb.Append(self.EmitExpr(args[ai], locals))
-								ai += 1
-							}
-							sb.Append(")")
-							return sb.Build()
-						}
-					}
 					let qkey = baseIdent + "." + mname
 					if self.env.importedFuncs.Has(qkey) {
 						let fm = self.env.importedFuncs.GetOr(qkey, self.env.LookupMethod("", ""))
@@ -2467,8 +2461,37 @@ impl CEmitter {
 						return "0"
 					}
 				}
+				let staticBase = self.env.ResolveStaticTypeBase(base, locals)
+				if staticBase != "" && !self.env.enums.Has(staticBase) {
+					let fm = self.env.LookupMethodOrExt(staticBase, mname, false)
+					if fm.name != "" {
+						let argVals = List[String].New()
+						var ai = 0
+						for ai < args.Len() {
+							let expT = if ai < fm.paramTypes.Len() { fm.paramTypes[ai] } else { "" }
+							var av = self.EmitExprExpected(args[ai], locals, expT)
+							if ai < fm.paramIsVar.Len() && fm.paramIsVar[ai] {
+								av = "&(" + av + ")"
+							} else if args.Len() > 1 {
+								av = self.SpillGC(av, if expT != "" { expT } else { self.env.InferExpr(args[ai], locals) })
+							}
+							argVals.Push(av)
+							ai += 1
+						}
+						let sb = StringBuilder.New()
+						sb.Append(fm.mangled + "(")
+						var i = 0
+						for i < argVals.Len() {
+							if i > 0 { sb.Append(", ") }
+							sb.Append(argVals[i])
+							i += 1
+						}
+						sb.Append(")")
+						return sb.Build()
+					}
+				}
 				let rt = self.env.InferExpr(base, locals)
-				let rv = self.EmitExpr(base, locals)
+				var rv = self.EmitExpr(base, locals)
 				if IsDynType(rt) {
 					let dtmp = self.NextTmp()
 					self.Line(CTypeOf(self.env, rt) + " " + dtmp + " = " + rv + ";")
@@ -2579,7 +2602,7 @@ impl CEmitter {
 					if mname == "Get" { return "lin_mutex_get_" + mk + "(" + rv + ")" }
 					if mname == "Set" { return "lin_mutex_set_" + mk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
 				}
-				let target = StripPtr(rt)
+				let target = StripPtr(self.env.ResolveTypeStr(rt))
 				if target == "mod_testing_Test" {
 					if mname == "Assert" {
 						let msg = if args.Len() > 1 { self.EmitExpr(args[1], locals) } else { "lin_str_lit(\"assertion failed\", 16)" }
@@ -2622,7 +2645,23 @@ impl CEmitter {
 						return "((void)0)"
 					}
 				}
-				let fm = self.env.LookupMethod(target, mname)
+				let fm = self.env.LookupMethodOrExt(target, mname, false)
+				if args.Len() > 0 && rt == "String" {
+					rv = self.SpillGC(rv, "String")
+				}
+				let argVals = List[String].New()
+				var i = 0
+				for i < args.Len() {
+					let expT = if i + 1 < fm.paramTypes.Len() { fm.paramTypes[i + 1] } else { "" }
+					var av = self.EmitExprExpected(args[i], locals, expT)
+					if i + 1 < fm.paramIsVar.Len() && fm.paramIsVar[i + 1] {
+						av = "&(" + av + ")"
+					} else if args.Len() > 1 {
+						av = self.SpillGC(av, if expT != "" { expT } else { self.env.InferExpr(args[i], locals) })
+					}
+					argVals.Push(av)
+					i += 1
+				}
 				let sb = StringBuilder.New()
 				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 				sb.Append(callName + "(")
@@ -2634,16 +2673,11 @@ impl CEmitter {
 				} else {
 					sb.Append(rv)
 				}
-				var i = 0
-				for i < args.Len() {
+				var j = 0
+				for j < argVals.Len() {
 					sb.Append(", ")
-					let av = self.EmitExpr(args[i], locals)
-					if i + 1 < fm.paramIsVar.Len() && fm.paramIsVar[i + 1] {
-						sb.Append("&(" + av + ")")
-					} else {
-						sb.Append(av)
-					}
-					i += 1
+					sb.Append(argVals[j])
+					j += 1
 				}
 				sb.Append(")")
 				sb.Build()

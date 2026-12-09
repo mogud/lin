@@ -36,7 +36,7 @@
 | 整数（`<Int>`） | `Bool` | 禁止 `as` | 显式写 `x != 0`（`SEM050` 拦截） | 已禁止 |
 | `Char` | 整数（`<Int>`） | `c as U32` / `c as I64` | `Char` 为 32 位 Unicode 标量 | 已实现 |
 | `U8` | `Char` | `b as Char` | `0..255` 恒为合法 Unicode 标量 | 已实现 |
-| 其他整数（`I64` / `U32` 等） | `Char` | 库校验 + 原语 | 禁止 `as`（`SEM050`）；底层 `unsafe Char.FromCodeUnchecked`，标准库补 `Option[Char]` 封装 | 原语已实现 / 库封装待补 |
+| 其他整数（`I64` / `U32` 等） | `Char` | `Char.FromCode(n)`（`import std.strings`） | 禁止 `as`（`SEM050`）；校验 Unicode 标量返回 `Option[Char]`（底层 `unsafe Char.FromCodeUnchecked`） | 已实现 |
 | 无载荷 `enum` | 整数（`<Int>`） | `e as I64` | 读取枚举 `.tag` 序号 | 已实现 |
 | 带载荷 `enum` / `struct` | 整数（`<Int>`） | 禁止 `as` | 用 `match` 解构或读字段（`SEM050` 拦截） | 已禁止 |
 | 具体类型 `T` | `dyn Trait` | `x as dyn Trait` 或期望类型隐式装箱 | `impl Trait for T` 成立；触发 GC 堆分配，`@NoGC` 禁用（`SEM041`） | 已实现 |
@@ -50,16 +50,17 @@
 | `Array[T, N]` | `Slice[T]` | `arr.AsSlice()` | 零拷贝值视图，满足 `@NoGC` | 已实现 |
 | `String` | `RawPtr[U8]`（`\0` 结尾 C 字符串） | `unsafe ffi.ToCString(s)` | 堆分配并拷贝加 `\0`，需 `unsafe Free` | 已实现 |
 | `RawPtr[U8]` / `RawPtr[CChar]` | `String` | `unsafe ffi.StringFromC(p)` / `StringFromBytes(p, n)` | 拷贝进 GC 托管 `String` | 已实现 |
-| 整数 / 浮点 / 枚举 | `String` | 显式命名函数 | `I64ToString`（`prelude`）已实现；其余格式化由标准库提供，无通用 `From`/`ToString` 隐式转换 | `I64ToString` 已实现 / 标准库待扩充 |
-| `String` | 整数 / 浮点 | 库解析函数 | 返回 `Option` / `Result`（如 `std.strings` / `std.strconv`） | 标准库待补 |
+| 整数 / 浮点 / 枚举 | `String` | `n.ToString()` / `I64ToString` | `(n).ToString()`（`std.strings`）与 `I64ToString`（`prelude`）已实现；其余按需扩展，无隐式 `ToString` | `I64` 已实现 / 其余待扩充 |
+| `String` | 整数 / 浮点 | `I64.Parse(s)` 等 | `I64.Parse(s) -> Option[I64]`（`std.strings`）已实现（含溢出校验）；浮点解析按需扩展 | `I64` 已实现 / 浮点待补 |
 
 ## 3. 泛型与 Trait
 
 - **声明式 `[T]` 泛型**：
   - 类型、函数与方法均支持 `[T]` 泛型参数（例如 `struct Box[T]`、`func Map[T, U](...)`、`list.Map[U](...)`）。
   - 泛型定义在**声明处按 Trait 约束单次类型检查通过**，调用点只做签名实例化，不再每次实例化重跑函数体类型检查。
-- **Trait 与约束**：
+- **Trait、扩展方法与孤儿规则**：
   - 支持 `trait` 声明、`impl Trait for Type`、`where T: Eq + Hash` 约束以及 `dyn Trait` 动态分派。
+  - **方法扩展与孤儿边界**：`impl Trait for Type` 严格遵守孤儿规则（仅允许在定义 `Type` 或定义 `Trait` 的模块内实现，禁止跨模块污染全局连贯性，`SEM052`）；普通 `impl Type { ... }` 允许为外部导入类型或内置基元类型（`String`、`Char`、`I64` 等）扩展实例方法与关联方法，且**仅在当前模块或显式 `import` 该扩展模块的调用作用域内生效**（固有方法优先，多模块同名扩展冲突直接报 `SEM051` 歧义错误）。
   - 所有泛型参数默认 **100% 不变（Invariant）**，不引入 `in` / `out` 协变逆变。
 - **减少 Derive 膨胀**：
   - 值类型和 `*T` 默认可直接按值传递，无需 `Copy` / `Clone` derive。

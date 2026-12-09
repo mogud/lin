@@ -1,0 +1,60 @@
+import std.testing
+
+@Test
+func TestStringsTrimSplitJoinAndCase(t: *testing.Test) {
+	t.Equal("  \t hello world \r\n".Trim(), "hello world")
+	t.Equal("  abc  ".TrimLeft(), "abc  ")
+	t.Equal("  abc  ".TrimRight(), "  abc")
+	t.Assert("hello.lin".EndsWith(".lin"))
+	t.Assert(!"hi".EndsWith(".lin"))
+	t.Equal("abc-def-abc".IndexOf("def"), 4)
+	t.Equal("abc".IndexOf("xyz"), -1)
+
+	let parts = "a,b,,c".Split(",")
+	t.Equal(parts.Len(), 4)
+	t.Equal(parts[0], "a")
+	t.Equal(parts[1], "b")
+	t.Equal(parts[2], "")
+	t.Equal(parts[3], "c")
+	t.Equal(String.Join(parts, "|"), "a|b||c")
+
+	t.Equal("foo-bar-foo".Replace("foo", "lin"), "lin-bar-lin")
+	t.Equal("ha".Repeat(3), "hahaha")
+	t.Equal("  LinLang-2026  ".Trim().ToLower(), "linlang-2026")
+	t.Equal("LinLang-2026".ToUpper(), "LINLANG-2026")
+}
+
+@Test
+func TestStringsCharAndIntConversions(t: *testing.Test) {
+	let c1 = match Char.FromCode(65) {
+		.Some(c) => c as I64
+		.None => -1
+	}
+	t.Equal(c1, 65)
+
+	let cBad = match Char.FromCode(55296) {
+		.Some(c) => c as I64
+		.None => -1
+	}
+	t.Equal(cBad, -1)
+
+	let p1 = match I64.Parse("  -4201 ") {
+		.Some(v) => v
+		.None => 0
+	}
+	t.Equal(p1, -4201)
+
+	let pBad = match I64.Parse("12x") {
+		.Some(_) => true
+		.None => false
+	}
+	t.Assert(!pBad)
+
+	let pOverflow = match I64.Parse("9223372036854775808") {
+		.Some(_) => true
+		.None => false
+	}
+	t.Assert(!pOverflow)
+
+	t.Equal((12345).ToString(), "12345")
+}

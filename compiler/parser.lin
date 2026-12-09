@@ -499,7 +499,10 @@ impl Parser {
 	func ParseImpl(var self) -> *DeclNode {
 		self.Next() // impl
 		let tps = self.ParseTypeParams()
-		let first = self.ExpectIdent("expected impl target or trait")
+		var first = self.ExpectIdent("expected impl target or trait")
+		for self.MatchOp(".") {
+			first = first + "." + self.ExpectIdent("expected type or trait name")
+		}
 		self.ParseTypeParams()
 		var hasTrait = false
 		var traitName = ""
@@ -509,6 +512,9 @@ impl Parser {
 			hasTrait = true
 			traitName = first
 			targetName = self.ExpectIdent("expected impl target")
+			for self.MatchOp(".") {
+				targetName = targetName + "." + self.ExpectIdent("expected type name")
+			}
 			self.ParseTypeParams()
 		}
 		self.SkipWhereClause()

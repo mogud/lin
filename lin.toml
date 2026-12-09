@@ -11,6 +11,8 @@ members = [
 	"std/os",
 	"std/time",
 	"std/ffi",
+	"std/strings",
+	"std/net",
 	"std/json",
 	"std/testing",
 	"tests",

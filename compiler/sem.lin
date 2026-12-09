@@ -2,6 +2,7 @@ import std.os
 
 pub struct StructMeta {
 	pub name: String
+	pub modAlias: String
 	pub attrs: List[AttrNode]
 	pub typeParams: List[String]
 	pub fields: List[FieldDeclNode]
@@ -11,6 +12,7 @@ pub struct StructMeta {
 
 pub struct EnumMeta {
 	pub name: String
+	pub modAlias: String
 	pub attrs: List[AttrNode]
 	pub typeParams: List[String]
 	pub variants: List[VariantDeclNode]
@@ -20,7 +22,13 @@ pub struct EnumMeta {
 
 pub struct TraitMeta {
 	pub name: String
+	pub modAlias: String
 	pub methods: List[FuncDeclNode]
+}
+
+pub struct ExtMethodMeta {
+	pub ownerMod: String
+	pub fm: *FuncMeta
 }
 
 pub struct TraitImplMeta {
@@ -86,6 +94,10 @@ pub struct TypeEnv {
 	pub selectiveGlobalVars: Map[String, String]
 	pub builtinAttrs: Map[String, *StructMeta]
 	pub moduleFuncs: Map[String, *FuncMeta]
+	pub moduleConsts: Map[String, String]
+	pub moduleGlobalVars: Map[String, String]
+	pub extMethods: Map[String, List[ExtMethodMeta]]
+	pub modImports: Map[String, Set[String]]
 	pub moduleAliases: Set[String]
 	pub privateImported: Set[String]
 	pub curModAlias: String
@@ -98,6 +110,7 @@ pub struct TypeEnv {
 pub func DummyStructMeta() -> *StructMeta {
 	&StructMeta{
 		name: ""
+		modAlias: ""
 		attrs: List[AttrNode].New()
 		typeParams: List[String].New()
 		fields: List[FieldDeclNode].New()
@@ -109,6 +122,7 @@ pub func DummyStructMeta() -> *StructMeta {
 pub func DummyEnumMeta() -> *EnumMeta {
 	&EnumMeta{
 		name: ""
+		modAlias: ""
 		attrs: List[AttrNode].New()
 		typeParams: List[String].New()
 		variants: List[VariantDeclNode].New()
@@ -118,7 +132,37 @@ pub func DummyEnumMeta() -> *EnumMeta {
 }
 
 pub func DummyTraitMeta() -> *TraitMeta {
-	&TraitMeta{ name: ""; methods: List[FuncDeclNode].New() }
+	&TraitMeta{ name: ""; modAlias: ""; methods: List[FuncDeclNode].New() }
+}
+
+func IndexOfByte(s: String, ch: I64) -> I64 {
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == ch { return i }
+		i += 1
+	}
+	-1
+}
+
+func SafeCIdent(s: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		let ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+		if ok {
+			sb.Append(s.Slice(i, i + 1))
+		} else {
+			sb.Append("_")
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+func IsPrimitiveBuiltinType(t: String) -> Bool {
+	if t == "String" || t == "Char" || t == "Bool" || t == "F32" || t == "F64" || t == "StringBuilder" || t == "Task" { return true }
+	IsIntType(t)
 }
 
 pub func TypeNodeToStr(tn: *TypeNode) -> String {
@@ -338,6 +382,7 @@ func MakeBuiltinAttrMeta(name: String, fields: List[FieldDeclNode], fieldTypes: 
 	attrs.Push(AttrNode{ modAlias: ""; name: "Attribute"; line: 0; args: List[AttrArgNode].New() })
 	&StructMeta{
 		name: name
+		modAlias: ""
 		attrs: attrs
 		typeParams: List[String].New()
 		fields: fields
@@ -355,6 +400,7 @@ func RegisterBuiltinEnum(env: *TypeEnv, name: String, names: List[String]) {
 	}
 	let em = &EnumMeta{
 		name: name
+		modAlias: ""
 		attrs: List[AttrNode].New()
 		typeParams: List[String].New()
 		variants: variants
@@ -453,6 +499,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 	optVfts.Push(someFts)
 	env.genericEnums.Set("Option", &EnumMeta{
 		name: "Option"
+		modAlias: ""
 		attrs: List[AttrNode].New()
 		typeParams: optTps
 		variants: optVars
@@ -479,6 +526,7 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 	resVfts.Push(errFts)
 	env.genericEnums.Set("Result", &EnumMeta{
 		name: "Result"
+		modAlias: ""
 		attrs: List[AttrNode].New()
 		typeParams: resTps
 		variants: resVars
@@ -839,6 +887,10 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		selectiveGlobalVars: Map[String, String].New()
 		builtinAttrs: Map[String, *StructMeta].New()
 		moduleFuncs: Map[String, *FuncMeta].New()
+		moduleConsts: Map[String, String].New()
+		moduleGlobalVars: Map[String, String].New()
+		extMethods: Map[String, List[ExtMethodMeta]].New()
+		modImports: Map[String, Set[String]].New()
 		moduleAliases: Set[String].New()
 		privateImported: Set[String].New()
 		curModAlias: ""
@@ -852,13 +904,24 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	let hostOS = os.HostOS()
 	let hostArch = os.HostArch()
 
-	// Pass 1: collect structs, enums, traits, consts, global vars
+	// Pass 1: collect structs, enums, traits, consts, global vars, and module imports
 	for f in files {
+		let fMod = if f.modAlias != "" { f.modAlias } else { "_root_" }
+		if !env.modImports.Has(fMod) {
+			let s = Set[String].New()
+			s.Add(fMod)
+			env.modImports.Set(fMod, s)
+		}
 		if f.modAlias != "" {
 			env.moduleAliases.Add(f.modAlias)
 		}
 		for d in f.decls {
 			match *d {
+				DeclNode.Import(impPath, aliasRaw, _) => {
+					let impAlias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
+					let s = env.modImports.GetOr(fMod, Set[String].New())
+					s.Add(impAlias)
+				}
 				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					if HasAttrName(attrs, "Intrinsic") {
@@ -874,6 +937,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let sm = &StructMeta{
 						name: actualName
+						modAlias: f.modAlias
 						attrs: attrs
 						typeParams: tps
 						fields: fields
@@ -906,6 +970,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let em = &EnumMeta{
 						name: actualName
+						modAlias: f.modAlias
 						attrs: attrs
 						typeParams: tps
 						variants: variants
@@ -926,7 +991,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 				}
 				DeclNode.Trait(isPub, name, methods) => {
-					let tm = &TraitMeta{ name: name; methods: methods }
+					let tm = &TraitMeta{ name: name; modAlias: if f.modAlias != "" { f.modAlias } else { "_root_" }; methods: methods }
 					env.traits.Set(name, tm)
 					env.traitOrder.Push(name)
 				}
@@ -940,9 +1005,10 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 					if f.modAlias != "" {
 						let qkey = f.modAlias + "." + name
+						env.moduleConsts.Set(qkey, ct)
+						env.constOrder.Push(ConstMeta{ name: "mod_" + f.modAlias + "_" + name; typ: ct; value: val })
 						if isPub {
 							env.importedConsts.Set(qkey, ct)
-							env.constOrder.Push(ConstMeta{ name: "mod_" + f.modAlias + "_" + name; typ: ct; value: val })
 						} else {
 							env.privateImported.Add(qkey)
 						}
@@ -961,9 +1027,10 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 					if f.modAlias != "" {
 						let qkey = f.modAlias + "." + name
+						env.moduleGlobalVars.Set(qkey, gt)
+						env.globalVarOrder.Push(GlobalVarMeta{ name: "mod_" + f.modAlias + "_" + name; attrs: attrs; typ: gt; value: val })
 						if isPub {
 							env.importedGlobalVars.Set(qkey, gt)
-							env.globalVarOrder.Push(GlobalVarMeta{ name: "mod_" + f.modAlias + "_" + name; attrs: attrs; typ: gt; value: val })
 						} else {
 							env.privateImported.Add(qkey)
 						}
@@ -977,8 +1044,30 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		}
 	}
 
-	// Pass 2: collect funcs and impl methods (inherent, trait, and generic)
+	// Pass 1.5: pre-bind selective types so extension `impl LocalAlias` resolves in Pass 2
 	for f in files {
+		if f.modAlias != "" { continue }
+		for d in f.decls {
+			match *d {
+				DeclNode.Import(impPath, aliasRaw, symbols) => {
+					if symbols.Len() == 0 { continue }
+					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
+					for sym in symbols {
+						let qkey = alias + "." + sym
+						if env.importedTypes.Has(qkey) {
+							let actualName = env.importedTypes.GetOr(qkey, "")
+							env.selectiveTypes.Set(sym, actualName)
+						}
+					}
+				}
+				_ => {}
+			}
+		}
+	}
+
+	// Pass 2: collect funcs and impl methods (inherent, extension, trait, and generic)
+	for f in files {
+		let ownerMod = if f.modAlias != "" { f.modAlias } else { "_root_" }
 		for d in f.decls {
 			match *d {
 				DeclNode.Func(fn) => {
@@ -1003,28 +1092,92 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 				}
 				DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
+					var actualTarget = targetName
+					var targetOwner = "__prelude__"
+					if targetName.Contains(".") {
+						let dotIdx = IndexOfByte(targetName, 46)
+						let modPart = targetName.Slice(0, dotIdx)
+						if env.importedTypes.Has(targetName) {
+							actualTarget = env.importedTypes.GetOr(targetName, targetName)
+							targetOwner = modPart
+						} else if env.structs.Has("mod_" + modPart + "_" + targetName.Slice(dotIdx + 1, targetName.Len())) {
+							actualTarget = "mod_" + modPart + "_" + targetName.Slice(dotIdx + 1, targetName.Len())
+							targetOwner = modPart
+						}
+					} else if f.modAlias != "" {
+						let mTarget = "mod_" + f.modAlias + "_" + targetName
+						if env.structs.Has(mTarget) || env.enums.Has(mTarget) {
+							actualTarget = mTarget
+							targetOwner = f.modAlias
+						}
+					} else if env.structs.Has(targetName) || env.enums.Has(targetName) || env.genericStructs.Has(targetName) || env.genericEnums.Has(targetName) {
+						actualTarget = targetName
+						targetOwner = "_root_"
+					} else if env.selectiveTypes.Has(targetName) {
+						actualTarget = env.selectiveTypes.GetOr(targetName, targetName)
+						if env.structs.Has(actualTarget) {
+							targetOwner = env.structs.GetOr(actualTarget, DummyStructMeta()).modAlias
+						} else if env.enums.Has(actualTarget) {
+							targetOwner = env.enums.GetOr(actualTarget, DummyEnumMeta()).modAlias
+						}
+					}
+
 					if tps.Len() > 0 {
 						env.genericImpls.Push(GenericImplMeta{
-							targetName: targetName
+							targetName: actualTarget
 							typeParams: tps
 							methods: methods
 						})
-					} else {
-						if hasTrait {
-							env.traitImpls.Push(TraitImplMeta{
-								traitName: traitName
-								targetName: targetName
-							})
+					} else if hasTrait {
+						let traitOwner = if env.traits.Has(traitName) {
+							env.traits.GetOr(traitName, DummyTraitMeta()).modAlias
+						} else {
+							"__prelude__"
 						}
+						if targetOwner != ownerMod && traitOwner != ownerMod {
+							env.AddError("error[SEM052]: 孤儿规则禁止模块 \"" + ownerMod + "\" 为外部类型 \"" + actualTarget + "\" 实现外部 Trait \"" + traitName + "\"")
+						}
+						env.traitImpls.Push(TraitImplMeta{
+							traitName: traitName
+							targetName: actualTarget
+						})
 						for m in methods {
-							let fm = env.MakeFuncMetaSubst(targetName, m, Map[String, String].New(), "")
-							if env.structs.Has(targetName) {
-								let sm = env.structs.GetOr(targetName, DummyStructMeta())
+							let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), "")
+							fm.modAlias = f.modAlias
+							if env.structs.Has(actualTarget) {
+								let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
 								sm.methods.Set(m.name, fm)
-							} else if env.enums.Has(targetName) {
-								let em = env.enums.GetOr(targetName, DummyEnumMeta())
+							} else if env.enums.Has(actualTarget) {
+								let em = env.enums.GetOr(actualTarget, DummyEnumMeta())
 								em.methods.Set(m.name, fm)
 							}
+							env.funcOrder.Push(fm)
+						}
+					} else if targetOwner == ownerMod {
+						for m in methods {
+							let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), "")
+							fm.modAlias = f.modAlias
+							if env.structs.Has(actualTarget) {
+								let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
+								sm.methods.Set(m.name, fm)
+							} else if env.enums.Has(actualTarget) {
+								let em = env.enums.GetOr(actualTarget, DummyEnumMeta())
+								em.methods.Set(m.name, fm)
+							}
+							env.funcOrder.Push(fm)
+						}
+					} else {
+						for m in methods {
+							let pfx = if ownerMod == "_root_" { "lin_ext_" } else { "lin_ext_mod_" + ownerMod + "_" }
+							let mangled = pfx + SafeCIdent(actualTarget) + "_" + m.name
+							let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), mangled)
+							fm.modAlias = f.modAlias
+							let ekey = actualTarget + "." + m.name
+							if !env.extMethods.Has(ekey) {
+								env.extMethods.Set(ekey, List[ExtMethodMeta].New())
+							}
+							let lst = env.extMethods.GetOr(ekey, List[ExtMethodMeta].New())
+							lst.Push(ExtMethodMeta{ ownerMod: ownerMod; fm: fm })
 							env.funcOrder.Push(fm)
 						}
 					}
@@ -1073,6 +1226,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	// Pass 3: resolve any generic type instantiations in concrete struct fields, enum variants, and func signatures
 	for sName in env.structOrder {
 		let sm = env.structs.GetOr(sName, DummyStructMeta())
+		env.curModAlias = sm.modAlias
 		var i = 0
 		for i < sm.fieldTypes.Len() {
 			sm.fieldTypes[i] = env.ResolveTypeStr(sm.fieldTypes[i])
@@ -1081,6 +1235,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	}
 	for eName in env.enumOrder {
 		let em = env.enums.GetOr(eName, DummyEnumMeta())
+		env.curModAlias = em.modAlias
 		var vi = 0
 		for vi < em.variantFieldTypes.Len() {
 			var fi = 0
@@ -1094,6 +1249,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	var fidx = 0
 	for fidx < env.funcOrder.Len() {
 		let fm = env.funcOrder[fidx]
+		env.curModAlias = fm.modAlias
 		var pi = 0
 		for pi < fm.paramTypes.Len() {
 			fm.paramTypes[pi] = env.ResolveTypeStr(fm.paramTypes[pi])
@@ -1102,6 +1258,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		fm.retType = env.ResolveTypeStr(fm.retType)
 		fidx += 1
 	}
+	env.curModAlias = ""
 
 	env
 }
@@ -1149,11 +1306,16 @@ impl TypeEnv {
 	}
 
 	pub func ResolveTypeStr(self, t: String) -> String {
+		if self.curModAlias != "" {
+			let mName = "mod_" + self.curModAlias + "_" + t
+			if self.structs.Has(mName) || self.enums.Has(mName) { return mName }
+		}
 		if self.importedTypes.Has(t) { return self.importedTypes.GetOr(t, t) }
 		if self.selectiveTypes.Has(t) { return self.selectiveTypes.GetOr(t, t) }
 		if IsPtrType(t) { return "*" + self.ResolveTypeStr(StripPtr(t)) }
 		if IsListType(t) { return "List[" + self.ResolveTypeStr(ListElemType(t)) + "]" }
 		if IsSliceType(t) { return "Slice[" + self.ResolveTypeStr(SliceElemType(t)) + "]" }
+		if IsRawPtrType(t) { return "RawPtr[" + self.ResolveTypeStr(RawPtrElemType(t)) + "]" }
 		if IsArrayType(t) { return "Array[" + self.ResolveTypeStr(ArrayElemType(t)) + "," + ArrayLenStr(t) + "]" }
 		if IsMapType(t) { return "Map[" + self.ResolveTypeStr(MapKeyType(t)) + "," + self.ResolveTypeStr(MapValType(t)) + "]" }
 		if IsSetType(t) { return "Set[" + self.ResolveTypeStr(SetElemType(t)) + "]" }
@@ -1262,6 +1424,7 @@ impl TypeEnv {
 		}
 		let inst = &EnumMeta{
 			name: mname
+			modAlias: tmpl.modAlias
 			attrs: tmpl.attrs
 			typeParams: List[String].New()
 			variants: tmpl.variants
@@ -1378,6 +1541,77 @@ impl TypeEnv {
 		dummy
 	}
 
+	pub func LookupExtMethod(self, typeName: String, methodName: String, reportAmbig: Bool) -> *FuncMeta {
+		let dummy = self.LookupMethod("", "")
+		let key = typeName + "." + methodName
+		if !self.extMethods.Has(key) { return dummy }
+		let candidates = self.extMethods.GetOr(key, List[ExtMethodMeta].New())
+		let activeMod = if self.curModAlias != "" { self.curModAlias } else { "_root_" }
+		let visible = self.modImports.GetOr(activeMod, Set[String].New())
+		let hits = List[ExtMethodMeta].New()
+		let seenMods = Set[String].New()
+		for cand in candidates {
+			let ok = (cand.ownerMod == activeMod) || (cand.fm.decl.pubFlag && visible.Has(cand.ownerMod))
+			if ok && !seenMods.Has(cand.ownerMod) {
+				seenMods.Add(cand.ownerMod)
+				hits.Push(cand)
+			}
+		}
+		if hits.Len() > 1 && reportAmbig {
+			let sb = StringBuilder.New()
+			var i = 0
+			for i < hits.Len() {
+				if i > 0 { sb.Append(", ") }
+				sb.Append(hits[i].ownerMod)
+				i += 1
+			}
+			self.AddError("error[SEM051]: 扩展方法 \"" + key + "\" 存在多模块歧义（来自: " + sb.Build() + "）")
+		}
+		if hits.Len() >= 1 {
+			return hits[0].fm
+		}
+		dummy
+	}
+
+	pub func LookupMethodOrExt(self, typeName: String, methodName: String, reportAmbig: Bool) -> *FuncMeta {
+		let inherent = self.LookupMethod(typeName, methodName)
+		if inherent.name != "" { return inherent }
+		self.LookupExtMethod(typeName, methodName, reportAmbig)
+	}
+
+	pub func ResolveStaticTypeBase(self, base: *ExprNode, locals: Map[String, String]) -> String {
+		match *base {
+			ExprNode.Ident(nm) => {
+				if locals.Has(nm) { return "" }
+				if self.curModAlias != "" {
+					let mName = "mod_" + self.curModAlias + "_" + nm
+					if self.structs.Has(mName) || self.enums.Has(mName) { return mName }
+				}
+				if self.selectiveTypes.Has(nm) {
+					return self.selectiveTypes.GetOr(nm, nm)
+				}
+				if self.structs.Has(nm) || self.enums.Has(nm) || IsPrimitiveBuiltinType(nm) {
+					return nm
+				}
+				""
+			}
+			ExprNode.Field(sub, typeName) => {
+				let modAlias = match *sub {
+					ExprNode.Ident(nm) => nm
+					_ => ""
+				}
+				if modAlias != "" && !locals.Has(modAlias) {
+					let qkey = modAlias + "." + typeName
+					if self.importedTypes.Has(qkey) {
+						return self.importedTypes.GetOr(qkey, typeName)
+					}
+				}
+				""
+			}
+			_ => ""
+		}
+	}
+
 	pub func VariantIndex(self, enumName: String, varName: String) -> I64 {
 		if !self.enums.Has(enumName) {
 			return -1
@@ -1433,6 +1667,11 @@ impl TypeEnv {
 			ExprNode.Ident(name) => {
 				if locals.Has(name) {
 					return locals.GetOr(name, "I64")
+				}
+				if self.curModAlias != "" {
+					let mkey = self.curModAlias + "." + name
+					if self.moduleConsts.Has(mkey) { return self.moduleConsts.GetOr(mkey, "I64") }
+					if self.moduleGlobalVars.Has(mkey) { return self.moduleGlobalVars.GetOr(mkey, "I64") }
 				}
 				if self.consts.Has(name) {
 					return self.consts.GetOr(name, "I64")
@@ -1522,6 +1761,10 @@ impl TypeEnv {
 						}
 					}
 					return self.EnsureStructInst(name, resArgs)
+				}
+				if self.curModAlias != "" {
+					let mName = "mod_" + self.curModAlias + "_" + name
+					if self.structs.Has(mName) { return mName }
 				}
 				if self.selectiveTypes.Has(name) {
 					return self.selectiveTypes.GetOr(name, name)
@@ -1693,6 +1936,10 @@ impl TypeEnv {
 				if self.structs.Has(name) {
 					return name
 				}
+				if self.curModAlias != "" {
+					let mName = "mod_" + self.curModAlias + "_" + name
+					if self.structs.Has(mName) { return mName }
+				}
 				if self.selectiveTypes.Has(name) {
 					return self.selectiveTypes.GetOr(name, name)
 				}
@@ -1735,9 +1982,10 @@ impl TypeEnv {
 				if baseIdent == "Char" && mname == "FromCodeUnchecked" {
 					return "Char"
 				}
-				if baseIdent != "" && !locals.Has(baseIdent) && self.structs.Has(baseIdent) {
-					let fm = self.LookupMethod(baseIdent, mname)
-					if fm.name != "" { return fm.retType }
+				let staticBase = self.ResolveStaticTypeBase(base, locals)
+				if staticBase != "" && !self.enums.Has(staticBase) {
+					let sfm = self.LookupMethodOrExt(staticBase, mname, false)
+					if sfm.name != "" { return sfm.retType }
 				}
 				let genTypeRef = ResolveGenericTypeRef(base)
 				if genTypeRef != "" {
@@ -1833,7 +2081,7 @@ impl TypeEnv {
 					if mname == "Get" { return MutexElemType(rt) }
 					return "Unit"
 				}
-				let target = StripPtr(rt)
+				let target = StripPtr(self.ResolveTypeStr(rt))
 				if target == "mod_testing_Test" {
 					if mname == "TempDir" { return "String" }
 					return "Unit"
@@ -1841,7 +2089,7 @@ impl TypeEnv {
 				if target == "mod_testing_Bench" {
 					return "Unit"
 				}
-				let fm = self.LookupMethod(target, mname)
+				let fm = self.LookupMethodOrExt(target, mname, false)
 				if fm.name != "" {
 					return fm.retType
 				}
@@ -2342,6 +2590,16 @@ impl TypeEnv {
 			ExprNode.Ident(name) => {
 				if name == "_" { return }
 				if locals.Has(name) || self.consts.Has(name) || self.funcs.Has(name) || self.genericFuncs.Has(name) { return }
+				if self.curModAlias != "" {
+					let mkey = self.curModAlias + "." + name
+					if self.moduleConsts.Has(mkey) { return }
+					if self.moduleGlobalVars.Has(mkey) {
+						if !self.inUnsafe {
+							self.AddError("error[SEM040]: 访问模块级 unsafe var \"" + name + "\" 必须在 unsafe 块或表达式内")
+						}
+						return
+					}
+				}
 				if self.globalVars.Has(name) {
 					if !self.inUnsafe {
 						self.AddError("error[SEM040]: 访问模块级 unsafe var \"" + name + "\" 必须在 unsafe 块或表达式内")
@@ -2490,13 +2748,19 @@ impl TypeEnv {
 						}
 					}
 					ExprNode.Field(fBase, mname) => {
-						let fIdent = match *fBase {
-							ExprNode.Ident(nm) => nm
-							_ => ""
-						}
-						if fIdent != "" && !locals.Has(fIdent) && self.importedFuncs.Has(fIdent + "." + mname) {
-							let fm = self.importedFuncs.GetOr(fIdent + "." + mname, self.LookupMethod("", ""))
-							for pt in fm.paramTypes { expParams.Push(pt) }
+						let staticBase = self.ResolveStaticTypeBase(fBase, locals)
+						if staticBase != "" {
+							let sfm = self.LookupMethodOrExt(staticBase, mname, false)
+							for pt in sfm.paramTypes { expParams.Push(pt) }
+						} else {
+							let fIdent = match *fBase {
+								ExprNode.Ident(nm) => nm
+								_ => ""
+							}
+							if fIdent != "" && !locals.Has(fIdent) && self.importedFuncs.Has(fIdent + "." + mname) {
+								let fm = self.importedFuncs.GetOr(fIdent + "." + mname, self.LookupMethod("", ""))
+								for pt in fm.paramTypes { expParams.Push(pt) }
+							}
 						}
 					}
 					_ => {}
@@ -2583,21 +2847,6 @@ impl TypeEnv {
 								}
 								return
 							}
-							if self.structs.Has(baseIdent) {
-								let fm = self.LookupMethod(baseIdent, mname)
-								if fm.name != "" {
-									if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
-										self.AddError("error[SEM040]: 调用 unsafe 关联函数 \"" + baseIdent + "." + mname + "\" 必须在 unsafe 块内")
-									}
-									if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
-										self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 关联函数 \"" + baseIdent + "." + mname + "\"")
-									}
-									if args.Len() != fm.paramTypes.Len() {
-										self.AddError("error[SEM026]: 函数 \"" + baseIdent + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
-									}
-									return
-								}
-							}
 							let qkey = baseIdent + "." + mname
 							if self.importedFuncs.Has(qkey) {
 								let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
@@ -2616,6 +2865,25 @@ impl TypeEnv {
 								self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
 								return
 							}
+						}
+						let staticBase = self.ResolveStaticTypeBase(base, locals)
+						if staticBase != "" {
+							if self.enums.Has(staticBase) { return }
+							let fm = self.LookupMethodOrExt(staticBase, mname, true)
+							if fm.name != "" {
+								if IsUnsafeFunc(fm.decl) && !self.inUnsafe {
+									self.AddError("error[SEM040]: 调用 unsafe 关联函数 \"" + staticBase + "." + mname + "\" 必须在 unsafe 块内")
+								}
+								if self.inNoGC && !IsNoGCFunc(fm.decl.attrs) {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 关联函数 \"" + staticBase + "." + mname + "\"")
+								}
+								if args.Len() != fm.paramTypes.Len() {
+									self.AddError("error[SEM026]: 函数 \"" + staticBase + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(fm.paramTypes.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
+								}
+							} else {
+								self.AddError("error[SEM015]: 类型 \"" + staticBase + "\" 中不存在关联方法 \"" + mname + "\"")
+							}
+							return
 						}
 						if self.TryResolveGenericEnumRef(base) != "" { return }
 						let genTypeRef = ResolveGenericTypeRef(base)
@@ -2640,10 +2908,16 @@ impl TypeEnv {
 							self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
 						}
 						let mOwner = StripPtr(recvT)
-						if self.structs.Has(mOwner) || self.enums.Has(mOwner) {
-							let mfm = self.LookupMethod(mOwner, mname)
-							if mfm.name != "" && IsUnsafeFunc(mfm.decl) && !self.inUnsafe {
+						let mfm = self.LookupMethodOrExt(mOwner, mname, true)
+						if mfm.name != "" {
+							if IsUnsafeFunc(mfm.decl) && !self.inUnsafe {
 								self.AddError("error[SEM040]: 调用 unsafe 方法 \"" + mOwner + "." + mname + "\" 必须在 unsafe 块内")
+							}
+							if self.inNoGC && !IsNoGCFunc(mfm.decl.attrs) {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用非 @NoGC 方法 \"" + mOwner + "." + mname + "\"")
+							}
+							if args.Len() + 1 != mfm.paramTypes.Len() {
+								self.AddError("error[SEM026]: 方法 \"" + mOwner + "." + mname + "\" 参数数量不匹配：期望 " + I64ToString(mfm.paramTypes.Len() - 1) + " 个，实际 " + I64ToString(args.Len()) + " 个")
 							}
 						}
 					}

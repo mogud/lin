@@ -2,6 +2,8 @@ import std.path { Join; Base }
 import std.testing
 import std.time
 import std.ffi
+import std.strings
+import std.net
 
 struct Counter {
 	val: I64
@@ -598,4 +600,57 @@ func TestAsCastBoundariesAndCharConversion(t: *testing.Test) {
 		.None => -1
 	}
 	t.Equal(cSurrogate, -1)
+}
+
+impl net.TcpListener {
+	func Describe(self) -> String {
+		"listener:" + self.Port().ToString()
+	}
+}
+
+@Test
+func TestStdStringsAndNetCrossModule(t: *testing.Test) {
+	t.Equal("  LIN  ".Trim().ToLower(), "lin")
+	let n = match I64.Parse("2026") {
+		.Some(v) => v
+		.None => -1
+	}
+	t.Equal(n, 2026)
+
+	var ln = match net.TcpListener.Listen("127.0.0.1", 0) {
+		.Ok(l) => l
+		.Err(e) => {
+			t.Error("cross-mod Listen failed: " + e)
+			return
+		}
+	}
+	t.Assert(ln.Describe().StartsWith("listener:"))
+	var c = match net.TcpStream.Connect("127.0.0.1", ln.Port()) {
+		.Ok(s) => s
+		.Err(e) => {
+			ln.Close()
+			t.Error("cross-mod Connect failed: " + e)
+			return
+		}
+	}
+	var s = match ln.Accept() {
+		.Ok(acc) => acc
+		.Err(e) => {
+			c.Close()
+			ln.Close()
+			t.Error("Accept failed: " + e)
+			return
+		}
+	}
+	match c.Send("hi") {
+		.Ok(sent) => t.Equal(sent, 2)
+		.Err(e) => t.Error(e)
+	}
+	match s.Recv(16) {
+		.Ok(msg) => t.Equal(msg, "hi")
+		.Err(e) => t.Error(e)
+	}
+	c.Close()
+	s.Close()
+	ln.Close()
 }

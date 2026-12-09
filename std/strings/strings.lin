@@ -1,0 +1,186 @@
+// std.strings: object-oriented UTF-8/ASCII string, Char, and I64 extensions (zero global functions).
+
+func isAsciiSpace(b: I64) -> Bool {
+	b == 32 || b == 9 || b == 10 || b == 13
+}
+
+impl String {
+	pub func TrimLeft(self) -> String {
+		var i = 0
+		for i < self.Len() && isAsciiSpace(self.ByteAt(i)) {
+			i += 1
+		}
+		self.Slice(i, self.Len())
+	}
+
+	pub func TrimRight(self) -> String {
+		var end = self.Len()
+		for end > 0 && isAsciiSpace(self.ByteAt(end - 1)) {
+			end -= 1
+		}
+		self.Slice(0, end)
+	}
+
+	pub func Trim(self) -> String {
+		self.TrimLeft().TrimRight()
+	}
+
+	pub func EndsWith(self, suffix: String) -> Bool {
+		if suffix.Len() > self.Len() { return false }
+		if suffix.Len() == 0 { return true }
+		self.Slice(self.Len() - suffix.Len(), self.Len()) == suffix
+	}
+
+	pub func IndexOf(self, sub: String) -> I64 {
+		if sub.Len() == 0 { return 0 }
+		if sub.Len() > self.Len() { return -1 }
+		let limit = self.Len() - sub.Len()
+		var i = 0
+		for i <= limit {
+			if self.Slice(i, i + sub.Len()) == sub {
+				return i
+			}
+			i += 1
+		}
+		-1
+	}
+
+	pub func Split(self, sep: String) -> List[String] {
+		let out = List[String].New()
+		if sep.Len() == 0 {
+			var i = 0
+			for i < self.Len() {
+				out.Push(self.Slice(i, i + 1))
+				i += 1
+			}
+			return out
+		}
+		var start = 0
+		for start <= self.Len() {
+			let rem = self.Slice(start, self.Len())
+			let idx = rem.IndexOf(sep)
+			if idx < 0 {
+				out.Push(rem)
+				break
+			}
+			out.Push(rem.Slice(0, idx))
+			start += idx + sep.Len()
+		}
+		out
+	}
+
+	pub func Join(parts: List[String], sep: String) -> String {
+		let sb = StringBuilder.New()
+		var i = 0
+		for i < parts.Len() {
+			if i > 0 { sb.Append(sep) }
+			sb.Append(parts[i])
+			i += 1
+		}
+		sb.Build()
+	}
+
+	pub func Replace(self, old: String, newStr: String) -> String {
+		if old.Len() == 0 { return self }
+		let sb = StringBuilder.New()
+		var start = 0
+		for start <= self.Len() {
+			let rem = self.Slice(start, self.Len())
+			let idx = rem.IndexOf(old)
+			if idx < 0 {
+				sb.Append(rem)
+				break
+			}
+			sb.Append(rem.Slice(0, idx))
+			sb.Append(newStr)
+			start += idx + old.Len()
+		}
+		sb.Build()
+	}
+
+	pub func Repeat(self, count: I64) -> String {
+		if count <= 0 || self.Len() == 0 { return "" }
+		let sb = StringBuilder.New()
+		var i = 0
+		for i < count {
+			sb.Append(self)
+			i += 1
+		}
+		sb.Build()
+	}
+
+	pub func ToLower(self) -> String {
+		let sb = StringBuilder.New()
+		var i = 0
+		for i < self.Len() {
+			let b = self.ByteAt(i)
+			if b >= 65 && b <= 90 {
+				sb.AppendChar(b + 32)
+			} else {
+				sb.AppendChar(b)
+			}
+			i += 1
+		}
+		sb.Build()
+	}
+
+	pub func ToUpper(self) -> String {
+		let sb = StringBuilder.New()
+		var i = 0
+		for i < self.Len() {
+			let b = self.ByteAt(i)
+			if b >= 97 && b <= 122 {
+				sb.AppendChar(b - 32)
+			} else {
+				sb.AppendChar(b)
+			}
+			i += 1
+		}
+		sb.Build()
+	}
+}
+
+impl Char {
+	pub func FromCode(code: I64) -> Option[Char] {
+		if code < 0 || code > 1114111 || (code >= 55296 && code <= 57343) {
+			return .None
+		}
+		.Some(unsafe Char.FromCodeUnchecked(code as U32))
+	}
+}
+
+impl I64 {
+	pub func Parse(s: String) -> Option[I64] {
+		let t = s.Trim()
+		if t.Len() == 0 { return .None }
+		var i = 0
+		var neg = false
+		let first = t.ByteAt(0)
+		if first == 45 {
+			neg = true
+			i = 1
+		} else if first == 43 {
+			i = 1
+		}
+		if i >= t.Len() { return .None }
+		var acc: I64 = 0
+		let maxDiv10: I64 = 922337203685477580
+		for i < t.Len() {
+			let d = t.ByteAt(i) - 48
+			if d < 0 || d > 9 { return .None }
+			if neg {
+				if acc < -maxDiv10 || (acc == -maxDiv10 && d > 8) { return .None }
+				acc = acc * 10 - d
+			} else {
+				if acc > maxDiv10 || (acc == maxDiv10 && d > 7) { return .None }
+				acc = acc * 10 + d
+			}
+			i += 1
+		}
+		.Some(acc)
+	}
+
+	pub func ToString(self) -> String {
+		I64ToString(self)
+	}
+}
