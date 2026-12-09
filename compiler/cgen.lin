@@ -2291,10 +2291,12 @@ impl CEmitter {
 			.Binary(op, l, r) => {
 				let rIsImp = match *r {
 					.ImplicitVariant(_, _, _, _) => true
+					.AnonStructLit(_, _, _) => true
 					_ => false
 				}
 				let lIsImp = match *l {
 					.ImplicitVariant(_, _, _, _) => true
+					.AnonStructLit(_, _, _) => true
 					_ => false
 				}
 				var lt = ""
@@ -2424,68 +2426,11 @@ impl CEmitter {
 				"lin_slice_sub(" + bs + ", " + ss + ", " + es + ", sizeof(" + CTypeOf(self.env, SliceElemType(bt)) + "))"
 			}
 			.StructLit(name, targs, fields) => {
-				let resolvedName = self.env.InferExpr(e, locals)
+				let resolvedName = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst))
 				if resolvedName == "Unit" {
 					return "((uint8_t)0)"
 				}
-				let initNames = List[String].New()
-				let initExprs = List[*ExprNode].New()
-				let initTypes = List[String].New()
-				let provided = Set[String].New()
-				var sm = DummyStructMeta()
-				if self.env.structs.Has(resolvedName) {
-					sm = self.env.structs.GetOr(resolvedName, DummyStructMeta())
-				}
-				for fi in fields {
-					initNames.Push(fi.name)
-					initExprs.Push(fi.value)
-					var ft = self.env.InferExpr(fi.value, locals)
-					var si = 0
-					for si < sm.fields.Len() {
-						if sm.fields[si].name == fi.name {
-							ft = sm.fieldTypes[si]
-							break
-						}
-						si += 1
-					}
-					initTypes.Push(ft)
-					provided.Add(fi.name)
-				}
-				if self.env.structs.Has(resolvedName) {
-					var fi2 = 0
-					for fi2 < sm.fields.Len() {
-						let fl = sm.fields[fi2]
-						if !provided.Has(fl.name) && fl.hasDefault {
-							initNames.Push(fl.name)
-							initExprs.Push(fl.defaultVal)
-							initTypes.Push(sm.fieldTypes[fi2])
-						}
-						fi2 += 1
-					}
-				}
-				if initNames.Len() == 0 {
-					return "((lin_T_" + resolvedName + "){0})"
-				}
-				let vals = List[String].New()
-				var vi = 0
-				for vi < initExprs.Len() {
-					var fv = self.EmitExprExpected(initExprs[vi], locals, initTypes[vi])
-					if initExprs.Len() > 1 {
-						fv = self.SpillArgIfNeeded(fv, initTypes[vi], initExprs[vi], initExprs, vi + 1, locals)
-					}
-					vals.Push(fv)
-					vi += 1
-				}
-				let sb = StringBuilder.New()
-				sb.Append("((lin_T_" + resolvedName + "){ ")
-				var i = 0
-				for i < initNames.Len() {
-					if i > 0 { sb.Append(", ") }
-					sb.Append(".f_" + initNames[i] + " = " + vals[i])
-					i += 1
-				}
-				sb.Append(" })")
-				sb.Build()
+				self.EmitNamedStructCtor(resolvedName, fields, locals)
 			}
 			.VariantStructLit(enName, vName, targs, fields) => {
 				let resolvedEnum = self.env.ResolveTypeStr(self.env.InferExpr(e, locals))
@@ -2499,37 +2444,7 @@ impl CEmitter {
 				if !isNamed {
 					return self.EmitStructPositionalCtor(resolvedAnon, posArgs, locals)
 				}
-				let sm = self.env.structs.GetOr(resolvedAnon, DummyStructMeta())
-				let vals = List[String].New()
-				var fi = 0
-				for fi < namedFields.Len() {
-					let fName = namedFields[fi].name
-					var fType = self.env.InferExpr(namedFields[fi].value, locals)
-					var si = 0
-					for si < sm.fields.Len() {
-						if sm.fields[si].name == fName {
-							fType = sm.fieldTypes[si]
-							break
-						}
-						si += 1
-					}
-					var fv = self.EmitExprExpected(namedFields[fi].value, locals, fType)
-					if !self.IsStaticOrRootedExpr(namedFields[fi].value, locals) && self.TailFieldInitsMayAllocate(namedFields, fi + 1, locals) {
-						fv = self.SpillGC(fv, fType)
-					}
-					vals.Push(fv)
-					fi += 1
-				}
-				let sb = StringBuilder.New()
-				sb.Append("((lin_T_" + resolvedAnon + "){ ")
-				var i = 0
-				for i < namedFields.Len() {
-					if i > 0 { sb.Append(", ") }
-					sb.Append(".f_" + namedFields[i].name + " = " + vals[i])
-					i += 1
-				}
-				sb.Append(" })")
-				sb.Build()
+				self.EmitNamedStructCtor(resolvedAnon, namedFields, locals)
 			}
 			.ListLit(elems) => {
 				let lt = self.env.ResolveTypeStr(self.env.InferExpr(e, locals))
@@ -2942,45 +2857,19 @@ impl CEmitter {
 			}
 			.Lambda(params, body) => self.EmitClosure(params, body, locals, expected)
 			.AnonStructLit(isNamed, posArgs, namedFields) => {
-				if (isNamed && namedFields.Len() == 0) || (!isNamed && posArgs.Len() == 0) {
+				let resolvedExp = self.env.ResolveTypeStr(SubstTypeStr(expected, self.curTypeSubst))
+				let isEmptyLit = (isNamed && namedFields.Len() == 0) || (!isNamed && posArgs.Len() == 0)
+				if resolvedExp == "Unit" && isEmptyLit {
 					return "((uint8_t)0)"
 				}
-				let resolvedAnon = self.env.ResolveTypeStr(SubstTypeStr(expected, self.curTypeSubst))
-				if resolvedAnon != "" && self.env.structs.Has(resolvedAnon) {
+				if resolvedExp != "" && self.env.structs.Has(resolvedExp) {
 					if !isNamed {
-						return self.EmitStructPositionalCtor(resolvedAnon, posArgs, locals)
+						return self.EmitStructPositionalCtor(resolvedExp, posArgs, locals)
 					}
-					let sm = self.env.structs.GetOr(resolvedAnon, DummyStructMeta())
-					let vals = List[String].New()
-					var fi = 0
-					for fi < namedFields.Len() {
-						let fName = namedFields[fi].name
-						var fType = self.env.InferExpr(namedFields[fi].value, locals)
-						var si = 0
-						for si < sm.fields.Len() {
-							if sm.fields[si].name == fName {
-								fType = sm.fieldTypes[si]
-								break
-							}
-							si += 1
-						}
-						var fv = self.EmitExprExpected(namedFields[fi].value, locals, fType)
-						if !self.IsStaticOrRootedExpr(namedFields[fi].value, locals) && self.TailFieldInitsMayAllocate(namedFields, fi + 1, locals) {
-							fv = self.SpillGC(fv, fType)
-						}
-						vals.Push(fv)
-						fi += 1
-					}
-					let sb = StringBuilder.New()
-					sb.Append("((lin_T_" + resolvedAnon + "){ ")
-					var i = 0
-					for i < namedFields.Len() {
-						if i > 0 { sb.Append(", ") }
-						sb.Append(".f_" + namedFields[i].name + " = " + vals[i])
-						i += 1
-					}
-					sb.Append(" })")
-					return sb.Build()
+					return self.EmitNamedStructCtor(resolvedExp, namedFields, locals)
+				}
+				if isEmptyLit {
+					return "((uint8_t)0)"
 				}
 				self.EmitExpr(e, locals)
 			}
@@ -3341,7 +3230,7 @@ impl CEmitter {
 			}
 		} else {
 			if retType != "Unit" {
-				let rv = self.EmitExpr(body, innerLocals)
+				let rv = self.EmitExprExpected(body, innerLocals, retType)
 				self.Line(CTypeOf(self.env, retType) + " _lin_ret = " + rv + ";")
 				if self.curHasDefer { self.Line("lin_defer_run_until(_lin_entry_defer);") }
 				self.Line("lin_gc_top_frame = _lin_entry_frame;")
@@ -3427,7 +3316,70 @@ impl CEmitter {
 		csb.Build()
 	}
 
+	func EmitNamedStructCtor(var self, resolvedName: String, fields: List[FieldInitNode], locals: Map[String, String]) -> String {
+		self.RegisterType(resolvedName)
+		let initNames = List[String].New()
+		let initExprs = List[*ExprNode].New()
+		let initTypes = List[String].New()
+		let provided = Set[String].New()
+		var sm = DummyStructMeta()
+		if self.env.structs.Has(resolvedName) {
+			sm = self.env.structs.GetOr(resolvedName, DummyStructMeta())
+		}
+		for fi in fields {
+			initNames.Push(fi.name)
+			initExprs.Push(fi.value)
+			var ft = self.env.InferExpr(fi.value, locals)
+			var si = 0
+			for si < sm.fields.Len() {
+				if sm.fields[si].name == fi.name {
+					ft = sm.fieldTypes[si]
+					break
+				}
+				si += 1
+			}
+			initTypes.Push(ft)
+			provided.Add(fi.name)
+		}
+		if self.env.structs.Has(resolvedName) {
+			var fi2 = 0
+			for fi2 < sm.fields.Len() {
+				let fl = sm.fields[fi2]
+				if !provided.Has(fl.name) && fl.hasDefault {
+					initNames.Push(fl.name)
+					initExprs.Push(fl.defaultVal)
+					initTypes.Push(sm.fieldTypes[fi2])
+				}
+				fi2 += 1
+			}
+		}
+		if initNames.Len() == 0 {
+			return "((lin_T_" + resolvedName + "){0})"
+		}
+		let vals = List[String].New()
+		var vi = 0
+		for vi < initExprs.Len() {
+			var fv = self.EmitExprExpected(initExprs[vi], locals, initTypes[vi])
+			if initExprs.Len() > 1 {
+				fv = self.SpillArgIfNeeded(fv, initTypes[vi], initExprs[vi], initExprs, vi + 1, locals)
+			}
+			vals.Push(fv)
+			vi += 1
+		}
+		let sb = StringBuilder.New()
+		sb.Append("((lin_T_" + resolvedName + "){ ")
+		var i = 0
+		for i < initNames.Len() {
+			if i > 0 { sb.Append(", ") }
+			sb.Append(".f_" + initNames[i] + " = " + vals[i])
+			i += 1
+		}
+		sb.Append(" })")
+		sb.Build()
+	}
+
 	func EmitStructPositionalCtor(var self, resolvedStruct: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
+		self.RegisterType(resolvedStruct)
 		let sm = self.env.structs.GetOr(resolvedStruct, DummyStructMeta())
 		let initNames = List[String].New()
 		let initExprs = List[*ExprNode].New()
@@ -3922,15 +3874,16 @@ impl CEmitter {
 						let a1 = self.EmitExprExpected(args[1], locals, vt)
 						return "lin_map_get_or_" + mk + "(" + rv + ", " + a0 + ", " + a1 + ")"
 					}
-					if mname == "Has" { return "lin_map_has_" + mk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
-					if mname == "Delete" { return "lin_map_del_" + mk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "Has" { return "lin_map_has_" + mk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, kt) + ")" }
+					if mname == "Delete" { return "lin_map_del_" + mk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, kt) + ")" }
 					if mname == "Len" { return "lin_map_len(" + rv + ")" }
 				}
 				if IsSetType(rt) {
-					let sk = TypeKeyStr(SetElemType(rt))
-					if mname == "Add" { return "lin_set_add_" + sk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
-					if mname == "Has" { return "lin_set_has_" + sk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
-					if mname == "Delete" { return "lin_set_del_" + sk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
+					let setElem = SetElemType(rt)
+					let sk = TypeKeyStr(setElem)
+					if mname == "Add" { return "lin_set_add_" + sk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, setElem) + ")" }
+					if mname == "Has" { return "lin_set_has_" + sk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, setElem) + ")" }
+					if mname == "Delete" { return "lin_set_del_" + sk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, setElem) + ")" }
 					if mname == "Len" { return "lin_map_len(" + rv + ")" }
 				}
 				if rt == "Task" {
@@ -3954,7 +3907,7 @@ impl CEmitter {
 						return "lin_mutex_with_" + mk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, cbType) + ")"
 					}
 					if mname == "Get" { return "lin_mutex_get_" + mk + "(" + rv + ")" }
-					if mname == "Set" { return "lin_mutex_set_" + mk + "(" + rv + ", " + self.EmitExpr(args[0], locals) + ")" }
+					if mname == "Set" { return "lin_mutex_set_" + mk + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, et) + ")" }
 				}
 				let target = StripPtr(self.env.ResolveTypeStr(rt))
 				if target == "mod_testing_Test" {

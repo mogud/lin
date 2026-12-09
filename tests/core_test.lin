@@ -865,7 +865,7 @@ func TestStructLetFieldsAndVarParams(t: *testing.Test) {
 }
 
 func MakeAnonPair[T](x: T, tag: String) -> struct(T, String) {
-	struct(x, tag)
+	.(x, tag)
 }
 
 func BumpAnonRec(var pt: struct{ x: I64; y: I64 }) {
@@ -877,13 +877,32 @@ func EchoUnit(u: Unit) -> Unit {
 	u
 }
 
+struct TargetPt {
+	pub x: I64
+	pub y: I64 = 10
+}
+
+struct TargetEmpty {}
+
+struct TargetBox[T] {
+	pub val: T
+}
+
+func SumTargetPt(pt: TargetPt) -> I64 {
+	pt.x + pt.y
+}
+
+func MakeTargetBox[T](x: T) -> TargetBox[T] {
+	.{ val: x }
+}
+
 @Test
 func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
-	let p = struct(10, "hi")
+	let p = .(10, "hi")
 	t.Equal(p.0, 10)
 	t.Equal(p.1, "hi")
 
-	let nested = struct(7, struct{ ok: true; tag: "nested" })
+	let nested = .(7, .{ ok: true; tag: "nested" })
 	t.Equal(nested.0, 7)
 	t.Assert(nested.1.ok)
 	t.Equal(nested.1.tag, "nested")
@@ -892,30 +911,30 @@ func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	t.Equal(gp.0, 42)
 	t.Equal(gp.1, "gen")
 
-	var rec = struct{ x: 3; y: 4 }
+	var rec = .{ x: 3; y: 4 }
 	BumpAnonRec(var rec)
 	t.Equal(rec.x, 8)
 	t.Equal(rec.y, 14)
 
-	t.Assert(struct(1, "a") == struct(1, "a"))
-	t.Assert(struct(1, "a") != struct(2, "a"))
-	t.Assert(struct{ x: 8; y: 14 } == rec)
-	t.Assert(struct{ x: 1; y: 2 } != rec)
+	t.Assert(.(1, "a") == .(1, "a"))
+	t.Assert(.(1, "a") != .(2, "a"))
+	t.Assert(.{ x: 8; y: 14 } == rec)
+	t.Assert(.{ x: 1; y: 2 } != rec)
 
 	let pairs = List[struct(I64, String)].New()
-	pairs.Push(struct(1, "one"))
-	pairs.Push(struct(2, "two"))
+	pairs.Push(.(1, "one"))
+	pairs.Push(.(2, "two"))
 	t.Equal(pairs.Len(), 2)
 	t.Equal(pairs[0].0, 1)
 	t.Equal(pairs[1].1, "two")
 
-	let u0: Unit = struct()
-	let u1: struct() = struct{}
+	let u0: Unit = .()
+	let u1: struct() = .{}
 	let u2 = EchoUnit(u0)
 	let _ = EchoUnit(u1)
 	let _ = u2
 
-	let res: Result[Unit, String] = Result[Unit, String].Ok(struct())
+	let res: Result[Unit, String] = Result[Unit, String].Ok(.())
 	let okCode = match res {
 		.Ok(_) => 1
 		.Err(_) => 0
@@ -923,16 +942,64 @@ func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	t.Equal(okCode, 1)
 
 	let unitList = List[Unit].New()
-	unitList.Push(struct())
-	unitList.Push(struct{})
+	unitList.Push(.())
+	unitList.Push(.{})
 	t.Equal(unitList.Len(), 2)
 
 	let ch = Channel[Unit].New(2)
-	ch.Send(struct())
-	ch.Send(struct{})
+	ch.Send(.())
+	ch.Send(.{})
 	let _ = ch.Recv()
 	let _ = ch.Recv()
 	ch.Close()
+}
+
+@Test
+func TestTargetTypedStructLiteralsE2E(t: *testing.Test) {
+	let pt1: TargetPt = .{ x: 3; y: 4 }
+	let pt2: TargetPt = .{ x: 5 }
+	let pt3: TargetPt = .(7)
+	let pt4: TargetPt = .(1, 2)
+	t.Equal(pt1.x + pt1.y, 7)
+	t.Equal(pt2.y, 10)
+	t.Equal(pt3.x + pt3.y, 17)
+	t.Equal(pt4.x + pt4.y, 3)
+
+	t.Equal(SumTargetPt(.{ x: 20 }), 30)
+	t.Equal(SumTargetPt(.(11, 22)), 33)
+
+	t.Assert(pt1 == .{ x: 3; y: 4 })
+	t.Assert(.{ x: 5 } == pt2)
+	t.Assert(.(1, 2) == pt4)
+	t.Assert(pt1 != .{ x: 9; y: 9 })
+
+	var condHit = 0
+	if pt1 == .{ x: 3; y: 4 } {
+		condHit = 1
+	}
+	t.Equal(condHit, 1)
+
+	let pts: List[TargetPt] = [.{ x: 1 }, .(2, 3)]
+	t.Equal(pts[0].x + pts[0].y, 11)
+	t.Equal(pts[1].x + pts[1].y, 5)
+
+	let pmap: Map[String, TargetPt] = ["origin": .{ x: 0; y: 0 }, "def": .{ x: 4 }]
+	t.Equal(pmap.GetOr("def", .{ x: 99 }).y, 10)
+
+	let e1: TargetEmpty = .{}
+	let e2: TargetEmpty = .()
+	t.Assert(e1 == e2)
+
+	let bx: TargetBox[TargetPt] = .{ val: .{ x: 6 } }
+	t.Equal(bx.val.x + bx.val.y, 16)
+	let gb = MakeTargetBox(.{ x: 8; y: 9 })
+	t.Equal(gb.val.x + gb.val.y, 17)
+
+	let mk = (n: I64) => {
+		let res: TargetPt = .{ x: n }
+		res
+	}
+	t.Equal(mk(4).y, 10)
 }
 
 struct InterpCoord {

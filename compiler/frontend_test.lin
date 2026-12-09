@@ -460,28 +460,40 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 	let fmtSrc = FormatSource(#"""
 		func Id(x: struct(I64, String)) -> struct(I64, String) { x }
 		func Make() -> struct{ a: I64; b: Bool } {
-			struct{ a: 1; b: true }
+			.{ a: 1; b: true }
 		}
 		func Empty(u: struct()) -> struct{} {
-			struct()
+			.()
 		}
 		"""#)
 	t.Assert(fmtSrc.Contains("struct(I64, String)"), "fmt pos: " + fmtSrc)
 	t.Assert(fmtSrc.Contains("struct{ a: I64; b: Bool }"), "fmt rec: " + fmtSrc)
+	t.Assert(fmtSrc.Contains(".{ a: 1; b: true }"), "fmt rec lit: " + fmtSrc)
 	t.Assert(fmtSrc.Contains("struct()"), "fmt empty pos: " + fmtSrc)
 	t.Assert(fmtSrc.Contains("struct{}"), "fmt empty rec: " + fmtSrc)
+	t.Assert(fmtSrc.Contains(".()"), "fmt empty lit: " + fmtSrc)
 
 	let okSrc = #"""
+		struct Point { x: I64; y: I64 = 0 }
 		func SwapPair(p: struct(I64, String)) -> struct(String, I64) {
-			struct(p.1, p.0)
+			.(p.1, p.0)
 		}
 		func UsePos() -> struct(String, I64) {
-			SwapPair(struct(42, "ok"))
+			SwapPair(.(42, "ok"))
 		}
 		func TakeUnit(u: Unit) -> Unit { u }
+		func TakePoint(pt: Point) -> Point {
+			if pt == .{ x: 1; y: 2 } {
+				return .{ x: 9 }
+			}
+			.(pt.x, pt.y)
+		}
 		func UseUnit() -> Unit {
-			let a: struct() = struct{}
+			let a: struct() = .{}
 			let b: struct{} = a
+			let r: struct{ a: I64; b: I64 } = .{ b: 1; a: 2 }
+			let _ = r
+			let _ = TakePoint(.{ x: 1 })
 			TakeUnit(b)
 		}
 		"""#
@@ -496,10 +508,15 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 	let badSrc = #"""
 		struct NewId(I64)
 		struct Empty {}
+		struct Req { a: I64; b: I64 = 1 }
 		func Mismatch() {
 			let a: struct(I64) = NewId(1)
-			let b: struct{ a: I64; b: I64 } = struct{ b: 1; a: 2 }
+			let r: struct{ b: I64; a: I64 } = .{ b: 1; a: 2 }
+			let b: struct{ a: I64; b: I64 } = r
 			let c: Unit = Empty{}
+			let d: Req = .{ c: 3 }
+			let e: Req = .(1, 2, 3)
+			let f: Unit = .(1)
 		}
 		"""#
 	let rBad = ParseSource(badSrc)
@@ -509,15 +526,27 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 	let eBad = BuildTypeEnv(fBad)
 	eBad.CheckAll()
 	var sem010Count = 0
+	var sem019Count = 0
+	var sem026Count = 0
 	for err in eBad.errors {
 		if err.Contains("SEM010") { sem010Count += 1 }
+		if err.Contains("SEM019") { sem019Count += 1 }
+		if err.Contains("SEM026") { sem026Count += 1 }
 	}
-	t.Equal(sem010Count, 3)
+	t.Equal(sem010Count, 4)
+	t.Equal(sem019Count, 2)
+	t.Equal(sem026Count, 1)
 
 	let badDecl = ParseSource("struct EmptyDecl;\n")
 	t.Assert(badDecl.errors.Len() >= 1, "bad decl errs")
 	let badAnonMod = ParseSource("func BadAnonMod(x: struct{ let a: I64 }) {}\n")
 	t.Assert(badAnonMod.errors.Len() >= 1, "bad anon mod errs")
+	let badOldPosLit = ParseSource("func OldPos() { let x = struct(1, 2) }\n")
+	t.Assert(badOldPosLit.errors.Len() >= 1, "old struct() lit rejected")
+	let badOldRecLit = ParseSource("func OldRec() { let x = struct{ a: 1 } }\n")
+	t.Assert(badOldRecLit.errors.Len() >= 1, "old struct{} lit rejected")
+	let badOldUnitLit = ParseSource("func OldUnit() { let x = struct() }\n")
+	t.Assert(badOldUnitLit.errors.Len() >= 1, "old struct() unit rejected")
 }
 
 @Test

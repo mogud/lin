@@ -2465,6 +2465,18 @@ impl TypeEnv {
 				}
 				self.InferExpr(e, locals)
 			}
+			.AnonStructLit(isNamed, posArgs, namedFields) => {
+				if exp == "Unit" {
+					if (isNamed && namedFields.Len() == 0) || (!isNamed && posArgs.Len() == 0) {
+						return "Unit"
+					}
+					return self.InferExpr(e, locals)
+				}
+				if exp != "" && self.structs.Has(exp) {
+					return exp
+				}
+				self.InferExpr(e, locals)
+			}
 			.Call(callee, targs, args) => {
 				if self.BareContainerCallMatches(callee, targs, exp) {
 					return exp
@@ -3495,6 +3507,76 @@ impl TypeEnv {
 		self.sliceLitAllowed = prevSA
 	}
 
+	func CheckAnonStructLitWithTarget(var self, isNamed: Bool, posArgs: List[*ExprNode], namedFields: List[FieldInitNode], targetStruct: String, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+		self.CheckStructLiteralAccess(targetStruct)
+		let sm = self.structs.GetOr(targetStruct, DummyStructMeta())
+		let prevSA = self.sliceLitAllowed
+		self.sliceLitAllowed = false
+		if isNamed {
+			let seen = Set[String].New()
+			for fi in namedFields {
+				var foundIdx = -1
+				var si = 0
+				for si < sm.fields.Len() {
+					if sm.fields[si].name == fi.name {
+						foundIdx = si
+						break
+					}
+					si += 1
+				}
+				if foundIdx < 0 {
+					self.AddError("error[SEM019]: struct \"" + targetStruct + "\" 没有字段 \"" + fi.name + "\"")
+					self.CheckExpr(fi.value, locals, mutLocals, curRet)
+				} else {
+					if seen.Has(fi.name) {
+						self.AddError("error[SEM010]: struct \"" + targetStruct + "\" 重复初始化字段 \"" + fi.name + "\"")
+					}
+					seen.Add(fi.name)
+					let fType = sm.fieldTypes[foundIdx]
+					self.CheckExprExpected(fi.value, locals, mutLocals, curRet, fType)
+					let vt = self.ResolveTypeStr(self.InferExprExpected(fi.value, locals, fType))
+					if !self.ExprDiverges(fi.value) && !self.TypesCompatible(fType, vt) {
+						self.AddError("error[SEM010]: struct 字段 \"" + fi.name + "\" 类型不匹配：期望 " + fType + "，实际 " + vt)
+					}
+				}
+			}
+			var si = 0
+			for si < sm.fields.Len() {
+				let fl = sm.fields[si]
+				if !seen.Has(fl.name) && !fl.hasDefault {
+					self.AddError("error[SEM019]: struct \"" + targetStruct + "\" 缺少必填字段 \"" + fl.name + "\"")
+				}
+				si += 1
+			}
+		} else {
+			if posArgs.Len() > sm.fields.Len() {
+				self.AddError("error[SEM026]: struct \"" + targetStruct + "\" 构造参数过多：最多期望 " + I64ToString(sm.fields.Len()) + " 个，实际 " + I64ToString(posArgs.Len()) + " 个")
+			}
+			var ai = 0
+			for ai < posArgs.Len() {
+				if ai < sm.fieldTypes.Len() {
+					let fType = sm.fieldTypes[ai]
+					self.CheckExprExpected(posArgs[ai], locals, mutLocals, curRet, fType)
+					let vt = self.ResolveTypeStr(self.InferExprExpected(posArgs[ai], locals, fType))
+					if !self.ExprDiverges(posArgs[ai]) && !self.TypesCompatible(fType, vt) {
+						self.AddError("error[SEM010]: struct 第 " + I64ToString(ai) + " 个字段类型不匹配：期望 " + fType + "，实际 " + vt)
+					}
+				} else {
+					self.CheckExpr(posArgs[ai], locals, mutLocals, curRet)
+				}
+				ai += 1
+			}
+			var si = posArgs.Len()
+			for si < sm.fields.Len() {
+				if !sm.fields[si].hasDefault {
+					self.AddError("error[SEM026]: struct \"" + targetStruct + "\" 缺少必填字段 \"" + sm.fields[si].name + "\"")
+				}
+				si += 1
+			}
+		}
+		self.sliceLitAllowed = prevSA
+	}
+
 	func CheckExprExpected(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
 		match *e {
 			.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
@@ -3584,36 +3666,15 @@ impl TypeEnv {
 			}
 			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let exp = self.ResolveTypeStr(expected)
-				if exp != "" && self.structs.Has(exp) {
-					let sm = self.structs.GetOr(exp, DummyStructMeta())
-					if isNamed {
-						for fi in namedFields {
-							var ft = ""
-							var si = 0
-							for si < sm.fields.Len() {
-								if sm.fields[si].name == fi.name {
-									ft = sm.fieldTypes[si]
-									break
-								}
-								si += 1
-							}
-							if ft != "" {
-								self.CheckExprExpected(fi.value, locals, mutLocals, curRet, ft)
-							} else {
-								self.CheckExpr(fi.value, locals, mutLocals, curRet)
-							}
-						}
-					} else {
-						var i = 0
-						for i < posArgs.Len() {
-							if i < sm.fieldTypes.Len() {
-								self.CheckExprExpected(posArgs[i], locals, mutLocals, curRet, sm.fieldTypes[i])
-							} else {
-								self.CheckExpr(posArgs[i], locals, mutLocals, curRet)
-							}
-							i += 1
-						}
+				if exp == "Unit" {
+					if (isNamed && namedFields.Len() == 0) || (!isNamed && posArgs.Len() == 0) {
+						return
 					}
+					self.CheckExpr(e, locals, mutLocals, curRet)
+					return
+				}
+				if exp != "" && self.structs.Has(exp) {
+					self.CheckAnonStructLitWithTarget(isNamed, posArgs, namedFields, exp, locals, mutLocals, curRet)
 				} else {
 					self.CheckExpr(e, locals, mutLocals, curRet)
 				}
@@ -3744,10 +3805,12 @@ impl TypeEnv {
 			.Binary(op, l, r) => {
 				let rIsImp = match *r {
 					.ImplicitVariant(_, _, _, _) => true
+					.AnonStructLit(_, _, _) => true
 					_ => false
 				}
 				let lIsImp = match *l {
 					.ImplicitVariant(_, _, _, _) => true
+					.AnonStructLit(_, _, _) => true
 					_ => false
 				}
 				if (op == "==" || op == "!=") && rIsImp && !lIsImp {

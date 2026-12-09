@@ -601,7 +601,7 @@ impl LinFormatter {
 			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let sb = StringBuilder.New()
 				if isNamed {
-					sb.Append("struct{")
+					sb.Append(".{")
 					if namedFields.Len() > 0 {
 						sb.Append(" ")
 						var i = 0
@@ -614,7 +614,7 @@ impl LinFormatter {
 					}
 					sb.Append("}")
 				} else {
-					sb.Append("struct(")
+					sb.Append(".(")
 					var i = 0
 					for i < posArgs.Len() {
 						if i > 0 { sb.Append(", ") }

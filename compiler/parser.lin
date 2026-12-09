@@ -1079,29 +1079,6 @@ impl Parser {
 				let pinBody = if self.IsPunct("{") { self.ParseBlock() } else { self.ParseExpr(100) }
 				return &ExprNode.Pin(targets, pinBody)
 			}
-			if t.text == "struct" {
-				self.pos += 1
-				if self.MatchPunct("(") {
-					let args = List[*ExprNode].New()
-					self.SkipSeps()
-					for !self.IsPunct(")") && !self.AtEOF() {
-						args.Push(self.ParseExpr(0))
-						self.SkipSeps()
-						if !self.MatchPunct(",") {
-							break
-						}
-						self.SkipSeps()
-					}
-					self.ExpectPunct(")", "expected ')'")
-					return &ExprNode.AnonStructLit(false, args, List[FieldInitNode].New())
-				}
-				if self.IsPunct("{") {
-					let fields = self.ParseFieldInits()
-					return &ExprNode.AnonStructLit(true, List[*ExprNode].New(), fields)
-				}
-				self.Error("expected '(' or '{' after struct")
-				return self.dummyExpr
-			}
 		}
 		if t.kind == TOK_PUNCT {
 			if t.text == "(" {
@@ -1124,7 +1101,25 @@ impl Parser {
 			}
 			if t.text == "." {
 				self.Next()
-				let vName = self.ExpectIdent("expected enum variant name after '.'")
+				if self.MatchPunct("(") {
+					let args = List[*ExprNode].New()
+					self.SkipSeps()
+					for !self.IsPunct(")") && !self.AtEOF() {
+						args.Push(self.ParseExpr(0))
+						self.SkipSeps()
+						if !self.MatchPunct(",") {
+							break
+						}
+						self.SkipSeps()
+					}
+					self.ExpectPunct(")", "expected ')'")
+					return &ExprNode.AnonStructLit(false, args, List[FieldInitNode].New())
+				}
+				if self.IsPunct("{") {
+					let fields = self.ParseFieldInits()
+					return &ExprNode.AnonStructLit(true, List[*ExprNode].New(), fields)
+				}
+				let vName = self.ExpectIdent("expected enum variant name or '(' / '{' after '.'")
 				if self.MatchPunct("(") {
 					let args = List[*ExprNode].New()
 					for !self.IsPunct(")") && !self.AtEOF() {
@@ -1343,6 +1338,8 @@ impl Parser {
 
 	func ParseFieldInits(var self) -> List[FieldInitNode] {
 		self.ExpectPunct("{", "expected '{'")
+		let prevSuppress = self.suppressStructLit
+		self.suppressStructLit = false
 		let fields = List[FieldInitNode].New()
 		self.SkipSeps()
 		for !self.IsPunct("}") && !self.AtEOF() {
@@ -1353,6 +1350,7 @@ impl Parser {
 			self.ExpectBraceItemSep()
 		}
 		self.ExpectPunct("}", "expected '}'")
+		self.suppressStructLit = prevSuppress
 		fields
 	}
 
