@@ -100,7 +100,7 @@ func TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 	t.Assert(lexDiags[0].Contains("\"line\":1"), "lexDiags line: " + lexDiags[0])
 
 	// Locals, struct fields, impl methods, unsafe var hover/def, documentSymbol & completion
-	let richSrc = #"""
+	let richSrc = """
 		import std.time
 		unsafe var gCount: I64 = 0
 		struct Pt {
@@ -118,7 +118,7 @@ func TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 			unsafe { gCount = a + b + t0 }
 			a
 		}
-		"""#
+		"""
 	LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"text\":\"" + LspEscapeJson(richSrc) + "\"}}")
 
 	// Hover local `pt` on line 11 (`let a = pt.x`)
@@ -149,16 +149,41 @@ func TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 	let compMod = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":6}}}")
 	t.Assert(compMod[0].Contains("\"label\":\"NowNanos\""), "module completion: " + compMod[0])
 
-	let compMemSrc = #"""
+	let compMemSrc = """
 		struct Pt { pub x: I64; pub y: I64 }
 		impl Pt { pub func Sum(self) -> I64 { self.x + self.y } }
 		func F() {
 			let pt = Pt{ x: 1; y: 2 }
 			pt.
 		}
-		"""#
+		"""
 	LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(compMemSrc) + "\"}]}}")
 	let compMem = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":4,\"character\":4}}}")
 	t.Assert(compMem[0].Contains("\"label\":\"x\""), "member field completion: " + compMem[0])
 	t.Assert(compMem[0].Contains("\"label\":\"Sum\""), "member method completion: " + compMem[0])
+
+	// Windows drive/URI normalization and dedup checks
+	t.Equal(LspPathKey("D:\\Projects\\lin\\std\\ffi\\ffi.lin"), "d:/Projects/lin/std/ffi/ffi.lin")
+	t.Equal(LspDocKey("file:///D%3A/Projects/lin/std/ffi/ffi.lin"), "d:/Projects/lin/std/ffi/ffi.lin")
+	t.Equal(LspDocKey("file:///d%3a/Projects/lin/std/ffi/ffi.lin"), "d:/Projects/lin/std/ffi/ffi.lin")
+
+	let winUriEncoded = "file:///d%3A/demo_win_lsp/main.lin"
+	let winUriPlain = "file:///D:/demo_win_lsp/main.lin"
+	let winSrc = "func WinOk(x: I64) -> I64 {\n\tx + 1\n}\n"
+	let winDiags = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + winUriEncoded + "\",\"text\":\"" + LspEscapeJson(winSrc) + "\"}}}")
+	t.Equal(winDiags.Len(), 1)
+	t.Assert(winDiags[0].Contains("\"diagnostics\":[]"), "win uri diags: " + winDiags[0])
+	let winHover = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + winUriPlain + "\"},\"position\":{\"line\":0,\"character\":6}}}")
+	t.Assert(winHover[0].Contains("func WinOk(x: I64) -> I64"), "win uri hover across encoding/case: " + winHover[0])
+
+	let winEntries = LspLoadFiles("file:///d%3A/Projects/lin/std/ffi/ffi_test.lin", fs.ReadText("std/ffi/ffi_test.lin"), st.docs)
+	if fs.IsDirectory("d:/Projects/lin/std/ffi") {
+		var testHits = 0
+		for ent in winEntries {
+			if EndsWith(ent.path, "/ffi_test.lin") {
+				testHits += 1
+			}
+		}
+		t.Equal(testHits, 1)
+	}
 }

@@ -452,6 +452,37 @@ pub func LspPathToUri(p: String) -> String {
 	"file:///" + norm
 }
 
+func LspPathKey(p: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < p.Len() {
+		let b = p.ByteAt(i)
+		if b == '\\' as I64 {
+			sb.Append("/")
+		} else if i == 0 && p.Len() >= 2 && p.ByteAt(1) == ':' as I64 && b >= 'A' as I64 && b <= 'Z' as I64 {
+			sb.AppendChar(b + 32)
+		} else {
+			sb.Append(p.Slice(i, i + 1))
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+func LspDocKey(uri: String) -> String {
+	if uri.StartsWith("file://") {
+		return LspPathKey(LspUriToPath(uri))
+	}
+	uri
+}
+
+func LspReadDocOrFile(docs: Map[String, String], uri: String, path: String) -> String {
+	let key = LspDocKey(uri)
+	if docs.Has(key) { return docs.GetOr(key, "") }
+	if docs.Has(uri) { return docs.GetOr(uri, "") }
+	fs.ReadText(path)
+}
+
 func LspParseHeaderContentLength(line: String) -> I64 {
 	let lower = LspAsciiLower(line)
 	let prefix = "content-length:"
@@ -798,7 +829,7 @@ func LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[
 	let seenPaths = Set[String].New()
 	let selfRes = ParseSource(text)
 	let filePath = LspUriToPath(uri)
-	seenPaths.Add(filePath)
+	seenPaths.Add(LspPathKey(filePath))
 	entries.Push(LspDocEntry{
 		uri: uri
 		path: filePath
@@ -815,11 +846,12 @@ func LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[
 			if !EndsWith(name, ".lin") { continue }
 			if !selfIsTest && EndsWith(name, "_test.lin") { continue }
 			let sibPath = dir + "/" + name
+			let sibKey = LspPathKey(sibPath)
+			if seenPaths.Has(sibKey) { continue }
 			let sibUri = LspPathToUri(sibPath)
-			if sibUri == uri { continue }
-			let sibText = if docs.Has(sibUri) { docs.GetOr(sibUri, "") } else { fs.ReadText(sibPath) }
+			let sibText = LspReadDocOrFile(docs, sibUri, sibPath)
 			if sibText.Len() == 0 { continue }
-			seenPaths.Add(sibPath)
+			seenPaths.Add(sibKey)
 			let sibRes = ParseSource(sibText)
 			entries.Push(LspDocEntry{
 				uri: sibUri
@@ -846,10 +878,11 @@ func LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[
 					if modTarget != "" {
 						let modFiles = ResolveInputFiles(modTarget, false)
 						for mf in modFiles {
-							if seenPaths.Has(mf) { continue }
-							seenPaths.Add(mf)
+							let mKey = LspPathKey(mf)
+							if seenPaths.Has(mKey) { continue }
+							seenPaths.Add(mKey)
 							let mUri = LspPathToUri(mf)
-							let msrc = if docs.Has(mUri) { docs.GetOr(mUri, "") } else { fs.ReadText(mf) }
+							let msrc = LspReadDocOrFile(docs, mUri, mf)
 							if msrc.Len() == 0 { continue }
 							let mres = ParseSource(msrc)
 							entries.Push(LspDocEntry{
@@ -1860,7 +1893,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		let text = LspJsonExtractString(msg, "text")
 		if uri != "" {
-			state.docs.Set(uri, text)
+			state.docs.Set(LspDocKey(uri), text)
 			let diags = LspCollectDiagnostics(uri, text, state.docs)
 			out.Push(LspDiagnosticsNotification(uri, diags))
 		}
@@ -1869,7 +1902,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	if method == "textDocument/didSave" {
 		let uri = LspJsonExtractString(msg, "uri")
 		if uri != "" {
-			let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
+			let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
 			let diags = LspCollectDiagnostics(uri, text, state.docs)
 			out.Push(LspDiagnosticsNotification(uri, diags))
 		}
@@ -1878,14 +1911,14 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	if method == "textDocument/didClose" {
 		let uri = LspJsonExtractString(msg, "uri")
 		if uri != "" {
-			state.docs.Delete(uri)
+			state.docs.Delete(LspDocKey(uri))
 			out.Push(LspDiagnosticsNotification(uri, List[String].New()))
 		}
 		return out
 	}
 	if method == "textDocument/formatting" {
 		let uri = LspJsonExtractString(msg, "uri")
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
+		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
 		let res = TryFormatSource(text)
 		if !res.ok || res.formatted == text || res.formatted.Len() == 0 {
 			out.Push("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":[]}")
@@ -1900,7 +1933,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
+		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
 		let sym = LspFindSymbolAt(uri, text, line, col, state.docs)
 		if !sym.found {
 			out.Push("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":null}")
@@ -1915,7 +1948,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
+		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
 		let sym = LspFindSymbolAt(uri, text, line, col, state.docs)
 		if !sym.found {
 			out.Push("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":null}")
@@ -1927,7 +1960,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	}
 	if method == "textDocument/documentSymbol" {
 		let uri = LspJsonExtractString(msg, "uri")
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
+		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
 		let syms = LspCollectDocumentSymbols(uri, text)
 		let sb = StringBuilder.New()
 		sb.Append("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":[")
@@ -1947,7 +1980,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
+		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
 		let comps = LspCollectCompletions(uri, text, line, col, state.docs)
 		let sb = StringBuilder.New()
 		sb.Append("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":[")
