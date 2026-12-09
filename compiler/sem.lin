@@ -1696,12 +1696,13 @@ impl TypeEnv {
 			}
 			ExprNode.Cast(sub, typ) => self.ResolveTypeStr(TypeNodeToStr(typ))
 			ExprNode.Field(base, fld) => {
+				let staticBase = self.ResolveStaticTypeBase(base, locals)
+				if staticBase != "" && self.enums.Has(staticBase) {
+					return staticBase
+				}
 				let baseIdent = match *base {
 					ExprNode.Ident(nm) => nm
 					_ => ""
-				}
-				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
-					return baseIdent
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
 					let qkey = baseIdent + "." + fld
@@ -1789,7 +1790,7 @@ impl TypeEnv {
 				if elems.Len() == 0 {
 					return "List[I64]"
 				}
-				"List[" + self.InferExpr(elems[0], locals) + "]"
+				"List[" + self.ResolveTypeStr(self.InferExpr(elems[0], locals)) + "]"
 			}
 			ExprNode.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals)
 			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
@@ -1970,9 +1971,6 @@ impl TypeEnv {
 					ExprNode.Ident(nm) => nm
 					_ => ""
 				}
-				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
-					return baseIdent
-				}
 				if baseIdent == "StringBuilder" && mname == "New" {
 					return "StringBuilder"
 				}
@@ -1983,12 +1981,16 @@ impl TypeEnv {
 					return "Char"
 				}
 				let staticBase = self.ResolveStaticTypeBase(base, locals)
-				if staticBase != "" && !self.enums.Has(staticBase) {
+				if staticBase != "" {
+					if self.enums.Has(staticBase) && self.VariantIndex(staticBase, mname) >= 0 {
+						return staticBase
+					}
 					let sfm = self.LookupMethodOrExt(staticBase, mname, false)
 					if sfm.name != "" { return sfm.retType }
 				}
-				let genTypeRef = ResolveGenericTypeRef(base)
-				if genTypeRef != "" {
+				let rawGenRef = ResolveGenericTypeRef(base)
+				if rawGenRef != "" {
+					let genTypeRef = self.ResolveTypeStr(rawGenRef)
 					if IsRawPtrType(genTypeRef) {
 						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" || mname == "Of" { return genTypeRef }
 						if mname == "Free" { return "Unit" }
@@ -2003,6 +2005,9 @@ impl TypeEnv {
 					if self.importedFuncs.Has(qkey) {
 						let fm = self.importedFuncs.GetOr(qkey, self.LookupMethod("", ""))
 						return fm.retType
+					}
+					if self.importedTypes.Has(qkey) {
+						return self.importedTypes.GetOr(qkey, mname)
 					}
 					if self.privateImported.Has(qkey) {
 						self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
@@ -2650,12 +2655,13 @@ impl TypeEnv {
 				}
 			}
 			ExprNode.Field(base, fld) => {
+				let staticFldBase = self.ResolveStaticTypeBase(base, locals)
+				if staticFldBase != "" && self.enums.Has(staticFldBase) { return }
 				let baseIdent = match *base {
 					ExprNode.Ident(nm) => nm
 					_ => ""
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
-					if self.enums.Has(baseIdent) { return }
 					let qkey = baseIdent + "." + fld
 					if self.importedConsts.Has(qkey) || self.importedFuncs.Has(qkey) { return }
 					if self.importedGlobalVars.Has(qkey) {
@@ -2813,7 +2819,7 @@ impl TypeEnv {
 							return
 						}
 						if self.genericFuncs.Has(name) { return }
-						if self.structs.Has(name) || self.genericStructs.Has(name) || self.selectiveTypes.Has(name) { return }
+						if self.structs.Has(name) || self.genericStructs.Has(name) || self.selectiveTypes.Has(name) || (self.curModAlias != "" && self.structs.Has("mod_" + self.curModAlias + "_" + name)) { return }
 						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
 					}
 					ExprNode.Field(base, mname) => {
@@ -2861,6 +2867,9 @@ impl TypeEnv {
 								}
 								return
 							}
+							if self.importedTypes.Has(qkey) {
+								return
+							}
 							if self.privateImported.Has(qkey) {
 								self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
 								return
@@ -2868,7 +2877,7 @@ impl TypeEnv {
 						}
 						let staticBase = self.ResolveStaticTypeBase(base, locals)
 						if staticBase != "" {
-							if self.enums.Has(staticBase) { return }
+							if self.enums.Has(staticBase) && self.VariantIndex(staticBase, mname) >= 0 { return }
 							let fm = self.LookupMethodOrExt(staticBase, mname, true)
 							if fm.name != "" {
 								if IsUnsafeFunc(fm.decl) && !self.inUnsafe {

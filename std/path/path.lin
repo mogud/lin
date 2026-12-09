@@ -1,97 +1,113 @@
-// std.path: cross-platform path manipulation utilities (pure Lin).
+// std.path: cross-platform object-oriented Path wrapper (pure Lin).
 
 func isSep(b: I64) -> Bool {
 	b == 47 || b == 92
 }
 
-pub func Normalize(p: String) -> String {
-	if p.Len() == 0 { return "." }
-	let sb = StringBuilder.New()
-	var i = 0
-	var prevSep = false
-	for i < p.Len() {
-		let b = p.ByteAt(i)
-		if isSep(b) {
-			if !prevSep {
-				sb.Append("/")
-				prevSep = true
+pub struct Path(String)
+
+impl Path {
+	pub func New(raw: String) -> Path {
+		Path(raw)
+	}
+
+	pub func ToString(self) -> String {
+		self.0
+	}
+
+	pub func Normalize(self) -> Path {
+		let p = self.0
+		if p.Len() == 0 { return Path(".") }
+		let sb = StringBuilder.New()
+		var i = 0
+		var prevSep = false
+		for i < p.Len() {
+			let b = p.ByteAt(i)
+			if isSep(b) {
+				if !prevSep {
+					sb.Append("/")
+					prevSep = true
+				}
+			} else {
+				sb.Append(p.Slice(i, i + 1))
+				prevSep = false
 			}
-		} else {
-			sb.Append(p.Slice(i, i + 1))
-			prevSep = false
+			i += 1
 		}
-		i += 1
+		let out = sb.Build()
+		if out.Len() > 1 && out.ByteAt(out.Len() - 1) == 47 {
+			return Path(out.Slice(0, out.Len() - 1))
+		}
+		Path(out)
 	}
-	let out = sb.Build()
-	if out.Len() > 1 && out.ByteAt(out.Len() - 1) == 47 {
-		return out.Slice(0, out.Len() - 1)
+
+	pub func Join(self, sub: String) -> Path {
+		let a = self.0
+		if a.Len() == 0 || a == "." { return Path(sub).Normalize() }
+		if sub.Len() == 0 { return self.Normalize() }
+		let na = self.Normalize().0
+		let nb = Path(sub).Normalize().0
+		if nb.StartsWith("/") {
+			return Path(na + nb)
+		}
+		Path(na + "/" + nb)
 	}
-	out
-}
 
-pub func Join(a: String, b: String) -> String {
-	if a.Len() == 0 || a == "." { return Normalize(b) }
-	if b.Len() == 0 { return Normalize(a) }
-	let na = Normalize(a)
-	let nb = Normalize(b)
-	if nb.StartsWith("/") {
-		return na + nb
+	pub func Dir(self) -> Path {
+		let n = self.Normalize().0
+		var lastSep = -1
+		var i = 0
+		for i < n.Len() {
+			if n.ByteAt(i) == 47 { lastSep = i }
+			i += 1
+		}
+		if lastSep < 0 { return Path(".") }
+		if lastSep == 0 { return Path("/") }
+		Path(n.Slice(0, lastSep))
 	}
-	na + "/" + nb
-}
 
-pub func Dir(p: String) -> String {
-	let n = Normalize(p)
-	var lastSep = -1
-	var i = 0
-	for i < n.Len() {
-		if n.ByteAt(i) == 47 { lastSep = i }
-		i += 1
+	pub func Base(self) -> String {
+		let n = self.Normalize().0
+		var lastSep = -1
+		var i = 0
+		for i < n.Len() {
+			if n.ByteAt(i) == 47 { lastSep = i }
+			i += 1
+		}
+		if lastSep < 0 { return n }
+		n.Slice(lastSep + 1, n.Len())
 	}
-	if lastSep < 0 { return "." }
-	if lastSep == 0 { return "/" }
-	n.Slice(0, lastSep)
-}
 
-pub func Base(p: String) -> String {
-	let n = Normalize(p)
-	var lastSep = -1
-	var i = 0
-	for i < n.Len() {
-		if n.ByteAt(i) == 47 { lastSep = i }
-		i += 1
+	pub func Ext(self) -> String {
+		let b = self.Base()
+		var lastDot = -1
+		var i = 0
+		for i < b.Len() {
+			if b.ByteAt(i) == 46 { lastDot = i }
+			i += 1
+		}
+		if lastDot <= 0 { return "" }
+		b.Slice(lastDot, b.Len())
 	}
-	if lastSep < 0 { return n }
-	n.Slice(lastSep + 1, n.Len())
-}
 
-pub func Ext(p: String) -> String {
-	let b = Base(p)
-	var lastDot = -1
-	var i = 0
-	for i < b.Len() {
-		if b.ByteAt(i) == 46 { lastDot = i }
-		i += 1
+	pub func Stem(self) -> String {
+		let b = self.Base()
+		let e = Path(b).Ext()
+		if e.Len() == 0 { return b }
+		b.Slice(0, b.Len() - e.Len())
 	}
-	if lastDot <= 0 { return "" }
-	b.Slice(lastDot, b.Len())
-}
 
-pub func Stem(p: String) -> String {
-	let b = Base(p)
-	let e = Ext(b)
-	if e.Len() == 0 { return b }
-	b.Slice(0, b.Len() - e.Len())
-}
+	pub func WithExt(self, newExt: String) -> Path {
+		let p = self.0
+		let e = self.Ext()
+		let stemPath = if e.Len() > 0 { p.Slice(0, p.Len() - e.Len()) } else { p }
+		Path(stemPath + newExt)
+	}
 
-pub func WithExt(p: String, newExt: String) -> String {
-	let e = Ext(p)
-	let stemPath = if e.Len() > 0 { p.Slice(0, p.Len() - e.Len()) } else { p }
-	stemPath + newExt
-}
-
-pub func IsAbs(p: String) -> Bool {
-	if p.Len() == 0 { return false }
-	if isSep(p.ByteAt(0)) { return true }
-	p.Len() >= 2 && p.ByteAt(1) == 58
+	pub func IsAbs(self) -> Bool {
+		let p = self.0
+		if p.Len() == 0 { return false }
+		if isSep(p.ByteAt(0)) { return true }
+		p.Len() >= 2 && p.ByteAt(1) == 58
+	}
 }

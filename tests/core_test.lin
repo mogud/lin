@@ -1,9 +1,10 @@
-import std.path { Join; Base }
+import std.path { Path }
 import std.testing
 import std.time
 import std.ffi
 import std.strings
 import std.net
+import std.json { JsonValue }
 
 struct Counter {
 	val: I64
@@ -207,8 +208,8 @@ func TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
 
 @Test
 func TestStdPathImport(t: *testing.Test) {
-	t.Equal(path.Join("std", "path/path.lin"), "std/path/path.lin")
-	t.Equal(path.Stem("compiler/main.lin"), "main")
+	t.Equal(Path("std").Join("path/path.lin").ToString(), "std/path/path.lin")
+	t.Equal(path.Path("compiler/main.lin").Stem(), "main")
 }
 
 @Test
@@ -419,8 +420,8 @@ func TestStructDefaultsCustomAttrsAndSelectiveImport(t: *testing.Test) {
 	t.Equal(customCfg.port, 9090)
 	t.Assert(customCfg.tls)
 
-	t.Equal(Join("std", "prelude"), "std/prelude")
-	t.Equal(Base("a/b/core_test.lin"), "core_test.lin")
+	t.Equal(Path("std").Join("prelude").ToString(), "std/prelude")
+	t.Equal(Path("a/b/core_test.lin").Base(), "core_test.lin")
 }
 
 struct UserId(I64)
@@ -653,4 +654,12 @@ func TestStdStringsAndNetCrossModule(t: *testing.Test) {
 	c.Close()
 	s.Close()
 	ln.Close()
+
+	let jv = JsonValue.Parse("{\"lang\":\"lin\",\"ok\":true}")
+	t.Equal(jv.Stringify(), "{\"lang\":\"lin\",\"ok\":true}")
+	let lang = match *(jv.Get("lang")) {
+		.Str(val) => val
+		_ => ""
+	}
+	t.Equal(lang, "lin")
 }

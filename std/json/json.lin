@@ -169,12 +169,7 @@ impl JsonParser {
 	}
 }
 
-pub func Parse(src: String) -> *JsonValue {
-	var p = JsonParser{ src: src; pos: 0 }
-	p.ParseValue()
-}
-
-pub func Escape(s: String) -> String {
+func escapeJsonString(s: String) -> String {
 	let sb = StringBuilder.New()
 	var i = 0
 	for i < s.Len() {
@@ -197,8 +192,8 @@ pub func Escape(s: String) -> String {
 	sb.Build()
 }
 
-func writeJson(sb: StringBuilder, v: *JsonValue) {
-	match *v {
+func writeJsonVal(sb: StringBuilder, v: JsonValue) {
+	match v {
 		JsonValue.Null => sb.Append("null")
 		JsonValue.Bool(b) => {
 			if b { sb.Append("true") } else { sb.Append("false") }
@@ -206,7 +201,7 @@ func writeJson(sb: StringBuilder, v: *JsonValue) {
 		JsonValue.Int(n) => sb.AppendI64(n)
 		JsonValue.Str(s) => {
 			sb.Append("\"")
-			sb.Append(Escape(s))
+			sb.Append(escapeJsonString(s))
 			sb.Append("\"")
 		}
 		JsonValue.Arr(items) => {
@@ -214,7 +209,7 @@ func writeJson(sb: StringBuilder, v: *JsonValue) {
 			var i = 0
 			for i < items.Len() {
 				if i > 0 { sb.Append(",") }
-				writeJson(sb, items[i])
+				writeJsonVal(sb, *(items[i]))
 				i += 1
 			}
 			sb.Append("]")
@@ -225,9 +220,9 @@ func writeJson(sb: StringBuilder, v: *JsonValue) {
 			for i < entries.Len() {
 				if i > 0 { sb.Append(",") }
 				sb.Append("\"")
-				sb.Append(Escape(entries[i].key))
+				sb.Append(escapeJsonString(entries[i].key))
 				sb.Append("\":")
-				writeJson(sb, entries[i].val)
+				writeJsonVal(sb, *(entries[i].val))
 				i += 1
 			}
 			sb.Append("}")
@@ -235,20 +230,27 @@ func writeJson(sb: StringBuilder, v: *JsonValue) {
 	}
 }
 
-pub func Stringify(v: *JsonValue) -> String {
-	let sb = StringBuilder.New()
-	writeJson(sb, v)
-	sb.Build()
-}
+impl JsonValue {
+	pub func Parse(src: String) -> *JsonValue {
+		var p = JsonParser{ src: src; pos: 0 }
+		p.ParseValue()
+	}
 
-pub func ObjGet(v: *JsonValue, key: String) -> *JsonValue {
-	match *v {
-		JsonValue.Obj(entries) => {
-			for e in entries {
-				if e.key == key { return e.val }
+	pub func Stringify(self) -> String {
+		let sb = StringBuilder.New()
+		writeJsonVal(sb, self)
+		sb.Build()
+	}
+
+	pub func Get(self, key: String) -> *JsonValue {
+		match self {
+			JsonValue.Obj(entries) => {
+				for e in entries {
+					if e.key == key { return e.val }
+				}
+				&JsonValue.Null
 			}
-			&JsonValue.Null
+			_ => &JsonValue.Null
 		}
-		_ => &JsonValue.Null
 	}
 }

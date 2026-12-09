@@ -1,5 +1,7 @@
 // std.fs: filesystem helpers backed by Lin runtime primitives.
 
+import std.strings
+
 @Extern("lin_os_read_file")
 func raw_read_file(path: String) -> String
 
@@ -42,15 +44,10 @@ pub func Remove(path: String) -> Bool {
 	unsafe { raw_remove(path) }
 }
 
-pub func EndsWith(s: String, suf: String) -> Bool {
-	if suf.Len() > s.Len() { return false }
-	s.Slice(s.Len() - suf.Len(), s.Len()) == suf
-}
-
 pub func ListWithExt(dir: String, ext: String) -> List[String] {
 	let out = List[String].New()
 	for name in ListEntries(dir) {
-		if EndsWith(name, ext) {
+		if name.EndsWith(ext) {
 			out.Push(name)
 		}
 	}

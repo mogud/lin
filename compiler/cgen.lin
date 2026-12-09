@@ -233,6 +233,7 @@ impl CEmitter {
 		self.RegisterType("List[String]")
 		for sName in self.env.structOrder {
 			let sm = self.env.structs.GetOr(sName, DummyStructMeta())
+			self.env.curModAlias = sm.modAlias
 			for ft in sm.fieldTypes {
 				self.RegisterType(ft)
 			}
@@ -244,6 +245,7 @@ impl CEmitter {
 		}
 		for eName in self.env.enumOrder {
 			let em = self.env.enums.GetOr(eName, DummyEnumMeta())
+			self.env.curModAlias = em.modAlias
 			for vfts in em.variantFieldTypes {
 				for ft in vfts {
 					self.RegisterType(ft)
@@ -258,6 +260,8 @@ impl CEmitter {
 			}
 		}
 		for fm in self.env.funcOrder {
+			self.curTypeSubst = fm.typeSubst
+			self.env.curModAlias = fm.modAlias
 			self.RegisterType(fm.retType)
 			for pt in fm.paramTypes {
 				self.RegisterType(pt)
@@ -272,13 +276,15 @@ impl CEmitter {
 				self.ScanExpr(fm.decl.body, locals)
 			}
 		}
+		self.curTypeSubst = Map[String, String].New()
+		self.env.curModAlias = ""
 	}
 
 	func ScanExpr(var self, e: *ExprNode, locals: Map[String, String]) {
 		match *e {
 			ExprNode.Unary(op, sub) => {
 				if op == "&" {
-					let st = self.env.InferExpr(sub, locals)
+					let st = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(sub, locals), self.curTypeSubst))
 					self.RegisterType("*" + st)
 				}
 				self.ScanExpr(sub, locals)
@@ -300,18 +306,18 @@ impl CEmitter {
 			}
 			ExprNode.Field(base, fld) => self.ScanExpr(base, locals)
 			ExprNode.Index(base, idx) => {
-				self.RegisterType(self.env.InferExpr(base, locals))
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(base, locals), self.curTypeSubst)))
 				self.ScanExpr(base, locals)
 				self.ScanExpr(idx, locals)
 			}
 			ExprNode.Slice(base, hs, s, he, en, inc) => {
-				self.RegisterType(self.env.InferExpr(base, locals))
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(base, locals), self.curTypeSubst)))
 				self.ScanExpr(base, locals)
 				if hs { self.ScanExpr(s, locals) }
 				if he { self.ScanExpr(en, locals) }
 			}
 			ExprNode.Call(callee, targs, args) => {
-				self.RegisterType(self.env.InferExpr(e, locals))
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
 				self.ScanExpr(callee, locals)
 				for a in args {
 					self.ScanExpr(a, locals)
@@ -336,7 +342,7 @@ impl CEmitter {
 				}
 			}
 			ExprNode.ListLit(elems) => {
-				self.RegisterType(self.env.InferExpr(e, locals))
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
 				for el in elems {
 					self.ScanExpr(el, locals)
 				}
@@ -361,7 +367,7 @@ impl CEmitter {
 			}
 			ExprNode.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
 				if hasIter {
-					let it = self.env.InferExpr(iterExpr, locals)
+					let it = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(iterExpr, locals), self.curTypeSubst))
 					self.RegisterType(it)
 					self.ScanExpr(iterExpr, locals)
 					if IsListType(it) {
@@ -376,7 +382,7 @@ impl CEmitter {
 				self.ScanExpr(body, locals)
 			}
 			ExprNode.Match(scrut, arms) => {
-				let st = self.env.InferExpr(scrut, locals)
+				let st = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(scrut, locals), self.curTypeSubst))
 				self.ScanExpr(scrut, locals)
 				for arm in arms {
 					self.env.BindPatternLocals(arm.pat, st, locals)
@@ -392,9 +398,9 @@ impl CEmitter {
 			StmtNode.Binding(isVar, name, hasType, typ, val) => {
 				var bt = ""
 				if hasType {
-					bt = TypeNodeToStr(typ)
+					bt = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(typ), self.curTypeSubst))
 				} else {
-					bt = self.env.InferExpr(val, locals)
+					bt = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(val, locals), self.curTypeSubst))
 				}
 				self.RegisterType(bt)
 				locals.Set(name, bt)
@@ -1544,13 +1550,14 @@ impl CEmitter {
 				"((" + CTypeOf(self.env, dt) + ")(" + sv + "))"
 			}
 			ExprNode.Field(base, fld) => {
+				let staticBase = self.env.ResolveStaticTypeBase(base, locals)
+				if staticBase != "" && self.env.enums.Has(staticBase) {
+					let vi = self.env.VariantIndex(staticBase, fld)
+					return "((lin_E_" + staticBase + "){ .tag = " + I64ToString(vi) + " })"
+				}
 				let baseIdent = match *base {
 					ExprNode.Ident(nm) => nm
 					_ => ""
-				}
-				if baseIdent != "" && !locals.Has(baseIdent) && self.env.enums.Has(baseIdent) {
-					let vi = self.env.VariantIndex(baseIdent, fld)
-					return "((lin_E_" + baseIdent + "){ .tag = " + I64ToString(vi) + " })"
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
 					let qkey = baseIdent + "." + fld
@@ -1655,7 +1662,7 @@ impl CEmitter {
 				self.EmitVariantStructLit(resolvedEnum, vName, fields, locals)
 			}
 			ExprNode.ListLit(elems) => {
-				let lt = self.env.InferExpr(e, locals)
+				let lt = self.env.ResolveTypeStr(self.env.InferExpr(e, locals))
 				let elem = ListElemType(lt)
 				let k = TypeKeyStr(elem)
 				let ct = CTypeOf(self.env, elem)
@@ -2180,6 +2187,51 @@ impl CEmitter {
 		csb.Build()
 	}
 
+	func EmitStructPositionalCtor(var self, resolvedStruct: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
+		let sm = self.env.structs.GetOr(resolvedStruct, DummyStructMeta())
+		let initNames = List[String].New()
+		let initExprs = List[*ExprNode].New()
+		let initTypes = List[String].New()
+		var ai = 0
+		for ai < args.Len() && ai < sm.fields.Len() {
+			initNames.Push(sm.fields[ai].name)
+			initExprs.Push(args[ai])
+			initTypes.Push(sm.fieldTypes[ai])
+			ai += 1
+		}
+		for ai < sm.fields.Len() {
+			if sm.fields[ai].hasDefault {
+				initNames.Push(sm.fields[ai].name)
+				initExprs.Push(sm.fields[ai].defaultVal)
+				initTypes.Push(sm.fieldTypes[ai])
+			}
+			ai += 1
+		}
+		if initNames.Len() == 0 {
+			return "((lin_T_" + resolvedStruct + "){0})"
+		}
+		let vals = List[String].New()
+		var vi = 0
+		for vi < initExprs.Len() {
+			var fv = self.EmitExprExpected(initExprs[vi], locals, initTypes[vi])
+			if initExprs.Len() > 1 {
+				fv = self.SpillGC(fv, initTypes[vi])
+			}
+			vals.Push(fv)
+			vi += 1
+		}
+		let sb = StringBuilder.New()
+		sb.Append("((lin_T_" + resolvedStruct + "){ ")
+		var si = 0
+		for si < initNames.Len() {
+			if si > 0 { sb.Append(", ") }
+			sb.Append(".f_" + initNames[si] + " = " + vals[si])
+			si += 1
+		}
+		sb.Append(" })")
+		sb.Build()
+	}
+
 	func EmitCall(var self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
 		match *callee {
 			ExprNode.Ident(name) => {
@@ -2248,50 +2300,9 @@ impl CEmitter {
 					}
 				}
 
-				if !self.env.funcs.Has(name) && !self.env.genericFuncs.Has(name) && (self.env.structs.Has(name) || self.env.genericStructs.Has(name) || self.env.selectiveTypes.Has(name)) {
+				if !self.env.funcs.Has(name) && !self.env.genericFuncs.Has(name) && !(self.env.curModAlias != "" && self.env.moduleFuncs.Has(self.env.curModAlias + "." + name)) && (self.env.structs.Has(name) || self.env.genericStructs.Has(name) || self.env.selectiveTypes.Has(name) || (self.env.curModAlias != "" && self.env.structs.Has("mod_" + self.env.curModAlias + "_" + name))) {
 					let resolvedStruct = self.env.ResolveTypeStr(self.env.InferExpr(&ExprNode.Call(callee, targs, args), locals))
-					let sm = self.env.structs.GetOr(resolvedStruct, DummyStructMeta())
-					let initNames = List[String].New()
-					let initExprs = List[*ExprNode].New()
-					let initTypes = List[String].New()
-					var ai = 0
-					for ai < args.Len() && ai < sm.fields.Len() {
-						initNames.Push(sm.fields[ai].name)
-						initExprs.Push(args[ai])
-						initTypes.Push(sm.fieldTypes[ai])
-						ai += 1
-					}
-					for ai < sm.fields.Len() {
-						if sm.fields[ai].hasDefault {
-							initNames.Push(sm.fields[ai].name)
-							initExprs.Push(sm.fields[ai].defaultVal)
-							initTypes.Push(sm.fieldTypes[ai])
-						}
-						ai += 1
-					}
-					if initNames.Len() == 0 {
-						return "((lin_T_" + resolvedStruct + "){0})"
-					}
-					let vals = List[String].New()
-					var vi = 0
-					for vi < initExprs.Len() {
-						var fv = self.EmitExprExpected(initExprs[vi], locals, initTypes[vi])
-						if initExprs.Len() > 1 {
-							fv = self.SpillGC(fv, initTypes[vi])
-						}
-						vals.Push(fv)
-						vi += 1
-					}
-					let sb = StringBuilder.New()
-					sb.Append("((lin_T_" + resolvedStruct + "){ ")
-					var si = 0
-					for si < initNames.Len() {
-						if si > 0 { sb.Append(", ") }
-						sb.Append(".f_" + initNames[si] + " = " + vals[si])
-						si += 1
-					}
-					sb.Append(" })")
-					return sb.Build()
+					return self.EmitStructPositionalCtor(resolvedStruct, args, locals)
 				}
 
 				var fm = self.env.LookupMethod("", "")
@@ -2332,38 +2343,45 @@ impl CEmitter {
 					ExprNode.Ident(nm) => nm
 					_ => ""
 				}
-				if baseIdent != "" && !locals.Has(baseIdent) && self.env.enums.Has(baseIdent) {
-					let vi = self.env.VariantIndex(baseIdent, mname)
-					let vals = List[String].New()
-					var ai = 0
-					for ai < args.Len() {
-						var av = self.EmitExpr(args[ai], locals)
-						if args.Len() > 1 {
-							av = self.SpillGC(av, self.env.VariantFieldType(baseIdent, vi, ai))
+				let enumBase = self.env.ResolveStaticTypeBase(base, locals)
+				if enumBase != "" && self.env.enums.Has(enumBase) {
+					let vi = self.env.VariantIndex(enumBase, mname)
+					if vi >= 0 {
+						let vals = List[String].New()
+						var ai = 0
+						for ai < args.Len() {
+							var av = self.EmitExpr(args[ai], locals)
+							if args.Len() > 1 {
+								av = self.SpillGC(av, self.env.VariantFieldType(enumBase, vi, ai))
+							}
+							vals.Push(av)
+							ai += 1
 						}
-						vals.Push(av)
-						ai += 1
+						let sb = StringBuilder.New()
+						sb.Append("((lin_E_" + enumBase + "){ .tag = " + I64ToString(vi) + ", .payload.v_" + mname + " = { ")
+						var i = 0
+						for i < vals.Len() {
+							if i > 0 { sb.Append(", ") }
+							sb.Append(".f_" + I64ToString(i) + " = " + vals[i])
+							i += 1
+						}
+						sb.Append(" } })")
+						return sb.Build()
 					}
-					let sb = StringBuilder.New()
-					sb.Append("((lin_E_" + baseIdent + "){ .tag = " + I64ToString(vi) + ", .payload.v_" + mname + " = { ")
-					var i = 0
-					for i < vals.Len() {
-						if i > 0 { sb.Append(", ") }
-						sb.Append(".f_" + I64ToString(i) + " = " + vals[i])
-						i += 1
-					}
-					sb.Append(" } })")
-					return sb.Build()
 				}
-				let genTypeRef = ResolveGenericTypeRef(base)
-				if genTypeRef != "" {
+				let rawGenRef = ResolveGenericTypeRef(base)
+				if rawGenRef != "" {
+					let genTypeRef = self.env.ResolveTypeStr(SubstTypeStr(rawGenRef, self.curTypeSubst))
 					if IsListType(genTypeRef) && mname == "New" {
+						self.RegisterType(genTypeRef)
 						return "lin_list_new_" + TypeKeyStr(ListElemType(genTypeRef)) + "(4)"
 					}
 					if IsMapType(genTypeRef) && mname == "New" {
+						self.RegisterType(genTypeRef)
 						return "lin_map_new_" + TypeKeyStr(genTypeRef) + "()"
 					}
 					if IsSetType(genTypeRef) && mname == "New" {
+						self.RegisterType(genTypeRef)
 						return "lin_set_new_" + TypeKeyStr(SetElemType(genTypeRef)) + "()"
 					}
 					if IsChannelType(genTypeRef) && mname == "New" {
@@ -2376,7 +2394,7 @@ impl CEmitter {
 						return "lin_mutex_new_" + TypeKeyStr(MutexElemType(genTypeRef)) + "(" + self.EmitExpr(args[0], locals) + ")"
 					}
 					if IsRawPtrType(genTypeRef) {
-						let elem = self.env.ResolveTypeStr(RawPtrElemType(genTypeRef))
+						let elem = RawPtrElemType(genTypeRef)
 						let ptrCT = if elem == "Void" || elem == "Unit" { "void *" } else { CTypeOf(self.env, elem) + " *" }
 						if mname == "Alloc" {
 							let cnt = self.EmitExpr(args[0], locals)
@@ -2456,13 +2474,17 @@ impl CEmitter {
 						sb.Append(")")
 						return sb.Build()
 					}
+					if self.env.importedTypes.Has(qkey) {
+						let resolvedStruct = self.env.importedTypes.GetOr(qkey, mname)
+						return self.EmitStructPositionalCtor(resolvedStruct, args, locals)
+					}
 					if self.env.privateImported.Has(qkey) {
 						self.env.errors.Push("SEM031: 无法访问非公开符号 " + qkey)
 						return "0"
 					}
 				}
 				let staticBase = self.env.ResolveStaticTypeBase(base, locals)
-				if staticBase != "" && !self.env.enums.Has(staticBase) {
+				if staticBase != "" && (!self.env.enums.Has(staticBase) || self.env.VariantIndex(staticBase, mname) < 0) {
 					let fm = self.env.LookupMethodOrExt(staticBase, mname, false)
 					if fm.name != "" {
 						let argVals = List[String].New()
