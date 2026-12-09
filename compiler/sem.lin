@@ -1227,14 +1227,9 @@ impl TypeEnv {
 				if name == "RawNull" && targs.Len() == 1 {
 					return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
 				}
-				if name == "ToCString" { return "RawPtr[U8]" }
 				if name == "RawFree" { return "Unit" }
-				if name == "StringFromC" || name == "StringFromBytes" { return "String" }
-				if name == "I64ToString" || name == "ReadFile" || name == "Env" || name == "TypeName" || name == "ReadStdinLine" || name == "ReadStdinBytes" { return "String" }
-				if name == "WriteFile" || name == "IsDir" || name == "MkdirAll" || name == "RemoveFile" { return "Bool" }
-				if name == "RunCmd" || name == "NowNanos" { return "I64" }
-				if name == "Args" || name == "ListDir" { return "List[String]" }
-				if name == "Println" || name == "Print" || name == "WriteStdout" || name == "Assert" || name == "Exit" || name == "GcCollect" { return "Unit" }
+				if name == "I64ToString" || name == "TypeName" || name == "DebugString" { return "String" }
+				if name == "Println" || name == "Print" || name == "Assert" { return "Unit" }
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
@@ -1757,19 +1752,17 @@ func IsIntType(t: String) -> Bool {
 func IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "NewList" || name == "NewMap" || name == "NewSet" || name == "NewChannel" || name == "NewMutex" || name == "NewStringBuilder" { return true }
-	if name == "RawAlloc" || name == "RawFree" || name == "RawPtrFromAddr" || name == "RawNull" || name == "ToCString" || name == "StringFromC" || name == "StringFromBytes" { return true }
+	if name == "RawAlloc" || name == "RawFree" || name == "RawPtrFromAddr" || name == "RawNull" { return true }
 	if name == "Spawn" || name == "TypeName" || name == "DebugString" || name == "I64ToString" { return true }
-	if name == "Args" || name == "Env" || name == "ReadFile" || name == "WriteFile" || name == "IsDir" || name == "ListDir" || name == "MkdirAll" || name == "RemoveFile" { return true }
-	if name == "RunCmd" || name == "NowNanos" || name == "ReadStdinLine" || name == "ReadStdinBytes" || name == "WriteStdout" || name == "GcCollect" || name == "Exit" { return true }
 	false
 }
 
 func IsUnsafeBuiltin(name: String) -> Bool {
-	name == "RawAlloc" || name == "RawFree" || name == "RawPtrFromAddr" || name == "ToCString" || name == "StringFromC" || name == "StringFromBytes"
+	name == "RawAlloc" || name == "RawFree" || name == "RawPtrFromAddr"
 }
 
 func IsAllocatingBuiltin(name: String) -> Bool {
 	if name == "NewList" || name == "NewMap" || name == "NewSet" || name == "NewChannel" || name == "NewMutex" || name == "NewStringBuilder" { return true }
-	if name == "Spawn" || name == "I64ToString" || name == "Args" || name == "Env" || name == "ReadFile" || name == "ListDir" || name == "ReadStdinLine" || name == "ReadStdinBytes" || name == "StringFromC" || name == "StringFromBytes" { return true }
+	if name == "Spawn" || name == "I64ToString" { return true }
 	false
 }

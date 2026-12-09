@@ -1,3 +1,5 @@
+import std.os
+
 struct SerializeTarget {
 	name: String,
 	fields: List[FieldDeclNode],
@@ -74,7 +76,7 @@ pub func ApplySourceGenerators(files: List[FileNode]) -> List[FileNode] {
 		for e in res.errors {
 			Println("lin gen: " + e)
 		}
-		Exit(1)
+		os.Exit(1)
 	}
 	files.Push(res.file)
 	files

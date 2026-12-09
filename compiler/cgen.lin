@@ -1,3 +1,5 @@
+import std.os
+
 struct CEmitter {
 	env: *TypeEnv,
 	sb: StringBuilder,
@@ -634,7 +636,14 @@ impl CEmitter {
 			self.Line("static const LinTypeDesc lin_desc_" + k + " = { \"" + elem + "\", sizeof(" + ct + "), 0, NULL, " + traceFn + " };")
 			self.Line("static " + ct + " *lin_alloc_" + k + "(" + ct + " val) {")
 			self.indent += 1
+			if traceFn != "NULL" {
+				self.Line("LinGcRootFrame _rf;")
+				self.Line("lin_gc_push_traced(&_rf, &val, " + traceFn + ");")
+			}
 			self.Line(ct + " *p = (" + ct + " *)lin_gc_alloc(&lin_desc_" + k + ");")
+			if traceFn != "NULL" {
+				self.Line("lin_gc_pop_frame(&_rf);")
+			}
 			self.Line("*p = val;")
 			self.Line("return p;")
 			self.indent -= 1
@@ -1239,6 +1248,7 @@ impl CEmitter {
 	}
 
 	func EmitMatchArmBody(var self, body: *ExprNode, locals: Map[String, String], targetVar: String) {
+		self.Line("LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;")
 		let isBlk = match *body {
 			ExprNode.Block(s, h, t) => true,
 			_ => false,
@@ -1251,6 +1261,7 @@ impl CEmitter {
 		} else {
 			self.EmitExprAsStmt(body, locals)
 		}
+		self.Line("lin_gc_top_frame = _lin_arm_frame;")
 	}
 
 	func EmitExpr(var self, e: *ExprNode, locals: Map[String, String]) -> String {
@@ -1436,11 +1447,15 @@ impl CEmitter {
 				let cs = self.EmitExpr(cond, locals)
 				self.Line("if (" + cs + ") {")
 				self.indent += 1
+				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
 				self.EmitBlock(thenBlk, locals, false, tmp)
+				self.Line("lin_gc_top_frame = _lin_blk_frame;")
 				self.indent -= 1
 				self.Line("} else {")
 				self.indent += 1
+				self.Line("LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;")
 				self.EmitBlock(elseBlk, locals, false, tmp)
+				self.Line("lin_gc_top_frame = _lin_blk_frame;")
 				self.indent -= 1
 				self.Line("}")
 				tmp
@@ -1810,19 +1825,6 @@ impl CEmitter {
 				}
 				if name == "NewStringBuilder" { return "lin_sb_new()" }
 				if name == "I64ToString" { return "lin_i64_to_str(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "Args" { return "lin_os_args()" }
-				if name == "Env" { return "lin_os_env(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "ReadFile" { return "lin_os_read_file(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "WriteFile" { return "lin_os_write_file(" + self.EmitExpr(args[0], locals) + ", " + self.EmitExpr(args[1], locals) + ")" }
-				if name == "IsDir" { return "lin_os_is_dir(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "ListDir" { return "lin_os_list_dir(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "MkdirAll" { return "lin_os_mkdir_all(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "RemoveFile" { return "lin_os_remove(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "RunCmd" { return "lin_os_run_cmd(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "NowNanos" { return "lin_os_now_nanos()" }
-				if name == "ReadStdinLine" { return "lin_os_read_stdin_line()" }
-				if name == "ReadStdinBytes" { return "lin_os_read_stdin_bytes(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "WriteStdout" { return "lin_os_write_stdout(" + self.EmitExpr(args[0], locals) + ")" }
 				if name == "RawAlloc" && targs.Len() == 1 {
 					let elem = self.env.ResolveTypeStr(TypeNodeToStr(targs[0]))
 					let cnt = self.EmitExpr(args[0], locals)
@@ -1843,11 +1845,6 @@ impl CEmitter {
 					let ptrCT = if elem == "Void" || elem == "Unit" { "void *" } else { CTypeOf(self.env, elem) + " *" }
 					return "((" + ptrCT + ")NULL)"
 				}
-				if name == "ToCString" { return "lin_str_to_cstr(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "StringFromC" { return "lin_str_from_cstr(" + self.EmitExpr(args[0], locals) + ")" }
-				if name == "StringFromBytes" { return "lin_str_from_bytes(" + self.EmitExpr(args[0], locals) + ", " + self.EmitExpr(args[1], locals) + ")" }
-				if name == "GcCollect" { return "lin_gc_collect()" }
-				if name == "Exit" { return "lin_os_exit(" + self.EmitExpr(args[0], locals) + ")" }
 
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
@@ -2147,7 +2144,7 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		for err in env.errors {
 			Println(err)
 		}
-		Exit(1)
+		os.Exit(1)
 	}
 	var em = CEmitter{
 		env: env,
@@ -2187,7 +2184,7 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		for err in env.errors {
 			Println(err)
 		}
-		Exit(1)
+		os.Exit(1)
 	}
 	out
 }

@@ -141,10 +141,18 @@ impl Parser {
 
 	func ParseFile(var self) -> FileNode {
 		let decls = NewList[*DeclNode]()
+		var seenNonImport = false
 		self.SkipSeps()
 		for !self.AtEOF() && self.errors.Len() < 5 {
 			let before = self.pos
+			let isImport = self.IsKw("import")
+			if isImport && seenNonImport {
+				self.Error("import 声明必须位于文件顶部")
+			}
 			let d = self.ParseDecl()
+			if !isImport {
+				seenNonImport = true
+			}
 			decls.Push(d)
 			self.SkipSeps()
 			if self.pos == before {

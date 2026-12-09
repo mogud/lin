@@ -1,3 +1,6 @@
+import std.os
+import std.fs
+
 struct LspSymbolMatch {
 	found: Bool,
 	uri: String,
@@ -316,13 +319,13 @@ func LspAsciiLower(s: String) -> String {
 
 func LspSendMessage(payload: String) {
 	let frame = "Content-Length: " + I64ToString(payload.Len()) + "\r\n\r\n" + payload
-	WriteStdout(frame)
+	os.WriteStdout(frame)
 }
 
 func LspReadMessage() -> String {
 	var contentLen = -1
 	for true {
-		let line = ReadStdinLine()
+		let line = os.ReadStdinLine()
 		if line.Len() == 0 { return "" }
 		if line == "\r\n" || line == "\n" {
 			break
@@ -333,7 +336,7 @@ func LspReadMessage() -> String {
 		}
 	}
 	if contentLen <= 0 { return "" }
-	ReadStdinBytes(contentLen)
+	os.ReadStdinBytes(contentLen)
 }
 
 func LspExtractDiagLine(msg: String) -> I64 {
@@ -474,14 +477,14 @@ func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, St
 
 	let filePath = LspUriToPath(uri)
 	let dir = DirOfPath(filePath)
-	if IsDir(dir) {
-		let entries = ListDir(dir)
+	if fs.IsDirectory(dir) {
+		let entries = fs.ListEntries(dir)
 		for name in entries {
 			if !EndsWith(name, ".lin") { continue }
 			let sibPath = dir + "/" + name
 			let sibUri = LspPathToUri(sibPath)
 			if sibUri == uri { continue }
-			let sibText = if docs.Has(sibUri) { docs.GetOr(sibUri, "") } else { ReadFile(sibPath) }
+			let sibText = if docs.Has(sibUri) { docs.GetOr(sibUri, "") } else { fs.ReadText(sibPath) }
 			if sibText.Len() == 0 { continue }
 			let m = LspScanDeclInText(word, sibUri, sibText)
 			if m.found { return m }
@@ -498,7 +501,7 @@ func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, St
 				let modFiles = ResolveInputFiles(modDir, false)
 				for mf in modFiles {
 					let mUri = LspPathToUri(mf)
-					let mText = if docs.Has(mUri) { docs.GetOr(mUri, "") } else { ReadFile(mf) }
+					let mText = if docs.Has(mUri) { docs.GetOr(mUri, "") } else { fs.ReadText(mf) }
 					if mText.Len() == 0 { continue }
 					let m = LspScanDeclInText(word, mUri, mText)
 					if m.found { return m }
@@ -513,12 +516,12 @@ func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, St
 func LspResolveImportDir(impPath: String, baseDir: String) -> String {
 	let subPath = ImportRelDir(impPath)
 	let localCand = baseDir + "/" + subPath
-	if IsDir(localCand) { return localCand }
-	if IsDir(subPath) { return subPath }
+	if fs.IsDirectory(localCand) { return localCand }
+	if fs.IsDirectory(subPath) { return subPath }
 	let parentDir = DirOfPath(baseDir)
 	if parentDir != "" && parentDir != "." {
 		let parentCand = parentDir + "/" + subPath
-		if IsDir(parentCand) { return parentCand }
+		if fs.IsDirectory(parentCand) { return parentCand }
 	}
 	""
 }
@@ -539,15 +542,15 @@ func LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String])
 	let selfIsTest = EndsWith(filePath, "_test.lin")
 	let seenAliases = NewSet[String]()
 
-	if IsDir(dir) {
-		let entries = ListDir(dir)
+	if fs.IsDirectory(dir) {
+		let entries = fs.ListEntries(dir)
 		for name in entries {
 			if !EndsWith(name, ".lin") { continue }
 			if !selfIsTest && EndsWith(name, "_test.lin") { continue }
 			let sibPath = dir + "/" + name
 			let sibUri = LspPathToUri(sibPath)
 			if sibUri == uri { continue }
-			let sibText = if docs.Has(sibUri) { docs.GetOr(sibUri, "") } else { ReadFile(sibPath) }
+			let sibText = if docs.Has(sibUri) { docs.GetOr(sibUri, "") } else { fs.ReadText(sibPath) }
 			if sibText.Len() == 0 { continue }
 			let sibRes = ParseSource(sibText)
 			if sibRes.errors.Len() == 0 {
@@ -572,7 +575,7 @@ func LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String])
 					if modDir != "" {
 						let modFiles = ResolveInputFiles(modDir, false)
 						for mf in modFiles {
-							let msrc = ReadFile(mf)
+							let msrc = fs.ReadText(mf)
 							if msrc.Len() == 0 { continue }
 							let mres = ParseSource(msrc)
 							if mres.errors.Len() == 0 {
@@ -653,7 +656,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	if method == "textDocument/didSave" {
 		let uri = LspJsonExtractString(msg, "uri")
 		if uri != "" {
-			let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { ReadFile(LspUriToPath(uri)) }
+			let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
 			let diags = LspCollectDiagnostics(uri, text, state.docs)
 			out.Push(LspDiagnosticsNotification(uri, diags))
 		}
@@ -669,7 +672,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	}
 	if method == "textDocument/formatting" {
 		let uri = LspJsonExtractString(msg, "uri")
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { ReadFile(LspUriToPath(uri)) }
+		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
 		let formatted = FormatSource(text)
 		if formatted == text || formatted.Len() == 0 {
 			out.Push("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":[]}")
@@ -684,7 +687,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { ReadFile(LspUriToPath(uri)) }
+		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
 		let word = LspWordAt(text, line, col)
 		let sym = LspFindSymbol(word, uri, text, state.docs)
 		if !sym.found {
@@ -700,7 +703,7 @@ pub func LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
-		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { ReadFile(LspUriToPath(uri)) }
+		let text = if state.docs.Has(uri) { state.docs.GetOr(uri, "") } else { fs.ReadText(LspUriToPath(uri)) }
 		let word = LspWordAt(text, line, col)
 		let sym = LspFindSymbol(word, uri, text, state.docs)
 		if !sym.found {

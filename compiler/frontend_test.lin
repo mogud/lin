@@ -1,4 +1,5 @@
 import std.testing
+import std.fs
 
 @Test
 func TestLexerBasicTokens(t: *testing.Test) {
@@ -43,7 +44,7 @@ func TestSelfParseFrontend(t: *testing.Test) {
 	let files = ["compiler/token.lin", "compiler/lexer.lin", "compiler/ast.lin", "compiler/parser.lin"]
 	var totalDecls = 0
 	for path in files {
-		let src = ReadFile(path)
+		let src = fs.ReadText(path)
 		t.Assert(src.Len() > 0, "failed to read " + path)
 		let res = ParseSource(src)
 		if res.errors.Len() > 0 {
@@ -87,6 +88,12 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let e3 = BuildTypeEnv(f3)
 	e3.CheckAll()
 	t.Equal(e3.errors.Len(), 0)
+
+	let badImportOrder = "struct A { x: I64 }\nimport std.os\n"
+	let r4 = ParseSource(badImportOrder)
+	t.Assert(r4.errors.Len() >= 1)
+	t.Assert(r4.errors[0].Contains("line 2:"))
+	t.Assert(r4.errors[0].Contains("import"))
 }
 
 @Bench

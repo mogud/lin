@@ -1,5 +1,7 @@
 import std.path
 import std.testing
+import std.time
+import std.ffi
 
 struct Counter {
 	val: I64,
@@ -125,7 +127,7 @@ func TestControlFlowAndContainers(t: *testing.Test) {
 @Test
 func TestRecursiveEnumAndGC(t: *testing.Test) {
 	let tree = Expr.Add(&Expr.Num(19), &Expr.Num(23))
-	GcCollect()
+	ffi.GcCollect()
 	t.Equal(tree.Eval(), 42)
 }
 
@@ -195,7 +197,7 @@ func TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
 		count += 1
 	}
 	producer.Join()
-	GcCollect()
+	ffi.GcCollect()
 	t.Equal(sum, 465)
 	t.Equal(mu.Get().val, 465)
 	t.Assert(ch.IsClosed())
@@ -209,13 +211,13 @@ func TestStdPathImport(t: *testing.Test) {
 
 @Test
 func TestNowNanosMonotonic(t: *testing.Test) {
-	let t0 = NowNanos()
+	let t0 = time.NowNanos()
 	t.Assert(t0 > 0)
 	var acc = 0
 	for i in 0..1000 {
 		acc += i
 	}
-	let t1 = NowNanos()
+	let t1 = time.NowNanos()
 	t.Assert(t1 >= t0)
 	t.Equal(acc, 499500)
 }
@@ -266,11 +268,11 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 	}
 	t.Equal(total, 360)
 
-	let cstr = unsafe { ToCString("hello-lin") }
+	let cstr = unsafe { ffi.ToCString("hello-lin") }
 	t.Equal(CStrLenNoGC(cstr), 9)
-	let backStr = unsafe { StringFromC(cstr) }
+	let backStr = unsafe { ffi.StringFromC(cstr) }
 	t.Equal(backStr, "hello-lin")
-	let subStr = unsafe { StringFromBytes(cstr, 5) }
+	let subStr = unsafe { ffi.StringFromBytes(cstr, 5) }
 	t.Equal(subStr, "hello")
 	let cmpEq = unsafe {
 		let a = "abc".AsRawPtr().Cast[Void]()

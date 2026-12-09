@@ -1,22 +1,25 @@
+import std.os
+import std.fs
+
 const LIN_VERSION: String = "0.1.0-selfhosted"
 
 func PathSep() -> String {
-	if Env("OS") == "Windows_NT" { return "\\" }
+	if os.Env("OS") == "Windows_NT" { return "\\" }
 	"/"
 }
 
 func ExeSuffix() -> String {
-	if Env("OS") == "Windows_NT" { return ".exe" }
+	if os.Env("OS") == "Windows_NT" { return ".exe" }
 	""
 }
 
 func CcFlags() -> String {
-	if Env("OS") == "Windows_NT" { return "-std=c17 -O1" }
+	if os.Env("OS") == "Windows_NT" { return "-std=c17 -O1" }
 	"-std=c17 -O1 -pthread"
 }
 
 func ToExecPath(p: String) -> String {
-	if Env("OS") != "Windows_NT" { return p }
+	if os.Env("OS") != "Windows_NT" { return p }
 	let sb = NewStringBuilder()
 	var i = 0
 	for i < p.Len() {
@@ -86,29 +89,29 @@ func DefaultImportAlias(impPath: String) -> String {
 
 func FindRuntimeDir(explicitDir: String) -> String {
 	if explicitDir != "" { return explicitDir }
-	let envDir = Env("LIN_RUNTIME_DIR")
-	if envDir != "" && IsDir(envDir) { return envDir }
-	if IsDir("runtime") { return "runtime" }
-	if IsDir("internal/runtime/csrc") { return "internal/runtime/csrc" }
-	let args = Args()
+	let envDir = os.Env("LIN_RUNTIME_DIR")
+	if envDir != "" && fs.IsDirectory(envDir) { return envDir }
+	if fs.IsDirectory("runtime") { return "runtime" }
+	if fs.IsDirectory("internal/runtime/csrc") { return "internal/runtime/csrc" }
+	let args = os.Args()
 	if args.Len() > 0 {
 		let exeDir = DirOfPath(args[0])
 		let cand1 = exeDir + "/runtime"
-		if IsDir(cand1) { return cand1 }
+		if fs.IsDirectory(cand1) { return cand1 }
 		let cand2 = exeDir + "/../../runtime"
-		if IsDir(cand2) { return cand2 }
+		if fs.IsDirectory(cand2) { return cand2 }
 		let cand3 = exeDir + "/../../internal/runtime/csrc"
-		if IsDir(cand3) { return cand3 }
+		if fs.IsDirectory(cand3) { return cand3 }
 	}
 	Println("error: cannot locate C17 runtime directory (set LIN_RUNTIME_DIR or pass --runtime <dir>)")
-	Exit(1)
+	os.Exit(1)
 	""
 }
 
 func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 	let out = NewList[String]()
-	if IsDir(entry) {
-		let entries = ListDir(entry)
+	if fs.IsDirectory(entry) {
+		let entries = fs.ListEntries(entry)
 		for name in entries {
 			if EndsWith(name, ".lin") {
 				if !includeTests && EndsWith(name, "_test.lin") {
@@ -136,7 +139,7 @@ func ResolveTargetContext(target: String) -> TargetContext {
 		}
 		return TargetContext{ entry: "", projectDir: ".", manifest: m }
 	}
-	if IsDir(target) {
+	if fs.IsDirectory(target) {
 		let m = LoadManifest(target)
 		if m.found {
 			let entry = if m.entry == "" { "" } else { JoinRel(target, m.entry) }
@@ -174,25 +177,25 @@ func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtD
 	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
 		return 0
 	}
-	let baseDir = if IsDir(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
+	let baseDir = if fs.IsDirectory(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
 	let outExe = baseDir + PathSep() + (if isBench { ".lin_bench_tmp" } else { ".lin_test_tmp" }) + ExeSuffix()
 	let tmpC = outExe + ".c"
 	let csrc = if isBench { EmitCBenchProgram(files, filter) } else { EmitCTestProgram(files, filter) }
-	if !WriteFile(tmpC, csrc) {
+	if !fs.WriteText(tmpC, csrc) {
 		Println("error: failed to write " + tmpC)
 		return 1
 	}
 	let optFlags = if isBench {
-		if Env("OS") == "Windows_NT" { "-std=c17 -O2" } else { "-std=c17 -O2 -pthread" }
+		if os.Env("OS") == "Windows_NT" { "-std=c17 -O2" } else { "-std=c17 -O2 -pthread" }
 	} else {
 		CcFlags()
 	}
 	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
-	let rc = RunCmd(ccCmd)
-	RemoveFile(tmpC)
+	let rc = os.RunCmd(ccCmd)
+	fs.Remove(tmpC)
 	if rc != 0 { return rc }
-	let runRc = RunCmd(ToExecPath(outExe))
-	RemoveFile(outExe)
+	let runRc = os.RunCmd(ToExecPath(outExe))
+	fs.Remove(outExe)
 	runRc
 }
 
@@ -205,23 +208,23 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 	let paths = ResolveInputFiles(entry, includeTests)
 	if paths.Len() == 0 {
 		Println("error: no .lin files found in " + entry)
-		Exit(1)
+		os.Exit(1)
 	}
-	let baseDir = if IsDir(entry) { entry } else { DirOfPath(entry) }
+	let baseDir = if fs.IsDirectory(entry) { entry } else { DirOfPath(entry) }
 	let out = NewList[FileNode]()
 	let seenAliases = NewSet[String]()
 	for path in paths {
-		let src = ReadFile(path)
+		let src = fs.ReadText(path)
 		if src.Len() == 0 {
 			Println("error: empty or unreadable file " + path)
-			Exit(1)
+			os.Exit(1)
 		}
 		let res = ParseSource(src)
 		if res.errors.Len() > 0 {
 			for err in res.errors {
 				Println(path + ": " + err)
 			}
-			Exit(1)
+			os.Exit(1)
 		}
 		out.Push(res.file)
 		for d in res.file.decls {
@@ -236,24 +239,24 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 							let depRoot = JoinRel(projectDir, deps.GetOr(impPath, ""))
 							let depManifest = LoadManifest(depRoot)
 							let depTarget = if depManifest.found { JoinRel(depRoot, depManifest.entry) } else { depRoot }
-							if IsDir(depTarget) {
+							if fs.IsDirectory(depTarget) {
 								for f in ResolveInputFiles(depTarget, false) {
 									depFiles.Push(f)
 								}
-							} else if ReadFile(depTarget).Len() > 0 {
+							} else if fs.ReadText(depTarget).Len() > 0 {
 								depFiles.Push(depTarget)
 							}
 						}
 						if depFiles.Len() == 0 {
 							let candDir = baseDir + "/" + relDir
 							let candFile = candDir + ".lin"
-							if IsDir(candDir) {
+							if fs.IsDirectory(candDir) {
 								for f in ResolveInputFiles(candDir, false) {
 									depFiles.Push(f)
 								}
-							} else if ReadFile(candFile).Len() > 0 {
+							} else if fs.ReadText(candFile).Len() > 0 {
 								depFiles.Push(candFile)
-							} else if IsDir(relDir) {
+							} else if fs.IsDirectory(relDir) {
 								for f in ResolveInputFiles(relDir, false) {
 									depFiles.Push(f)
 								}
@@ -261,16 +264,16 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 						}
 						if depFiles.Len() == 0 {
 							Println("PKG001: 无法加载导入模块 " + impPath)
-							Exit(1)
+							os.Exit(1)
 						}
 						for depPath in depFiles {
-							let depSrc = ReadFile(depPath)
+							let depSrc = fs.ReadText(depPath)
 							let depRes = ParseSource(depSrc)
 							if depRes.errors.Len() > 0 {
 								for err in depRes.errors {
 									Println(depPath + ": " + err)
 								}
-								Exit(1)
+								os.Exit(1)
 							}
 							out.Push(FileNode{ modAlias: alias, decls: depRes.file.decls })
 						}
@@ -301,7 +304,7 @@ func PrintUsage() {
 }
 
 pub func Main() -> I64 {
-	let args = Args()
+	let args = os.Args()
 	if args.Len() < 2 {
 		PrintUsage()
 		return 0
@@ -351,10 +354,10 @@ pub func Main() -> I64 {
 			Println("用法: lin fmt [-w] <file.lin>")
 			return 2
 		}
-		let src = ReadFile(target)
+		let src = fs.ReadText(target)
 		let formatted = FormatSource(src)
 		if writeBack {
-			if !WriteFile(target, formatted) {
+			if !fs.WriteText(target, formatted) {
 				Println("lin fmt: 无法写入 " + target)
 				return 1
 			}
@@ -383,7 +386,7 @@ pub func Main() -> I64 {
 		let paths = ResolveInputFiles(target, false)
 		let rawFiles = NewList[FileNode]()
 		for p in paths {
-			let src = ReadFile(p)
+			let src = fs.ReadText(p)
 			let res = ParseSource(src)
 			if res.errors.Len() > 0 {
 				for e in res.errors { Println(p + ": " + e) }
@@ -400,7 +403,7 @@ pub func Main() -> I64 {
 			Print(genSrc)
 			return 0
 		}
-		if !WriteFile(outFile, genSrc) {
+		if !fs.WriteText(outFile, genSrc) {
 			Println("lin gen: 无法写入 " + outFile)
 			return 1
 		}
@@ -460,8 +463,8 @@ pub func Main() -> I64 {
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		let csrc = EmitCProgram(files)
 		let outDir = DirOfPath(outC)
-		if outDir != "." { MkdirAll(outDir) }
-		if !WriteFile(outC, csrc) {
+		if outDir != "." { fs.EnsureDir(outDir) }
+		if !fs.WriteText(outC, csrc) {
 			Println("error: failed to write " + outC)
 			return 1
 		}
@@ -493,7 +496,7 @@ pub func Main() -> I64 {
 		let isRun = cmd == "run"
 		if outExe == "" {
 			if isRun {
-				let baseDir = if IsDir(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
+				let baseDir = if fs.IsDirectory(ctx.entry) { ctx.entry } else { DirOfPath(ctx.entry) }
 				outExe = baseDir + PathSep() + ".lin_run_tmp" + ExeSuffix()
 			} else if ctx.manifest.found && ctx.manifest.name != "" {
 				outExe = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + ExeSuffix())
@@ -502,24 +505,24 @@ pub func Main() -> I64 {
 			}
 		}
 		let outDir = DirOfPath(outExe)
-		if outDir != "." { MkdirAll(outDir) }
+		if outDir != "." { fs.EnsureDir(outDir) }
 		let tmpC = outExe + ".c"
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		let csrc = EmitCProgram(files)
-		if !WriteFile(tmpC, csrc) {
+		if !fs.WriteText(tmpC, csrc) {
 			Println("error: failed to write " + tmpC)
 			return 1
 		}
 		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
-		let rc = RunCmd(ccCmd)
-		RemoveFile(tmpC)
+		let rc = os.RunCmd(ccCmd)
+		fs.Remove(tmpC)
 		if rc != 0 { return rc }
 		if !isRun {
 			Println("built " + outExe)
 			return 0
 		}
-		let runRc = RunCmd(ToExecPath(outExe))
-		RemoveFile(outExe)
+		let runRc = os.RunCmd(ToExecPath(outExe))
+		fs.Remove(outExe)
 		return runRc
 	}
 	if cmd == "test" || cmd == "bench" {

@@ -1,3 +1,5 @@
+import std.os
+
 struct LinFormatter {
 	sb: StringBuilder,
 	indent: I64,
@@ -368,7 +370,7 @@ pub func FormatSource(src: String) -> String {
 		for e in res.errors {
 			Println("lin fmt: " + e)
 		}
-		Exit(1)
+		os.Exit(1)
 	}
 	var fm = LinFormatter{ sb: NewStringBuilder(), indent: 0 }
 	fm.FormatFile(res.file)

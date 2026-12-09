@@ -1,3 +1,5 @@
+import std.fs
+
 pub struct Manifest {
 	pub found: Bool,
 	pub name: String,
@@ -201,7 +203,7 @@ pub func ParseManifest(src: String) -> Manifest {
 
 pub func LoadManifest(dir: String) -> Manifest {
 	let path = if dir == "." || dir == "" { "lin.toml" } else { dir + "/lin.toml" }
-	let src = ReadFile(path)
+	let src = fs.ReadText(path)
 	if src.Len() == 0 {
 		return Manifest{
 			found: false,
@@ -219,18 +221,18 @@ pub func InitProject(dir: String, pkgName: String) -> Bool {
 	let name = if pkgName != "" { pkgName } else { "app" }
 	let rootPrefix = if dir == "." || dir == "" { "" } else { dir + "/" }
 	if dir != "." && dir != "" {
-		MkdirAll(dir)
+		fs.EnsureDir(dir)
 	}
-	MkdirAll(rootPrefix + "src")
+	fs.EnsureDir(rootPrefix + "src")
 
 	let toml = "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nentry = \"src\"\n\n[dependencies]\n"
-	if !WriteFile(rootPrefix + "lin.toml", toml) { return false }
+	if !fs.WriteText(rootPrefix + "lin.toml", toml) { return false }
 
 	let mainLin = "pub func Greet(who: String) -> String {\n\t\"hello, \" + who\n}\n\npub func Main() -> I64 {\n\tPrintln(Greet(\"" + name + "\"))\n\t0\n}\n"
-	if !WriteFile(rootPrefix + "src/main.lin", mainLin) { return false }
+	if !fs.WriteText(rootPrefix + "src/main.lin", mainLin) { return false }
 
 	let testLin = "import std.testing\n\n@Test\nfunc TestGreet(t: *testing.Test) {\n\tt.Equal(Greet(\"lin\"), \"hello, lin\")\n}\n"
-	if !WriteFile(rootPrefix + "src/main_test.lin", testLin) { return false }
+	if !fs.WriteText(rootPrefix + "src/main_test.lin", testLin) { return false }
 
 	true
 }
