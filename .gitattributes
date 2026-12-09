@@ -1,0 +1,3 @@
+* text=auto eol=lf
+bootstrap/lin.c linguist-generated=true
+runtime/c/lin_core.c linguist-generated=true

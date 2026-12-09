@@ -91,17 +91,19 @@ func FindRuntimeDir(explicitDir: String) -> String {
 	if explicitDir != "" { return explicitDir }
 	let envDir = os.Env("LIN_RUNTIME_DIR")
 	if envDir != "" && fs.IsDirectory(envDir) { return envDir }
+	if fs.IsDirectory("runtime/c") { return "runtime/c" }
 	if fs.IsDirectory("runtime") { return "runtime" }
-	if fs.IsDirectory("internal/runtime/csrc") { return "internal/runtime/csrc" }
 	let args = os.Args()
 	if args.Len() > 0 {
 		let exeDir = DirOfPath(args[0])
+		let cand1c = exeDir + "/runtime/c"
+		if fs.IsDirectory(cand1c) { return cand1c }
 		let cand1 = exeDir + "/runtime"
 		if fs.IsDirectory(cand1) { return cand1 }
+		let cand2c = exeDir + "/../../runtime/c"
+		if fs.IsDirectory(cand2c) { return cand2c }
 		let cand2 = exeDir + "/../../runtime"
 		if fs.IsDirectory(cand2) { return cand2 }
-		let cand3 = exeDir + "/../../internal/runtime/csrc"
-		if fs.IsDirectory(cand3) { return cand3 }
 	}
 	Println("error: cannot locate C17 runtime directory (set LIN_RUNTIME_DIR or pass --runtime <dir>)")
 	os.Exit(1)
@@ -109,12 +111,19 @@ func FindRuntimeDir(explicitDir: String) -> String {
 }
 
 func RuntimeSourcesArg(rtDir: String) -> String {
+	var hasCore = false
+	var hasShim = false
+	var hasLegacy = false
 	for ent in fs.ListEntries(rtDir) {
-		if ent == "lin_core.c" {
-			return rtDir + "/lin_core.c " + rtDir + "/lin_runtime.c"
-		}
+		if ent == "lin_core.c" { hasCore = true }
+		if ent == "lin_shim.c" { hasShim = true }
+		if ent == "lin_runtime.c" { hasLegacy = true }
 	}
-	rtDir + "/lin_runtime.c"
+	let shimFile = if hasShim || !hasLegacy { rtDir + "/lin_shim.c" } else { rtDir + "/lin_runtime.c" }
+	if hasCore {
+		return rtDir + "/lin_core.c " + shimFile
+	}
+	shimFile
 }
 
 func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {

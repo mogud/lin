@@ -27636,16 +27636,16 @@ static LinString lin_fn_FindRuntimeDir(LinString v_explicitDir) {
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if (lin_fn_mod_fs_IsDirectory(lin_str_lit("runtime", 7))) {
+    if (lin_fn_mod_fs_IsDirectory(lin_str_lit("runtime/c", 9))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinString _lin_ret = lin_str_lit("runtime", 7);
+        LinString _lin_ret = lin_str_lit("runtime/c", 9);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
-    if (lin_fn_mod_fs_IsDirectory(lin_str_lit("internal/runtime/csrc", 21))) {
+    if (lin_fn_mod_fs_IsDirectory(lin_str_lit("runtime", 7))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinString _lin_ret = lin_str_lit("internal/runtime/csrc", 21);
+        LinString _lin_ret = lin_str_lit("runtime", 7);
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
@@ -27659,9 +27659,19 @@ static LinString lin_fn_FindRuntimeDir(LinString v_explicitDir) {
         LinString v_exeDir = lin_fn_DirOfPath((*lin_list_at_String(v_args, ((int64_t)0))));
         LinGcRootFrame _lin_rf_1;
         lin_gc_push_traced(&_lin_rf_1, &v_exeDir, lin_gc_trace_str);
-        LinString v_cand1 = lin_str_concat(v_exeDir, lin_str_lit("/runtime", 8));
+        LinString v_cand1c = lin_str_concat(v_exeDir, lin_str_lit("/runtime/c", 10));
         LinGcRootFrame _lin_rf_2;
-        lin_gc_push_traced(&_lin_rf_2, &v_cand1, lin_gc_trace_str);
+        lin_gc_push_traced(&_lin_rf_2, &v_cand1c, lin_gc_trace_str);
+        if (lin_fn_mod_fs_IsDirectory(v_cand1c)) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            LinString _lin_ret = v_cand1c;
+            lin_gc_top_frame = _lin_entry_frame;
+            return _lin_ret;
+            lin_gc_top_frame = _lin_blk_frame;
+        }
+        LinString v_cand1 = lin_str_concat(v_exeDir, lin_str_lit("/runtime", 8));
+        LinGcRootFrame _lin_rf_3;
+        lin_gc_push_traced(&_lin_rf_3, &v_cand1, lin_gc_trace_str);
         if (lin_fn_mod_fs_IsDirectory(v_cand1)) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             LinString _lin_ret = v_cand1;
@@ -27669,22 +27679,22 @@ static LinString lin_fn_FindRuntimeDir(LinString v_explicitDir) {
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        LinString v_cand2 = lin_str_concat(v_exeDir, lin_str_lit("/../../runtime", 14));
-        LinGcRootFrame _lin_rf_3;
-        lin_gc_push_traced(&_lin_rf_3, &v_cand2, lin_gc_trace_str);
-        if (lin_fn_mod_fs_IsDirectory(v_cand2)) {
+        LinString v_cand2c = lin_str_concat(v_exeDir, lin_str_lit("/../../runtime/c", 16));
+        LinGcRootFrame _lin_rf_4;
+        lin_gc_push_traced(&_lin_rf_4, &v_cand2c, lin_gc_trace_str);
+        if (lin_fn_mod_fs_IsDirectory(v_cand2c)) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            LinString _lin_ret = v_cand2;
+            LinString _lin_ret = v_cand2c;
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
         }
-        LinString v_cand3 = lin_str_concat(v_exeDir, lin_str_lit("/../../internal/runtime/csrc", 28));
-        LinGcRootFrame _lin_rf_4;
-        lin_gc_push_traced(&_lin_rf_4, &v_cand3, lin_gc_trace_str);
-        if (lin_fn_mod_fs_IsDirectory(v_cand3)) {
+        LinString v_cand2 = lin_str_concat(v_exeDir, lin_str_lit("/../../runtime", 14));
+        LinGcRootFrame _lin_rf_5;
+        lin_gc_push_traced(&_lin_rf_5, &v_cand2, lin_gc_trace_str);
+        if (lin_fn_mod_fs_IsDirectory(v_cand2)) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-            LinString _lin_ret = v_cand3;
+            LinString _lin_ret = v_cand2;
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
             lin_gc_top_frame = _lin_blk_frame;
@@ -27703,6 +27713,9 @@ static LinString lin_fn_RuntimeSourcesArg(LinString v_rtDir) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_rtDir, lin_gc_trace_str);
+    bool v_hasCore = false;
+    bool v_hasShim = false;
+    bool v_hasLegacy = false;
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
         LinList * _lin_b1 = lin_fn_mod_fs_ListEntries(v_rtDir);
@@ -27717,16 +27730,44 @@ static LinString lin_fn_RuntimeSourcesArg(LinString v_rtDir) {
             lin_gc_push_traced(&_lin_rf_1, &v_ent, lin_gc_trace_str);
             if (lin_str_eq(v_ent, lin_str_lit("lin_core.c", 10))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                LinString _lin_ret = lin_str_concat(lin_str_concat(lin_str_concat(v_rtDir, lin_str_lit("/lin_core.c ", 12)), v_rtDir), lin_str_lit("/lin_runtime.c", 14));
-                lin_gc_top_frame = _lin_entry_frame;
-                return _lin_ret;
+                v_hasCore = true;
+                lin_gc_top_frame = _lin_blk_frame;
+            }
+            if (lin_str_eq(v_ent, lin_str_lit("lin_shim.c", 10))) {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                v_hasShim = true;
+                lin_gc_top_frame = _lin_blk_frame;
+            }
+            if (lin_str_eq(v_ent, lin_str_lit("lin_runtime.c", 13))) {
+                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                v_hasLegacy = true;
                 lin_gc_top_frame = _lin_blk_frame;
             }
             lin_gc_top_frame = _lin_loop_frame;
         }
         lin_gc_top_frame = _lin_iter_frame;
     }
-    LinString _lin_ret = lin_str_concat(v_rtDir, lin_str_lit("/lin_runtime.c", 14));
+    LinString _lin_b3 = {0};
+    if ((v_hasShim || (!(v_hasLegacy)))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        _lin_b3 = lin_str_concat(v_rtDir, lin_str_lit("/lin_shim.c", 11));
+        lin_gc_top_frame = _lin_blk_frame;
+    } else {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        _lin_b3 = lin_str_concat(v_rtDir, lin_str_lit("/lin_runtime.c", 14));
+        lin_gc_top_frame = _lin_blk_frame;
+    }
+    LinString v_shimFile = _lin_b3;
+    LinGcRootFrame _lin_rf_2;
+    lin_gc_push_traced(&_lin_rf_2, &v_shimFile, lin_gc_trace_str);
+    if (v_hasCore) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString _lin_ret = lin_str_concat(lin_str_concat(v_rtDir, lin_str_lit("/lin_core.c ", 12)), v_shimFile);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
+    }
+    LinString _lin_ret = v_shimFile;
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }

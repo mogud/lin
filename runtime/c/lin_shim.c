@@ -18,7 +18,7 @@
 #include <time.h>
 #endif
 
-// Helpers exported by Pure Lin runtime (runtime/lin/*.lin -> runtime/lin_core.c).
+// Helpers exported by Pure Lin runtime (runtime/*.lin -> runtime/c/lin_core.c).
 extern size_t lin_rt_defer_used(void);
 extern void lin_rt_defer_restore(size_t top_off, size_t used);
 extern int lin_rt_gc_inhibit_get(void);

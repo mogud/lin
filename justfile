@@ -9,12 +9,12 @@ check: test bootstrap
 # 从 C17 种子构建 .lin/bin/lin-seed
 [windows]
 seed:
-    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; gcc -std=c17 -O1 bootstrap/lin.c runtime/lin_core.c runtime/lin_runtime.c -I runtime -o .lin/bin/lin-seed.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; gcc -std=c17 -O1 bootstrap/lin.c runtime/c/lin_core.c runtime/c/lin_shim.c -I runtime/c -o .lin/bin/lin-seed.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
 seed:
     mkdir -p .lin/tmp .lin/bin
-    cc -std=c17 -O1 -pthread bootstrap/lin.c runtime/lin_core.c runtime/lin_runtime.c -I runtime -o .lin/bin/lin-seed
+    cc -std=c17 -O1 -pthread bootstrap/lin.c runtime/c/lin_core.c runtime/c/lin_shim.c -I runtime/c -o .lin/bin/lin-seed
 
 # 使用种子编译器构建当前最新的纯 Lin 自举编译器
 [windows]
@@ -83,6 +83,16 @@ update-seed: bootstrap
 update-seed: bootstrap
     cp .lin/bin/stage2.c bootstrap/lin.c
     echo 'Updated bootstrap/lin.c from stage2.c'
+
+# 重新从 runtime/*.lin 生成 runtime/c/lin_core.c
+[windows]
+update-runtime: build
+    & .\.lin\bin\lin.exe emit-c runtime --no-runtime -o runtime/c/lin_core.c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Write-Output 'Updated runtime/c/lin_core.c from runtime/*.lin'
+
+[unix]
+update-runtime: build
+    ./.lin/bin/lin emit-c runtime --no-runtime -o runtime/c/lin_core.c
+    echo 'Updated runtime/c/lin_core.c from runtime/*.lin'
 
 # 将 editors/vscode 以软链/Junction 方式安装到本地 VS Code 扩展目录（可传自定义扩展目录）
 [windows]

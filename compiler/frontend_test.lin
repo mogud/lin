@@ -1210,18 +1210,18 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 
 @Test
 func TestPureLinRuntimeSync(t: *testing.Test) {
-	let rtFiles = LoadAndParseEntry("runtime/lin", false)
-	t.Assert(rtFiles.Len() >= 6, "expected runtime/lin source files")
+	let rtFiles = LoadAndParseEntry("runtime", false)
+	t.Assert(rtFiles.Len() >= 6, "expected runtime/*.lin source files")
 	let env = BuildTypeEnv(rtFiles)
 	env.CheckAll()
 	if env.errors.Len() > 0 {
-		t.Log("runtime/lin sem error: " + env.errors[0])
+		t.Log("runtime/*.lin sem error: " + env.errors[0])
 	}
 	t.Equal(env.errors.Len(), 0)
 	let emitted = EmitCProgramNoRuntime(rtFiles)
 	t.Assert(emitted.Contains("lin_gc_alloc(") && emitted.Contains("lin_panic(") && emitted.Contains("lin_map_set("))
-	let committed = fs.ReadText("runtime/lin_core.c")
-	t.Assert(committed == emitted, "runtime/lin_core.c must stay in sync with `lin emit-c runtime/lin --no-runtime -o runtime/lin_core.c`")
+	let committed = fs.ReadText("runtime/c/lin_core.c")
+	t.Assert(committed == emitted, "runtime/c/lin_core.c must stay in sync with `just update-runtime`")
 }
 
 @Bench

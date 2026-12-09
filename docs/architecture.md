@@ -20,8 +20,8 @@ Lin 编译器现已**完全自举**（约 5,000 行纯 Lin 代码），采用单
   4. C17 Codegen     (compiler/cgen.lin)
      │  生成可读、零 UB 的标准 C17 源码（含精确 GC 追踪器、闭包环境、虚表、测试入口）
      ▼
-  5. Runtime & CC    (runtime/lin/*.lin -> runtime/lin_core.c + runtime/lin_runtime.c / .h)
-        链接纯 Lin 编写的自研 Mark-Sweep GC + 并发运行时（lin_core.c）与薄 C17 平台/OS/setjmp Shim（lin_runtime.c），调用系统 C17 编译器产出可执行文件
+  5. Runtime & CC    (runtime/*.lin -> runtime/c/lin_core.c + runtime/c/lin_shim.c / lin_runtime.h)
+        链接纯 Lin 编写的自研 Mark-Sweep GC + 并发运行时（lin_core.c）与薄 C17 平台/OS/setjmp Shim（lin_shim.c），调用系统 C17 编译器产出可执行文件
 ```
 
 ## 目录与模块职责
@@ -29,7 +29,7 @@ Lin 编译器现已**完全自举**（约 5,000 行纯 Lin 代码），采用单
 | 路径 | 职责 |
 | --- | --- |
 | `compiler/` | 纯 Lin 自举编译器源码（`token`、`lexer`、`ast`、`parser`、`sem`、`cgen`、`gen`、`fmt`、`manifest`、`main`） |
-| `runtime/` | 纯 Lin 核心运行时（`runtime/lin/*.lin` 经 `--no-runtime` 生成 `runtime/lin_core.c`）与薄 C17 平台/OS/setjmp Shim（`runtime/lin_runtime.c` / `.h`） |
+| `runtime/` | 纯 Lin 核心运行时（`runtime/*.lin` 经 `--no-runtime` 生成 `runtime/c/lin_core.c`）与薄 C17 平台/OS/setjmp Shim（`runtime/c/lin_shim.c` / `lin_runtime.h`） |
 | `bootstrap/lin.c` | 受版本控制的自举引导种子（仅在编译器自身使用新语法或里程碑时用 `just update-seed` 刷新） |
 | `std/` | 纯 Lin 标准库模块（目录即模块：`std/path/`、`std/fs/`、`std/json/`、`std/testing/`） |
 | `tests/` | 端到端核心语言回归测试套件（由 `lin test tests` 驱动） |
