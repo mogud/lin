@@ -63,8 +63,8 @@ pub struct MatchArmNode {
 }
 
 pub enum ExprNode {
-	IntLit(String)
-	FloatLit(String)
+	IntLit(String, String, String)
+	FloatLit(String, String, String)
 	StrLit(String)
 	StrInterp(List[String], List[*ExprNode])
 	CharLit(String)

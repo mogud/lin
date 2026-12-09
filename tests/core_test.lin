@@ -998,3 +998,53 @@ func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
 	t.Equal(fn(), "captured=99")
 	t.Equal("literal \${x} and \$100 and $PATH", "literal $" + "{x} and $100 and $PATH")
 }
+
+@Test
+func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
+	let b = 0b1111_0000u8
+	let o = 0o755u16
+	let h = 0xDEAD_BEEFu32
+	let h64 = 0xFFFF_FFFF_FFFF_FFFFu64
+	let dec = 1_234_567
+	t.Equal(b as I64, 240)
+	t.Equal(o as I64, 493)
+	t.Equal("${h}", "3735928559")
+	t.Equal("${h64}", "18446744073709551615")
+	t.Equal(dec, 1234567)
+
+	let e1 = 2.5e2
+	let e2 = 1.5e-1f32
+	let p1 = 0x1.8p2
+	let p2 = 0x1.4p-1f32
+	let f3 = 42f32
+	t.Equal(e1, 250.0)
+	t.Assert(e2 > 0.14f32 && e2 < 0.16f32)
+	t.Equal(p1, 6.0)
+	t.Assert(p2 > 0.62f32 && p2 < 0.63f32)
+	t.Assert(f3 > 41.9f32 && f3 < 42.1f32)
+
+	let c1 = '中'
+	let c2 = '\u{4E2D}'
+	let c3 = '\u{1F600}'
+	let c4 = '\r'
+	let c5 = '\0'
+	let c6 = '\x41'
+	t.Equal(c1 as I64, 0x4E2D)
+	t.Equal(c2 as I64, 0x4E2D)
+	t.Equal(c3 as I64, 0x1F600)
+	t.Equal(c4 as I64, 13)
+	t.Equal(c5 as I64, 0)
+	t.Equal(c6 as I64, 65)
+
+	let escStr = "\x41\x42 \u{4E2D}\u{1F600}"
+	t.Equal(escStr, "AB 中😀")
+	let braceCharInInterp = "${if c1 == '\u{4E2D}' && '\u{7D}' as I64 == 125 { 1 } else { 0 }}"
+	t.Equal(braceCharInInterp, "1")
+
+	let rawEsc = #"lit \x41 \u{4E2D} vs \#x41 \#u{4E2D}"#
+	t.Equal(rawEsc, "lit \\x41 \\u{4E2D} vs A 中")
+
+	let arr = Array[I64, 0b100].Of(1, 2, 3, 4)
+	let sameArr: Array[I64, 4] = arr
+	t.Equal(sameArr[3], 4)
+}

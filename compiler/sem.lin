@@ -1871,8 +1871,14 @@ impl TypeEnv {
 
 	pub func InferExpr(self, e: *ExprNode, locals: Map[String, String]) -> String {
 		match *e {
-			ExprNode.IntLit(v) => "I64"
-			ExprNode.FloatLit(v) => "F64"
+			ExprNode.IntLit(_, _, litTyp) => {
+				if litTyp != "" { return litTyp }
+				"I64"
+			}
+			ExprNode.FloatLit(_, _, litTyp) => {
+				if litTyp != "" { return litTyp }
+				"F64"
+			}
 			ExprNode.StrLit(v) => "String"
 			ExprNode.StrInterp(_, _) => "String"
 			ExprNode.CharLit(v) => "Char"
@@ -2722,8 +2728,8 @@ impl TypeEnv {
 
 	func IsConstAttrExpr(self, e: *ExprNode) -> Bool {
 		match *e {
-			ExprNode.IntLit(_) => true
-			ExprNode.FloatLit(_) => true
+			ExprNode.IntLit(_, _, _) => true
+			ExprNode.FloatLit(_, _, _) => true
 			ExprNode.StrLit(_) => true
 			ExprNode.CharLit(_) => true
 			ExprNode.BoolLit(_) => true
@@ -2737,8 +2743,8 @@ impl TypeEnv {
 			ExprNode.Unary(op, sub) => {
 				if op == "-" {
 					return match *sub {
-						ExprNode.IntLit(_) => true
-						ExprNode.FloatLit(_) => true
+						ExprNode.IntLit(_, _, _) => true
+						ExprNode.FloatLit(_, _, _) => true
 						_ => false
 					}
 				}

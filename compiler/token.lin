@@ -35,3 +35,53 @@ pub func IsKeyword(s: String) -> Bool {
 	}
 	false
 }
+
+pub func SuffixToLinType(sfx: String, isFloat: Bool) -> String {
+	if sfx == "" { return "" }
+	if sfx == "f32" { return if isFloat { "F32" } else { "" } }
+	if sfx == "f64" { return if isFloat { "F64" } else { "" } }
+	if isFloat { return "" }
+	if sfx == "i8" { return "I8" }
+	if sfx == "i16" { return "I16" }
+	if sfx == "i32" { return "I32" }
+	if sfx == "i64" { return "I64" }
+	if sfx == "isize" { return "ISize" }
+	if sfx == "u8" { return "U8" }
+	if sfx == "u16" { return "U16" }
+	if sfx == "u32" { return "U32" }
+	if sfx == "u64" { return "U64" }
+	if sfx == "usize" { return "USize" }
+	""
+}
+
+func EndsWithStr(s: String, suf: String) -> Bool {
+	let sl = s.Len()
+	let tl = suf.Len()
+	if sl < tl { return false }
+	s.Slice(sl - tl, sl) == suf
+}
+
+pub func ExtractNumLitType(raw: String, isFloat: Bool) -> String {
+	let n = raw.Len()
+	if n < 2 { return "" }
+	let last = raw.ByteAt(n - 1)
+	if last != 50 && last != 52 && last != 54 && last != 56 && last != 101 {
+		return ""
+	}
+	if isFloat {
+		if EndsWithStr(raw, "f32") { return "F32" }
+		if EndsWithStr(raw, "f64") { return "F64" }
+		return ""
+	}
+	if EndsWithStr(raw, "isize") { return "ISize" }
+	if EndsWithStr(raw, "usize") { return "USize" }
+	if EndsWithStr(raw, "i16") { return "I16" }
+	if EndsWithStr(raw, "i32") { return "I32" }
+	if EndsWithStr(raw, "i64") { return "I64" }
+	if EndsWithStr(raw, "u16") { return "U16" }
+	if EndsWithStr(raw, "u32") { return "U32" }
+	if EndsWithStr(raw, "u64") { return "U64" }
+	if EndsWithStr(raw, "i8") { return "I8" }
+	if EndsWithStr(raw, "u8") { return "U8" }
+	""
+}

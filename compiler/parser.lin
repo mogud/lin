@@ -12,7 +12,7 @@ func DummyType() -> *TypeNode {
 }
 
 func DummyExpr() -> *ExprNode {
-	&ExprNode.IntLit("0")
+	&ExprNode.IntLit("0", "0", "")
 }
 
 func BinaryPrec(tok: Token) -> I64 {
@@ -927,7 +927,7 @@ impl Parser {
 		let tk = t.kind
 		if tk == TOK_INT {
 			self.pos += 1
-			return &ExprNode.IntLit(t.val)
+			return &ExprNode.IntLit(t.text, t.val, ExtractNumLitType(t.text, false))
 		}
 		if tk == TOK_IDENT {
 			if self.pos + 1 < self.tokens.Len() && self.tokens[self.pos + 1].kind == TOK_OP && self.tokens[self.pos + 1].text == "=>" {
@@ -941,7 +941,7 @@ impl Parser {
 		}
 		if tk == TOK_FLOAT {
 			self.pos += 1
-			return &ExprNode.FloatLit(t.val)
+			return &ExprNode.FloatLit(t.text, t.val, ExtractNumLitType(t.text, true))
 		}
 		if tk == TOK_STR {
 			self.pos += 1

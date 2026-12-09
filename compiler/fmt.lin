@@ -436,8 +436,8 @@ impl LinFormatter {
 
 	func FormatExpr(self, e: *ExprNode) -> String {
 		match *e {
-			ExprNode.IntLit(v) => v
-			ExprNode.FloatLit(v) => v
+			ExprNode.IntLit(raw, _, _) => raw
+			ExprNode.FloatLit(raw, _, _) => raw
 			ExprNode.StrLit(v) => {
 				if CountNewlines(v) >= 2 && !v.Contains("\r") && !v.Contains("\0") {
 					return FormatMultilineParts(List[String].New(), v, self.indent + 1)
@@ -479,7 +479,7 @@ impl LinFormatter {
 				sb.Append("\"")
 				sb.Build()
 			}
-			ExprNode.CharLit(v) => "'" + v + "'"
+			ExprNode.CharLit(v) => FormatCharLit(v)
 			ExprNode.BoolLit(v) => if v { "true" } else { "false" }
 			ExprNode.Ident(name) => name
 			ExprNode.Unary(op, sub) => op + self.FormatExpr(sub)
@@ -610,6 +610,25 @@ impl LinFormatter {
 			_ => ""
 		}
 	}
+}
+
+func FormatCharLit(v: String) -> String {
+	if v.Len() == 1 {
+		let b = v.ByteAt(0)
+		if b == 10 { return "'\\n'" }
+		if b == 13 { return "'\\r'" }
+		if b == 9 { return "'\\t'" }
+		if b == 92 { return "'\\\\'" }
+		if b == 39 { return "'\\''" }
+		if b == 0 { return "'\\0'" }
+		if b < 32 || b == 127 {
+			let hex = "0123456789abcdef"
+			let hi = b / 16
+			let lo = b % 16
+			return "'\\x" + hex.Slice(hi, hi + 1) + hex.Slice(lo, lo + 1) + "'"
+		}
+	}
+	"'" + v + "'"
 }
 
 func CountNewlines(s: String) -> I64 {

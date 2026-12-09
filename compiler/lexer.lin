@@ -14,6 +14,72 @@ func IsHexDigit(b: I64) -> Bool {
 	(b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102)
 }
 
+func HexDigitVal(b: I64) -> I64 {
+	if b >= 48 && b <= 57 { return b - 48 }
+	if b >= 65 && b <= 70 { return b - 55 }
+	if b >= 97 && b <= 102 { return b - 87 }
+	-1
+}
+
+func StripUnderscores(s: String) -> String {
+	var hasUs = false
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == 95 {
+			hasUs = true
+			break
+		}
+		i += 1
+	}
+	if !hasUs { return s }
+	let sb = StringBuilder.New()
+	i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b != 95 {
+			sb.AppendChar(b)
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+func U64ToDecStr(n: U64) -> String {
+	if n == (0 as U64) { return "0" }
+	var x = n
+	let digits = List[I64].New()
+	for x > (0 as U64) {
+		let rem = (x % (10 as U64)) as I64
+		digits.Push(rem)
+		x = x / (10 as U64)
+	}
+	let sb = StringBuilder.New()
+	var i = digits.Len() - 1
+	for i >= 0 {
+		sb.AppendChar(48 + digits[i])
+		i -= 1
+	}
+	sb.Build()
+}
+
+func AppendUTF8Rune(sb: StringBuilder, cp: I64) {
+	if cp <= 127 {
+		sb.AppendChar(cp)
+	} else if cp <= 2047 {
+		sb.AppendChar(192 + (cp / 64))
+		sb.AppendChar(128 + (cp % 64))
+	} else if cp <= 65535 {
+		sb.AppendChar(224 + (cp / 4096))
+		sb.AppendChar(128 + ((cp / 64) % 64))
+		sb.AppendChar(128 + (cp % 64))
+	} else {
+		sb.AppendChar(240 + (cp / 262144))
+		sb.AppendChar(128 + ((cp / 4096) % 64))
+		sb.AppendChar(128 + ((cp / 64) % 64))
+		sb.AppendChar(128 + (cp % 64))
+	}
+}
+
 func IsIdentStart(b: I64) -> Bool {
 	b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b >= 128
 }
@@ -176,36 +242,152 @@ impl Lexer {
 	}
 
 	func LexNumber(var self) {
+		let slen = self.src.Len()
 		let start = self.pos
 		let ln = self.line
 		var isFloat = false
-		if self.Peek() == 48 && (self.PeekAt(1) == 120 || self.PeekAt(1) == 88) {
+		var isBin = false
+		var isOct = false
+		var isHex = false
+		var valStr = ""
+		if self.Peek() == 48 && (self.PeekAt(1) == 66 || self.PeekAt(1) == 79 || self.PeekAt(1) == 88) {
 			self.Advance()
 			self.Advance()
-			for self.pos < self.src.Len() && (IsHexDigit(self.Peek()) || self.Peek() == 95) {
+			for self.pos < slen && IsIdentCont(self.Peek()) {
 				self.Advance()
 			}
+			self.errors.Push("use lowercase '0b'/'0o'/'0x' prefix in numeric literal at line " + I64ToString(ln))
+			self.tokens.Push(Token{ kind: TOK_INT; text: self.src.Slice(start, self.pos); val: "0"; line: ln })
+			return
+		} else if self.Peek() == 48 && self.PeekAt(1) == 98 {
+			isBin = true
+			self.Advance()
+			self.Advance()
+			var acc = 0 as U64
+			var hasDigit = false
+			var overflow = false
+			let maxDiv2 = 9223372036854775807 as U64
+			for self.pos < slen && (self.Peek() == 48 || self.Peek() == 49 || self.Peek() == 95) {
+				let b = self.Advance()
+				if b != 95 {
+					hasDigit = true
+					if acc > maxDiv2 { overflow = true }
+					acc = acc * (2 as U64) + ((b - 48) as U64)
+				}
+			}
+			if self.pos < slen && IsDigit(self.Peek()) {
+				self.errors.Push("invalid digit in binary integer literal at line " + I64ToString(ln))
+				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == 95) { self.Advance() }
+			}
+			if !hasDigit {
+				self.errors.Push("invalid binary integer literal at line " + I64ToString(ln))
+			} else if overflow {
+				self.errors.Push("binary integer literal overflows 64-bit integer at line " + I64ToString(ln))
+			}
+			valStr = U64ToDecStr(acc)
+		} else if self.Peek() == 48 && self.PeekAt(1) == 111 {
+			isOct = true
+			self.Advance()
+			self.Advance()
+			var acc = 0 as U64
+			var hasDigit = false
+			var overflow = false
+			let maxDiv8 = 2305843009213693951 as U64
+			for self.pos < slen && ((self.Peek() >= 48 && self.Peek() <= 55) || self.Peek() == 95) {
+				let b = self.Advance()
+				if b != 95 {
+					hasDigit = true
+					if acc > maxDiv8 { overflow = true }
+					acc = acc * (8 as U64) + ((b - 48) as U64)
+				}
+			}
+			if self.pos < slen && IsDigit(self.Peek()) {
+				self.errors.Push("invalid digit in octal integer literal at line " + I64ToString(ln))
+				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == 95) { self.Advance() }
+			}
+			if !hasDigit {
+				self.errors.Push("invalid octal integer literal at line " + I64ToString(ln))
+			} else if overflow {
+				self.errors.Push("octal integer literal overflows 64-bit integer at line " + I64ToString(ln))
+			}
+			valStr = U64ToDecStr(acc)
+		} else if self.Peek() == 48 && self.PeekAt(1) == 120 {
+			isHex = true
+			self.Advance()
+			self.Advance()
+			var hasDigit = false
+			for self.pos < slen && (IsHexDigit(self.Peek()) || self.Peek() == 95) {
+				if self.Advance() != 95 { hasDigit = true }
+			}
+			if self.Peek() == 46 && IsHexDigit(self.PeekAt(1)) {
+				isFloat = true
+				self.Advance()
+				for self.pos < slen && (IsHexDigit(self.Peek()) || self.Peek() == 95) {
+					self.Advance()
+				}
+			}
+			if self.Peek() == 112 || self.Peek() == 80 {
+				isFloat = true
+				self.Advance()
+				if self.Peek() == 43 || self.Peek() == 45 {
+					self.Advance()
+				}
+				var expDigits = 0
+				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == 95) {
+					if self.Advance() != 95 { expDigits += 1 }
+				}
+				if expDigits == 0 {
+					self.errors.Push("expected exponent digits in hex float literal at line " + I64ToString(ln))
+				}
+			} else if isFloat {
+				self.errors.Push("hexadecimal floating literal requires 'p' or 'P' exponent at line " + I64ToString(ln))
+			}
+			if !hasDigit {
+				self.errors.Push("invalid hexadecimal integer literal at line " + I64ToString(ln))
+			}
+			valStr = StripUnderscores(self.src.Slice(start, self.pos))
 		} else {
-			for self.pos < self.src.Len() && (IsDigit(self.Peek()) || self.Peek() == 95) {
+			for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == 95) {
 				self.Advance()
 			}
 			if self.Peek() == 46 && IsDigit(self.PeekAt(1)) {
 				isFloat = true
 				self.Advance()
-				for self.pos < self.src.Len() && (IsDigit(self.Peek()) || self.Peek() == 95) {
+				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == 95) {
 					self.Advance()
 				}
 			}
+			if self.Peek() == 101 || self.Peek() == 69 {
+				isFloat = true
+				self.Advance()
+				if self.Peek() == 43 || self.Peek() == 45 {
+					self.Advance()
+				}
+				var expDigits = 0
+				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == 95) {
+					if self.Advance() != 95 { expDigits += 1 }
+				}
+				if expDigits == 0 {
+					self.errors.Push("expected exponent digits in float literal at line " + I64ToString(ln))
+				}
+			}
+			valStr = StripUnderscores(self.src.Slice(start, self.pos))
 		}
-		let valEnd = self.pos
-		// Consume optional numeric suffix (e.g. i64, u8, f64)
-		for self.pos < self.src.Len() && IsIdentCont(self.Peek()) {
+		let sfxStart = self.pos
+		for self.pos < slen && IsIdentCont(self.Peek()) {
 			self.Advance()
 		}
+		let sfx = self.src.Slice(sfxStart, self.pos)
+		if sfx != "" {
+			if !isHex && !isBin && !isOct && !isFloat && (sfx == "f32" || sfx == "f64") {
+				isFloat = true
+			} else if SuffixToLinType(sfx, isFloat) == "" {
+				self.errors.Push("invalid numeric literal suffix '" + sfx + "' at line " + I64ToString(ln))
+			}
+		}
 		let text = self.src.Slice(start, self.pos)
-		let raw = self.src.Slice(start, valEnd)
 		let kind = if isFloat { TOK_FLOAT } else { TOK_INT }
-		self.tokens.Push(Token{ kind: kind; text: text; val: raw; line: ln })
+		self.tokens.Push(Token{ kind: kind; text: text; val: valStr; line: ln })
 	}
 
 	func MatchesHashesAt(self, pos: I64, n: I64) -> Bool {
@@ -230,7 +412,7 @@ impl Lexer {
 		self.MatchesHashesAt(pos + qLen, hashCount)
 	}
 
-	func AppendDecodedEscape(var self, sb: StringBuilder) {
+	func AppendDecodedEscape(var self, sb: StringBuilder, isCharLit: Bool, ln: I64) {
 		let escPos = self.pos
 		let esc = self.Advance()
 		if esc == 110 {
@@ -248,7 +430,50 @@ impl Lexer {
 		} else if esc == 36 {
 			sb.Append("$")
 		} else if esc == 48 {
-			sb.Append("\0")
+			sb.AppendChar(0)
+		} else if esc == 120 {
+			let h1 = HexDigitVal(self.Advance())
+			let h2 = HexDigitVal(self.Advance())
+			if h1 < 0 || h2 < 0 {
+				self.errors.Push("invalid \\x escape sequence at line " + I64ToString(ln))
+				return
+			}
+			let bv = h1 * 16 + h2
+			if isCharLit {
+				AppendUTF8Rune(sb, bv)
+			} else {
+				sb.AppendChar(bv)
+			}
+		} else if esc == 117 {
+			if self.Peek() != 123 {
+				self.errors.Push("expected '{' after \\u escape at line " + I64ToString(ln))
+				return
+			}
+			self.Advance()
+			var cp = 0
+			var digits = 0
+			var bad = false
+			for self.pos < self.src.Len() && self.Peek() != 125 && self.Peek() != 10 {
+				let hv = HexDigitVal(self.Advance())
+				if hv < 0 {
+					bad = true
+					break
+				}
+				digits += 1
+				if digits <= 6 {
+					cp = cp * 16 + hv
+				}
+			}
+			if self.Peek() == 125 {
+				self.Advance()
+			} else {
+				bad = true
+			}
+			if bad || digits == 0 || digits > 6 || cp > 1114111 || (cp >= 55296 && cp <= 57343) {
+				self.errors.Push("invalid \\u{...} unicode escape sequence at line " + I64ToString(ln))
+				return
+			}
+			AppendUTF8Rune(sb, cp)
 		} else if esc >= 0 {
 			sb.Append(self.src.Slice(escPos, self.pos))
 		}
@@ -326,11 +551,13 @@ impl Lexer {
 				}
 			} else if b == 39 {
 				self.Advance()
-				if self.Peek() == 92 {
-					self.Advance()
-					if self.pos < slen { self.Advance() }
-				} else if self.pos < slen {
-					self.Advance()
+				for self.pos < slen && self.Peek() != 39 && self.Peek() != 10 {
+					if self.Peek() == 92 {
+						self.Advance()
+						if self.pos < slen && self.Peek() != 10 { self.Advance() }
+					} else {
+						self.Advance()
+					}
 				}
 				if self.Peek() == 39 {
 					self.Advance()
@@ -412,7 +639,7 @@ impl Lexer {
 					self.errors.Push("unterminated string at line " + I64ToString(ln))
 					return
 				}
-				self.AppendDecodedEscape(curSb)
+				self.AppendDecodedEscape(curSb, false, ln)
 				continue
 			}
 			if b == 36 && self.MatchesHashesAt(self.pos + 1, hashCount) && self.PeekAt(1 + hashCount) == 123 {
@@ -558,7 +785,7 @@ impl Lexer {
 						break
 					}
 					if self.pos < slen {
-						self.AppendDecodedEscape(lineSb)
+						self.AppendDecodedEscape(lineSb, false, lineNum)
 					}
 					continue
 				}
@@ -647,33 +874,61 @@ impl Lexer {
 	}
 
 	func LexChar(var self) {
+		let slen = self.src.Len()
 		let start = self.pos
 		let ln = self.line
 		self.Advance() // '\''
-		var val = ""
+		let sb = StringBuilder.New()
+		if self.Peek() == 39 {
+			self.Advance()
+			self.errors.Push("empty character literal at line " + I64ToString(ln))
+			self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: ""; line: ln })
+			return
+		}
+		if self.pos >= slen || self.Peek() == 10 || self.Peek() == 13 {
+			self.errors.Push("unterminated character literal at line " + I64ToString(ln))
+			self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: ""; line: ln })
+			return
+		}
 		if self.Peek() == 92 {
 			self.Advance()
-			let esc = self.Advance()
-			if esc == 110 {
-				val = "\n"
-			} else if esc == 116 {
-				val = "\t"
-			} else if esc == 92 {
-				val = "\\"
-			} else if esc == 39 {
-				val = "'"
-			} else {
-				val = self.src.Slice(self.pos - 1, self.pos)
-			}
+			self.AppendDecodedEscape(sb, true, ln)
 		} else {
-			let cs = self.pos
-			self.Advance()
-			val = self.src.Slice(cs, self.pos)
+			let b0 = self.Peek()
+			if b0 < 128 {
+				sb.AppendChar(self.Advance())
+			} else {
+				var need = 1
+				if b0 >= 192 && b0 < 224 {
+					need = 2
+				} else if b0 >= 224 && b0 < 240 {
+					need = 3
+				} else if b0 >= 240 && b0 < 248 {
+					need = 4
+				} else {
+					self.errors.Push("invalid UTF-8 character literal at line " + I64ToString(ln))
+				}
+				var k = 0
+				for k < need && self.pos < slen && self.Peek() != 10 && self.Peek() != 13 {
+					let cb = self.Advance()
+					if k > 0 && (cb < 128 || cb >= 192) {
+						self.errors.Push("invalid UTF-8 character literal at line " + I64ToString(ln))
+					}
+					sb.AppendChar(cb)
+					k += 1
+				}
+			}
 		}
 		if self.Peek() == 39 {
 			self.Advance()
+		} else {
+			self.errors.Push("unterminated character literal at line " + I64ToString(ln))
+			for self.pos < slen && self.Peek() != 39 && self.Peek() != 10 {
+				self.Advance()
+			}
+			if self.Peek() == 39 { self.Advance() }
 		}
-		self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: val; line: ln })
+		self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: sb.Build(); line: ln })
 	}
 
 	func TryTwoOrThreeOp(var self) -> Bool {

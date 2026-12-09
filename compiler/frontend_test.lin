@@ -594,6 +594,78 @@ func TestMultilineStringsAndInterpolation(t: *testing.Test) {
 }
 
 @Test
+func TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
+	let fmtRes = FormatSource(#"""
+		func Lits() {
+			let a = 0b1010_0101u8
+			let b = 0o755u32
+			let c = 1_000_000i64
+			let d = 0x1.8p-1f32
+			let e = 2.5e-3
+			let c1 = '\n'
+			let c2 = '\0'
+			let c3 = '中'
+		}
+		"""#)
+	t.Assert(fmtRes.Contains("0b1010_0101u8"))
+	t.Assert(fmtRes.Contains("0o755u32"))
+	t.Assert(fmtRes.Contains("1_000_000i64"))
+	t.Assert(fmtRes.Contains("0x1.8p-1f32"))
+	t.Assert(fmtRes.Contains("2.5e-3"))
+	t.Assert(fmtRes.Contains("'\\0'"))
+	t.Assert(fmtRes.Contains("'中'"))
+
+	let semGood = ParseSource(#"""
+		func Check() {
+			let a = 0b11u8
+			let b: U8 = a
+			let c = 0x1.8p-1f32
+			let d: F32 = c
+			let e = 42f32
+			let f: F32 = e
+		}
+		"""#)
+	t.Equal(semGood.errors.Len(), 0)
+	let fg = List[FileNode].New()
+	fg.Push(semGood.file)
+	let eg = BuildTypeEnv(fg)
+	eg.CheckAll()
+	t.Equal(eg.errors.Len(), 0)
+
+	let semBad = ParseSource(#"""
+		func Bad() {
+			let x: I64 = 42u8
+			let y: F64 = 1.5f32
+		}
+		"""#)
+	t.Equal(semBad.errors.Len(), 0)
+	let fb = List[FileNode].New()
+	fb.Push(semBad.file)
+	let eb = BuildTypeEnv(fb)
+	eb.CheckAll()
+	var sem010 = 0
+	for err in eb.errors {
+		if err.Contains("SEM010") { sem010 += 1 }
+	}
+	t.Equal(sem010, 2)
+
+	t.Assert(LexSource("0B10").errors.Len() >= 1)
+	t.Assert(LexSource("0O77").errors.Len() >= 1)
+	t.Assert(LexSource("0XFF").errors.Len() >= 1)
+	t.Assert(LexSource("0b12").errors.Len() >= 1)
+	t.Assert(LexSource("0o78").errors.Len() >= 1)
+	t.Assert(LexSource("0x1.8").errors.Len() >= 1)
+	t.Assert(LexSource("1e").errors.Len() >= 1)
+	t.Assert(LexSource("10u128").errors.Len() >= 1)
+	t.Assert(LexSource("\"\\x4\"").errors.Len() >= 1)
+	t.Assert(LexSource("\"\\u{}\"").errors.Len() >= 1)
+	t.Assert(LexSource("\"\\u{D800}\"").errors.Len() >= 1)
+	t.Assert(LexSource("\"\\u{110000}\"").errors.Len() >= 1)
+	t.Assert(LexSource("''").errors.Len() >= 1)
+	t.Assert(LexSource("'ab'").errors.Len() >= 1)
+}
+
+@Test
 func TestPreludeParsesCleanly(t: *testing.Test) {
 	let src = fs.ReadText("std/prelude/prelude.lin")
 	t.Assert(src.Len() > 0, "failed to read std/prelude/prelude.lin")

@@ -948,7 +948,7 @@ impl CEmitter {
 			let locals = Map[String, String].New()
 			let initExpr = match *cm.value {
 				ExprNode.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
-				_ => self.EmitExpr(cm.value, locals)
+				_ => self.EmitExprExpected(cm.value, locals, cm.typ)
 			}
 			self.Line("static const " + CTypeOf(self.env, cm.typ) + " lin_c_" + cm.name + " = " + initExpr + ";")
 		}
@@ -1938,10 +1938,21 @@ impl CEmitter {
 		self.Line("lin_gc_top_frame = _lin_arm_frame;")
 	}
 
+	func EmitIntLitCExpr(self, v: String, litTyp: String, expectedTyp: String) -> String {
+		let eff = if litTyp != "" { litTyp } else { expectedTyp }
+		if eff == "U64" || eff == "USize" || eff == "CULong" || eff == "CULongLong" || eff == "CSize" {
+			return "((uint64_t)" + v + "ULL)"
+		}
+		if litTyp != "" {
+			return "((" + CTypeOf(self.env, litTyp) + ")" + v + ")"
+		}
+		"((int64_t)" + v + ")"
+	}
+
 	func EmitExpr(var self, e: *ExprNode, locals: Map[String, String]) -> String {
 		match *e {
-			ExprNode.IntLit(v) => "((int64_t)" + v + ")"
-			ExprNode.FloatLit(v) => "((double)" + v + ")"
+			ExprNode.IntLit(_, v, typ) => self.EmitIntLitCExpr(v, typ, "")
+			ExprNode.FloatLit(_, v, typ) => if typ == "F32" { "((float)" + v + ")" } else { "((double)" + v + ")" }
 			ExprNode.StrLit(v) => "lin_str_lit(" + QuoteCString(v) + ", " + I64ToString(v.Len()) + ")"
 			ExprNode.StrInterp(parts, exprs) => {
 				let sbVar = self.NextTmp()
@@ -1996,8 +2007,7 @@ impl CEmitter {
 				outVar
 			}
 			ExprNode.CharLit(v) => {
-				if v.Len() == 0 { return "((uint32_t)0)" }
-				"((uint32_t)" + I64ToString(v.ByteAt(0)) + ")"
+				"((uint32_t)" + I64ToString(DecodeUTF8CharCodepoint(v)) + ")"
 			}
 			ExprNode.BoolLit(v) => if v { "true" } else { "false" }
 			ExprNode.Ident(name) => {
@@ -2468,11 +2478,10 @@ impl CEmitter {
 
 	func EmitExprExpected(var self, e: *ExprNode, locals: Map[String, String], expected: String) -> String {
 		match *e {
-			ExprNode.IntLit(v) => {
-				if expected == "U64" || expected == "USize" || expected == "CULong" || expected == "CULongLong" || expected == "CSize" {
-					return "((uint64_t)" + v + "ULL)"
-				}
-				"((int64_t)" + v + ")"
+			ExprNode.IntLit(_, v, typ) => self.EmitIntLitCExpr(v, typ, expected)
+			ExprNode.FloatLit(_, v, typ) => {
+				let eff = if typ != "" { typ } else { expected }
+				if eff == "F32" { "((float)" + v + ")" } else { "((double)" + v + ")" }
 			}
 			ExprNode.Lambda(params, body) => self.EmitClosure(params, body, locals, expected)
 			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
@@ -3469,6 +3478,22 @@ impl CEmitter {
 			_ => "0"
 		}
 	}
+}
+
+func DecodeUTF8CharCodepoint(v: String) -> I64 {
+	if v.Len() == 0 { return 0 }
+	let b0 = v.ByteAt(0)
+	if b0 < 128 { return b0 }
+	if b0 < 224 && v.Len() >= 2 {
+		return (b0 - 192) * 64 + (v.ByteAt(1) - 128)
+	}
+	if b0 < 240 && v.Len() >= 3 {
+		return (b0 - 224) * 4096 + (v.ByteAt(1) - 128) * 64 + (v.ByteAt(2) - 128)
+	}
+	if v.Len() >= 4 {
+		return (b0 - 240) * 262144 + (v.ByteAt(1) - 128) * 4096 + (v.ByteAt(2) - 128) * 64 + (v.ByteAt(3) - 128)
+	}
+	b0
 }
 
 func HasAttrName(attrs: List[AttrNode], name: String) -> Bool {
