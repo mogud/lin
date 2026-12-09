@@ -1,8 +1,8 @@
 import std.os
 
 struct LinFormatter {
-	sb: StringBuilder,
-	indent: I64,
+	sb: StringBuilder
+	indent: I64
 }
 
 impl LinFormatter {
@@ -48,10 +48,10 @@ impl LinFormatter {
 				}
 				sb.Append("]")
 				sb.Build()
-			},
-			TypeNode.Ptr(el) => "*" + self.FormatType(el),
-			TypeNode.Optional(el) => self.FormatType(el) + "?",
-			TypeNode.Dyn(tr) => "dyn " + tr,
+			}
+			TypeNode.Ptr(el) => "*" + self.FormatType(el)
+			TypeNode.Optional(el) => self.FormatType(el) + "?"
+			TypeNode.Dyn(tr) => "dyn " + tr
 			TypeNode.Func(ps, ret) => {
 				let sb = StringBuilder.New()
 				sb.Append("func(")
@@ -64,7 +64,7 @@ impl LinFormatter {
 				sb.Append(") -> ")
 				sb.Append(self.FormatType(ret))
 				sb.Build()
-			},
+			}
 		}
 	}
 
@@ -90,12 +90,12 @@ impl LinFormatter {
 				} else {
 					self.Line("import " + path)
 				}
-			},
+			}
 			DeclNode.Const(isPub, name, hasType, typ, val) => {
 				let pfx = if isPub { "pub const " } else { "const " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
 				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
-			},
+			}
 			DeclNode.Struct(attrs, isPub, name, tps, fields) => {
 				for a in attrs { self.Line("@" + a) }
 				let pfx = if isPub { "pub struct " } else { "struct " }
@@ -103,11 +103,11 @@ impl LinFormatter {
 				self.indent += 1
 				for fld in fields {
 					let fp = if fld.pubFlag { "pub " } else { "" }
-					self.Line(fp + fld.name + ": " + self.FormatType(fld.typ) + ",")
+					self.Line(fp + fld.name + ": " + self.FormatType(fld.typ))
 				}
 				self.indent -= 1
 				self.Line("}")
-			},
+			}
 			DeclNode.Enum(attrs, isPub, name, tps, variants) => {
 				for a in attrs { self.Line("@" + a) }
 				let pfx = if isPub { "pub enum " } else { "enum " }
@@ -115,7 +115,7 @@ impl LinFormatter {
 				self.indent += 1
 				for v in variants {
 					if v.fields.Len() == 0 {
-						self.Line(v.name + ",")
+						self.Line(v.name)
 					} else {
 						let sb = StringBuilder.New()
 						sb.Append(v.name + "(")
@@ -125,13 +125,13 @@ impl LinFormatter {
 							sb.Append(self.FormatType(v.fields[i]))
 							i += 1
 						}
-						sb.Append("),")
+						sb.Append(")")
 						self.Line(sb.Build())
 					}
 				}
 				self.indent -= 1
 				self.Line("}")
-			},
+			}
 			DeclNode.Trait(isPub, name, methods) => {
 				let pfx = if isPub { "pub trait " } else { "trait " }
 				self.Line(pfx + name + " {")
@@ -141,7 +141,7 @@ impl LinFormatter {
 				}
 				self.indent -= 1
 				self.Line("}")
-			},
+			}
 			DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
 				let head = if hasTrait {
 					"impl" + self.FormatTypeParams(tps) + " " + traitName + " for " + targetName + " {"
@@ -158,8 +158,8 @@ impl LinFormatter {
 				}
 				self.indent -= 1
 				self.Line("}")
-			},
-			DeclNode.Func(fn) => self.FormatFunc(fn),
+			}
+			DeclNode.Func(fn) => self.FormatFunc(fn)
 		}
 	}
 
@@ -210,8 +210,8 @@ impl LinFormatter {
 				if hasTail {
 					self.FormatExprStmt(tail)
 				}
-			},
-			_ => self.FormatExprStmt(blk),
+			}
+			_ => self.FormatExprStmt(blk)
 		}
 	}
 
@@ -221,19 +221,19 @@ impl LinFormatter {
 				let kw = if isVar { "var " } else { "let " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
 				self.Line(kw + name + ts + " = " + self.FormatExpr(val))
-			},
-			StmtNode.Assign(op, l, r) => self.Line(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r)),
+			}
+			StmtNode.Assign(op, l, r) => self.Line(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r))
 			StmtNode.Return(hasVal, val) => {
 				if hasVal {
 					self.Line("return " + self.FormatExpr(val))
 				} else {
 					self.Line("return")
 				}
-			},
-			StmtNode.Break => self.Line("break"),
-			StmtNode.Continue => self.Line("continue"),
-			StmtNode.Defer(e) => self.Line("defer " + self.FormatExpr(e)),
-			StmtNode.Expr(e) => self.FormatExprStmt(e),
+			}
+			StmtNode.Break => self.Line("break")
+			StmtNode.Continue => self.Line("continue")
+			StmtNode.Defer(e) => self.Line("defer " + self.FormatExpr(e))
+			StmtNode.Expr(e) => self.FormatExprStmt(e)
 		}
 	}
 
@@ -251,7 +251,7 @@ impl LinFormatter {
 					self.indent -= 1
 				}
 				self.Line("}")
-			},
+			}
 			ExprNode.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
 				if hasIter {
 					self.Line("for " + vname + " in " + self.FormatExpr(iterExpr) + " {")
@@ -264,23 +264,23 @@ impl LinFormatter {
 				self.FormatBlockBody(body)
 				self.indent -= 1
 				self.Line("}")
-			},
-			_ => self.Line(self.FormatExpr(e)),
+			}
+			_ => self.Line(self.FormatExpr(e))
 		}
 	}
 
 	func FormatExpr(self, e: *ExprNode) -> String {
 		match *e {
-			ExprNode.IntLit(v) => v,
-			ExprNode.FloatLit(v) => v,
-			ExprNode.StrLit(v) => QuoteCString(v),
-			ExprNode.CharLit(v) => "'" + v + "'",
-			ExprNode.BoolLit(v) => if v { "true" } else { "false" },
-			ExprNode.Ident(name) => name,
-			ExprNode.Unary(op, sub) => op + self.FormatExpr(sub),
-			ExprNode.Binary(op, l, r) => self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r),
-			ExprNode.Cast(sub, typ) => self.FormatExpr(sub) + " as " + self.FormatType(typ),
-			ExprNode.Field(base, fld) => self.FormatExpr(base) + "." + fld,
+			ExprNode.IntLit(v) => v
+			ExprNode.FloatLit(v) => v
+			ExprNode.StrLit(v) => QuoteCString(v)
+			ExprNode.CharLit(v) => "'" + v + "'"
+			ExprNode.BoolLit(v) => if v { "true" } else { "false" }
+			ExprNode.Ident(name) => name
+			ExprNode.Unary(op, sub) => op + self.FormatExpr(sub)
+			ExprNode.Binary(op, l, r) => self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r)
+			ExprNode.Cast(sub, typ) => self.FormatExpr(sub) + " as " + self.FormatType(typ)
+			ExprNode.Field(base, fld) => self.FormatExpr(base) + "." + fld
 			ExprNode.GenericRef(base, targs) => {
 				let sb = StringBuilder.New()
 				sb.Append(self.FormatExpr(base) + "[")
@@ -292,14 +292,14 @@ impl LinFormatter {
 				}
 				sb.Append("]")
 				sb.Build()
-			},
-			ExprNode.Index(base, idx) => self.FormatExpr(base) + "[" + self.FormatExpr(idx) + "]",
+			}
+			ExprNode.Index(base, idx) => self.FormatExpr(base) + "[" + self.FormatExpr(idx) + "]"
 			ExprNode.Slice(base, hs, s, he, en, inc) => {
 				let ss = if hs { self.FormatExpr(s) } else { "" }
 				let op = if inc { "..=" } else { ".." }
 				let es = if he { self.FormatExpr(en) } else { "" }
 				self.FormatExpr(base) + "[" + ss + op + es + "]"
-			},
+			}
 			ExprNode.Call(callee, targs, args) => {
 				let sb = StringBuilder.New()
 				sb.Append(self.FormatExpr(callee))
@@ -322,7 +322,7 @@ impl LinFormatter {
 				}
 				sb.Append(")")
 				sb.Build()
-			},
+			}
 			ExprNode.StructLit(name, targs, fields) => {
 				let sb = StringBuilder.New()
 				sb.Append(name)
@@ -339,13 +339,13 @@ impl LinFormatter {
 				sb.Append("{ ")
 				var i = 0
 				for i < fields.Len() {
-					if i > 0 { sb.Append(", ") }
+					if i > 0 { sb.Append("; ") }
 					sb.Append(fields[i].name + ": " + self.FormatExpr(fields[i].value))
 					i += 1
 				}
 				sb.Append(" }")
 				sb.Build()
-			},
+			}
 			ExprNode.ListLit(elems) => {
 				let sb = StringBuilder.New()
 				sb.Append("[")
@@ -357,9 +357,9 @@ impl LinFormatter {
 				}
 				sb.Append("]")
 				sb.Build()
-			},
-			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body),
-			_ => "",
+			}
+			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
+			_ => ""
 		}
 	}
 }
@@ -372,6 +372,6 @@ pub func FormatSource(src: String) -> String {
 		}
 		os.Exit(1)
 	}
-	var fm = LinFormatter{ sb: StringBuilder.New(), indent: 0 }
+	var fm = LinFormatter{ sb: StringBuilder.New(); indent: 0 }
 	fm.FormatFile(res.file)
 }

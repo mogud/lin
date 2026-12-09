@@ -9,15 +9,15 @@ func TestJsonParseAndStringifyRoundTrip(t: *testing.Test) {
 	t.Run("lookup_fields") { st =>
 		let nameVal = ObjGet(v, "name")
 		let nameStr = match *nameVal {
-			JsonValue.Str(s) => s,
-			_ => "",
+			JsonValue.Str(s) => s
+			_ => ""
 		}
 		st.Equal(nameStr, "lin")
 
 		let verVal = ObjGet(v, "ver")
 		let verInt = match *verVal {
-			JsonValue.Int(n) => n,
-			_ => -1,
+			JsonValue.Int(n) => n
+			_ => -1
 		}
 		st.Equal(verInt, 2)
 	}

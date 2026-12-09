@@ -19,14 +19,14 @@ pub trait Close {
 
 @Intrinsic
 pub enum Option[T] {
-	None,
-	Some(T),
+	None
+	Some(T)
 }
 
 @Intrinsic
 pub enum Result[T, E] {
-	Ok(T),
-	Err(E),
+	Ok(T)
+	Err(E)
 }
 
 // --- Built-in Text Types ---

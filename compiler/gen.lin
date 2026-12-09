@@ -1,8 +1,8 @@
 import std.os
 
 struct SerializeTarget {
-	name: String,
-	fields: List[FieldDeclNode],
+	name: String
+	fields: List[FieldDeclNode]
 }
 
 pub func GenerateSerializeSource(files: List[FileNode]) -> String {
@@ -13,11 +13,11 @@ pub func GenerateSerializeSource(files: List[FileNode]) -> String {
 			match *d {
 				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
 					if HasAttrName(attrs, "Serialize") && tps.Len() == 0 {
-						targets.Push(SerializeTarget{ name: name, fields: fields })
+						targets.Push(SerializeTarget{ name: name; fields: fields })
 						serializable.Add(name)
 					}
-				},
-				_ => {},
+				}
+				_ => {}
 			}
 		}
 	}

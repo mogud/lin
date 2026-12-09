@@ -2,23 +2,23 @@ import std.os
 import std.fs
 
 struct LspSymbolMatch {
-	found: Bool,
-	uri: String,
-	line: I64,
-	signature: String,
+	found: Bool
+	uri: String
+	line: I64
+	signature: String
 }
 
 pub struct LspState {
-	pub docs: Map[String, String],
-	pub shutdown: Bool,
-	pub exited: Bool,
+	pub docs: Map[String, String]
+	pub shutdown: Bool
+	pub exited: Bool
 }
 
 pub func NewLspState() -> LspState {
 	LspState{
-		docs: Map[String, String].New(),
-		shutdown: false,
-		exited: false,
+		docs: Map[String, String].New()
+		shutdown: false
+		exited: false
 	}
 }
 
@@ -423,15 +423,15 @@ func LspScanDeclInText(word: String, uri: String, text: String) -> LspSymbolMatc
 		let trimmed = TrimSpaces(rawLine)
 		if LspLineDeclares(trimmed, word) {
 			return LspSymbolMatch{
-				found: true,
-				uri: uri,
-				line: lineNum,
-				signature: LspCleanSignature(trimmed),
+				found: true
+				uri: uri
+				line: lineNum
+				signature: LspCleanSignature(trimmed)
 			}
 		}
 		lineNum += 1
 	}
-	LspSymbolMatch{ found: false, uri: "", line: 0, signature: "" }
+	LspSymbolMatch{ found: false; uri: ""; line: 0; signature: "" }
 }
 
 func LspCleanSignature(line: String) -> String {
@@ -470,7 +470,7 @@ func LspLineDeclares(trimmed: String, word: String) -> Bool {
 
 func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, String]) -> LspSymbolMatch {
 	if word == "" {
-		return LspSymbolMatch{ found: false, uri: "", line: 0, signature: "" }
+		return LspSymbolMatch{ found: false; uri: ""; line: 0; signature: "" }
 	}
 	let inSelf = LspScanDeclInText(word, uri, text)
 	if inSelf.found { return inSelf }
@@ -521,7 +521,7 @@ func LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, St
 			if m.found { return m }
 		}
 	}
-	LspSymbolMatch{ found: false, uri: "", line: 0, signature: "" }
+	LspSymbolMatch{ found: false; uri: ""; line: 0; signature: "" }
 }
 
 func LspResolveImportDir(impPath: String, baseDir: String) -> String {
@@ -590,7 +590,7 @@ func LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String])
 							if msrc.Len() == 0 { continue }
 							let mres = ParseSource(msrc)
 							if mres.errors.Len() == 0 {
-								files.Push(FileNode{ modAlias: modAlias, decls: mres.file.decls })
+								files.Push(FileNode{ modAlias: modAlias; decls: mres.file.decls })
 							}
 						}
 					}

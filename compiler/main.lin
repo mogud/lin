@@ -135,21 +135,21 @@ func ResolveTargetContext(target: String) -> TargetContext {
 	if target == "" {
 		let m = LoadManifest(".")
 		if m.found {
-			return TargetContext{ entry: m.entry, projectDir: ".", manifest: m }
+			return TargetContext{ entry: m.entry; projectDir: "."; manifest: m }
 		}
-		return TargetContext{ entry: "", projectDir: ".", manifest: m }
+		return TargetContext{ entry: ""; projectDir: "."; manifest: m }
 	}
 	if fs.IsDirectory(target) {
 		let m = LoadManifest(target)
 		if m.found {
 			let entry = if m.entry == "" { "" } else { JoinRel(target, m.entry) }
-			return TargetContext{ entry: entry, projectDir: target, manifest: m }
+			return TargetContext{ entry: entry; projectDir: target; manifest: m }
 		}
-		return TargetContext{ entry: target, projectDir: target, manifest: m }
+		return TargetContext{ entry: target; projectDir: target; manifest: m }
 	}
 	let d = DirOfPath(target)
 	let m = LoadManifest(d)
-	TargetContext{ entry: target, projectDir: d, manifest: m }
+	TargetContext{ entry: target; projectDir: d; manifest: m }
 }
 
 func HasMatchingAttrFunc(files: List[FileNode], attrName: String, filter: String) -> Bool {
@@ -275,11 +275,11 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 								}
 								os.Exit(1)
 							}
-							out.Push(FileNode{ modAlias: alias, decls: depRes.file.decls })
+							out.Push(FileNode{ modAlias: alias; decls: depRes.file.decls })
 						}
 					}
-				},
-				_ => {},
+				}
+				_ => {}
 			}
 		}
 	}

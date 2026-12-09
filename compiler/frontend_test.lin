@@ -20,7 +20,7 @@ func TestLexerBasicTokens(t: *testing.Test) {
 
 @Test
 func TestParserFunctionAndStruct(t: *testing.Test) {
-	let src = "struct Point { x: I64, y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
+	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
 	let res = ParseSource(src)
 	t.Equal(res.errors.Len(), 0)
 	t.Equal(res.file.decls.Len(), 2)
@@ -106,7 +106,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e5.errors[0].Contains("SEM042"))
 	t.Assert(e5.errors[1].Contains("SEM043"))
 
-	let goodFfi = "@ReprC\nstruct GoodC { x: ISize, y: USize, p: RawPtr[U8] }\n@Extern(\"c_bar\")\nfunc c_bar(v: GoodC) -> I32\n"
+	let goodFfi = "@ReprC\nstruct GoodC { x: ISize; y: USize; p: RawPtr[U8] }\n@Extern(\"c_bar\")\nfunc c_bar(v: GoodC) -> I32\n"
 	let r6 = ParseSource(goodFfi)
 	t.Equal(r6.errors.Len(), 0)
 	let f6 = List[FileNode].New()
@@ -114,6 +114,11 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let e6 = BuildTypeEnv(f6)
 	e6.CheckAll()
 	t.Equal(e6.errors.Len(), 0)
+
+	let badCommaInBrace = "struct Bad { x: I64, y: I64 }\n"
+	let r7 = ParseSource(badCommaInBrace)
+	t.Assert(r7.errors.Len() >= 1)
+	t.Assert(r7.errors[0].Contains("';'"))
 }
 
 @Test
@@ -130,7 +135,7 @@ func TestPreludeParsesCleanly(t: *testing.Test) {
 
 @Bench
 func BenchLexAndParse(b: *testing.Bench) {
-	let src = "struct Point { x: I64, y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
+	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
 	b.SetBytes(src.Len())
 	b.Iter { =>
 		let res = ParseSource(src)

@@ -18,10 +18,10 @@
 //   }
 
 pub struct Test {
-	pub name: String,
+	pub name: String
 }
 
 pub struct Bench {
-	pub name: String,
-	pub bytes: I64,
+	pub name: String
+	pub bytes: I64
 }

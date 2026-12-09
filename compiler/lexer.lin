@@ -1,9 +1,9 @@
 struct Lexer {
-	src: String,
-	pos: I64,
-	line: I64,
-	tokens: List[Token],
-	errors: List[String],
+	src: String
+	pos: I64
+	line: I64
+	tokens: List[Token]
+	errors: List[String]
 }
 
 func IsDigit(b: I64) -> Bool {
@@ -80,7 +80,7 @@ impl Lexer {
 		if n > 0 && self.tokens[n - 1].kind == TOK_SEP {
 			return
 		}
-		self.tokens.Push(Token{ kind: TOK_SEP, text: text, val: text, line: line })
+		self.tokens.Push(Token{ kind: TOK_SEP; text: text; val: text; line: line })
 	}
 
 	func SkipSpacesAndComments(var self) {
@@ -133,14 +133,14 @@ impl Lexer {
 		}
 		let text = self.src.Slice(start, self.pos)
 		if text == "true" || text == "false" {
-			self.tokens.Push(Token{ kind: TOK_BOOL, text: text, val: text, line: ln })
+			self.tokens.Push(Token{ kind: TOK_BOOL; text: text; val: text; line: ln })
 			return
 		}
 		if IsKeyword(text) {
-			self.tokens.Push(Token{ kind: TOK_KW, text: text, val: text, line: ln })
+			self.tokens.Push(Token{ kind: TOK_KW; text: text; val: text; line: ln })
 			return
 		}
-		self.tokens.Push(Token{ kind: TOK_IDENT, text: text, val: text, line: ln })
+		self.tokens.Push(Token{ kind: TOK_IDENT; text: text; val: text; line: ln })
 	}
 
 	func LexNumber(var self) {
@@ -173,7 +173,7 @@ impl Lexer {
 		let text = self.src.Slice(start, self.pos)
 		let raw = self.src.Slice(start, valEnd)
 		let kind = if isFloat { TOK_FLOAT } else { TOK_INT }
-		self.tokens.Push(Token{ kind: kind, text: text, val: raw, line: ln })
+		self.tokens.Push(Token{ kind: kind; text: text; val: raw; line: ln })
 	}
 
 	func LexString(var self) {
@@ -186,7 +186,7 @@ impl Lexer {
 			if b == 34 {
 				self.Advance()
 				let text = self.src.Slice(start, self.pos)
-				self.tokens.Push(Token{ kind: TOK_STR, text: text, val: sb.Build(), line: ln })
+				self.tokens.Push(Token{ kind: TOK_STR; text: text; val: sb.Build(); line: ln })
 				return
 			}
 			if b == 92 {
@@ -245,7 +245,7 @@ impl Lexer {
 		if self.Peek() == 39 {
 			self.Advance()
 		}
-		self.tokens.Push(Token{ kind: TOK_CHAR, text: self.src.Slice(start, self.pos), val: val, line: ln })
+		self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: val; line: ln })
 	}
 
 	func TryTwoOrThreeOp(var self) -> Bool {
@@ -253,14 +253,14 @@ impl Lexer {
 		let rem = self.src.Len() - self.pos
 		if rem >= 3 && self.src.Slice(self.pos, self.pos + 3) == "..=" {
 			self.pos += 3
-			self.tokens.Push(Token{ kind: TOK_OP, text: "..=", val: "..=", line: ln })
+			self.tokens.Push(Token{ kind: TOK_OP; text: "..="; val: "..="; line: ln })
 			return true
 		}
 		if rem >= 2 {
 			let s2 = self.src.Slice(self.pos, self.pos + 2)
 			if s2 == "=>" || s2 == "->" || s2 == ".." || s2 == "==" || s2 == "!=" || s2 == "<=" || s2 == ">=" || s2 == "&&" || s2 == "||" || s2 == "+=" || s2 == "-=" || s2 == "*=" || s2 == "/=" || s2 == "%=" || s2 == "<<" || s2 == ">>" {
 				self.pos += 2
-				self.tokens.Push(Token{ kind: TOK_OP, text: s2, val: s2, line: ln })
+				self.tokens.Push(Token{ kind: TOK_OP; text: s2; val: s2; line: ln })
 				return true
 			}
 		}
@@ -306,7 +306,7 @@ impl Lexer {
 			if IsPunctByte(b) {
 				let s = self.src.Slice(self.pos, self.pos + 1)
 				self.Advance()
-				self.tokens.Push(Token{ kind: TOK_PUNCT, text: s, val: s, line: ln })
+				self.tokens.Push(Token{ kind: TOK_PUNCT; text: s; val: s; line: ln })
 				continue
 			}
 			if self.TryTwoOrThreeOp() {
@@ -315,29 +315,29 @@ impl Lexer {
 			if IsSingleOpByte(b) {
 				let s = self.src.Slice(self.pos, self.pos + 1)
 				self.Advance()
-				self.tokens.Push(Token{ kind: TOK_OP, text: s, val: s, line: ln })
+				self.tokens.Push(Token{ kind: TOK_OP; text: s; val: s; line: ln })
 				continue
 			}
 			self.errors.Push("unexpected byte " + I64ToString(b) + " at line " + I64ToString(ln))
 			self.Advance()
 		}
-		self.tokens.Push(Token{ kind: TOK_EOF, text: "", val: "", line: self.line })
+		self.tokens.Push(Token{ kind: TOK_EOF; text: ""; val: ""; line: self.line })
 	}
 }
 
 pub struct LexResult {
-	pub tokens: List[Token],
-	pub errors: List[String],
+	pub tokens: List[Token]
+	pub errors: List[String]
 }
 
 pub func LexSource(src: String) -> LexResult {
 	var l = Lexer{
-		src: src,
-		pos: 0,
-		line: 1,
-		tokens: List[Token].New(),
-		errors: List[String].New(),
+		src: src
+		pos: 0
+		line: 1
+		tokens: List[Token].New()
+		errors: List[String].New()
 	}
 	l.Run()
-	LexResult{ tokens: l.tokens, errors: l.errors }
+	LexResult{ tokens: l.tokens; errors: l.errors }
 }

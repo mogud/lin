@@ -11,10 +11,10 @@ const TOK_OP: I64 = 9
 const TOK_PUNCT: I64 = 10
 
 pub struct Token {
-	pub kind: I64,
-	pub text: String,
-	pub val: String,
-	pub line: I64,
+	pub kind: I64
+	pub text: String
+	pub val: String
+	pub line: I64
 }
 
 pub func IsKeyword(s: String) -> Bool {

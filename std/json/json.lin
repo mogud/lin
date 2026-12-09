@@ -1,22 +1,22 @@
 // std.json: recursive-descent JSON parser and serializer (pure Lin).
 
 pub struct JsonEntry {
-	pub key: String,
-	pub val: *JsonValue,
+	pub key: String
+	pub val: *JsonValue
 }
 
 pub enum JsonValue {
-	Null,
-	Bool(Bool),
-	Int(I64),
-	Str(String),
-	Arr(List[*JsonValue]),
-	Obj(List[JsonEntry]),
+	Null
+	Bool(Bool)
+	Int(I64)
+	Str(String)
+	Arr(List[*JsonValue])
+	Obj(List[JsonEntry])
 }
 
 struct JsonParser {
-	src: String,
-	pos: I64,
+	src: String
+	pos: I64
 }
 
 impl JsonParser {
@@ -156,7 +156,7 @@ impl JsonParser {
 			self.SkipWS()
 			if self.Peek() == 58 { self.pos += 1 }
 			let v = self.ParseValue()
-			entries.Push(JsonEntry{ key: k, val: v })
+			entries.Push(JsonEntry{ key: k; val: v })
 			self.SkipWS()
 			if self.Peek() == 44 {
 				self.pos += 1
@@ -170,7 +170,7 @@ impl JsonParser {
 }
 
 pub func Parse(src: String) -> *JsonValue {
-	var p = JsonParser{ src: src, pos: 0 }
+	var p = JsonParser{ src: src; pos: 0 }
 	p.ParseValue()
 }
 
@@ -199,16 +199,16 @@ pub func Escape(s: String) -> String {
 
 func writeJson(sb: StringBuilder, v: *JsonValue) {
 	match *v {
-		JsonValue.Null => sb.Append("null"),
+		JsonValue.Null => sb.Append("null")
 		JsonValue.Bool(b) => {
 			if b { sb.Append("true") } else { sb.Append("false") }
-		},
-		JsonValue.Int(n) => sb.AppendI64(n),
+		}
+		JsonValue.Int(n) => sb.AppendI64(n)
 		JsonValue.Str(s) => {
 			sb.Append("\"")
 			sb.Append(Escape(s))
 			sb.Append("\"")
-		},
+		}
 		JsonValue.Arr(items) => {
 			sb.Append("[")
 			var i = 0
@@ -218,7 +218,7 @@ func writeJson(sb: StringBuilder, v: *JsonValue) {
 				i += 1
 			}
 			sb.Append("]")
-		},
+		}
 		JsonValue.Obj(entries) => {
 			sb.Append("{")
 			var i = 0
@@ -231,7 +231,7 @@ func writeJson(sb: StringBuilder, v: *JsonValue) {
 				i += 1
 			}
 			sb.Append("}")
-		},
+		}
 	}
 }
 
@@ -248,7 +248,7 @@ pub func ObjGet(v: *JsonValue, key: String) -> *JsonValue {
 				if e.key == key { return e.val }
 			}
 			&JsonValue.Null
-		},
-		_ => &JsonValue.Null,
+		}
+		_ => &JsonValue.Null
 	}
 }

@@ -4,7 +4,7 @@ import std.time
 import std.ffi
 
 struct Counter {
-	val: I64,
+	val: I64
 }
 
 impl Counter {
@@ -18,21 +18,21 @@ impl Counter {
 }
 
 enum Expr {
-	Num(I64),
-	Add(*Expr, *Expr),
+	Num(I64)
+	Add(*Expr, *Expr)
 }
 
 impl Expr {
 	func Eval(self) -> I64 {
 		match self {
-			Expr.Num(n) => n,
-			Expr.Add(a, b) => a.Eval() + b.Eval(),
+			Expr.Num(n) => n
+			Expr.Add(a, b) => a.Eval() + b.Eval()
 		}
 	}
 }
 
 struct Holder[T] {
-	item: T,
+	item: T
 }
 
 impl[T] Holder[T] {
@@ -42,8 +42,8 @@ impl[T] Holder[T] {
 }
 
 enum Maybe[T] {
-	Some(T),
-	None,
+	Some(T)
+	None
 }
 
 func Identity[T](x: T) -> T {
@@ -55,7 +55,7 @@ trait Greeter {
 }
 
 struct Dog {
-	name: String,
+	name: String
 }
 
 impl Greeter for Dog {
@@ -70,15 +70,15 @@ func CallGreeter(g: dyn Greeter) -> String {
 
 @Serialize
 struct Meta {
-	ver: I64,
+	ver: I64
 }
 
 @Serialize
 struct User {
-	name: String,
-	age: I64,
-	active: Bool,
-	meta: Meta,
+	name: String
+	age: I64
+	active: Bool
+	meta: Meta
 }
 
 func BumpWithDefer(c: *Counter) -> I64 {
@@ -155,14 +155,14 @@ func TestGenericsAndDynTrait(t: *testing.Test) {
 
 	let m = Maybe[I64].Some(7)
 	let v = match m {
-		Maybe.Some(x) => x + 1,
-		Maybe.None => 0,
+		Maybe.Some(x) => x + 1
+		Maybe.None => 0
 	}
 	t.Equal(v, 8)
 	let empty = Maybe[I64].None
 	let v2 = match empty {
-		Maybe.Some(x) => x,
-		Maybe.None => -1,
+		Maybe.Some(x) => x
+		Maybe.None => -1
 	}
 	t.Equal(v2, -1)
 
@@ -173,7 +173,7 @@ func TestGenericsAndDynTrait(t: *testing.Test) {
 
 @Test
 func TestSerializeGenerator(t: *testing.Test) {
-	let u = User{ name: "lin", age: 3, active: true, meta: Meta{ ver: 2 } }
+	let u = User{ name: "lin"; age: 3; active: true; meta: Meta{ ver: 2 } }
 	t.Equal(u.ToJson(), "{\"name\":\"lin\",\"age\":3,\"active\":true,\"meta\":{\"ver\":2}}")
 }
 
@@ -301,17 +301,17 @@ func BenchNoGCRawSum(b: *testing.Bench) {
 
 @ReprC
 struct Vec2 {
-	x: ISize,
-	y: USize,
+	x: ISize
+	y: USize
 }
 
 impl Vec2 {
 	pub func Origin() -> Vec2 {
-		Vec2{ x: 0, y: 0 }
+		Vec2{ x: 0; y: 0 }
 	}
 
 	pub func From(x: ISize, y: USize) -> Vec2 {
-		Vec2{ x: x, y: y }
+		Vec2{ x: x; y: y }
 	}
 }
 

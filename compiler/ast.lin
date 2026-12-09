@@ -1,107 +1,107 @@
 pub enum TypeNode {
-	Named(String, List[*TypeNode]),
-	Ptr(*TypeNode),
-	Optional(*TypeNode),
-	Dyn(String),
-	Func(List[*TypeNode], *TypeNode),
+	Named(String, List[*TypeNode])
+	Ptr(*TypeNode)
+	Optional(*TypeNode)
+	Dyn(String)
+	Func(List[*TypeNode], *TypeNode)
 }
 
 pub struct ParamNode {
-	pub name: String,
-	pub hasType: Bool,
-	pub typ: *TypeNode,
-	pub isVar: Bool,
-	pub isSelf: Bool,
+	pub name: String
+	pub hasType: Bool
+	pub typ: *TypeNode
+	pub isVar: Bool
+	pub isSelf: Bool
 }
 
 pub struct FieldDeclNode {
-	pub pubFlag: Bool,
-	pub name: String,
-	pub typ: *TypeNode,
+	pub pubFlag: Bool
+	pub name: String
+	pub typ: *TypeNode
 }
 
 pub struct VariantDeclNode {
-	pub name: String,
-	pub fields: List[*TypeNode],
+	pub name: String
+	pub fields: List[*TypeNode]
 }
 
 pub struct FieldInitNode {
-	pub name: String,
-	pub value: *ExprNode,
+	pub name: String
+	pub value: *ExprNode
 }
 
 pub enum PatternNode {
-	Wildcard,
-	Ident(String),
-	Lit(*ExprNode),
-	Variant(String, String, List[*PatternNode]),
+	Wildcard
+	Ident(String)
+	Lit(*ExprNode)
+	Variant(String, String, List[*PatternNode])
 }
 
 pub struct MatchArmNode {
-	pub pat: *PatternNode,
-	pub body: *ExprNode,
+	pub pat: *PatternNode
+	pub body: *ExprNode
 }
 
 pub enum ExprNode {
-	IntLit(String),
-	FloatLit(String),
-	StrLit(String),
-	CharLit(String),
-	BoolLit(Bool),
-	Ident(String),
-	Unary(String, *ExprNode),
-	Binary(String, *ExprNode, *ExprNode),
-	Cast(*ExprNode, *TypeNode),
-	Field(*ExprNode, String),
-	GenericRef(*ExprNode, List[*TypeNode]),
-	Index(*ExprNode, *ExprNode),
-	Slice(*ExprNode, Bool, *ExprNode, Bool, *ExprNode, Bool),
-	Call(*ExprNode, List[*TypeNode], List[*ExprNode]),
-	StructLit(String, List[*TypeNode], List[FieldInitNode]),
-	ListLit(List[*ExprNode]),
-	Block(List[*StmtNode], Bool, *ExprNode),
-	If(*ExprNode, *ExprNode, Bool, *ExprNode),
-	For(String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode),
-	Match(*ExprNode, List[MatchArmNode]),
-	Lambda(List[ParamNode], *ExprNode),
-	Unsafe(*ExprNode),
+	IntLit(String)
+	FloatLit(String)
+	StrLit(String)
+	CharLit(String)
+	BoolLit(Bool)
+	Ident(String)
+	Unary(String, *ExprNode)
+	Binary(String, *ExprNode, *ExprNode)
+	Cast(*ExprNode, *TypeNode)
+	Field(*ExprNode, String)
+	GenericRef(*ExprNode, List[*TypeNode])
+	Index(*ExprNode, *ExprNode)
+	Slice(*ExprNode, Bool, *ExprNode, Bool, *ExprNode, Bool)
+	Call(*ExprNode, List[*TypeNode], List[*ExprNode])
+	StructLit(String, List[*TypeNode], List[FieldInitNode])
+	ListLit(List[*ExprNode])
+	Block(List[*StmtNode], Bool, *ExprNode)
+	If(*ExprNode, *ExprNode, Bool, *ExprNode)
+	For(String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode)
+	Match(*ExprNode, List[MatchArmNode])
+	Lambda(List[ParamNode], *ExprNode)
+	Unsafe(*ExprNode)
 }
 
 pub enum StmtNode {
-	Binding(Bool, String, Bool, *TypeNode, *ExprNode),
-	Assign(String, *ExprNode, *ExprNode),
-	Return(Bool, *ExprNode),
-	Break,
-	Continue,
-	Defer(*ExprNode),
-	Expr(*ExprNode),
-	LineMark(I64),
+	Binding(Bool, String, Bool, *TypeNode, *ExprNode)
+	Assign(String, *ExprNode, *ExprNode)
+	Return(Bool, *ExprNode)
+	Break
+	Continue
+	Defer(*ExprNode)
+	Expr(*ExprNode)
+	LineMark(I64)
 }
 
 pub struct FuncDeclNode {
-	pub attrs: List[String],
-	pub pubFlag: Bool,
-	pub name: String,
-	pub line: I64,
-	pub typeParams: List[String],
-	pub params: List[ParamNode],
-	pub hasRet: Bool,
-	pub retType: *TypeNode,
-	pub hasBody: Bool,
-	pub body: *ExprNode,
+	pub attrs: List[String]
+	pub pubFlag: Bool
+	pub name: String
+	pub line: I64
+	pub typeParams: List[String]
+	pub params: List[ParamNode]
+	pub hasRet: Bool
+	pub retType: *TypeNode
+	pub hasBody: Bool
+	pub body: *ExprNode
 }
 
 pub enum DeclNode {
-	Import(String, String),
-	Const(Bool, String, Bool, *TypeNode, *ExprNode),
-	Struct(List[String], Bool, String, List[String], List[FieldDeclNode]),
-	Enum(List[String], Bool, String, List[String], List[VariantDeclNode]),
-	Trait(Bool, String, List[FuncDeclNode]),
-	Impl(List[String], Bool, String, String, List[FuncDeclNode]),
-	Func(FuncDeclNode),
+	Import(String, String)
+	Const(Bool, String, Bool, *TypeNode, *ExprNode)
+	Struct(List[String], Bool, String, List[String], List[FieldDeclNode])
+	Enum(List[String], Bool, String, List[String], List[VariantDeclNode])
+	Trait(Bool, String, List[FuncDeclNode])
+	Impl(List[String], Bool, String, String, List[FuncDeclNode])
+	Func(FuncDeclNode)
 }
 
 pub struct FileNode {
-	pub modAlias: String,
-	pub decls: List[*DeclNode],
+	pub modAlias: String
+	pub decls: List[*DeclNode]
 }

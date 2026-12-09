@@ -1,18 +1,18 @@
 import std.fs
 
 pub struct Manifest {
-	pub found: Bool,
-	pub name: String,
-	pub version: String,
-	pub entry: String,
-	pub deps: Map[String, String],
-	pub members: List[String],
+	pub found: Bool
+	pub name: String
+	pub version: String
+	pub entry: String
+	pub deps: Map[String, String]
+	pub members: List[String]
 }
 
 pub struct TargetContext {
-	pub entry: String,
-	pub projectDir: String,
-	pub manifest: Manifest,
+	pub entry: String
+	pub projectDir: String
+	pub manifest: Manifest
 }
 
 func TrimSpaces(s: String) -> String {
@@ -192,12 +192,12 @@ pub func ParseManifest(src: String) -> Manifest {
 	}
 
 	Manifest{
-		found: true,
-		name: name,
-		version: version,
-		entry: entry,
-		deps: deps,
-		members: members,
+		found: true
+		name: name
+		version: version
+		entry: entry
+		deps: deps
+		members: members
 	}
 }
 
@@ -206,12 +206,12 @@ pub func LoadManifest(dir: String) -> Manifest {
 	let src = fs.ReadText(path)
 	if src.Len() == 0 {
 		return Manifest{
-			found: false,
-			name: "",
-			version: "",
-			entry: "",
-			deps: Map[String, String].New(),
-			members: List[String].New(),
+			found: false
+			name: ""
+			version: ""
+			entry: ""
+			deps: Map[String, String].New()
+			members: List[String].New()
 		}
 	}
 	ParseManifest(src)

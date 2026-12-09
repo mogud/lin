@@ -1,106 +1,106 @@
 pub struct StructMeta {
-	pub name: String,
-	pub attrs: List[String],
-	pub typeParams: List[String],
-	pub fields: List[FieldDeclNode],
-	pub fieldTypes: List[String],
-	pub methods: Map[String, *FuncMeta],
+	pub name: String
+	pub attrs: List[String]
+	pub typeParams: List[String]
+	pub fields: List[FieldDeclNode]
+	pub fieldTypes: List[String]
+	pub methods: Map[String, *FuncMeta]
 }
 
 pub struct EnumMeta {
-	pub name: String,
-	pub typeParams: List[String],
-	pub variants: List[VariantDeclNode],
-	pub variantFieldTypes: List[List[String]],
-	pub methods: Map[String, *FuncMeta],
+	pub name: String
+	pub typeParams: List[String]
+	pub variants: List[VariantDeclNode]
+	pub variantFieldTypes: List[List[String]]
+	pub methods: Map[String, *FuncMeta]
 }
 
 pub struct TraitMeta {
-	pub name: String,
-	pub methods: List[FuncDeclNode],
+	pub name: String
+	pub methods: List[FuncDeclNode]
 }
 
 pub struct TraitImplMeta {
-	pub traitName: String,
-	pub targetName: String,
+	pub traitName: String
+	pub targetName: String
 }
 
 pub struct GenericImplMeta {
-	pub targetName: String,
-	pub typeParams: List[String],
-	pub methods: List[FuncDeclNode],
+	pub targetName: String
+	pub typeParams: List[String]
+	pub methods: List[FuncDeclNode]
 }
 
 pub struct FuncMeta {
-	pub name: String,
-	pub receiver: String,
-	pub modAlias: String,
-	pub mangled: String,
-	pub decl: FuncDeclNode,
-	pub paramTypes: List[String],
-	pub paramIsVar: List[Bool],
-	pub retType: String,
-	pub typeSubst: Map[String, String],
+	pub name: String
+	pub receiver: String
+	pub modAlias: String
+	pub mangled: String
+	pub decl: FuncDeclNode
+	pub paramTypes: List[String]
+	pub paramIsVar: List[Bool]
+	pub retType: String
+	pub typeSubst: Map[String, String]
 }
 
 pub struct ConstMeta {
-	pub name: String,
-	pub typ: String,
-	pub value: *ExprNode,
+	pub name: String
+	pub typ: String
+	pub value: *ExprNode
 }
 
 pub struct TypeEnv {
-	pub structs: Map[String, *StructMeta],
-	pub structOrder: List[String],
-	pub genericStructs: Map[String, *StructMeta],
-	pub enums: Map[String, *EnumMeta],
-	pub enumOrder: List[String],
-	pub genericEnums: Map[String, *EnumMeta],
-	pub traits: Map[String, *TraitMeta],
-	pub traitOrder: List[String],
-	pub traitImpls: List[TraitImplMeta],
-	pub genericImpls: List[GenericImplMeta],
-	pub consts: Map[String, String],
-	pub constOrder: List[ConstMeta],
-	pub funcs: Map[String, *FuncMeta],
-	pub funcOrder: List[*FuncMeta],
-	pub genericFuncs: Map[String, FuncDeclNode],
-	pub importedConsts: Map[String, String],
-	pub importedFuncs: Map[String, *FuncMeta],
-	pub importedTypes: Map[String, String],
-	pub moduleFuncs: Map[String, *FuncMeta],
-	pub moduleAliases: Set[String],
-	pub privateImported: Set[String],
-	pub curModAlias: String,
-	pub curLine: I64,
-	pub inUnsafe: Bool,
-	pub inNoGC: Bool,
-	pub errors: List[String],
+	pub structs: Map[String, *StructMeta]
+	pub structOrder: List[String]
+	pub genericStructs: Map[String, *StructMeta]
+	pub enums: Map[String, *EnumMeta]
+	pub enumOrder: List[String]
+	pub genericEnums: Map[String, *EnumMeta]
+	pub traits: Map[String, *TraitMeta]
+	pub traitOrder: List[String]
+	pub traitImpls: List[TraitImplMeta]
+	pub genericImpls: List[GenericImplMeta]
+	pub consts: Map[String, String]
+	pub constOrder: List[ConstMeta]
+	pub funcs: Map[String, *FuncMeta]
+	pub funcOrder: List[*FuncMeta]
+	pub genericFuncs: Map[String, FuncDeclNode]
+	pub importedConsts: Map[String, String]
+	pub importedFuncs: Map[String, *FuncMeta]
+	pub importedTypes: Map[String, String]
+	pub moduleFuncs: Map[String, *FuncMeta]
+	pub moduleAliases: Set[String]
+	pub privateImported: Set[String]
+	pub curModAlias: String
+	pub curLine: I64
+	pub inUnsafe: Bool
+	pub inNoGC: Bool
+	pub errors: List[String]
 }
 
 pub func DummyStructMeta() -> *StructMeta {
 	&StructMeta{
-		name: "",
-		attrs: List[String].New(),
-		typeParams: List[String].New(),
-		fields: List[FieldDeclNode].New(),
-		fieldTypes: List[String].New(),
-		methods: Map[String, *FuncMeta].New(),
+		name: ""
+		attrs: List[String].New()
+		typeParams: List[String].New()
+		fields: List[FieldDeclNode].New()
+		fieldTypes: List[String].New()
+		methods: Map[String, *FuncMeta].New()
 	}
 }
 
 pub func DummyEnumMeta() -> *EnumMeta {
 	&EnumMeta{
-		name: "",
-		typeParams: List[String].New(),
-		variants: List[VariantDeclNode].New(),
-		variantFieldTypes: List[List[String]].New(),
-		methods: Map[String, *FuncMeta].New(),
+		name: ""
+		typeParams: List[String].New()
+		variants: List[VariantDeclNode].New()
+		variantFieldTypes: List[List[String]].New()
+		methods: Map[String, *FuncMeta].New()
 	}
 }
 
 pub func DummyTraitMeta() -> *TraitMeta {
-	&TraitMeta{ name: "", methods: List[FuncDeclNode].New() }
+	&TraitMeta{ name: ""; methods: List[FuncDeclNode].New() }
 }
 
 pub func TypeNodeToStr(tn: *TypeNode) -> String {
@@ -122,10 +122,10 @@ pub func TypeNodeToStr(tn: *TypeNode) -> String {
 			}
 			sb.Append("]")
 			sb.Build()
-		},
-		TypeNode.Ptr(elem) => "*" + TypeNodeToStr(elem),
-		TypeNode.Optional(elem) => "Option[" + TypeNodeToStr(elem) + "]",
-		TypeNode.Dyn(tr) => "dyn " + tr,
+		}
+		TypeNode.Ptr(elem) => "*" + TypeNodeToStr(elem)
+		TypeNode.Optional(elem) => "Option[" + TypeNodeToStr(elem) + "]"
+		TypeNode.Dyn(tr) => "dyn " + tr
 		TypeNode.Func(ps, ret) => {
 			let sb = StringBuilder.New()
 			sb.Append("Func(")
@@ -138,7 +138,7 @@ pub func TypeNodeToStr(tn: *TypeNode) -> String {
 			sb.Append(")->")
 			sb.Append(TypeNodeToStr(ret))
 			sb.Build()
-		},
+		}
 	}
 }
 
@@ -175,8 +175,8 @@ pub func ResolveGenericTypeRef(base: *ExprNode) -> String {
 	match *base {
 		ExprNode.GenericRef(inner, targs) => {
 			let gname = match *inner {
-				ExprNode.Ident(nm) => nm,
-				_ => "",
+				ExprNode.Ident(nm) => nm
+				_ => ""
 			}
 			if gname == "List" && targs.Len() == 1 {
 				return "List[" + TypeNodeToStr(targs[0]) + "]"
@@ -197,8 +197,8 @@ pub func ResolveGenericTypeRef(base: *ExprNode) -> String {
 				return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
 			}
 			""
-		},
-		_ => "",
+		}
+		_ => ""
 	}
 }
 
@@ -513,32 +513,32 @@ pub func TypeKeyStr(t: String) -> String {
 
 pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	let env = &TypeEnv{
-		structs: Map[String, *StructMeta].New(),
-		structOrder: List[String].New(),
-		genericStructs: Map[String, *StructMeta].New(),
-		enums: Map[String, *EnumMeta].New(),
-		enumOrder: List[String].New(),
-		genericEnums: Map[String, *EnumMeta].New(),
-		traits: Map[String, *TraitMeta].New(),
-		traitOrder: List[String].New(),
-		traitImpls: List[TraitImplMeta].New(),
-		genericImpls: List[GenericImplMeta].New(),
-		consts: Map[String, String].New(),
-		constOrder: List[ConstMeta].New(),
-		funcs: Map[String, *FuncMeta].New(),
-		funcOrder: List[*FuncMeta].New(),
-		genericFuncs: Map[String, FuncDeclNode].New(),
-		importedConsts: Map[String, String].New(),
-		importedFuncs: Map[String, *FuncMeta].New(),
-		importedTypes: Map[String, String].New(),
-		moduleFuncs: Map[String, *FuncMeta].New(),
-		moduleAliases: Set[String].New(),
-		privateImported: Set[String].New(),
-		curModAlias: "",
-		curLine: 0,
-		inUnsafe: false,
-		inNoGC: false,
-		errors: List[String].New(),
+		structs: Map[String, *StructMeta].New()
+		structOrder: List[String].New()
+		genericStructs: Map[String, *StructMeta].New()
+		enums: Map[String, *EnumMeta].New()
+		enumOrder: List[String].New()
+		genericEnums: Map[String, *EnumMeta].New()
+		traits: Map[String, *TraitMeta].New()
+		traitOrder: List[String].New()
+		traitImpls: List[TraitImplMeta].New()
+		genericImpls: List[GenericImplMeta].New()
+		consts: Map[String, String].New()
+		constOrder: List[ConstMeta].New()
+		funcs: Map[String, *FuncMeta].New()
+		funcOrder: List[*FuncMeta].New()
+		genericFuncs: Map[String, FuncDeclNode].New()
+		importedConsts: Map[String, String].New()
+		importedFuncs: Map[String, *FuncMeta].New()
+		importedTypes: Map[String, String].New()
+		moduleFuncs: Map[String, *FuncMeta].New()
+		moduleAliases: Set[String].New()
+		privateImported: Set[String].New()
+		curModAlias: ""
+		curLine: 0
+		inUnsafe: false
+		inNoGC: false
+		errors: List[String].New()
 	}
 
 	// Pass 1: collect structs, enums, traits, consts
@@ -555,12 +555,12 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let sm = &StructMeta{
-						name: actualName,
-						attrs: attrs,
-						typeParams: tps,
-						fields: fields,
-						fieldTypes: fts,
-						methods: Map[String, *FuncMeta].New(),
+						name: actualName
+						attrs: attrs
+						typeParams: tps
+						fields: fields
+						fieldTypes: fts
+						methods: Map[String, *FuncMeta].New()
 					}
 					if f.modAlias != "" {
 						if isPub {
@@ -574,7 +574,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.structs.Set(name, sm)
 						env.structOrder.Push(name)
 					}
-				},
+				}
 				DeclNode.Enum(attrs, isPub, name, tps, variants) => {
 					let vfts = List[List[String]].New()
 					for vr in variants {
@@ -586,11 +586,11 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
 					let em = &EnumMeta{
-						name: actualName,
-						typeParams: tps,
-						variants: variants,
-						variantFieldTypes: vfts,
-						methods: Map[String, *FuncMeta].New(),
+						name: actualName
+						typeParams: tps
+						variants: variants
+						variantFieldTypes: vfts
+						methods: Map[String, *FuncMeta].New()
 					}
 					if f.modAlias != "" {
 						if isPub {
@@ -604,12 +604,12 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.enums.Set(name, em)
 						env.enumOrder.Push(name)
 					}
-				},
+				}
 				DeclNode.Trait(isPub, name, methods) => {
-					let tm = &TraitMeta{ name: name, methods: methods }
+					let tm = &TraitMeta{ name: name; methods: methods }
 					env.traits.Set(name, tm)
 					env.traitOrder.Push(name)
-				},
+				}
 				DeclNode.Const(isPub, name, hasType, typ, val) => {
 					var ct = "I64"
 					if hasType {
@@ -621,16 +621,16 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						let qkey = f.modAlias + "." + name
 						if isPub {
 							env.importedConsts.Set(qkey, ct)
-							env.constOrder.Push(ConstMeta{ name: "mod_" + f.modAlias + "_" + name, typ: ct, value: val })
+							env.constOrder.Push(ConstMeta{ name: "mod_" + f.modAlias + "_" + name; typ: ct; value: val })
 						} else {
 							env.privateImported.Add(qkey)
 						}
 					} else {
 						env.consts.Set(name, ct)
-						env.constOrder.Push(ConstMeta{ name: name, typ: ct, value: val })
+						env.constOrder.Push(ConstMeta{ name: name; typ: ct; value: val })
 					}
-				},
-				_ => {},
+				}
+				_ => {}
 			}
 		}
 	}
@@ -658,19 +658,19 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.funcs.Set(fn.name, fm)
 						env.funcOrder.Push(fm)
 					}
-				},
+				}
 				DeclNode.Impl(tps, hasTrait, traitName, targetName, methods) => {
 					if tps.Len() > 0 {
 						env.genericImpls.Push(GenericImplMeta{
-							targetName: targetName,
-							typeParams: tps,
-							methods: methods,
+							targetName: targetName
+							typeParams: tps
+							methods: methods
 						})
 					} else {
 						if hasTrait {
 							env.traitImpls.Push(TraitImplMeta{
-								traitName: traitName,
-								targetName: targetName,
+								traitName: traitName
+								targetName: targetName
 							})
 						}
 						for m in methods {
@@ -685,8 +685,8 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 							env.funcOrder.Push(fm)
 						}
 					}
-				},
-				_ => {},
+				}
+				_ => {}
 			}
 		}
 	}
@@ -757,15 +757,15 @@ impl TypeEnv {
 			}
 		}
 		&FuncMeta{
-			name: fn.name,
-			receiver: recv,
-			modAlias: "",
-			mangled: mangled,
-			decl: fn,
-			paramTypes: pTypes,
-			paramIsVar: pVars,
-			retType: ret,
-			typeSubst: subst,
+			name: fn.name
+			receiver: recv
+			modAlias: ""
+			mangled: mangled
+			decl: fn
+			paramTypes: pTypes
+			paramIsVar: pVars
+			retType: ret
+			typeSubst: subst
 		}
 	}
 
@@ -825,12 +825,12 @@ impl TypeEnv {
 			fts.Push(self.ResolveTypeStr(SubstTypeStr(ft, subst)))
 		}
 		let inst = &StructMeta{
-			name: mname,
-			attrs: tmpl.attrs,
-			typeParams: List[String].New(),
-			fields: tmpl.fields,
-			fieldTypes: fts,
-			methods: Map[String, *FuncMeta].New(),
+			name: mname
+			attrs: tmpl.attrs
+			typeParams: List[String].New()
+			fields: tmpl.fields
+			fieldTypes: fts
+			methods: Map[String, *FuncMeta].New()
 		}
 		self.structs.Set(mname, inst)
 		self.structOrder.Push(mname)
@@ -880,11 +880,11 @@ impl TypeEnv {
 			vfts.Push(cur)
 		}
 		let inst = &EnumMeta{
-			name: mname,
-			typeParams: List[String].New(),
-			variants: tmpl.variants,
-			variantFieldTypes: vfts,
-			methods: Map[String, *FuncMeta].New(),
+			name: mname
+			typeParams: List[String].New()
+			variants: tmpl.variants
+			variantFieldTypes: vfts
+			methods: Map[String, *FuncMeta].New()
 		}
 		self.enums.Set(mname, inst)
 		self.enumOrder.Push(mname)
@@ -897,16 +897,16 @@ impl TypeEnv {
 			return self.funcs.GetOr(mname, self.LookupMethod("", ""))
 		}
 		let dummyDecl = FuncDeclNode{
-			attrs: List[String].New(),
-			pubFlag: false,
-			name: "",
-			line: 0,
-			typeParams: List[String].New(),
-			params: List[ParamNode].New(),
-			hasRet: false,
-			retType: DummyType(),
-			hasBody: false,
-			body: DummyExpr(),
+			attrs: List[String].New()
+			pubFlag: false
+			name: ""
+			line: 0
+			typeParams: List[String].New()
+			params: List[ParamNode].New()
+			hasRet: false
+			retType: DummyType()
+			hasBody: false
+			body: DummyExpr()
 		}
 		let fn = self.genericFuncs.GetOr(base, dummyDecl)
 		let subst = Map[String, String].New()
@@ -958,26 +958,26 @@ impl TypeEnv {
 
 	pub func LookupMethod(self, typeName: String, methodName: String) -> *FuncMeta {
 		let dummy = &FuncMeta{
-			name: "",
-			receiver: "",
-			modAlias: "",
-			mangled: "",
+			name: ""
+			receiver: ""
+			modAlias: ""
+			mangled: ""
 			decl: FuncDeclNode{
-				attrs: List[String].New(),
-				pubFlag: false,
-				name: "",
-				line: 0,
-				typeParams: List[String].New(),
-				params: List[ParamNode].New(),
-				hasRet: false,
-				retType: DummyType(),
-				hasBody: false,
-				body: DummyExpr(),
-			},
-			paramTypes: List[String].New(),
-			paramIsVar: List[Bool].New(),
-			retType: "Unit",
-			typeSubst: Map[String, String].New(),
+				attrs: List[String].New()
+				pubFlag: false
+				name: ""
+				line: 0
+				typeParams: List[String].New()
+				params: List[ParamNode].New()
+				hasRet: false
+				retType: DummyType()
+				hasBody: false
+				body: DummyExpr()
+			}
+			paramTypes: List[String].New()
+			paramIsVar: List[Bool].New()
+			retType: "Unit"
+			typeSubst: Map[String, String].New()
 		}
 		if self.structs.Has(typeName) {
 			let sm = self.structs.GetOr(typeName, DummyStructMeta())
@@ -1026,11 +1026,11 @@ impl TypeEnv {
 
 	pub func InferExpr(self, e: *ExprNode, locals: Map[String, String]) -> String {
 		match *e {
-			ExprNode.IntLit(v) => "I64",
-			ExprNode.FloatLit(v) => "F64",
-			ExprNode.StrLit(v) => "String",
-			ExprNode.CharLit(v) => "Char",
-			ExprNode.BoolLit(v) => "Bool",
+			ExprNode.IntLit(v) => "I64"
+			ExprNode.FloatLit(v) => "F64"
+			ExprNode.StrLit(v) => "String"
+			ExprNode.CharLit(v) => "Char"
+			ExprNode.BoolLit(v) => "Bool"
 			ExprNode.Ident(name) => {
 				if locals.Has(name) {
 					return locals.GetOr(name, "I64")
@@ -1039,25 +1039,25 @@ impl TypeEnv {
 					return self.consts.GetOr(name, "I64")
 				}
 				"I64"
-			},
+			}
 			ExprNode.Unary(op, sub) => {
 				let st = self.InferExpr(sub, locals)
 				if op == "&" { return "*" + st }
 				if op == "*" { return StripPtr(st) }
 				if op == "!" { return "Bool" }
 				st
-			},
+			}
 			ExprNode.Binary(op, l, r) => {
 				if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||" {
 					return "Bool"
 				}
 				self.InferExpr(l, locals)
-			},
-			ExprNode.Cast(sub, typ) => TypeNodeToStr(typ),
+			}
+			ExprNode.Cast(sub, typ) => TypeNodeToStr(typ)
 			ExprNode.Field(base, fld) => {
 				let baseIdent = match *base {
-					ExprNode.Ident(nm) => nm,
-					_ => "",
+					ExprNode.Ident(nm) => nm
+					_ => ""
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
 					return baseIdent
@@ -1078,18 +1078,18 @@ impl TypeEnv {
 				}
 				let bt = StripPtr(self.InferExpr(base, locals))
 				self.LookupField(bt, fld)
-			},
+			}
 			ExprNode.Index(base, idx) => {
 				let bt = self.InferExpr(base, locals)
 				if IsListType(bt) { return ListElemType(bt) }
 				if IsSliceType(bt) { return SliceElemType(bt) }
 				"I64"
-			},
+			}
 			ExprNode.Slice(base, hs, s, he, en, inc) => {
 				let bt = self.InferExpr(base, locals)
 				if IsListType(bt) { return "Slice[" + ListElemType(bt) + "]" }
 				bt
-			},
+			}
 			ExprNode.StructLit(name, targs, fields) => {
 				if self.genericStructs.Has(name) {
 					let resArgs = List[String].New()
@@ -1118,19 +1118,19 @@ impl TypeEnv {
 					return self.EnsureStructInst(name, resArgs)
 				}
 				name
-			},
+			}
 			ExprNode.ListLit(elems) => {
 				if elems.Len() == 0 {
 					return "List[I64]"
 				}
 				"List[" + self.InferExpr(elems[0], locals) + "]"
-			},
-			ExprNode.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals),
+			}
+			ExprNode.Call(callee, targs, args) => self.InferCall(callee, targs, args, locals)
 			ExprNode.If(cond, thenBlk, hasElse, elseBlk) => {
 				if !hasElse { return "Unit" }
 				self.InferExpr(thenBlk, locals)
-			},
-			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals),
+			}
+			ExprNode.Unsafe(blk) => self.InferExpr(blk, locals)
 			ExprNode.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
 				for st in stmts {
@@ -1141,12 +1141,12 @@ impl TypeEnv {
 							} else {
 								locals.Set(bname, self.InferExpr(bval, locals))
 							}
-						},
-						_ => {},
+						}
+						_ => {}
 					}
 				}
 				self.InferExpr(tail, locals)
-			},
+			}
 			ExprNode.Match(scrut, arms) => {
 				if arms.Len() == 0 { return "Unit" }
 				let scrutType = self.InferExpr(scrut, locals)
@@ -1156,7 +1156,7 @@ impl TypeEnv {
 				// Fall back to outer locals via helper
 				let bt = self.InferExprWithExtra(arm.body, locals, armLocals)
 				bt
-			},
+			}
 			ExprNode.Lambda(params, body) => {
 				let sb = StringBuilder.New()
 				sb.Append("Func(")
@@ -1173,8 +1173,8 @@ impl TypeEnv {
 				let rt = self.InferExprWithExtra(body, locals, subLocals)
 				sb.Append(rt)
 				sb.Build()
-			},
-			_ => "Unit",
+			}
+			_ => "Unit"
 		}
 	}
 
@@ -1185,8 +1185,8 @@ impl TypeEnv {
 					return extra.GetOr(nm, "I64")
 				}
 				self.InferExpr(e, outer)
-			},
-			_ => self.InferExpr(e, outer),
+			}
+			_ => self.InferExpr(e, outer)
 		}
 	}
 
@@ -1194,8 +1194,8 @@ impl TypeEnv {
 		match *base {
 			ExprNode.GenericRef(inner, targs) => {
 				let enName = match *inner {
-					ExprNode.Ident(nm) => nm,
-					_ => "",
+					ExprNode.Ident(nm) => nm
+					_ => ""
 				}
 				if enName != "" && self.genericEnums.Has(enName) {
 					let resArgs = List[String].New()
@@ -1205,14 +1205,14 @@ impl TypeEnv {
 					return self.EnsureEnumInst(enName, resArgs)
 				}
 				""
-			},
-			_ => "",
+			}
+			_ => ""
 		}
 	}
 
 	pub func BindPatternLocals(self, pat: *PatternNode, expected: String, locals: Map[String, String]) {
 		match *pat {
-			PatternNode.Ident(nm) => locals.Set(nm, expected),
+			PatternNode.Ident(nm) => locals.Set(nm, expected)
 			PatternNode.Variant(enName, varName, args) => {
 				let targetEnum = if self.enums.Has(expected) { expected } else { enName }
 				let vi = self.VariantIndex(targetEnum, varName)
@@ -1222,8 +1222,8 @@ impl TypeEnv {
 					self.BindPatternLocals(args[i], ft, locals)
 					i += 1
 				}
-			},
-			_ => {},
+			}
+			_ => {}
 		}
 	}
 
@@ -1255,11 +1255,11 @@ impl TypeEnv {
 					return fm.retType
 				}
 				"I64"
-			},
+			}
 			ExprNode.Field(base, mname) => {
 				let baseIdent = match *base {
-					ExprNode.Ident(nm) => nm,
-					_ => "",
+					ExprNode.Ident(nm) => nm
+					_ => ""
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) && self.enums.Has(baseIdent) {
 					return baseIdent
@@ -1366,7 +1366,7 @@ impl TypeEnv {
 					return fm.retType
 				}
 				"Unit"
-			},
+			}
 			ExprNode.Lambda(params, body) => {
 				let sb = StringBuilder.New()
 				sb.Append("Func(")
@@ -1383,23 +1383,23 @@ impl TypeEnv {
 				let rt = self.InferExprWithExtra(body, locals, subLocals)
 				sb.Append(rt)
 				sb.Build()
-			},
-			_ => "Unit",
+			}
+			_ => "Unit"
 		}
 	}
 
 	pub func ResolveGenericFuncCall(self, name: String, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> *FuncMeta {
 		let dummyDecl = FuncDeclNode{
-			attrs: List[String].New(),
-			pubFlag: false,
-			name: "",
-			line: 0,
-			typeParams: List[String].New(),
-			params: List[ParamNode].New(),
-			hasRet: false,
-			retType: DummyType(),
-			hasBody: false,
-			body: DummyExpr(),
+			attrs: List[String].New()
+			pubFlag: false
+			name: ""
+			line: 0
+			typeParams: List[String].New()
+			params: List[ParamNode].New()
+			hasRet: false
+			retType: DummyType()
+			hasBody: false
+			body: DummyExpr()
 		}
 		let fn = self.genericFuncs.GetOr(name, dummyDecl)
 		let resArgs = List[String].New()
@@ -1539,8 +1539,8 @@ impl TypeEnv {
 						}
 					}
 				}
-			},
-			_ => self.CheckExpr(blk, locals, mutLocals, curRet),
+			}
+			_ => self.CheckExpr(blk, locals, mutLocals, curRet)
 		}
 	}
 
@@ -1548,7 +1548,7 @@ impl TypeEnv {
 		match *s {
 			StmtNode.LineMark(ln) => {
 				self.curLine = ln
-			},
+			}
 			StmtNode.Binding(isVar, name, hasType, typ, val) => {
 				self.CheckExpr(val, locals, mutLocals, curRet)
 				let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
@@ -1563,7 +1563,7 @@ impl TypeEnv {
 					locals.Set(name, bt)
 					if isVar { mutLocals.Add(name) }
 				}
-			},
+			}
 			StmtNode.Assign(op, l, r) => {
 				self.CheckExpr(l, locals, mutLocals, curRet)
 				self.CheckExpr(r, locals, mutLocals, curRet)
@@ -1572,10 +1572,10 @@ impl TypeEnv {
 						if locals.Has(nm) && !mutLocals.Has(nm) {
 							self.AddError("error[SEM016]: 不能对不可变绑定 \"" + nm + "\" 赋值")
 						}
-					},
-					_ => {},
+					}
+					_ => {}
 				}
-			},
+			}
 			StmtNode.Return(hasVal, val) => {
 				if hasVal {
 					self.CheckExpr(val, locals, mutLocals, curRet)
@@ -1586,10 +1586,10 @@ impl TypeEnv {
 						}
 					}
 				}
-			},
-			StmtNode.Defer(e) => self.CheckExpr(e, locals, mutLocals, curRet),
-			StmtNode.Expr(e) => self.CheckExpr(e, locals, mutLocals, curRet),
-			_ => {},
+			}
+			StmtNode.Defer(e) => self.CheckExpr(e, locals, mutLocals, curRet)
+			StmtNode.Expr(e) => self.CheckExpr(e, locals, mutLocals, curRet)
+			_ => {}
 		}
 	}
 
@@ -1602,22 +1602,22 @@ impl TypeEnv {
 				if self.moduleAliases.Has(name) || IsBuiltinFuncName(name) { return }
 				if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) { return }
 				self.AddError("error[SEM015]: 未定义的标识符 \"" + name + "\"")
-			},
+			}
 			ExprNode.Unary(op, sub) => {
 				if op == "&" && self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (&)")
 				}
 				self.CheckExpr(sub, locals, mutLocals, curRet)
-			},
+			}
 			ExprNode.Binary(op, l, r) => {
 				self.CheckExpr(l, locals, mutLocals, curRet)
 				self.CheckExpr(r, locals, mutLocals, curRet)
-			},
-			ExprNode.Cast(sub, typ) => self.CheckExpr(sub, locals, mutLocals, curRet),
+			}
+			ExprNode.Cast(sub, typ) => self.CheckExpr(sub, locals, mutLocals, curRet)
 			ExprNode.Field(base, fld) => {
 				let baseIdent = match *base {
-					ExprNode.Ident(nm) => nm,
-					_ => "",
+					ExprNode.Ident(nm) => nm
+					_ => ""
 				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
 					if self.enums.Has(baseIdent) { return }
@@ -1637,21 +1637,21 @@ impl TypeEnv {
 						self.AddError("error[SEM019]: struct \"" + bt + "\" 没有字段 \"" + fld + "\"")
 					}
 				}
-			},
+			}
 			ExprNode.Index(base, idx) => {
 				self.CheckExpr(base, locals, mutLocals, curRet)
 				self.CheckExpr(idx, locals, mutLocals, curRet)
-			},
+			}
 			ExprNode.Slice(base, hs, s, he, en, inc) => {
 				self.CheckExpr(base, locals, mutLocals, curRet)
 				if hs { self.CheckExpr(s, locals, mutLocals, curRet) }
 				if he { self.CheckExpr(en, locals, mutLocals, curRet) }
-			},
+			}
 			ExprNode.StructLit(name, targs, fields) => {
 				for fi in fields {
 					self.CheckExpr(fi.value, locals, mutLocals, curRet)
 				}
-			},
+			}
 			ExprNode.ListLit(elems) => {
 				if self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止构造 GC 列表字面量")
@@ -1659,7 +1659,7 @@ impl TypeEnv {
 				for el in elems {
 					self.CheckExpr(el, locals, mutLocals, curRet)
 				}
-			},
+			}
 			ExprNode.Call(callee, targs, args) => {
 				for a in args {
 					self.CheckExpr(a, locals, mutLocals, curRet)
@@ -1704,11 +1704,11 @@ impl TypeEnv {
 						}
 						if self.genericFuncs.Has(name) { return }
 						self.AddError("error[SEM015]: 未定义的函数 \"" + name + "\"")
-					},
+					}
 					ExprNode.Field(base, mname) => {
 						let baseIdent = match *base {
-							ExprNode.Ident(nm) => nm,
-							_ => "",
+							ExprNode.Ident(nm) => nm
+							_ => ""
 						}
 						if baseIdent != "" && !locals.Has(baseIdent) {
 							if self.enums.Has(baseIdent) { return }
@@ -1769,13 +1769,13 @@ impl TypeEnv {
 						if recvT == "String" && mname == "AsRawPtr" && !self.inUnsafe {
 							self.AddError("error[SEM040]: String.AsRawPtr 必须在 unsafe 块内调用")
 						}
-					},
-					_ => self.CheckExpr(callee, locals, mutLocals, curRet),
+					}
+					_ => self.CheckExpr(callee, locals, mutLocals, curRet)
 				}
-			},
+			}
 			ExprNode.Block(stmts, hasTail, tail) => {
 				self.CheckBlock(e, locals, mutLocals, curRet, false)
-			},
+			}
 			ExprNode.If(cond, tb, he, eb) => {
 				self.CheckExpr(cond, locals, mutLocals, curRet)
 				let ct = self.InferExpr(cond, locals)
@@ -1786,7 +1786,7 @@ impl TypeEnv {
 				if he {
 					self.CheckBlock(eb, locals, mutLocals, curRet, false)
 				}
-			},
+			}
 			ExprNode.For(vname, hi, ie, hc, ce, body) => {
 				if hi {
 					self.CheckExpr(ie, locals, mutLocals, curRet)
@@ -1807,7 +1807,7 @@ impl TypeEnv {
 					}
 				}
 				self.CheckBlock(body, locals, mutLocals, curRet, false)
-			},
+			}
 			ExprNode.Match(scrut, arms) => {
 				self.CheckExpr(scrut, locals, mutLocals, curRet)
 				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
@@ -1815,7 +1815,7 @@ impl TypeEnv {
 					self.BindPatternLocals(arm.pat, st, locals)
 					self.CheckExpr(arm.body, locals, mutLocals, curRet)
 				}
-			},
+			}
 			ExprNode.Lambda(ps, body) => {
 				if self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止创建闭包")
@@ -1825,14 +1825,14 @@ impl TypeEnv {
 					locals.Set(p.name, pt)
 				}
 				self.CheckExpr(body, locals, mutLocals, "Unit")
-			},
+			}
 			ExprNode.Unsafe(blk) => {
 				let prev = self.inUnsafe
 				self.inUnsafe = true
 				self.CheckBlock(blk, locals, mutLocals, curRet, false)
 				self.inUnsafe = prev
-			},
-			_ => {},
+			}
+			_ => {}
 		}
 	}
 }
