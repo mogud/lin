@@ -125,8 +125,15 @@ impl LinFormatter {
 				}
 				self.Line(sb.Build())
 			}
-			DeclNode.Const(isPub, name, hasType, typ, val) => {
+			DeclNode.Const(attrs, isPub, name, hasType, typ, val) => {
+				for a in attrs { self.Line(self.FormatAttr(a)) }
 				let pfx = if isPub { "pub const " } else { "const " }
+				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
+				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
+			}
+			DeclNode.GlobalVar(attrs, isPub, name, hasType, typ, val) => {
+				for a in attrs { self.Line(self.FormatAttr(a)) }
+				let pfx = if isPub { "pub unsafe var " } else { "unsafe var " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
 				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
 			}

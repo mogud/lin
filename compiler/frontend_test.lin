@@ -200,6 +200,36 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	e13.CheckAll()
 	t.Assert(e13.errors.Len() >= 1)
 	t.Assert(e13.errors[0].Contains("SEM040"))
+
+	let badGlobalAndLet = "unsafe var gX: I64 = 0\nstruct Pt { x: I64 }\nfunc Bad() -> I64 {\n\tlet a = gX\n\tlet p = Pt{ x: 1 }\n\tp.x = 2\n\ta\n}\n"
+	let r14 = ParseSource(badGlobalAndLet)
+	t.Equal(r14.errors.Len(), 0)
+	let f14 = List[FileNode].New()
+	f14.Push(r14.file)
+	let e14 = BuildTypeEnv(f14)
+	e14.CheckAll()
+	var hasSem040Global = false
+	var hasSem016Field = false
+	for err in e14.errors {
+		if err.Contains("SEM040") { hasSem040Global = true }
+		if err.Contains("SEM016") { hasSem016Field = true }
+	}
+	t.Assert(hasSem040Global)
+	t.Assert(hasSem016Field)
+
+	let badBareGlobalVar = "var gBad = 1\n"
+	let r15 = ParseSource(badBareGlobalVar)
+	t.Assert(r15.errors.Len() >= 1)
+
+	let badWhenEnum = "@When(os: .Window)\nfunc F() {}\n"
+	let r16 = ParseSource(badWhenEnum)
+	t.Equal(r16.errors.Len(), 0)
+	let f16 = List[FileNode].New()
+	f16.Push(r16.file)
+	let e16 = BuildTypeEnv(f16)
+	e16.CheckAll()
+	t.Assert(e16.errors.Len() >= 1)
+	t.Assert(e16.errors[0].Contains("SEM049"))
 }
 
 @Test

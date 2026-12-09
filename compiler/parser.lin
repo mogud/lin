@@ -225,7 +225,11 @@ impl Parser {
 			return self.ParseImport()
 		}
 		if self.IsKw("const") {
-			return self.ParseConst(isPub)
+			return self.ParseConst(attrs, isPub)
+		}
+		if self.IsKw("var") {
+			self.Error("模块级可变全局变量必须声明为 unsafe var（业务代码请使用显式传参或 Mutex[T]）")
+			return self.ParseGlobalVar(attrs, isPub)
 		}
 		if self.IsKw("struct") {
 			return self.ParseStruct(attrs, isPub)
@@ -243,6 +247,9 @@ impl Parser {
 		if self.IsKw("unsafe") {
 			self.Next()
 			isUnsafe = true
+		}
+		if isUnsafe && self.IsKw("var") {
+			return self.ParseGlobalVar(attrs, isPub)
 		}
 		if self.IsKw("func") {
 			var bodyOptional = false
@@ -284,7 +291,7 @@ impl Parser {
 		&DeclNode.Import(sb.Build(), alias, symbols)
 	}
 
-	func ParseConst(var self, isPub: Bool) -> *DeclNode {
+	func ParseConst(var self, attrs: List[AttrNode], isPub: Bool) -> *DeclNode {
 		self.Next() // const
 		let name = self.ExpectIdent("expected const name")
 		var hasType = false
@@ -295,7 +302,21 @@ impl Parser {
 		}
 		self.ExpectOp("=", "expected '=' in const")
 		let val = self.ParseExpr(0)
-		&DeclNode.Const(isPub, name, hasType, typ, val)
+		&DeclNode.Const(attrs, isPub, name, hasType, typ, val)
+	}
+
+	func ParseGlobalVar(var self, attrs: List[AttrNode], isPub: Bool) -> *DeclNode {
+		self.Next() // var
+		let name = self.ExpectIdent("expected global var name")
+		var hasType = false
+		var typ = DummyType()
+		if self.MatchPunct(":") {
+			hasType = true
+			typ = self.ParseType()
+		}
+		self.ExpectOp("=", "expected '=' in unsafe var")
+		let val = self.ParseExpr(0)
+		&DeclNode.GlobalVar(attrs, isPub, name, hasType, typ, val)
 	}
 
 	func ParseTypeParams(var self) -> List[String] {

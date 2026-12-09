@@ -158,6 +158,8 @@ uint8_t *lin_str_to_cstr(LinString s);
 LinString lin_str_from_cstr(const uint8_t *p);
 LinString lin_str_from_bytes(const uint8_t *p, int64_t len);
 void lin_os_exit(int64_t code);
+LinString lin_os_host_os(void);
+LinString lin_os_host_arch(void);
 
 LinMutex *lin_mutex_new(void);
 LinMutex *lin_mutex_new_traced(size_t val_size, const void *init_val, LinElemKind val_kind, const LinTypeDesc *val_desc);

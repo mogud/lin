@@ -201,6 +201,30 @@ func TempWorkDir(entry: String) -> String {
 	tmpDir
 }
 
+func CollectExternLinkFlags(files: List[FileNode]) -> String {
+	let hostOS = os.HostOS()
+	let hostArch = os.HostArch()
+	let seen = Set[String].New()
+	let sb = StringBuilder.New()
+	for f in files {
+		for d in f.decls {
+			match *d {
+				DeclNode.Func(fn) => {
+					if MatchesWhenAttrs(fn.attrs, hostOS, hostArch) {
+						let lib = ExternLibName(fn.attrs)
+						if lib != "" && !seen.Has(lib) {
+							seen.Add(lib)
+							sb.Append(" -l" + lib)
+						}
+					}
+				}
+				_ => {}
+			}
+		}
+	}
+	sb.Build()
+}
+
 func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, skipIfEmpty: Bool) -> I64 {
 	let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
 	let attrName = if isBench { "Bench" } else { "Test" }
@@ -220,7 +244,7 @@ func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtD
 	} else {
 		CcFlags()
 	}
-	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 	let rc = os.RunCmd(ccCmd)
 	fs.Remove(tmpC)
 	if rc != 0 { return rc }
@@ -543,7 +567,7 @@ pub func Main() -> I64 {
 			Println("error: failed to write " + tmpC)
 			return 1
 		}
-		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe
+		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + rtDir + "/lin_runtime.c -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 		let rc = os.RunCmd(ccCmd)
 		fs.Remove(tmpC)
 		if rc != 0 { return rc }

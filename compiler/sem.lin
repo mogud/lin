@@ -1,3 +1,5 @@
+import std.os
+
 pub struct StructMeta {
 	pub name: String
 	pub attrs: List[AttrNode]
@@ -50,6 +52,13 @@ pub struct ConstMeta {
 	pub value: *ExprNode
 }
 
+pub struct GlobalVarMeta {
+	pub name: String
+	pub attrs: List[AttrNode]
+	pub typ: String
+	pub value: *ExprNode
+}
+
 pub struct TypeEnv {
 	pub structs: Map[String, *StructMeta]
 	pub structOrder: List[String]
@@ -63,14 +72,18 @@ pub struct TypeEnv {
 	pub genericImpls: List[GenericImplMeta]
 	pub consts: Map[String, String]
 	pub constOrder: List[ConstMeta]
+	pub globalVars: Map[String, String]
+	pub globalVarOrder: List[GlobalVarMeta]
 	pub funcs: Map[String, *FuncMeta]
 	pub funcOrder: List[*FuncMeta]
 	pub genericFuncs: Map[String, FuncDeclNode]
 	pub importedConsts: Map[String, String]
+	pub importedGlobalVars: Map[String, String]
 	pub importedFuncs: Map[String, *FuncMeta]
 	pub importedTypes: Map[String, String]
 	pub selectiveTypes: Map[String, String]
 	pub selectiveConsts: Map[String, String]
+	pub selectiveGlobalVars: Map[String, String]
 	pub builtinAttrs: Map[String, *StructMeta]
 	pub moduleFuncs: Map[String, *FuncMeta]
 	pub moduleAliases: Set[String]
@@ -223,16 +236,88 @@ pub func HasExternAttr(attrs: List[AttrNode]) -> Bool {
 
 pub func ExternSymbolName(attrs: List[AttrNode], fallback: String) -> String {
 	for a in attrs {
-		if a.modAlias == "" && a.name == "Extern" && a.args.Len() > 0 {
-			match *(a.args[0].value) {
-				ExprNode.StrLit(sv) => {
-					if sv != "" { return sv }
+		if a.modAlias == "" && a.name == "Extern" {
+			var i = 0
+			for i < a.args.Len() {
+				let arg = a.args[i]
+				if arg.name == "symbol" || (arg.name == "" && i == 0) {
+					match *(arg.value) {
+						ExprNode.StrLit(sv) => {
+							if sv != "" { return sv }
+						}
+						_ => {}
+					}
 				}
-				_ => {}
+				i += 1
 			}
 		}
 	}
 	fallback
+}
+
+pub func ExternLibName(attrs: List[AttrNode]) -> String {
+	for a in attrs {
+		if a.modAlias == "" && a.name == "Extern" {
+			var i = 0
+			for i < a.args.Len() {
+				let arg = a.args[i]
+				if arg.name == "lib" || (arg.name == "" && i == 1) {
+					match *(arg.value) {
+						ExprNode.StrLit(sv) => {
+							if sv != "" { return sv }
+						}
+						_ => {}
+					}
+				}
+				i += 1
+			}
+		}
+	}
+	""
+}
+
+func AttrEnumVariantName(e: *ExprNode) -> String {
+	match *e {
+		ExprNode.ImplicitVariant(vn, _, _, _) => vn
+		ExprNode.Field(_, vn) => vn
+		_ => ""
+	}
+}
+
+pub func MatchesWhenAttrs(attrs: List[AttrNode], targetOS: String, targetArch: String) -> Bool {
+	for a in attrs {
+		if a.modAlias == "" && a.name == "When" {
+			var osCond = ""
+			var archCond = ""
+			var i = 0
+			for i < a.args.Len() {
+				let arg = a.args[i]
+				let vn = AttrEnumVariantName(arg.value)
+				if arg.name == "os" || (arg.name == "" && i == 0) {
+					osCond = vn
+				} else if arg.name == "arch" || (arg.name == "" && i == 1) {
+					archCond = vn
+				}
+				i += 1
+			}
+			if osCond != "" && osCond != "Any" {
+				let isUnix = targetOS == "linux" || targetOS == "macos"
+				if osCond == "Windows" && targetOS != "windows" { return false }
+				if osCond == "Linux" && targetOS != "linux" { return false }
+				if osCond == "MacOS" && targetOS != "macos" { return false }
+				if osCond == "Unix" && !isUnix { return false }
+				if osCond == "NotWindows" && targetOS == "windows" { return false }
+				if osCond == "NotLinux" && targetOS == "linux" { return false }
+				if osCond == "NotMacOS" && targetOS == "macos" { return false }
+				if osCond == "NotUnix" && isUnix { return false }
+			}
+			if archCond != "" && archCond != "Any" {
+				if archCond == "X86_64" && targetArch != "x86_64" { return false }
+				if archCond == "AArch64" && targetArch != "aarch64" { return false }
+			}
+		}
+	}
+	true
 }
 
 pub func IsNoGCFunc(attrs: List[AttrNode]) -> Bool {
@@ -261,7 +346,44 @@ func MakeBuiltinAttrMeta(name: String, fields: List[FieldDeclNode], fieldTypes: 
 	}
 }
 
+func RegisterBuiltinEnum(env: *TypeEnv, name: String, names: List[String]) {
+	let variants = List[VariantDeclNode].New()
+	let vfts = List[List[String]].New()
+	for vn in names {
+		variants.Push(VariantDeclNode{ name: vn; isNamed: false; fields: List[*TypeNode].New(); namedFields: List[FieldDeclNode].New() })
+		vfts.Push(List[String].New())
+	}
+	let em = &EnumMeta{
+		name: name
+		attrs: List[AttrNode].New()
+		typeParams: List[String].New()
+		variants: variants
+		variantFieldTypes: vfts
+		methods: Map[String, *FuncMeta].New()
+	}
+	env.enums.Set(name, em)
+	env.enumOrder.Push(name)
+}
+
 func RegisterBuiltinAttrs(env: *TypeEnv) {
+	let osNames = List[String].New()
+	osNames.Push("Any")
+	osNames.Push("Windows")
+	osNames.Push("Linux")
+	osNames.Push("MacOS")
+	osNames.Push("Unix")
+	osNames.Push("NotWindows")
+	osNames.Push("NotLinux")
+	osNames.Push("NotMacOS")
+	osNames.Push("NotUnix")
+	RegisterBuiltinEnum(env, "TargetOS", osNames)
+
+	let archNames = List[String].New()
+	archNames.Push("Any")
+	archNames.Push("X86_64")
+	archNames.Push("AArch64")
+	RegisterBuiltinEnum(env, "TargetArch", archNames)
+
 	let emptyFields = List[FieldDeclNode].New()
 	let emptyTypes = List[String].New()
 	env.builtinAttrs.Set("Attribute", MakeBuiltinAttrMeta("Attribute", emptyFields, emptyTypes))
@@ -281,9 +403,40 @@ func RegisterBuiltinAttrs(env: *TypeEnv) {
 		hasDefault: true
 		defaultVal: &ExprNode.StrLit("")
 	})
+	extFields.Push(FieldDeclNode{
+		attrs: List[AttrNode].New()
+		pubFlag: true
+		name: "lib"
+		typ: &TypeNode.Named("String", List[*TypeNode].New())
+		hasDefault: true
+		defaultVal: &ExprNode.StrLit("")
+	})
 	let extTypes = List[String].New()
 	extTypes.Push("String")
+	extTypes.Push("String")
 	env.builtinAttrs.Set("Extern", MakeBuiltinAttrMeta("Extern", extFields, extTypes))
+
+	let whenFields = List[FieldDeclNode].New()
+	whenFields.Push(FieldDeclNode{
+		attrs: List[AttrNode].New()
+		pubFlag: true
+		name: "os"
+		typ: &TypeNode.Named("TargetOS", List[*TypeNode].New())
+		hasDefault: true
+		defaultVal: &ExprNode.ImplicitVariant("Any", List[*ExprNode].New(), List[FieldInitNode].New(), false)
+	})
+	whenFields.Push(FieldDeclNode{
+		attrs: List[AttrNode].New()
+		pubFlag: true
+		name: "arch"
+		typ: &TypeNode.Named("TargetArch", List[*TypeNode].New())
+		hasDefault: true
+		defaultVal: &ExprNode.ImplicitVariant("Any", List[*ExprNode].New(), List[FieldInitNode].New(), false)
+	})
+	let whenTypes = List[String].New()
+	whenTypes.Push("TargetOS")
+	whenTypes.Push("TargetArch")
+	env.builtinAttrs.Set("When", MakeBuiltinAttrMeta("When", whenFields, whenTypes))
 }
 
 pub func IsUnsafeFunc(decl: FuncDeclNode) -> Bool {
@@ -624,14 +777,18 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		genericImpls: List[GenericImplMeta].New()
 		consts: Map[String, String].New()
 		constOrder: List[ConstMeta].New()
+		globalVars: Map[String, String].New()
+		globalVarOrder: List[GlobalVarMeta].New()
 		funcs: Map[String, *FuncMeta].New()
 		funcOrder: List[*FuncMeta].New()
 		genericFuncs: Map[String, FuncDeclNode].New()
 		importedConsts: Map[String, String].New()
+		importedGlobalVars: Map[String, String].New()
 		importedFuncs: Map[String, *FuncMeta].New()
 		importedTypes: Map[String, String].New()
 		selectiveTypes: Map[String, String].New()
 		selectiveConsts: Map[String, String].New()
+		selectiveGlobalVars: Map[String, String].New()
 		builtinAttrs: Map[String, *StructMeta].New()
 		moduleFuncs: Map[String, *FuncMeta].New()
 		moduleAliases: Set[String].New()
@@ -644,8 +801,10 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	}
 
 	RegisterBuiltinAttrs(env)
+	let hostOS = os.HostOS()
+	let hostArch = os.HostArch()
 
-	// Pass 1: collect structs, enums, traits, consts
+	// Pass 1: collect structs, enums, traits, consts, global vars
 	for f in files {
 		if f.modAlias != "" {
 			env.moduleAliases.Add(f.modAlias)
@@ -653,6 +812,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		for d in f.decls {
 			match *d {
 				DeclNode.Struct(attrs, isPub, name, tps, fields) => {
+					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					let fts = List[String].New()
 					for fl in fields {
 						fts.Push(TypeNodeToStr(fl.typ))
@@ -680,6 +840,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					}
 				}
 				DeclNode.Enum(attrs, isPub, name, tps, variants) => {
+					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					let vfts = List[List[String]].New()
 					for vr in variants {
 						let cur = List[String].New()
@@ -715,7 +876,8 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					env.traits.Set(name, tm)
 					env.traitOrder.Push(name)
 				}
-				DeclNode.Const(isPub, name, hasType, typ, val) => {
+				DeclNode.Const(attrs, isPub, name, hasType, typ, val) => {
+					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					var ct = "I64"
 					if hasType {
 						ct = TypeNodeToStr(typ)
@@ -735,6 +897,27 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.constOrder.Push(ConstMeta{ name: name; typ: ct; value: val })
 					}
 				}
+				DeclNode.GlobalVar(attrs, isPub, name, hasType, typ, val) => {
+					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
+					var gt = "I64"
+					if hasType {
+						gt = TypeNodeToStr(typ)
+					} else {
+						gt = env.InferExpr(val, Map[String, String].New())
+					}
+					if f.modAlias != "" {
+						let qkey = f.modAlias + "." + name
+						if isPub {
+							env.importedGlobalVars.Set(qkey, gt)
+							env.globalVarOrder.Push(GlobalVarMeta{ name: "mod_" + f.modAlias + "_" + name; attrs: attrs; typ: gt; value: val })
+						} else {
+							env.privateImported.Add(qkey)
+						}
+					} else {
+						env.globalVars.Set(name, gt)
+						env.globalVarOrder.Push(GlobalVarMeta{ name: name; attrs: attrs; typ: gt; value: val })
+					}
+				}
 				_ => {}
 			}
 		}
@@ -745,6 +928,7 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		for d in f.decls {
 			match *d {
 				DeclNode.Func(fn) => {
+					if !MatchesWhenAttrs(fn.attrs, hostOS, hostArch) { continue }
 					if f.modAlias != "" {
 						let qkey = f.modAlias + "." + fn.name
 						let fm = env.MakeFuncMetaSubst("", fn, Map[String, String].New(), "lin_fn_mod_" + f.modAlias + "_" + fn.name)
@@ -816,6 +1000,10 @@ pub func BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 							let ct = env.importedConsts.GetOr(qkey, "I64")
 							env.consts.Set(sym, ct)
 							env.selectiveConsts.Set(sym, "mod_" + alias + "_" + sym)
+						} else if env.importedGlobalVars.Has(qkey) {
+							let gt = env.importedGlobalVars.GetOr(qkey, "I64")
+							env.globalVars.Set(sym, gt)
+							env.selectiveGlobalVars.Set(sym, "mod_" + alias + "_" + sym)
 						} else if env.privateImported.Has(qkey) {
 							env.AddError("error[SEM031]: 无法选择性导入非公开符号 " + qkey)
 						} else {
@@ -1194,6 +1382,9 @@ impl TypeEnv {
 				if self.consts.Has(name) {
 					return self.consts.GetOr(name, "I64")
 				}
+				if self.globalVars.Has(name) {
+					return self.globalVars.GetOr(name, "I64")
+				}
 				"I64"
 			}
 			ExprNode.Unary(op, sub) => {
@@ -1222,6 +1413,9 @@ impl TypeEnv {
 					let qkey = baseIdent + "." + fld
 					if self.importedConsts.Has(qkey) {
 						return self.importedConsts.GetOr(qkey, "I64")
+					}
+					if self.importedGlobalVars.Has(qkey) {
+						return self.importedGlobalVars.GetOr(qkey, "I64")
 					}
 					if self.privateImported.Has(qkey) {
 						self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
@@ -1736,6 +1930,15 @@ impl TypeEnv {
 		DummyStructMeta()
 	}
 
+	func IsFieldlessEnum(self, t: String) -> Bool {
+		if !self.enums.Has(t) { return false }
+		let em = self.enums.GetOr(t, DummyEnumMeta())
+		for v in em.variants {
+			if v.fields.Len() > 0 { return false }
+		}
+		true
+	}
+
 	func IsConstAttrExpr(self, e: *ExprNode) -> Bool {
 		match *e {
 			ExprNode.IntLit(_) => true
@@ -1743,6 +1946,13 @@ impl TypeEnv {
 			ExprNode.StrLit(_) => true
 			ExprNode.CharLit(_) => true
 			ExprNode.BoolLit(_) => true
+			ExprNode.ImplicitVariant(_, posArgs, namedFields, isNamed) => posArgs.Len() == 0 && namedFields.Len() == 0 && !isNamed
+			ExprNode.Field(base, _) => {
+				match *base {
+					ExprNode.Ident(en) => self.IsFieldlessEnum(en)
+					_ => false
+				}
+			}
 			ExprNode.Unary(op, sub) => {
 				if op == "-" {
 					return match *sub {
@@ -1810,7 +2020,16 @@ impl TypeEnv {
 				}
 				let vt = self.ResolveTypeStr(self.InferExpr(arg.value, emptyLocals))
 				let ft = self.ResolveTypeStr(sm.fieldTypes[fieldIdx])
-				if !self.TypesCompatible(ft, vt) {
+				if vt == "__implicit_enum__" {
+					if !self.IsFieldlessEnum(ft) {
+						self.AddError("error[SEM047]: 注解 " + attrDisplay + " 参数 \"" + fl.name + "\" 类型不匹配，期望 " + ft)
+					} else {
+						let vn = AttrEnumVariantName(arg.value)
+						if self.VariantIndex(ft, vn) < 0 {
+							self.AddError("error[SEM049]: 枚举 \"" + ft + "\" 中不存在成员 \"" + vn + "\"")
+						}
+					}
+				} else if !self.TypesCompatible(ft, vt) {
 					self.AddError("error[SEM047]: 注解 " + attrDisplay + " 参数 \"" + fl.name + "\" 类型不匹配，期望 " + ft + "，实际为 " + vt)
 				}
 			}
@@ -1836,9 +2055,9 @@ impl TypeEnv {
 				var fi = 0
 				for fi < sm.fieldTypes.Len() {
 					let ft = self.ResolveTypeStr(sm.fieldTypes[fi])
-					if !IsAttrConstType(ft) {
+					if !IsAttrConstType(ft) && !self.IsFieldlessEnum(ft) {
 						self.curLine = 0
-						self.AddError("error[SEM045]: @Attribute struct \"" + sm.name + "\" 的字段 \"" + sm.fields[fi].name + "\" 类型 \"" + ft + "\" 不是编译期常量标量或 String 类型")
+						self.AddError("error[SEM045]: @Attribute struct \"" + sm.name + "\" 的字段 \"" + sm.fields[fi].name + "\" 类型 \"" + ft + "\" 不是编译期常量标量、String 或无载荷 enum 类型")
 					}
 					fi += 1
 				}
@@ -1858,6 +2077,9 @@ impl TypeEnv {
 		for eName in self.enumOrder {
 			let em = self.enums.GetOr(eName, DummyEnumMeta())
 			self.CheckAttrs(em.attrs)
+		}
+		for gv in self.globalVarOrder {
+			self.CheckAttrs(gv.attrs)
 		}
 		var i = 0
 		for i < self.funcOrder.Len() {
@@ -1956,7 +2178,32 @@ impl TypeEnv {
 							self.AddError("error[SEM016]: 不能对不可变绑定 \"" + nm + "\" 赋值")
 						}
 					}
-					_ => {}
+					_ => {
+						var cur = l
+						var rootName = ""
+						for {
+							var stepped = false
+							match *cur {
+								ExprNode.Field(b, _) => {
+									cur = b
+									stepped = true
+								}
+								ExprNode.Index(b, _) => {
+									cur = b
+									stepped = true
+								}
+								ExprNode.Ident(nm) => { rootName = nm }
+								_ => {}
+							}
+							if !stepped { break }
+						}
+						if rootName != "" && locals.Has(rootName) && !mutLocals.Has(rootName) {
+							let rt = self.ResolveTypeStr(locals.GetOr(rootName, ""))
+							if self.structs.Has(rt) || IsArrayType(rt) {
+								self.AddError("error[SEM016]: 不能修改不可变值绑定 \"" + rootName + "\" 的字段或元素")
+							}
+						}
+					}
 				}
 			}
 			StmtNode.Return(hasVal, val) => {
@@ -2016,6 +2263,12 @@ impl TypeEnv {
 			ExprNode.Ident(name) => {
 				if name == "_" { return }
 				if locals.Has(name) || self.consts.Has(name) || self.funcs.Has(name) || self.genericFuncs.Has(name) { return }
+				if self.globalVars.Has(name) {
+					if !self.inUnsafe {
+						self.AddError("error[SEM040]: 访问模块级 unsafe var \"" + name + "\" 必须在 unsafe 块或表达式内")
+					}
+					return
+				}
 				if self.enums.Has(name) || self.genericEnums.Has(name) || self.structs.Has(name) || self.genericStructs.Has(name) { return }
 				if self.moduleAliases.Has(name) || IsBuiltinFuncName(name) { return }
 				if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + name) { return }
@@ -2059,6 +2312,12 @@ impl TypeEnv {
 					if self.enums.Has(baseIdent) { return }
 					let qkey = baseIdent + "." + fld
 					if self.importedConsts.Has(qkey) || self.importedFuncs.Has(qkey) { return }
+					if self.importedGlobalVars.Has(qkey) {
+						if !self.inUnsafe {
+							self.AddError("error[SEM040]: 访问模块级 unsafe var \"" + qkey + "\" 必须在 unsafe 块或表达式内")
+						}
+						return
+					}
 					if self.privateImported.Has(qkey) {
 						self.AddError("error[SEM031]: 无法访问非公开符号 " + qkey)
 						return

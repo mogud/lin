@@ -115,7 +115,8 @@ pub struct FuncDeclNode {
 
 pub enum DeclNode {
 	Import(String, String, List[String])
-	Const(Bool, String, Bool, *TypeNode, *ExprNode)
+	Const(List[AttrNode], Bool, String, Bool, *TypeNode, *ExprNode)
+	GlobalVar(List[AttrNode], Bool, String, Bool, *TypeNode, *ExprNode)
 	Struct(List[AttrNode], Bool, String, List[String], List[FieldDeclNode])
 	Enum(List[AttrNode], Bool, String, List[String], List[VariantDeclNode])
 	Trait(Bool, String, List[FuncDeclNode])

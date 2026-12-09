@@ -48,8 +48,12 @@
 - **模块、包与测试组织**：
   - **目录即模块（Module）**：同目录内的 `.lin` 文件共同构成一个模块，模块名由目录名自动决定（要求为合法标识符），文件头**不写 `package` 声明**，`import` 声明必须全部位于文件顶部；支持命名空间导入（`import std.os`、`import std.os as o`）与显式选择性导入（`import std.os { Args; Exit }`，不支持通配符 `*`）；`package` 保留给未来的发布产物/包管理单元。
   - **测试与基准测试（`@Test` / `@Bench`）**：使用 `@Test`（`t: *testing.Test`）与 `@Bench`（`b: *testing.Bench`）注解标记测试与基准函数，推荐放在同目录 `*_test.lin` 文件中（非 `lin test` / `lin bench` 构建时自动剥离/跳过，零产物体积开销）。
-- **强类型注解（Attributes）**：统一使用 `@Attr` / `@Attr(args...)` / `@mod.Attr(args...)` 语法（支持位置参数与具名参数，参数须为编译期常量），通过 `@Attribute struct` 定义自定义注解（字段仅允许编译期常量标量或 `String`，支持默认值区分必填/可选）；内置注解（`@Attribute`、`@Test`、`@Bench`、`@NoGC`、`@Extern`、`@ReprC`、`@Intrinsic`、`@Serialize`）统一声明在 `std.prelude` 中，语义检查强制校验注解已声明且参数类型与必填项合法。
-- **编译期常量**：仅支持极简纯值 `const` 折叠（标量、字符串字面量与纯算术/逻辑表达式）。
+- **强类型注解（Attributes）**：统一使用 `@Attr` / `@Attr(args...)` / `@mod.Attr(args...)` 语法（支持位置参数与具名参数，参数须为编译期常量），通过 `@Attribute struct` 定义自定义注解（字段仅允许编译期常量标量、`String` 或无载荷 `enum`，支持默认值区分必填/可选）；内置注解（`@Attribute`、`@Test`、`@Bench`、`@NoGC`、`@Extern`、`@When`、`@ReprC`、`@Intrinsic`、`@Serialize`）与平台枚举（`TargetOS` / `TargetArch`）统一声明在 `std.prelude` 中，语义检查强制校验注解已声明且参数类型与必填项合法。
+- **平台条件编译（`@When`）**：统一使用显式声明级注解 `@When(os: .Windows, arch: .X86_64)`（不支持隐式文件名后缀魔法，避免新增平台时破坏已有文件名），在语义分析前 O(N) 线性剪枝，零 CTFE 与编译耗时负担。
+- **绑定与常量性（`const` / `let` / `var`）**：
+  - `const`：编译期常量（纯值标量/`String`），允许位于模块顶层或局部。
+  - `let`：运行期不可变绑定，禁止重赋值（`x = ...`）以及对值类型结构体/定长数组的字段或元素写入（引用句柄 `*T`、`List`、`Map` 内部状态可变）。
+  - `var`：运行期可变绑定；**模块顶层禁止裸 `var`**，底层 Runtime/全局状态必须显式声明为 `unsafe var` 且读写必须在 `unsafe` 内（业务代码应使用显式传参或 `Mutex[T]`）。
 
 ## 5. 标准库核心命名
 
@@ -70,7 +74,7 @@
 - **`unsafe` 表达式与边界（Rust 2024 风格）**：支持 `unsafe { ... }` 块表达式（返回尾表达式值）与一元前缀 `unsafe expr`（同 `-`/`!`/`*`/`&` 优先级，紧密绑定后缀链与 `as`，不吞并二元运算符，如 `unsafe p.Read() + 1` 等价于 `(unsafe p.Read()) + 1`）。支持 `unsafe func`（及 `pub unsafe func`）声明带有前置契约的不安全函数，调用点必须在 `unsafe` 内；`unsafe func` 函数体内部仍需显式使用 `unsafe` 包裹具体危险操作，保持最小化审计范围。
 - **非托管裸指针 `RawPtr[T]` 与布局原语**：复用现有 `[T]` 泛型语法（含 `RawPtr[Void]` 对应 C `void*`，不引入 `^T` 等新指针符号），零运行时封装开销；GC 绝对不扫描 `RawPtr[T]`。指针读写、算术、强转、分配与栈变量取址（`Read` / `Write` / `Add` / `Cast` / `Alloc` / `Free` / `FromAddr` / `RawPtr.Of`）仅允许在 `unsafe` 内执行；`SizeOf[T]()` 与 `AlignOf[T]()` 为安全 `@NoGC` 布局原语。`Array[T, N]` 在元素类型 `T` 为 FFI-safe 时同样为 FFI-safe，可直接嵌入 `@ReprC struct`。
 - **托管与非托管严格隔离**：`*T`（GC 托管）与 `RawPtr[T]`（非托管）禁止隐式互转；`String` 是纯粹的 `{ ptr, len }` 视图，**不承诺 `\0` 结尾**（`(ptr, len)` 类 API 用 `AsRawPtr` + `Len` 零拷贝传递，`\0` 结尾 C API 显式用 `ToCString` / `StringFromC` / `StringFromBytes` 转换）。托管对象临时移交底层接口时通过作用域 `Pin` 保活（兼容未来移动式/分代 GC）。
-- **C FFI（`@Extern("symbol")`）**：复用注解 + 无函数体 `func` 声明外部 C 符号；调用 `@Extern` 函数必须在 `unsafe { ... }` 内，且 `@Extern` 默认满足 `@NoGC`（无需重复标注）。
+- **C FFI（`@Extern("symbol", lib: "...")`）**：复用注解 + 无函数体 `func` 声明外部 C 符号与可选系统链接库（`lib` 由编译器自动收集并传递给链接器，配合 `@When` 按平台条件生效）；调用 `@Extern` 函数必须在 `unsafe` 内，且 `@Extern` 默认满足 `@NoGC`（无需重复标注）。
 - **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配（`&`、容器/列表字面量、闭包等）及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。
 - **语言级 `pin` 作用域与内嵌 `asm`**：`pin (a, b, ...) { ... }` 在作用域内将托管对象钉在 GC 根上禁止回收/移动，**不改变变量类型**（职责正交、零堆分配、满足 `@NoGC`）；需要裸指针时在 `unsafe` 内显式调用 `.AsRawPtr()`（支持 `*T`、`String`、`List[T]`、`Slice[T]`）。内嵌汇编 `asm("...")` / `asm("...", "memory")` 强制在 `unsafe` 内调用且满足 `@NoGC`。
 

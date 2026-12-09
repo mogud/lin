@@ -15,9 +15,34 @@ pub struct Bench {}
 @Attribute
 pub struct NoGC {}
 
+pub enum TargetOS {
+	Any
+	Windows
+	Linux
+	MacOS
+	Unix
+	NotWindows
+	NotLinux
+	NotMacOS
+	NotUnix
+}
+
+pub enum TargetArch {
+	Any
+	X86_64
+	AArch64
+}
+
 @Attribute
 pub struct Extern {
 	pub symbol: String = ""
+	pub lib: String = ""
+}
+
+@Attribute
+pub struct When {
+	pub os: TargetOS = .Any
+	pub arch: TargetArch = .Any
 }
 
 @Attribute

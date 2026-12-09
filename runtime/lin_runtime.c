@@ -1387,6 +1387,28 @@ void lin_os_exit(int64_t code) {
     exit((int)code);
 }
 
+LinString lin_os_host_os(void) {
+#if defined(_WIN32)
+    return lin_str_lit("windows", 7);
+#elif defined(__APPLE__)
+    return lin_str_lit("macos", 5);
+#elif defined(__linux__)
+    return lin_str_lit("linux", 5);
+#else
+    return lin_str_lit("unknown", 7);
+#endif
+}
+
+LinString lin_os_host_arch(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    return lin_str_lit("x86_64", 6);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return lin_str_lit("aarch64", 7);
+#else
+    return lin_str_lit("unknown", 7);
+#endif
+}
+
 // --- Concurrency: Mutex[T] ---
 
 LinMutex *lin_mutex_new_traced(size_t val_size, const void *init_val, LinElemKind val_kind, const LinTypeDesc *val_desc) {

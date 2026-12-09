@@ -816,7 +816,7 @@ impl CEmitter {
 		}
 		self.Line("")
 
-		// 8. Emit constants
+		// 8. Emit constants and module-level unsafe vars
 		for cm in self.env.constOrder {
 			let locals = Map[String, String].New()
 			let initExpr = match *cm.value {
@@ -824,6 +824,14 @@ impl CEmitter {
 				_ => self.EmitExpr(cm.value, locals)
 			}
 			self.Line("static const " + CTypeOf(self.env, cm.typ) + " lin_c_" + cm.name + " = " + initExpr + ";")
+		}
+		for gv in self.env.globalVarOrder {
+			let locals = Map[String, String].New()
+			let initExpr = match *gv.value {
+				ExprNode.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
+				_ => self.EmitExprExpected(gv.value, locals, gv.typ)
+			}
+			self.Line("static " + CTypeOf(self.env, gv.typ) + " lin_g_" + gv.name + " = " + initExpr + ";")
 		}
 		self.Line("")
 
@@ -1437,6 +1445,12 @@ impl CEmitter {
 				if self.env.consts.Has(name) {
 					return "lin_c_" + name
 				}
+				if self.env.selectiveGlobalVars.Has(name) {
+					return "lin_g_" + self.env.selectiveGlobalVars.GetOr(name, name)
+				}
+				if self.env.globalVars.Has(name) {
+					return "lin_g_" + name
+				}
 				"v_" + name
 			}
 			ExprNode.Unary(op, sub) => {
@@ -1503,6 +1517,9 @@ impl CEmitter {
 					let qkey = baseIdent + "." + fld
 					if self.env.importedConsts.Has(qkey) {
 						return "lin_c_mod_" + baseIdent + "_" + fld
+					}
+					if self.env.importedGlobalVars.Has(qkey) {
+						return "lin_g_mod_" + baseIdent + "_" + fld
 					}
 					if self.env.privateImported.Has(qkey) {
 						self.env.errors.Push("SEM031: 无法访问非公开符号 " + qkey)

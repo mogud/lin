@@ -523,3 +523,35 @@ func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 	t.Equal(SizeOf[CBufferPacket](), 12)
 	t.Equal(AlignOf[CBufferPacket](), 4)
 }
+
+unsafe var gCounter: I64 = 10
+
+@When(os: .Windows)
+const PLATFORM_TAG = "windows"
+
+@When(os: .NotWindows)
+const PLATFORM_TAG = "non-windows"
+
+@When(os: .Windows)
+@Extern("GetCurrentProcessId", lib: "kernel32")
+func win_get_pid() -> U32
+
+@When(os: .Windows)
+func PlatformPidPositive() -> Bool {
+	(unsafe win_get_pid() as I64) > 0
+}
+
+@When(os: .NotWindows)
+func PlatformPidPositive() -> Bool {
+	true
+}
+
+@Test
+func TestUnsafeGlobalVarWhenAndExternLib(t: *testing.Test) {
+	unsafe {
+		gCounter += 5
+		t.Equal(gCounter, 15)
+	}
+	t.Assert(PLATFORM_TAG == "windows" || PLATFORM_TAG == "non-windows")
+	t.Assert(PlatformPidPositive())
+}
