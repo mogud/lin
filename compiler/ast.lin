@@ -4,6 +4,7 @@ pub enum TypeNode {
 	Optional(*TypeNode)
 	Dyn(String)
 	Func(List[*TypeNode], *TypeNode)
+	AnonStruct(Bool, List[String], List[*TypeNode])
 }
 
 pub struct ParamNode {
@@ -90,6 +91,7 @@ pub enum ExprNode {
 	Panic(*ExprNode)
 	Recover(*ExprNode)
 	VarArg(*ExprNode)
+	AnonStructLit(Bool, List[*ExprNode], List[FieldInitNode])
 }
 
 pub enum StmtNode {

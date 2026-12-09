@@ -205,6 +205,20 @@ pub func TypeNodeToStr(tn: *TypeNode) -> String {
 			sb.Append(TypeNodeToStr(ret))
 			sb.Build()
 		}
+		TypeNode.AnonStruct(isNamed, names, types) => {
+			if types.Len() == 0 { return "Unit" }
+			let sb = StringBuilder.New()
+			if isNamed { sb.Append("AnonRec(") } else { sb.Append("AnonPos(") }
+			var i = 0
+			for i < types.Len() {
+				if i > 0 { sb.Append(",") }
+				if isNamed { sb.Append(names[i] + ":") }
+				sb.Append(TypeNodeToStr(types[i]))
+				i += 1
+			}
+			sb.Append(")")
+			sb.Build()
+		}
 	}
 }
 
@@ -214,6 +228,25 @@ pub func StripPtr(t: String) -> String {
 	}
 	if IsDynType(t) {
 		return "Dyn_" + DynTraitName(t)
+	}
+	if IsAnonStructType(t) {
+		let isNamed = t.StartsWith("AnonRec(")
+		let items = SplitTopLevelItems(t.Slice(8, t.Len() - 1))
+		let names = List[String].New()
+		let types = List[String].New()
+		var i = 0
+		for i < items.Len() {
+			if isNamed {
+				let c = IndexOfByte(items[i], 58)
+				names.Push(items[i].Slice(0, c))
+				types.Push(items[i].Slice(c + 1, items[i].Len()))
+			} else {
+				names.Push(I64ToString(i))
+				types.Push(items[i])
+			}
+			i += 1
+		}
+		return AnonStructMangledKey(isNamed, names, types)
 	}
 	if IsGenericNamedType(t) {
 		return MangleGenericName(GenericBaseName(t), GenericTypeArgs(t))
@@ -558,8 +591,8 @@ pub func ArrayElemType(t: String) -> String {
 	var i = 0
 	for i < inner.Len() {
 		let b = inner.ByteAt(i)
-		if b == 91 { depth += 1 }
-		if b == 93 { depth -= 1 }
+		if b == 91 || b == 40 { depth += 1 }
+		if b == 93 || b == 41 { depth -= 1 }
 		if b == 44 && depth == 0 {
 			return inner.Slice(0, i)
 		}
@@ -574,8 +607,8 @@ pub func ArrayLenStr(t: String) -> String {
 	var i = 0
 	for i < inner.Len() {
 		let b = inner.ByteAt(i)
-		if b == 91 { depth += 1 }
-		if b == 93 { depth -= 1 }
+		if b == 91 || b == 40 { depth += 1 }
+		if b == 93 || b == 41 { depth -= 1 }
 		if b == 44 && depth == 0 {
 			return inner.Slice(i + 1, inner.Len())
 		}
@@ -602,8 +635,8 @@ pub func MapKeyType(t: String) -> String {
 	var i = 0
 	for i < inner.Len() {
 		let b = inner.ByteAt(i)
-		if b == 91 { depth += 1 }
-		if b == 93 { depth -= 1 }
+		if b == 91 || b == 40 { depth += 1 }
+		if b == 93 || b == 41 { depth -= 1 }
 		if b == 44 && depth == 0 {
 			return inner.Slice(0, i)
 		}
@@ -618,8 +651,8 @@ pub func MapValType(t: String) -> String {
 	var i = 0
 	for i < inner.Len() {
 		let b = inner.ByteAt(i)
-		if b == 91 { depth += 1 }
-		if b == 93 { depth -= 1 }
+		if b == 91 || b == 40 { depth += 1 }
+		if b == 93 || b == 41 { depth -= 1 }
 		if b == 44 && depth == 0 {
 			return inner.Slice(i + 1, inner.Len())
 		}
@@ -658,6 +691,49 @@ pub func IsFuncType(t: String) -> Bool {
 
 pub func IsDynType(t: String) -> Bool {
 	t.StartsWith("dyn ")
+}
+
+pub func IsAnonStructType(t: String) -> Bool {
+	(t.StartsWith("AnonPos(") || t.StartsWith("AnonRec(")) && t.ByteAt(t.Len() - 1) == 41
+}
+
+pub func SplitTopLevelItems(inner: String) -> List[String] {
+	let out = List[String].New()
+	if inner.Len() == 0 { return out }
+	var depth = 0
+	var start = 0
+	var j = 0
+	for j < inner.Len() {
+		let b = inner.ByteAt(j)
+		if b == 40 || b == 91 { depth += 1 }
+		if b == 41 || b == 93 { depth -= 1 }
+		if b == 44 && depth == 0 {
+			out.Push(inner.Slice(start, j))
+			start = j + 1
+		}
+		j += 1
+	}
+	out.Push(inner.Slice(start, inner.Len()))
+	out
+}
+
+pub func AnonStructMangledKey(isNamed: Bool, names: List[String], resolvedTypes: List[String]) -> String {
+	if resolvedTypes.Len() == 0 { return "Unit" }
+	let sb = StringBuilder.New()
+	if isNamed {
+		sb.Append("__anon_r")
+		var i = 0
+		for i < resolvedTypes.Len() {
+			sb.Append("__f" + I64ToString(names[i].Len()) + "_" + names[i] + "_" + TypeKeyStr(resolvedTypes[i]))
+			i += 1
+		}
+	} else {
+		sb.Append("__anon_p")
+		for rt in resolvedTypes {
+			sb.Append("__" + TypeKeyStr(rt))
+		}
+	}
+	sb.Build()
 }
 
 pub func DynTraitName(t: String) -> String {
@@ -744,6 +820,27 @@ pub func SubstTypeStr(t: String, subst: Map[String, String]) -> String {
 		}
 		sb.Append(")->")
 		sb.Append(SubstTypeStr(FuncRetType(t), subst))
+		return sb.Build()
+	}
+	if IsAnonStructType(t) {
+		let isNamed = t.StartsWith("AnonRec(")
+		let items = SplitTopLevelItems(t.Slice(8, t.Len() - 1))
+		let sb = StringBuilder.New()
+		if isNamed { sb.Append("AnonRec(") } else { sb.Append("AnonPos(") }
+		var i = 0
+		for i < items.Len() {
+			if i > 0 { sb.Append(",") }
+			if isNamed {
+				let c = IndexOfByte(items[i], 58)
+				let fn = items[i].Slice(0, c)
+				let ft = items[i].Slice(c + 1, items[i].Len())
+				sb.Append(fn + ":" + SubstTypeStr(ft, subst))
+			} else {
+				sb.Append(SubstTypeStr(items[i], subst))
+			}
+			i += 1
+		}
+		sb.Append(")")
 		return sb.Build()
 	}
 	if IsGenericNamedType(t) {
@@ -861,6 +958,25 @@ pub func TypeKeyStr(t: String) -> String {
 	}
 	if IsDynType(t) {
 		return "Dyn_" + DynTraitName(t)
+	}
+	if IsAnonStructType(t) {
+		let isNamed = t.StartsWith("AnonRec(")
+		let items = SplitTopLevelItems(t.Slice(8, t.Len() - 1))
+		let names = List[String].New()
+		let types = List[String].New()
+		var i = 0
+		for i < items.Len() {
+			if isNamed {
+				let c = IndexOfByte(items[i], 58)
+				names.Push(items[i].Slice(0, c))
+				types.Push(items[i].Slice(c + 1, items[i].Len()))
+			} else {
+				names.Push(I64ToString(i))
+				types.Push(items[i])
+			}
+			i += 1
+		}
+		return AnonStructMangledKey(isNamed, names, types)
 	}
 	if IsGenericNamedType(t) {
 		return MangleGenericName(GenericBaseName(t), GenericTypeArgs(t))
@@ -1348,6 +1464,9 @@ impl TypeEnv {
 			sb.Append(self.ResolveTypeStr(FuncRetType(t)))
 			return sb.Build()
 		}
+		if IsAnonStructType(t) {
+			return self.EnsureAnonStruct(t)
+		}
 		if IsGenericNamedType(t) {
 			let base = GenericBaseName(t)
 			let rawArgs = GenericTypeArgs(t)
@@ -1363,6 +1482,63 @@ impl TypeEnv {
 			}
 		}
 		t
+	}
+
+	pub func EnsureAnonStructFields(self, isNamed: Bool, names: List[String], rawTypes: List[String]) -> String {
+		if rawTypes.Len() == 0 { return "Unit" }
+		let resolvedTypes = List[String].New()
+		for ft in rawTypes {
+			resolvedTypes.Push(self.ResolveTypeStr(ft))
+		}
+		let mname = AnonStructMangledKey(isNamed, names, resolvedTypes)
+		if self.structs.Has(mname) { return mname }
+		let fields = List[FieldDeclNode].New()
+		var i = 0
+		for i < resolvedTypes.Len() {
+			fields.Push(FieldDeclNode{
+				attrs: List[AttrNode].New()
+				pubFlag: true
+				isLet: false
+				name: names[i]
+				typ: DummyType()
+				hasDefault: false
+				defaultVal: DummyExpr()
+			})
+			i += 1
+		}
+		let sm = &StructMeta{
+			name: mname
+			modAlias: ""
+			attrs: List[AttrNode].New()
+			typeParams: List[String].New()
+			fields: fields
+			fieldTypes: resolvedTypes
+			methods: Map[String, *FuncMeta].New()
+		}
+		self.structs.Set(mname, sm)
+		self.structOrder.Push(mname)
+		mname
+	}
+
+	pub func EnsureAnonStruct(self, t: String) -> String {
+		if !IsAnonStructType(t) { return t }
+		let isNamed = t.StartsWith("AnonRec(")
+		let items = SplitTopLevelItems(t.Slice(8, t.Len() - 1))
+		let names = List[String].New()
+		let rawTypes = List[String].New()
+		var i = 0
+		for i < items.Len() {
+			if isNamed {
+				let c = IndexOfByte(items[i], 58)
+				names.Push(items[i].Slice(0, c))
+				rawTypes.Push(items[i].Slice(c + 1, items[i].Len()))
+			} else {
+				names.Push(I64ToString(i))
+				rawTypes.Push(items[i])
+			}
+			i += 1
+		}
+		self.EnsureAnonStructFields(isNamed, names, rawTypes)
 	}
 
 	pub func EnsureStructInst(self, base: String, args: List[String]) -> String {
@@ -1735,7 +1911,7 @@ impl TypeEnv {
 				if genEnum != "" {
 					return genEnum
 				}
-				let bt = StripPtr(self.InferExpr(base, locals))
+				let bt = StripPtr(self.ResolveTypeStr(self.InferExpr(base, locals)))
 				self.LookupField(bt, fld)
 			}
 			ExprNode.Index(base, idx) => {
@@ -1800,6 +1976,24 @@ impl TypeEnv {
 				enName
 			}
 			ExprNode.ImplicitVariant(vName, _, _, _) => "__implicit_enum__"
+			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+				let names = List[String].New()
+				let types = List[String].New()
+				if isNamed {
+					for fi in namedFields {
+						names.Push(fi.name)
+						types.Push(self.ResolveTypeStr(self.InferExpr(fi.value, locals)))
+					}
+				} else {
+					var i = 0
+					for i < posArgs.Len() {
+						names.Push(I64ToString(i))
+						types.Push(self.ResolveTypeStr(self.InferExpr(posArgs[i], locals)))
+						i += 1
+					}
+				}
+				self.EnsureAnonStructFields(isNamed, names, types)
+			}
 			ExprNode.ListLit(elems) => {
 				if elems.Len() == 0 {
 					return "List[I64]"
@@ -2911,6 +3105,42 @@ impl TypeEnv {
 					}
 				}
 			}
+			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+				let exp = self.ResolveTypeStr(expected)
+				if exp != "" && self.structs.Has(exp) {
+					let sm = self.structs.GetOr(exp, DummyStructMeta())
+					if isNamed {
+						for fi in namedFields {
+							var ft = ""
+							var si = 0
+							for si < sm.fields.Len() {
+								if sm.fields[si].name == fi.name {
+									ft = sm.fieldTypes[si]
+									break
+								}
+								si += 1
+							}
+							if ft != "" {
+								self.CheckExprExpected(fi.value, locals, mutLocals, curRet, ft)
+							} else {
+								self.CheckExpr(fi.value, locals, mutLocals, curRet)
+							}
+						}
+					} else {
+						var i = 0
+						for i < posArgs.Len() {
+							if i < sm.fieldTypes.Len() {
+								self.CheckExprExpected(posArgs[i], locals, mutLocals, curRet, sm.fieldTypes[i])
+							} else {
+								self.CheckExpr(posArgs[i], locals, mutLocals, curRet)
+							}
+							i += 1
+						}
+					}
+				} else {
+					self.CheckExpr(e, locals, mutLocals, curRet)
+				}
+			}
 			_ => self.CheckExpr(e, locals, mutLocals, curRet)
 		}
 	}
@@ -3051,8 +3281,38 @@ impl TypeEnv {
 					self.CheckStructLiteralAccess(self.importedTypes.GetOr(qkey, ""))
 				}
 			}
+			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+				if isNamed {
+					for fi in namedFields {
+						self.CheckExpr(fi.value, locals, mutLocals, curRet)
+					}
+				} else {
+					for a in posArgs {
+						self.CheckExpr(a, locals, mutLocals, curRet)
+					}
+				}
+				let _ = self.ResolveTypeStr(self.InferExpr(e, locals))
+			}
 			ExprNode.ImplicitVariant(vName, _, _, _) => {
 				self.AddError("error[SEM048]: 无法推断隐式枚举成员 ." + vName + " 的目标枚举类型，请显式指定枚举名或类型注解")
+			}
+			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+				let names = List[String].New()
+				let types = List[String].New()
+				if isNamed {
+					for fi in namedFields {
+						names.Push(fi.name)
+						types.Push(self.ResolveTypeStr(self.InferExpr(fi.value, locals)))
+					}
+				} else {
+					var i = 0
+					for i < posArgs.Len() {
+						names.Push(I64ToString(i))
+						types.Push(self.ResolveTypeStr(self.InferExpr(posArgs[i], locals)))
+						i += 1
+					}
+				}
+				self.EnsureAnonStructFields(isNamed, names, types)
 			}
 			ExprNode.ListLit(elems) => {
 				if self.inNoGC {

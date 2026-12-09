@@ -65,6 +65,33 @@ impl LinFormatter {
 				sb.Append(self.FormatType(ret))
 				sb.Build()
 			}
+			TypeNode.AnonStruct(isNamed, names, types) => {
+				let sb = StringBuilder.New()
+				if isNamed {
+					sb.Append("struct{")
+					if types.Len() > 0 {
+						sb.Append(" ")
+						var i = 0
+						for i < types.Len() {
+							if i > 0 { sb.Append("; ") }
+							sb.Append(names[i] + ": " + self.FormatType(types[i]))
+							i += 1
+						}
+						sb.Append(" ")
+					}
+					sb.Append("}")
+				} else {
+					sb.Append("struct(")
+					var i = 0
+					for i < types.Len() {
+						if i > 0 { sb.Append(", ") }
+						sb.Append(self.FormatType(types[i]))
+						i += 1
+					}
+					sb.Append(")")
+				}
+				sb.Build()
+			}
 		}
 	}
 
@@ -499,6 +526,33 @@ impl LinFormatter {
 			ExprNode.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
 			ExprNode.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
 			ExprNode.VarArg(inner) => "var " + self.FormatExpr(inner)
+			ExprNode.AnonStructLit(isNamed, posArgs, namedFields) => {
+				let sb = StringBuilder.New()
+				if isNamed {
+					sb.Append("struct{")
+					if namedFields.Len() > 0 {
+						sb.Append(" ")
+						var i = 0
+						for i < namedFields.Len() {
+							if i > 0 { sb.Append("; ") }
+							sb.Append(namedFields[i].name + ": " + self.FormatExpr(namedFields[i].value))
+							i += 1
+						}
+						sb.Append(" ")
+					}
+					sb.Append("}")
+				} else {
+					sb.Append("struct(")
+					var i = 0
+					for i < posArgs.Len() {
+						if i > 0 { sb.Append(", ") }
+						sb.Append(self.FormatExpr(posArgs[i]))
+						i += 1
+					}
+					sb.Append(")")
+				}
+				sb.Build()
+			}
 			ExprNode.Recover(inner) => "recover " + self.FormatExpr(inner)
 			ExprNode.Panic(inner) => "panic " + self.FormatExpr(inner)
 			ExprNode.Pin(targets, inner) => {

@@ -13,7 +13,7 @@
 
 ## 2. 数据模型与内存模型
 
-- **值类型 `struct`**：默认按值拷贝、栈分配友好，适合基础数据结构与小对象；支持具名结构（`struct Point { x: I64; y: I64 = 0 }`）与位置元组结构（`struct Pair(I64, String)`，按 `.0`/`.1` 访问），字段均支持可选默认值、字段注解（`@Attr`）、`pub` 修饰与可选 `let` 不可变修饰（`let id: I64` / `pub let id: I64` / `struct Tag(pub let I64)`；字段默认随宿主可变，禁止写显式 `var`）；字段均支持等值比较的纯值 `struct` 默认支持结构相等 `==` / `!=`（允许显式 `impl Eq` 覆盖）。
+- **值类型 `struct`**：默认按值拷贝、栈分配友好，适合基础数据结构与小对象；支持具名结构（`struct Point { x: I64; y: I64 = 0 }`）、位置元组结构（`struct Pair(I64, String)`，按 `.0`/`.1` 访问）与匿名结构（`struct(I64, String)`、`struct{ a: I64; b: String }`）；具名结构字段支持可选默认值、字段注解（`@Attr`）、`pub` 修饰与可选 `let` 不可变修饰（`let id: I64` / `pub let id: I64` / `struct Tag(pub let I64)`；字段默认随宿主可变，禁止写显式 `var`）；匿名结构采用结构等价（具名匿名结构按声明顺序匹配字段名与类型），字段恒为 `pub`、不可变标记为禁止（随宿主绑定可变性）且无默认值/注解；0 字段匿名结构 `struct()` 与 `struct{}` 统一归一化为 `Unit`（等价于 `Unit` 值），具名空结构 `struct Empty {}` 仍为独立标称类型，且不支持 `struct Empty;` 无花括号声明；字段均支持等值比较的纯值 `struct`（含匿名结构）默认支持结构相等 `==` / `!=`（具名结构允许显式 `impl Eq` 覆盖）。
 - **代数数据类型 `enum`**：与 `struct` 完全对称，支持无载荷变体（`Quit`）、位置载荷变体（`Resize(I64, I64)`）与具名载荷变体（`Click { x: I64; y: I64 = 0 }`，支持默认值）及穷尽 `match` 模式匹配；在存在局部期望类型的语境（`match`、`return`、带类型 `let`、赋值、函数实参、`==`/`!=`）中支持 `.Variant` / `.Variant(...)` / `.Variant{ ... }` 隐式枚举成员（O(1) 局部确定，无期望类型时报错，不做全局回溯）；同样在载荷均可比较时默认支持结构相等 `==` / `!=`。
 - **Go 风格托管引用 `*T`**：
   - 不引入 `class` 与类继承，多态统一通过 `trait` 表达。
@@ -69,7 +69,7 @@
 
 ## 4. 表达式、Lambda 与注解
 
-- **基础控制流**：`if` / `else`、`for`、`match`、`return`、`break`、`continue`、`defer`、`Option[T]`、`Result[T, E]`、匿名结构；函数体与块表达式支持末尾表达式隐式返回（零开销，等价于 `return`）。
+- **基础控制流**：`if` / `else`、`for`、`match`、`return`、`break`、`continue`、`defer`、`Option[T]`、`Result[T, E]`、匿名结构 `struct(...)` / `struct{...}`；函数体与块表达式支持末尾表达式隐式返回（零开销，等价于 `return`）。
 - **Lambda 与闭包**：
   - 支持 `=> expr`、`x => expr`、`(x: I64, y: I64) => expr` 以及调用末尾的 trailing lambda（`items.Map { x => x + 1 }`）。
   - 非 trailing 位置统一使用箭头形式（`x => { ... }`），不提供冗余块 lambda 双轨语法。

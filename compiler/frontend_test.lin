@@ -392,6 +392,42 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 }
 
 @Test
+func TestAnonStructAndUnitUnification(t: *testing.Test) {
+	let fmtSrc = FormatSource("func Id(x: struct(I64, String)) -> struct(I64, String) { x }\nfunc Make() -> struct{ a: I64; b: Bool } {\n\tstruct{ a: 1; b: true }\n}\nfunc Empty(u: struct()) -> struct{} {\n\tstruct()\n}\n")
+	t.Assert(fmtSrc.Contains("struct(I64, String)"), "fmt pos: " + fmtSrc)
+	t.Assert(fmtSrc.Contains("struct{ a: I64; b: Bool }"), "fmt rec: " + fmtSrc)
+	t.Assert(fmtSrc.Contains("struct()"), "fmt empty pos: " + fmtSrc)
+	t.Assert(fmtSrc.Contains("struct{}"), "fmt empty rec: " + fmtSrc)
+
+	let okSrc = "func SwapPair(p: struct(I64, String)) -> struct(String, I64) {\n\tstruct(p.1, p.0)\n}\nfunc UsePos() -> struct(String, I64) {\n\tSwapPair(struct(42, \"ok\"))\n}\nfunc TakeUnit(u: Unit) -> Unit { u }\nfunc UseUnit() -> Unit {\n\tlet a: struct() = struct{}\n\tlet b: struct{} = a\n\tTakeUnit(b)\n}\n"
+	let rOk = ParseSource(okSrc)
+	t.Equal(rOk.errors.Len(), 0)
+	let fOk = List[FileNode].New()
+	fOk.Push(rOk.file)
+	let eOk = BuildTypeEnv(fOk)
+	eOk.CheckAll()
+	t.Equal(eOk.errors.Len(), 0)
+
+	let badSrc = "struct NewId(I64)\nstruct Empty {}\nfunc Mismatch() {\n\tlet a: struct(I64) = NewId(1)\n\tlet b: struct{ a: I64; b: I64 } = struct{ b: 1; a: 2 }\n\tlet c: Unit = Empty{}\n}\n"
+	let rBad = ParseSource(badSrc)
+	t.Equal(rBad.errors.Len(), 0)
+	let fBad = List[FileNode].New()
+	fBad.Push(rBad.file)
+	let eBad = BuildTypeEnv(fBad)
+	eBad.CheckAll()
+	var sem010Count = 0
+	for err in eBad.errors {
+		if err.Contains("SEM010") { sem010Count += 1 }
+	}
+	t.Equal(sem010Count, 3)
+
+	let badDecl = ParseSource("struct EmptyDecl;\n")
+	t.Assert(badDecl.errors.Len() >= 1, "bad decl errs")
+	let badAnonMod = ParseSource("func BadAnonMod(x: struct{ let a: I64 }) {}\n")
+	t.Assert(badAnonMod.errors.Len() >= 1, "bad anon mod errs")
+}
+
+@Test
 func TestPreludeParsesCleanly(t: *testing.Test) {
 	let src = fs.ReadText("std/prelude/prelude.lin")
 	t.Assert(src.Len() > 0, "failed to read std/prelude/prelude.lin")

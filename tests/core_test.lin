@@ -863,3 +863,74 @@ func TestStructLetFieldsAndVarParams(t: *testing.Test) {
 	t.Equal(x, 25)
 	t.Equal(y, 10)
 }
+
+func MakeAnonPair[T](x: T, tag: String) -> struct(T, String) {
+	struct(x, tag)
+}
+
+func BumpAnonRec(var pt: struct{ x: I64; y: I64 }) {
+	pt.x += 5
+	pt.y += 10
+}
+
+func EchoUnit(u: Unit) -> Unit {
+	u
+}
+
+@Test
+func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
+	let p = struct(10, "hi")
+	t.Equal(p.0, 10)
+	t.Equal(p.1, "hi")
+
+	let nested = struct(7, struct{ ok: true; tag: "nested" })
+	t.Equal(nested.0, 7)
+	t.Assert(nested.1.ok)
+	t.Equal(nested.1.tag, "nested")
+
+	let gp = MakeAnonPair(42, "gen")
+	t.Equal(gp.0, 42)
+	t.Equal(gp.1, "gen")
+
+	var rec = struct{ x: 3; y: 4 }
+	BumpAnonRec(var rec)
+	t.Equal(rec.x, 8)
+	t.Equal(rec.y, 14)
+
+	t.Assert(struct(1, "a") == struct(1, "a"))
+	t.Assert(struct(1, "a") != struct(2, "a"))
+	t.Assert(struct{ x: 8; y: 14 } == rec)
+	t.Assert(struct{ x: 1; y: 2 } != rec)
+
+	let pairs = List[struct(I64, String)].New()
+	pairs.Push(struct(1, "one"))
+	pairs.Push(struct(2, "two"))
+	t.Equal(pairs.Len(), 2)
+	t.Equal(pairs[0].0, 1)
+	t.Equal(pairs[1].1, "two")
+
+	let u0: Unit = struct()
+	let u1: struct() = struct{}
+	let u2 = EchoUnit(u0)
+	let _ = EchoUnit(u1)
+	let _ = u2
+
+	let res: Result[Unit, String] = Result[Unit, String].Ok(struct())
+	let okCode = match res {
+		Result.Ok(_) => 1
+		Result.Err(_) => 0
+	}
+	t.Equal(okCode, 1)
+
+	let unitList = List[Unit].New()
+	unitList.Push(struct())
+	unitList.Push(struct{})
+	t.Equal(unitList.Len(), 2)
+
+	let ch = Channel[Unit].New(2)
+	ch.Send(struct())
+	ch.Send(struct{})
+	let _ = ch.Recv()
+	let _ = ch.Recv()
+	ch.Close()
+}

@@ -654,6 +654,56 @@ impl Parser {
 			self.ExpectOp("->", "expected '->'")
 			let ret = self.ParseType()
 			base = &TypeNode.Func(ps, ret)
+		} else if self.IsKw("struct") {
+			self.Next()
+			let fnames = List[String].New()
+			let ftypes = List[*TypeNode].New()
+			if self.MatchPunct("(") {
+				var idx = 0
+				self.SkipSeps()
+				for !self.IsPunct(")") && !self.AtEOF() {
+					let before = self.pos
+					if self.IsKw("pub") || self.IsKw("let") || self.IsKw("var") {
+						self.Error("匿名结构字段不支持 pub/let/var 修饰")
+						self.Next()
+					}
+					fnames.Push(I64ToString(idx))
+					ftypes.Push(self.ParseType())
+					idx += 1
+					self.SkipSeps()
+					if !self.MatchPunct(",") {
+						break
+					}
+					self.SkipSeps()
+					if self.pos == before {
+						self.Next()
+					}
+				}
+				self.ExpectPunct(")", "expected ')'")
+				base = &TypeNode.AnonStruct(false, fnames, ftypes)
+			} else if self.MatchPunct("{") {
+				self.SkipSeps()
+				for !self.IsPunct("}") && !self.AtEOF() {
+					let before = self.pos
+					if self.IsKw("pub") || self.IsKw("let") || self.IsKw("var") {
+						self.Error("匿名结构字段不支持 pub/let/var 修饰")
+						self.Next()
+					}
+					let fn = self.ExpectIdent("expected field name")
+					self.ExpectPunct(":", "expected ':'")
+					let ft = self.ParseType()
+					fnames.Push(fn)
+					ftypes.Push(ft)
+					self.ExpectBraceItemSep()
+					if self.pos == before {
+						self.Next()
+					}
+				}
+				self.ExpectPunct("}", "expected '}'")
+				base = &TypeNode.AnonStruct(true, fnames, ftypes)
+			} else {
+				self.Error("expected '(' or '{' after struct")
+			}
 		} else if self.Peek().kind == TOK_INT {
 			let num = self.Next().val
 			base = &TypeNode.Named(num, List[*TypeNode].New())
@@ -969,6 +1019,29 @@ impl Parser {
 				self.ExpectPunct(")", "expected ')'")
 				let pinBody = if self.IsPunct("{") { self.ParseBlock() } else { self.ParseExpr(100) }
 				return &ExprNode.Pin(targets, pinBody)
+			}
+			if t.text == "struct" {
+				self.pos += 1
+				if self.MatchPunct("(") {
+					let args = List[*ExprNode].New()
+					self.SkipSeps()
+					for !self.IsPunct(")") && !self.AtEOF() {
+						args.Push(self.ParseExpr(0))
+						self.SkipSeps()
+						if !self.MatchPunct(",") {
+							break
+						}
+						self.SkipSeps()
+					}
+					self.ExpectPunct(")", "expected ')'")
+					return &ExprNode.AnonStructLit(false, args, List[FieldInitNode].New())
+				}
+				if self.IsPunct("{") {
+					let fields = self.ParseFieldInits()
+					return &ExprNode.AnonStructLit(true, List[*ExprNode].New(), fields)
+				}
+				self.Error("expected '(' or '{' after struct")
+				return self.dummyExpr
 			}
 		}
 		if t.kind == TOK_PUNCT {
