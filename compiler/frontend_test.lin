@@ -902,6 +902,73 @@ func TestPreludeParsesCleanly(t: *testing.Test) {
 	t.Assert(res.file.decls.Len() >= 25)
 }
 
+@Test
+func TestFmtCompletenessAndComments(t: *testing.Test) {
+	let bad = TryFormatSource("func Broken( {")
+	t.Assert(!bad.ok, "invalid syntax should fail safely")
+	t.Assert(bad.errors.Len() > 0, "should report format parse errors")
+
+	let src = #"""
+		// file header
+		enum Ev {
+			Idle
+			Click {
+				x: I64
+				y: I64
+			}
+		}
+
+		struct Empty {}
+
+		// doc on Apply
+		func Apply(f: (I64, I64) -> I64, a: I64, b: I64) -> I64 {
+			let calc = (a + b) * 2 - (b - 1) // math precedence
+			let neg = !(a == 0 && b == 0)
+			if neg {
+				let _ = Ev.Idle{}
+			} else if calc > 10 {
+				let _ = Empty{}
+			} else {
+				let _ = Ev.Click{ x: 1; y: 2 }
+			}
+			let opt: Option[I64] = .Some(calc)
+			/* block note */
+			let out = match opt {
+				.Some(v) => v
+				.None => 0
+			}
+			let blk = {
+				let z = out + 1
+				z
+			}
+			let fnBlock = (x: I64) => {
+				x + blk
+			}
+			let inlineIf = if true { 1 } else { 2 }
+			f(fnBlock(inlineIf), 3)
+		}
+		"""#
+	let res = TryFormatSource(src)
+	t.Assert(res.ok, "format should succeed")
+	let out = res.formatted
+	t.Assert(out.Contains("// file header"), "keep header comment: " + out)
+	t.Assert(out.Contains("// doc on Apply"), "keep doc comment: " + out)
+	t.Assert(out.Contains("// math precedence"), "keep trailing comment: " + out)
+	t.Assert(out.Contains("/* block note */"), "keep block comment: " + out)
+	t.Assert(out.Contains("(I64, I64) -> I64"), "func type syntax: " + out)
+	t.Assert(out.Contains("(a + b) * 2 - (b - 1)"), "binary parens: " + out)
+	t.Assert(out.Contains("!(a == 0 && b == 0)"), "unary parens: " + out)
+	t.Assert(out.Contains("Ev.Idle{}"), "variant empty struct lit: " + out)
+	t.Assert(out.Contains("Empty{}"), "empty struct lit without double space: " + out)
+	t.Assert(out.Contains("Ev.Click{ x: 1; y: 2 }"), "variant struct lit: " + out)
+	t.Assert(out.Contains("} else if calc > 10 {"), "else if chain: " + out)
+	t.Assert(out.Contains(".Some(calc)"), "implicit variant: " + out)
+	t.Assert(out.Contains("let out = match opt {"), "match expr: " + out)
+	t.Assert(out.Contains("if true { 1 } else { 2 }"), "inline if expr: " + out)
+	t.Assert(ParseSource(out).errors.Len() == 0, "formatted code must re-parse cleanly")
+	t.Equal(FormatSource(out), out)
+}
+
 @Bench
 func BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"

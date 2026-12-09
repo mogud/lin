@@ -72,41 +72,114 @@
       }
     },
     "strings": {
-      "name": "string.quoted.double.lin",
-      "begin": "\"",
-      "end": "\"",
       "patterns": [
         {
-          "name": "constant.character.escape.lin",
-          "match": "\\\\([nrt\\\\\"'0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]+\\})"
+          "name": "string.quoted.triple.raw.lin",
+          "begin": "(#+)(\"\"\")",
+          "end": "(\"\"\")(\\1)",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lin",
+              "match": "\\\\#+([nrt\\\\\"'$0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\})"
+            },
+            {
+              "name": "meta.interpolation.lin",
+              "begin": "\\$#+\\{",
+              "end": "\\}",
+              "patterns": [
+                { "include": "$self" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.raw.lin",
+          "begin": "(#+)\"",
+          "end": "\"(\\1)",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lin",
+              "match": "\\\\#+([nrt\\\\\"'$0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\})"
+            },
+            {
+              "name": "meta.interpolation.lin",
+              "begin": "\\$#+\\{",
+              "end": "\\}",
+              "patterns": [
+                { "include": "$self" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.lin",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lin",
+              "match": "\\\\([nrt\\\\\"'$0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\})"
+            },
+            {
+              "name": "meta.interpolation.lin",
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "patterns": [
+                { "include": "$self" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.lin",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lin",
+              "match": "\\\\([nrt\\\\\"'$0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\})"
+            },
+            {
+              "name": "meta.interpolation.lin",
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "patterns": [
+                { "include": "$self" }
+              ]
+            }
+          ]
         }
       ]
     },
     "chars": {
       "name": "string.quoted.single.lin",
-      "match": "'([^'\\\\]|\\\\([nrt\\\\\"'0]|x[0-9A-Fa-f]{2}))'"
+      "match": "'([^'\\\\]|\\\\([nrt\\\\\"'$0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\}))'"
     },
     "numbers": {
       "patterns": [
         {
+          "name": "constant.numeric.hex-float.lin",
+          "match": "\\b0x[0-9A-Fa-f_]+(\\.[0-9A-Fa-f_]+)?[pP][+-]?[0-9_]+(f32|f64)?\\b"
+        },
+        {
           "name": "constant.numeric.hex.lin",
-          "match": "\\b0[xX][0-9A-Fa-f_]+\\b"
+          "match": "\\b0x[0-9A-Fa-f_]+(i8|i16|i32|i64|isize|u8|u16|u32|u64|usize)?\\b"
         },
         {
           "name": "constant.numeric.binary.lin",
-          "match": "\\b0[bB][01_]+\\b"
+          "match": "\\b0b[01_]+(i8|i16|i32|i64|isize|u8|u16|u32|u64|usize)?\\b"
         },
         {
           "name": "constant.numeric.octal.lin",
-          "match": "\\b0[oO][0-7_]+\\b"
+          "match": "\\b0o[0-7_]+(i8|i16|i32|i64|isize|u8|u16|u32|u64|usize)?\\b"
         },
         {
           "name": "constant.numeric.float.lin",
-          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*([eE][+-]?[0-9_]+)?\\b"
+          "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*([eE][+-]?[0-9_]+)?|[eE][+-]?[0-9_]+)(f32|f64)?\\b"
         },
         {
           "name": "constant.numeric.integer.lin",
-          "match": "\\b[0-9][0-9_]*\\b"
+          "match": "\\b[0-9][0-9_]*(i8|i16|i32|i64|isize|u8|u16|u32|u64|usize|f32|f64)?\\b"
         }
       ]
     },
@@ -151,7 +224,7 @@
       "patterns": [
         {
           "name": "keyword.control.lin",
-          "match": "\\b(if|else|for|in|match|return|break|continue|defer)\\b"
+          "match": "\\b(if|else|for|in|match|return|break|continue|defer|panic|recover)\\b"
         },
         {
           "name": "keyword.other.lin",
@@ -173,7 +246,7 @@
     },
     "builtin-types": {
       "name": "support.type.primitive.lin",
-      "match": "\\b(I8|I16|I32|I64|ISize|U8|U16|U32|U64|USize|F32|F64|Bool|Char|String|Void|Unit|RawPtr|List|Slice|Map|Set|Option|Result|StringBuilder|Task|Channel|Mutex|TypeInfo)\\b"
+      "match": "\\b(I8|I16|I32|I64|ISize|U8|U16|U32|U64|USize|F32|F64|Bool|Char|String|Unit|CVoid|CChar|CShort|CUShort|CInt|CUInt|CLong|CULong|CLongLong|CULongLong|CSize|CSSize|RawPtr|Array|List|Slice|Map|Set|Option|Result|StringBuilder|Task|Channel|Mutex|TypeInfo)\\b"
     },
     "function-calls": {
       "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=(\\(|\\[[^\\]]*\\]\\s*\\())",
@@ -189,7 +262,7 @@
     },
     "operators": {
       "name": "keyword.operator.lin",
-      "match": "(->|=>|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|\\.\\.=|\\.\\.|[+\\-*/%=<>!&|^~?])"
+      "match": "(->|=>|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|\\.\\.\\.|\\.\\.=|\\.\\.|[+\\-*/%=<>!&|^~?])"
     }
   }
 }

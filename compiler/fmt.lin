@@ -1,8 +1,386 @@
 import std.os
 
+pub struct FormatResult {
+	pub ok: Bool
+	pub formatted: String
+	pub errors: List[String]
+}
+
+struct FmtComment {
+	line: I64
+	endLine: I64
+	text: String
+	trailing: Bool
+}
+
+struct FmtDeclHint {
+	startLine: I64
+	openLine: I64
+	endLine: I64
+	itemLines: List[I64]
+}
+
+func ScanSourceComments(src: String) -> List[FmtComment] {
+	let out = List[FmtComment].New()
+	let n = src.Len()
+	var i = 0
+	var line = 1
+	var hasCodeOnLine = false
+	let interpBraces = List[I64].New()
+	let interpHashes = List[I64].New()
+
+	for i < n {
+		let b = src.ByteAt(i)
+		if b == ('\n' as I64) {
+			line += 1
+			hasCodeOnLine = false
+			i += 1
+			continue
+		}
+		if b == (' ' as I64) || b == ('\t' as I64) || b == ('\r' as I64) {
+			i += 1
+			continue
+		}
+		// Inside string interpolation expression: track `{` / `}` until matching closing `}`
+		if interpBraces.Len() > 0 {
+			if b == ('{' as I64) {
+				let topIdx = interpBraces.Len() - 1
+				interpBraces[topIdx] = interpBraces[topIdx] + 1
+				hasCodeOnLine = true
+				i += 1
+				continue
+			}
+			if b == ('}' as I64) {
+				let topIdx = interpBraces.Len() - 1
+				if interpBraces[topIdx] == 0 {
+					let hashes = interpHashes[topIdx]
+					interpBraces.Pop()
+					interpHashes.Pop()
+					// Resume scanning rest of string starting after '}'
+					hasCodeOnLine = true
+					i += 1
+					let res = ScanStringBody(src, i, line, hashes, false)
+					i = res.nextPos
+					line = res.nextLine
+					if res.enteredInterp {
+						interpBraces.Push(0)
+						interpHashes.Push(hashes)
+					}
+					continue
+				} else {
+					interpBraces[topIdx] = interpBraces[topIdx] - 1
+					hasCodeOnLine = true
+					i += 1
+					continue
+				}
+			}
+		}
+
+		// `//` line comment
+		if b == ('/' as I64) && i + 1 < n && src.ByteAt(i + 1) == ('/' as I64) {
+			let start = i
+			i += 2
+			for i < n && src.ByteAt(i) != ('\n' as I64) && src.ByteAt(i) != ('\r' as I64) {
+				i += 1
+			}
+			out.Push(FmtComment{ line: line; endLine: line; text: src.Slice(start, i); trailing: hasCodeOnLine })
+			continue
+		}
+		// `/* ... */` nested block comment
+		if b == ('/' as I64) && i + 1 < n && src.ByteAt(i + 1) == ('*' as I64) {
+			let start = i
+			let startLine = line
+			let wasTrailing = hasCodeOnLine
+			i += 2
+			var depth = 1
+			for i < n && depth > 0 {
+				if src.ByteAt(i) == ('/' as I64) && i + 1 < n && src.ByteAt(i + 1) == ('*' as I64) {
+					i += 2
+					depth += 1
+					continue
+				}
+				if src.ByteAt(i) == ('*' as I64) && i + 1 < n && src.ByteAt(i + 1) == ('/' as I64) {
+					i += 2
+					depth -= 1
+					continue
+				}
+				if src.ByteAt(i) == ('\n' as I64) {
+					line += 1
+				}
+				i += 1
+			}
+			out.Push(FmtComment{ line: startLine; endLine: line; text: src.Slice(start, i); trailing: wasTrailing })
+			if line > startLine {
+				hasCodeOnLine = true
+			}
+			continue
+		}
+		// Raw/extended string `#+"..."#` or `#"""..."""#`
+		if b == ('#' as I64) {
+			var hc = 0
+			var j = i
+			for j < n && src.ByteAt(j) == ('#' as I64) {
+				hc += 1
+				j += 1
+			}
+			if j < n && src.ByteAt(j) == ('"' as I64) {
+				let isMulti = j + 2 < n && src.ByteAt(j + 1) == ('"' as I64) && src.ByteAt(j + 2) == ('"' as I64)
+				let bodyStart = if isMulti { j + 3 } else { j + 1 }
+				let res = ScanStringBody(src, bodyStart, line, hc, isMulti)
+				i = res.nextPos
+				line = res.nextLine
+				hasCodeOnLine = true
+				if res.enteredInterp {
+					interpBraces.Push(0)
+					interpHashes.Push(hc)
+				}
+				continue
+			}
+		}
+		// Standard string `"..."` or `"""..."""`
+		if b == ('"' as I64) {
+			let isMulti = i + 2 < n && src.ByteAt(i + 1) == ('"' as I64) && src.ByteAt(i + 2) == ('"' as I64)
+			let bodyStart = if isMulti { i + 3 } else { i + 1 }
+			let res = ScanStringBody(src, bodyStart, line, 0, isMulti)
+			i = res.nextPos
+			line = res.nextLine
+			hasCodeOnLine = true
+			if res.enteredInterp {
+				interpBraces.Push(0)
+				interpHashes.Push(0)
+			}
+			continue
+		}
+		// Char literal `'...'`
+		if b == ('\'' as I64) {
+			i += 1
+			for i < n {
+				let cb = src.ByteAt(i)
+				if cb == ('\\' as I64) && i + 1 < n {
+					i += 2
+					continue
+				}
+				if cb == ('\'' as I64) {
+					i += 1
+					break
+				}
+				if cb == ('\n' as I64) {
+					line += 1
+					i += 1
+					break
+				}
+				i += 1
+			}
+			hasCodeOnLine = true
+			continue
+		}
+
+		hasCodeOnLine = true
+		i += 1
+	}
+	out
+}
+
+struct StrScanRes {
+	nextPos: I64
+	nextLine: I64
+	enteredInterp: Bool
+}
+
+func ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti: Bool) -> StrScanRes {
+	let n = src.Len()
+	var i = start
+	var line = startLine
+	for i < n {
+		let b = src.ByteAt(i)
+		if b == ('\n' as I64) {
+			line += 1
+			i += 1
+			continue
+		}
+		// Escape sequence: `\` when hashes == 0, or `\` + hashes `#` when hashes > 0
+		if b == ('\\' as I64) {
+			var matchEscape = true
+			var k = 0
+			for k < hashes {
+				if i + 1 + k >= n || src.ByteAt(i + 1 + k) != ('#' as I64) {
+					matchEscape = false
+					break
+				}
+				k += 1
+			}
+			if matchEscape {
+				i += 1 + hashes
+				if i < n {
+					if src.ByteAt(i) == ('\n' as I64) { line += 1 }
+					i += 1
+				}
+				continue
+			}
+		}
+		// Interpolation opener `$` + hashes `#` + `{`
+		if b == ('$' as I64) {
+			var k = 0
+			var ok = true
+			for k < hashes {
+				if i + 1 + k >= n || src.ByteAt(i + 1 + k) != ('#' as I64) {
+					ok = false
+					break
+				}
+				k += 1
+			}
+			if ok && i + 1 + hashes < n && src.ByteAt(i + 1 + hashes) == ('{' as I64) {
+				return StrScanRes{ nextPos: i + 2 + hashes; nextLine: line; enteredInterp: true }
+			}
+		}
+		// Closing quote(s) + hashes `#`
+		if b == ('"' as I64) {
+			let quoteLen = if isMulti {
+				if i + 2 < n && src.ByteAt(i + 1) == ('"' as I64) && src.ByteAt(i + 2) == ('"' as I64) { 3 } else { 0 }
+			} else { 1 }
+			if quoteLen > 0 {
+				var k = 0
+				var ok = true
+				for k < hashes {
+					if i + quoteLen + k >= n || src.ByteAt(i + quoteLen + k) != ('#' as I64) {
+						ok = false
+						break
+					}
+					k += 1
+				}
+				if ok {
+					return StrScanRes{ nextPos: i + quoteLen + hashes; nextLine: line; enteredInterp: false }
+				}
+			}
+		}
+		i += 1
+	}
+	StrScanRes{ nextPos: n; nextLine: line; enteredInterp: false }
+}
+
+func CollectDeclHints(tokens: List[Token]) -> List[FmtDeclHint] {
+	let out = List[FmtDeclHint].New()
+	var n = tokens.Len()
+	var i = 0
+	var braceDepth = 0
+	var parenDepth = 0
+	var brackDepth = 0
+	var inDecl = false
+	var sawBodyKw = false
+	var startLine = 0
+	var openLine = 0
+	var lastLine = 0
+	var itemLines = List[I64].New()
+	var expectItem = false
+
+	for i < n {
+		let t = tokens[i]
+		if t.kind == TOK_EOF { break }
+		if t.kind == TOK_SEP {
+			if inDecl && braceDepth == 1 && parenDepth == 0 && brackDepth == 0 {
+				expectItem = true
+			} else if inDecl && sawBodyKw && braceDepth == 0 && parenDepth == 0 && brackDepth == 0 {
+				var nextIsBrace = false
+				var j = i + 1
+				for j < n && tokens[j].kind == TOK_SEP {
+					j += 1
+				}
+				if j < n && tokens[j].kind == TOK_PUNCT && tokens[j].text == "{" {
+					nextIsBrace = true
+				}
+				if !nextIsBrace {
+					out.Push(FmtDeclHint{ startLine: startLine; openLine: openLine; endLine: lastLine; itemLines: itemLines })
+					inDecl = false
+					sawBodyKw = false
+					startLine = 0
+					openLine = 0
+					itemLines = List[I64].New()
+				}
+			}
+			i += 1
+			continue
+		}
+
+		if !inDecl {
+			inDecl = true
+			sawBodyKw = false
+			startLine = t.line
+			openLine = 0
+			lastLine = t.line
+			itemLines = List[I64].New()
+			expectItem = false
+		}
+		lastLine = t.line
+		if braceDepth == 0 && parenDepth == 0 && brackDepth == 0 && t.kind == TOK_KW {
+			if t.text == "import" || t.text == "const" || t.text == "var" || t.text == "struct" || t.text == "enum" || t.text == "trait" || t.text == "impl" || t.text == "func" {
+				sawBodyKw = true
+			}
+		}
+		if braceDepth == 1 && parenDepth == 0 && brackDepth == 0 && expectItem && !(t.kind == TOK_PUNCT && t.text == "}") {
+			itemLines.Push(t.line)
+			expectItem = false
+		}
+		if t.kind == TOK_PUNCT {
+			if t.text == "(" {
+				parenDepth += 1
+			} else if t.text == ")" {
+				if parenDepth > 0 { parenDepth -= 1 }
+			} else if t.text == "[" {
+				brackDepth += 1
+			} else if t.text == "]" {
+				if brackDepth > 0 { brackDepth -= 1 }
+			} else if t.text == "{" {
+				if braceDepth == 0 {
+					openLine = t.line
+					expectItem = true
+				}
+				braceDepth += 1
+			} else if t.text == "}" {
+				if braceDepth > 0 {
+					braceDepth -= 1
+					if braceDepth == 0 && inDecl {
+						out.Push(FmtDeclHint{ startLine: startLine; openLine: openLine; endLine: t.line; itemLines: itemLines })
+						inDecl = false
+						sawBodyKw = false
+						startLine = 0
+						openLine = 0
+						itemLines = List[I64].New()
+						expectItem = false
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	if inDecl {
+		out.Push(FmtDeclHint{ startLine: startLine; openLine: openLine; endLine: lastLine; itemLines: itemLines })
+	}
+	out
+}
+
+func BinaryOpPrec(op: String) -> I64 {
+	if op == "||" { return 10 }
+	if op == "&&" { return 20 }
+	if op == "==" || op == "!=" { return 30 }
+	if op == "<" || op == "<=" || op == ">" || op == ">=" { return 40 }
+	if op == ".." || op == "..=" { return 45 }
+	if op == "|" { return 50 }
+	if op == "^" { return 60 }
+	if op == "&" { return 70 }
+	if op == "<<" || op == ">>" { return 80 }
+	if op == "+" || op == "-" { return 90 }
+	if op == "*" || op == "/" || op == "%" { return 100 }
+	-1
+}
+
 struct LinFormatter {
 	sb: StringBuilder
 	indent: I64
+	comments: List[FmtComment]
+	cidx: I64
+	curLine: I64
+	curDeclItemLines: List[I64]
+	curDeclItemIdx: I64
 }
 
 impl LinFormatter {
@@ -14,22 +392,65 @@ impl LinFormatter {
 		}
 	}
 
+	func EmitCommentLine(var self, c: FmtComment) {
+		self.WriteIndent()
+		self.sb.Append(c.text)
+		self.sb.Append("\n")
+	}
+
+	func EmitCommentsBefore(var self, targetLine: I64) {
+		if targetLine <= 0 { return }
+		for self.cidx < self.comments.Len() && self.comments[self.cidx].line < targetLine {
+			self.EmitCommentLine(self.comments[self.cidx])
+			self.cidx += 1
+		}
+	}
+
+	func TakeTrailingComment(var self, origLine: I64) -> String {
+		if origLine <= 0 { return "" }
+		if self.cidx < self.comments.Len() && self.comments[self.cidx].line == origLine && self.comments[self.cidx].trailing {
+			let txt = self.comments[self.cidx].text
+			self.cidx += 1
+			return " " + txt
+		}
+		""
+	}
+
 	func Line(var self, s: String) {
+		self.LineAt(s, 0)
+	}
+
+	func LineAt(var self, s: String, origLine: I64) {
 		if s == "" {
 			self.sb.Append("\n")
 			return
 		}
+		let trail = self.TakeTrailingComment(origLine)
 		self.WriteIndent()
 		self.sb.Append(s)
+		self.sb.Append(trail)
 		self.sb.Append("\n")
 	}
 
-	func FormatFile(var self, f: FileNode) -> String {
+	func FormatFile(var self, f: FileNode, hints: List[FmtDeclHint]) -> String {
 		var i = 0
 		for i < f.decls.Len() {
+			let hasHint = i < hints.Len()
+			let startLine = if hasHint { hints[i].startLine } else { 0 }
+			let openLine = if hasHint { hints[i].openLine } else { 0 }
+			let endLine = if hasHint { hints[i].endLine } else { 0 }
+			self.curDeclItemLines = if hasHint { hints[i].itemLines } else { List[I64].New() }
+			self.curDeclItemIdx = 0
+			if startLine > 0 {
+				self.EmitCommentsBefore(startLine)
+			}
 			if i > 0 { self.Line("") }
-			self.FormatDecl(f.decls[i])
+			self.FormatDeclWithLines(f.decls[i], startLine, openLine, endLine)
 			i += 1
+		}
+		for self.cidx < self.comments.Len() {
+			self.EmitCommentLine(self.comments[self.cidx])
+			self.cidx += 1
 		}
 		self.sb.Build()
 	}
@@ -54,7 +475,7 @@ impl LinFormatter {
 			.Dyn(tr) => "dyn " + tr
 			.Func(ps, ret) => {
 				let sb = StringBuilder.New()
-				sb.Append("func(")
+				sb.Append("(")
 				var i = 0
 				for i < ps.Len() {
 					if i > 0 { sb.Append(", ") }
@@ -132,7 +553,29 @@ impl LinFormatter {
 		sb.Build()
 	}
 
+	func FormatAttrs(var self, attrs: List[AttrNode]) {
+		for a in attrs {
+			if a.line > 0 {
+				self.EmitCommentsBefore(a.line)
+			}
+			self.LineAt(self.FormatAttr(a), a.line)
+		}
+	}
+
 	func FormatDecl(var self, d: *DeclNode) {
+		self.FormatDeclWithLines(d, 0, 0, 0)
+	}
+
+	func NextDeclItemLine(var self) -> I64 {
+		if self.curDeclItemIdx < self.curDeclItemLines.Len() {
+			let ln = self.curDeclItemLines[self.curDeclItemIdx]
+			self.curDeclItemIdx += 1
+			return ln
+		}
+		0
+	}
+
+	func FormatDeclWithLines(var self, d: *DeclNode, startLine: I64, openLine: I64, endLine: I64) {
 		match *d {
 			.Import(path, alias, symbols) => {
 				let sb = StringBuilder.New()
@@ -150,22 +593,22 @@ impl LinFormatter {
 					}
 					sb.Append(" }")
 				}
-				self.Line(sb.Build())
+				self.LineAt(sb.Build(), startLine)
 			}
 			.Const(attrs, isPub, name, hasType, typ, val) => {
-				for a in attrs { self.Line(self.FormatAttr(a)) }
+				self.FormatAttrs(attrs)
 				let pfx = if isPub { "pub const " } else { "const " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
-				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
+				self.LineAt(pfx + name + ts + " = " + self.FormatExpr(val), endLine)
 			}
 			.GlobalVar(attrs, isPub, name, hasType, typ, val) => {
-				for a in attrs { self.Line(self.FormatAttr(a)) }
+				self.FormatAttrs(attrs)
 				let pfx = if isPub { "pub unsafe var " } else { "unsafe var " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
-				self.Line(pfx + name + ts + " = " + self.FormatExpr(val))
+				self.LineAt(pfx + name + ts + " = " + self.FormatExpr(val), endLine)
 			}
 			.Struct(attrs, isPub, name, tps, fields) => {
-				for a in attrs { self.Line(self.FormatAttr(a)) }
+				self.FormatAttrs(attrs)
 				let pfx = if isPub { "pub struct " } else { "struct " }
 				if fields.Len() > 0 && fields[0].name == "0" {
 					let sb = StringBuilder.New()
@@ -182,28 +625,41 @@ impl LinFormatter {
 						i += 1
 					}
 					sb.Append(")")
-					self.Line(sb.Build())
+					self.LineAt(sb.Build(), endLine)
 					return
 				}
-				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
+				let hdrLine = if openLine > 0 { openLine } else { startLine }
+				self.LineAt(pfx + name + self.FormatTypeParams(tps) + " {", hdrLine)
 				self.indent += 1
 				for fld in fields {
-					for fa in fld.attrs { self.Line(self.FormatAttr(fa)) }
+					let fline = self.NextDeclItemLine()
+					if fline > 0 && fld.attrs.Len() == 0 {
+						self.EmitCommentsBefore(fline)
+					}
+					self.FormatAttrs(fld.attrs)
 					let fp = (if fld.pubFlag { "pub " } else { "" }) + (if fld.isLet { "let " } else { "" })
 					let defStr = if fld.hasDefault { " = " + self.FormatExpr(fld.defaultVal) } else { "" }
-					self.Line(fp + fld.name + ": " + self.FormatType(fld.typ) + defStr)
+					self.LineAt(fp + fld.name + ": " + self.FormatType(fld.typ) + defStr, fline)
+				}
+				if endLine > 0 {
+					self.EmitCommentsBefore(endLine)
 				}
 				self.indent -= 1
-				self.Line("}")
+				self.LineAt("}", endLine)
 			}
 			.Enum(attrs, isPub, name, tps, variants) => {
-				for a in attrs { self.Line(self.FormatAttr(a)) }
+				self.FormatAttrs(attrs)
 				let pfx = if isPub { "pub enum " } else { "enum " }
-				self.Line(pfx + name + self.FormatTypeParams(tps) + " {")
+				let hdrLine = if openLine > 0 { openLine } else { startLine }
+				self.LineAt(pfx + name + self.FormatTypeParams(tps) + " {", hdrLine)
 				self.indent += 1
 				for v in variants {
+					let vline = self.NextDeclItemLine()
+					if vline > 0 {
+						self.EmitCommentsBefore(vline)
+					}
 					if v.isNamed {
-						self.Line(v.name + " {")
+						self.LineAt(v.name + " {", vline)
 						self.indent += 1
 						for nf in v.namedFields {
 							let defStr = if nf.hasDefault { " = " + self.FormatExpr(nf.defaultVal) } else { "" }
@@ -212,7 +668,7 @@ impl LinFormatter {
 						self.indent -= 1
 						self.Line("}")
 					} else if v.fields.Len() == 0 {
-						self.Line(v.name)
+						self.LineAt(v.name, vline)
 					} else {
 						let sb = StringBuilder.New()
 						sb.Append(v.name + "(")
@@ -223,21 +679,28 @@ impl LinFormatter {
 							i += 1
 						}
 						sb.Append(")")
-						self.Line(sb.Build())
+						self.LineAt(sb.Build(), vline)
 					}
 				}
+				if endLine > 0 {
+					self.EmitCommentsBefore(endLine)
+				}
 				self.indent -= 1
-				self.Line("}")
+				self.LineAt("}", endLine)
 			}
 			.Trait(isPub, name, methods) => {
 				let pfx = if isPub { "pub trait " } else { "trait " }
-				self.Line(pfx + name + " {")
+				let hdrLine = if openLine > 0 { openLine } else { startLine }
+				self.LineAt(pfx + name + " {", hdrLine)
 				self.indent += 1
 				for m in methods {
-					self.FormatFunc(m)
+					self.FormatFuncWithEnd(m, 0)
+				}
+				if endLine > 0 {
+					self.EmitCommentsBefore(endLine)
 				}
 				self.indent -= 1
-				self.Line("}")
+				self.LineAt("}", endLine)
 			}
 			.Impl(tps, hasTrait, traitName, targetName, methods) => {
 				let head = if hasTrait {
@@ -245,18 +708,26 @@ impl LinFormatter {
 				} else {
 					"impl" + self.FormatTypeParams(tps) + " " + targetName + " {"
 				}
-				self.Line(head)
+				let hdrLine = if openLine > 0 { openLine } else { startLine }
+				self.LineAt(head, hdrLine)
 				self.indent += 1
 				var i = 0
 				for i < methods.Len() {
+					if methods[i].line > 0 {
+						let targetL = if methods[i].attrs.Len() > 0 && methods[i].attrs[0].line > 0 { methods[i].attrs[0].line } else { methods[i].line }
+						self.EmitCommentsBefore(targetL)
+					}
 					if i > 0 { self.Line("") }
-					self.FormatFunc(methods[i])
+					self.FormatFuncWithEnd(methods[i], 0)
 					i += 1
 				}
+				if endLine > 0 {
+					self.EmitCommentsBefore(endLine)
+				}
 				self.indent -= 1
-				self.Line("}")
+				self.LineAt("}", endLine)
 			}
-			.Func(fn) => self.FormatFunc(fn)
+			.Func(fn) => self.FormatFuncWithEnd(fn, endLine)
 		}
 	}
 
@@ -299,19 +770,30 @@ impl LinFormatter {
 	}
 
 	func FormatFunc(var self, fn: FuncDeclNode) {
-		for a in fn.attrs { self.Line(self.FormatAttr(a)) }
+		self.FormatFuncWithEnd(fn, 0)
+	}
+
+	func FormatFuncWithEnd(var self, fn: FuncDeclNode, endLine: I64) {
+		self.FormatAttrs(fn.attrs)
+		if fn.line > 0 {
+			self.EmitCommentsBefore(fn.line)
+		}
 		let pfx = (if fn.pubFlag { "pub " } else { "" }) + (if fn.isUnsafe { "unsafe func " } else { "func " })
 		let retStr = if fn.hasRet { " -> " + self.FormatType(fn.retType) } else { "" }
 		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatFuncParams(fn.params, fn.isCVarArgs) + retStr
 		if !fn.hasBody {
-			self.Line(sig)
+			self.LineAt(sig, fn.line)
 			return
 		}
-		self.Line(sig + " {")
+		self.LineAt(sig + " {", fn.line)
 		self.indent += 1
+		self.curLine = 0
 		self.FormatBlockBody(fn.body)
+		if endLine > 0 {
+			self.EmitCommentsBefore(endLine)
+		}
 		self.indent -= 1
-		self.Line("}")
+		self.LineAt("}", endLine)
 	}
 
 	func FormatBlockBody(var self, blk: *ExprNode) {
@@ -330,65 +812,138 @@ impl LinFormatter {
 
 	func FormatStmt(var self, s: *StmtNode) {
 		match *s {
+			.LineMark(ln) => {
+				self.curLine = ln
+				self.EmitCommentsBefore(ln)
+			}
 			.Binding(isVar, name, hasType, typ, val) => {
+				let ln = self.curLine
+				self.curLine = 0
 				let kw = if isVar { "var " } else { "let " }
 				let ts = if hasType { ": " + self.FormatType(typ) } else { "" }
-				self.Line(kw + name + ts + " = " + self.FormatExpr(val))
+				self.LineAt(kw + name + ts + " = " + self.FormatExpr(val), ln)
 			}
-			.Assign(op, l, r) => self.Line(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r))
+			.Assign(op, l, r) => {
+				let ln = self.curLine
+				self.curLine = 0
+				self.LineAt(self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r), ln)
+			}
 			.Return(hasVal, val) => {
+				let ln = self.curLine
+				self.curLine = 0
 				if hasVal {
-					self.Line("return " + self.FormatExpr(val))
+					self.LineAt("return " + self.FormatExpr(val), ln)
 				} else {
-					self.Line("return")
+					self.LineAt("return", ln)
 				}
 			}
-			.Break => self.Line("break")
-			.Continue => self.Line("continue")
+			.Break => {
+				let ln = self.curLine
+				self.curLine = 0
+				self.LineAt("break", ln)
+			}
+			.Continue => {
+				let ln = self.curLine
+				self.curLine = 0
+				self.LineAt("continue", ln)
+			}
 			.Defer(e) => {
+				let ln = self.curLine
+				self.curLine = 0
 				let isBlk = match *e {
 					.Block(_, _, _) => true
 					_ => false
 				}
 				if isBlk {
-					self.Line("defer {")
+					self.LineAt("defer {", ln)
 					self.indent += 1
 					self.FormatBlockBody(e)
 					self.indent -= 1
 					self.Line("}")
 				} else {
-					self.Line("defer " + self.FormatExpr(e))
+					self.LineAt("defer " + self.FormatExpr(e), ln)
 				}
 			}
 			.Expr(e) => self.FormatExprStmt(e)
 		}
 	}
 
+	func FormatMatchArm(var self, arm: MatchArmNode) {
+		let patStr = self.FormatPattern(arm.pat)
+		let isBlk = match *(arm.body) {
+			.Block(_, _, _) => true
+			_ => false
+		}
+		if isBlk {
+			self.Line(patStr + " => {")
+			self.indent += 1
+			self.curLine = 0
+			self.FormatBlockBody(arm.body)
+			self.indent -= 1
+			self.Line("}")
+		} else {
+			self.Line(patStr + " => " + self.FormatExpr(arm.body))
+		}
+	}
+
 	func FormatExprStmt(var self, e: *ExprNode) {
+		let ln = self.curLine
+		self.curLine = 0
 		match *e {
 			.If(cond, thenBlk, hasElse, elseBlk) => {
-				self.Line("if " + self.FormatExpr(cond) + " {")
+				self.LineAt("if " + self.FormatExpr(cond) + " {", ln)
 				self.indent += 1
 				self.FormatBlockBody(thenBlk)
 				self.indent -= 1
-				if hasElse {
-					self.Line("} else {")
-					self.indent += 1
-					self.FormatBlockBody(elseBlk)
-					self.indent -= 1
+				var curHasElse = hasElse
+				var curElse = elseBlk
+				for curHasElse {
+					match *curElse {
+						.If(c2, tb2, he2, eb2) => {
+							self.Line("} else if " + self.FormatExpr(c2) + " {")
+							self.indent += 1
+							self.FormatBlockBody(tb2)
+							self.indent -= 1
+							curHasElse = he2
+							curElse = eb2
+						}
+						_ => {
+							self.Line("} else {")
+							self.indent += 1
+							self.FormatBlockBody(curElse)
+							self.indent -= 1
+							curHasElse = false
+						}
+					}
 				}
 				self.Line("}")
 			}
 			.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
 				if hasIter {
-					self.Line("for " + vname + " in " + self.FormatExpr(iterExpr) + " {")
+					self.LineAt("for " + vname + " in " + self.FormatExpr(iterExpr) + " {", ln)
 				} else if hasCond {
-					self.Line("for " + self.FormatExpr(condExpr) + " {")
+					self.LineAt("for " + self.FormatExpr(condExpr) + " {", ln)
 				} else {
-					self.Line("for {")
+					self.LineAt("for {", ln)
 				}
 				self.indent += 1
 				self.FormatBlockBody(body)
+				self.indent -= 1
+				self.Line("}")
+			}
+			.Match(scrut, arms) => {
+				self.LineAt("match " + self.FormatExpr(scrut) + " {", ln)
+				self.indent += 1
+				for arm in arms {
+					self.FormatMatchArm(arm)
+				}
+				self.indent -= 1
+				self.Line("}")
+			}
+			.Block(_, _, _) => {
+				self.LineAt("{", ln)
+				self.indent += 1
+				self.FormatBlockBody(e)
 				self.indent -= 1
 				self.Line("}")
 			}
@@ -398,13 +953,13 @@ impl LinFormatter {
 					_ => false
 				}
 				if isBlock {
-					self.Line("unsafe {")
+					self.LineAt("unsafe {", ln)
 					self.indent += 1
 					self.FormatBlockBody(inner)
 					self.indent -= 1
 					self.Line("}")
 				} else {
-					self.Line("unsafe " + self.FormatExpr(inner))
+					self.LineAt("unsafe " + self.FormatExpr(inner), ln)
 				}
 			}
 			.Recover(inner) => {
@@ -413,13 +968,13 @@ impl LinFormatter {
 					_ => false
 				}
 				if isBlock {
-					self.Line("recover {")
+					self.LineAt("recover {", ln)
 					self.indent += 1
 					self.FormatBlockBody(inner)
 					self.indent -= 1
 					self.Line("}")
 				} else {
-					self.Line("recover " + self.FormatExpr(inner))
+					self.LineAt("recover " + self.FormatExpr(inner), ln)
 				}
 			}
 			.Pin(targets, inner) => {
@@ -437,20 +992,126 @@ impl LinFormatter {
 					_ => false
 				}
 				if isBlock {
-					self.Line(sb.Build() + " {")
+					self.LineAt(sb.Build() + " {", ln)
 					self.indent += 1
 					self.FormatBlockBody(inner)
 					self.indent -= 1
 					self.Line("}")
 				} else {
-					self.Line(sb.Build() + " " + self.FormatExpr(inner))
+					self.LineAt(sb.Build() + " " + self.FormatExpr(inner), ln)
 				}
 			}
-			_ => self.Line(self.FormatExpr(e))
+			_ => self.LineAt(self.FormatExpr(e), ln)
+		}
+	}
+
+	func FormatPattern(self, p: *PatternNode) -> String {
+		match *p {
+			.Wildcard => "_"
+			.Ident(name) => name
+			.Lit(e) => self.FormatExpr(e)
+			.Variant(enName, vName, args) => {
+				let head = if enName != "" { enName + "." + vName } else { "." + vName }
+				if args.Len() == 0 { return head }
+				let sb = StringBuilder.New()
+				sb.Append(head + "(")
+				var i = 0
+				for i < args.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatPattern(args[i]))
+					i += 1
+				}
+				sb.Append(")")
+				sb.Build()
+			}
+			.VariantNamed(enName, vName, fNames, fPats) => {
+				let head = if enName != "" { enName + "." + vName } else { "." + vName }
+				if fNames.Len() == 0 { return head + "{}" }
+				let sb = StringBuilder.New()
+				sb.Append(head + "{ ")
+				var i = 0
+				for i < fNames.Len() {
+					if i > 0 { sb.Append("; ") }
+					let fn = fNames[i]
+					let isShorthand = match *(fPats[i]) {
+						.Ident(id) => id == fn
+						_ => false
+					}
+					if isShorthand {
+						sb.Append(fn)
+					} else {
+						sb.Append(fn + ": " + self.FormatPattern(fPats[i]))
+					}
+					i += 1
+				}
+				sb.Append(" }")
+				sb.Build()
+			}
+		}
+	}
+
+	func FormatFieldInits(self, fields: List[FieldInitNode]) -> String {
+		if fields.Len() == 0 {
+			return "{}"
+		}
+		let sb = StringBuilder.New()
+		sb.Append("{ ")
+		var i = 0
+		for i < fields.Len() {
+			if i > 0 { sb.Append("; ") }
+			sb.Append(fields[i].name + ": " + self.FormatExpr(fields[i].value))
+			i += 1
+		}
+		sb.Append(" }")
+		sb.Build()
+	}
+
+	func IsSimpleInlineBlock(self, blk: *ExprNode) -> Bool {
+		match *blk {
+			.Block(stmts, hasTail, tail) => {
+				for st in stmts {
+					match *st {
+						.LineMark(_) => {}
+						_ => { return false }
+					}
+				}
+				if !hasTail { return true }
+				match *tail {
+					.Block(_, _, _) => false
+					.If(_, _, _, _) => false
+					.Match(_, _) => false
+					.For(_, _, _, _, _, _) => false
+					_ => true
+				}
+			}
+			_ => false
+		}
+	}
+
+	func InlineBlockTailText(self, blk: *ExprNode) -> String {
+		match *blk {
+			.Block(_, hasTail, tail) => if hasTail { " " + self.FormatExpr(tail) + " " } else { "" }
+			_ => " " + self.FormatExpr(blk) + " "
+		}
+	}
+
+	func SpawnSubFormatter(self) -> LinFormatter {
+		LinFormatter{
+			sb: StringBuilder.New()
+			indent: self.indent
+			comments: List[FmtComment].New()
+			cidx: 0
+			curLine: 0
+			curDeclItemLines: List[I64].New()
+			curDeclItemIdx: 0
 		}
 	}
 
 	func FormatExpr(self, e: *ExprNode) -> String {
+		self.FormatExprWithPrec(e, 0)
+	}
+
+	func FormatExprWithPrec(self, e: *ExprNode, minPrec: I64) -> String {
 		match *e {
 			.IntLit(raw, _, _) => raw
 			.FloatLit(raw, _, _) => raw
@@ -498,13 +1159,28 @@ impl LinFormatter {
 			.CharLit(v) => FormatCharLit(v)
 			.BoolLit(v) => if v { "true" } else { "false" }
 			.Ident(name) => name
-			.Unary(op, sub) => op + self.FormatExpr(sub)
-			.Binary(op, l, r) => self.FormatExpr(l) + " " + op + " " + self.FormatExpr(r)
-			.Cast(sub, typ) => self.FormatExpr(sub) + " as " + self.FormatType(typ)
-			.Field(base, fld) => self.FormatExpr(base) + "." + fld
+			.Unary(op, sub) => {
+				let res = op + self.FormatExprWithPrec(sub, 105)
+				if minPrec >= 110 { return "(" + res + ")" }
+				res
+			}
+			.Binary(op, l, r) => {
+				let p = BinaryOpPrec(op)
+				let ls = self.FormatExprWithPrec(l, p)
+				let rs = self.FormatExprWithPrec(r, p + 1)
+				let res = ls + " " + op + " " + rs
+				if p < minPrec { return "(" + res + ")" }
+				res
+			}
+			.Cast(sub, typ) => {
+				let res = self.FormatExprWithPrec(sub, 106) + " as " + self.FormatType(typ)
+				if minPrec >= 110 { return "(" + res + ")" }
+				res
+			}
+			.Field(base, fld) => self.FormatExprWithPrec(base, 110) + "." + fld
 			.GenericRef(base, targs) => {
 				let sb = StringBuilder.New()
-				sb.Append(self.FormatExpr(base) + "[")
+				sb.Append(self.FormatExprWithPrec(base, 110) + "[")
 				var i = 0
 				for i < targs.Len() {
 					if i > 0 { sb.Append(", ") }
@@ -514,16 +1190,16 @@ impl LinFormatter {
 				sb.Append("]")
 				sb.Build()
 			}
-			.Index(base, idx) => self.FormatExpr(base) + "[" + self.FormatExpr(idx) + "]"
+			.Index(base, idx) => self.FormatExprWithPrec(base, 110) + "[" + self.FormatExpr(idx) + "]"
 			.Slice(base, hs, s, he, en, inc) => {
 				let ss = if hs { self.FormatExpr(s) } else { "" }
 				let op = if inc { "..=" } else { ".." }
 				let es = if he { self.FormatExpr(en) } else { "" }
-				self.FormatExpr(base) + "[" + ss + op + es + "]"
+				self.FormatExprWithPrec(base, 110) + "[" + ss + op + es + "]"
 			}
 			.Call(callee, targs, args) => {
 				let sb = StringBuilder.New()
-				sb.Append(self.FormatExpr(callee))
+				sb.Append(self.FormatExprWithPrec(callee, 110))
 				if targs.Len() > 0 {
 					sb.Append("[")
 					var ti = 0
@@ -557,14 +1233,41 @@ impl LinFormatter {
 					}
 					sb.Append("]")
 				}
-				sb.Append("{ ")
+				sb.Append(self.FormatFieldInits(fields))
+				sb.Build()
+			}
+			.VariantStructLit(enName, vName, targs, fields) => {
+				let sb = StringBuilder.New()
+				sb.Append(enName)
+				if targs.Len() > 0 {
+					sb.Append("[")
+					var ti = 0
+					for ti < targs.Len() {
+						if ti > 0 { sb.Append(", ") }
+						sb.Append(self.FormatType(targs[ti]))
+						ti += 1
+					}
+					sb.Append("]")
+				}
+				sb.Append("." + vName + self.FormatFieldInits(fields))
+				sb.Build()
+			}
+			.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
+				if isNamed {
+					return "." + vName + self.FormatFieldInits(namedFields)
+				}
+				if posArgs.Len() == 0 {
+					return "." + vName
+				}
+				let sb = StringBuilder.New()
+				sb.Append("." + vName + "(")
 				var i = 0
-				for i < fields.Len() {
-					if i > 0 { sb.Append("; ") }
-					sb.Append(fields[i].name + ": " + self.FormatExpr(fields[i].value))
+				for i < posArgs.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatExpr(posArgs[i]))
 					i += 1
 				}
-				sb.Append(" }")
+				sb.Append(")")
 				sb.Build()
 			}
 			.ListLit(elems) => {
@@ -594,25 +1297,26 @@ impl LinFormatter {
 				sb.Append("]")
 				sb.Build()
 			}
-			.Lambda(ps, body) => self.FormatParams(ps) + " => " + self.FormatExpr(body)
-			.Unsafe(inner) => "unsafe " + self.FormatExpr(inner)
+			.Lambda(ps, body) => {
+				let res = self.FormatParams(ps) + " => " + self.FormatExpr(body)
+				if minPrec >= 110 { return "(" + res + ")" }
+				res
+			}
+			.Unsafe(inner) => {
+				let isBlk = match *inner {
+					.Block(_, _, _) => true
+					_ => false
+				}
+				let res = if isBlk { "unsafe " + self.FormatExpr(inner) } else { "unsafe " + self.FormatExprWithPrec(inner, 105) }
+				if minPrec >= 110 { return "(" + res + ")" }
+				res
+			}
 			.VarArg(inner) => "var " + self.FormatExpr(inner)
 			.Spread(inner) => "..." + self.FormatExpr(inner)
 			.AnonStructLit(isNamed, posArgs, namedFields) => {
 				let sb = StringBuilder.New()
 				if isNamed {
-					sb.Append(".{")
-					if namedFields.Len() > 0 {
-						sb.Append(" ")
-						var i = 0
-						for i < namedFields.Len() {
-							if i > 0 { sb.Append("; ") }
-							sb.Append(namedFields[i].name + ": " + self.FormatExpr(namedFields[i].value))
-							i += 1
-						}
-						sb.Append(" ")
-					}
-					sb.Append("}")
+					sb.Append("." + self.FormatFieldInits(namedFields))
 				} else {
 					sb.Append(".(")
 					var i = 0
@@ -625,8 +1329,16 @@ impl LinFormatter {
 				}
 				sb.Build()
 			}
-			.Recover(inner) => "recover " + self.FormatExpr(inner)
-			.Panic(inner) => "panic " + self.FormatExpr(inner)
+			.Recover(inner) => {
+				let isBlk = match *inner {
+					.Block(_, _, _) => true
+					_ => false
+				}
+				let res = if isBlk { "recover " + self.FormatExpr(inner) } else { "recover " + self.FormatExprWithPrec(inner, 105) }
+				if minPrec >= 110 { return "(" + res + ")" }
+				res
+			}
+			.Panic(inner) => "panic " + self.FormatExprWithPrec(inner, 105)
 			.Pin(targets, inner) => {
 				let sb = StringBuilder.New()
 				sb.Append("pin (")
@@ -639,9 +1351,60 @@ impl LinFormatter {
 				sb.Append(") " + self.FormatExpr(inner))
 				sb.Build()
 			}
+			.If(cond, thenBlk, hasElse, elseBlk) => {
+				let isElseSimple = if !hasElse { true } else { self.IsSimpleInlineBlock(elseBlk) }
+				if self.IsSimpleInlineBlock(thenBlk) && isElseSimple {
+					let res = if hasElse {
+						"if " + self.FormatExpr(cond) + " {" + self.InlineBlockTailText(thenBlk) + "} else {" + self.InlineBlockTailText(elseBlk) + "}"
+					} else {
+						"if " + self.FormatExpr(cond) + " {" + self.InlineBlockTailText(thenBlk) + "}"
+					}
+					if minPrec >= 110 { return "(" + res + ")" }
+					return res
+				}
+				var sub = self.SpawnSubFormatter()
+				sub.FormatExprStmt(e)
+				let raw = sub.sb.Build()
+				let trimmed = TrimFormattedBlock(raw, self.indent)
+				if minPrec >= 110 { return "(" + trimmed + ")" }
+				trimmed
+			}
+			.Match(scrut, arms) => {
+				var sub = self.SpawnSubFormatter()
+				sub.FormatExprStmt(e)
+				let raw = sub.sb.Build()
+				let trimmed = TrimFormattedBlock(raw, self.indent)
+				if minPrec >= 110 { return "(" + trimmed + ")" }
+				trimmed
+			}
+			.Block(_, _, _) => {
+				if self.IsSimpleInlineBlock(e) {
+					let txt = self.InlineBlockTailText(e)
+					if txt == "" { return "{}" }
+					return "{" + txt + "}"
+				}
+				var sub = self.SpawnSubFormatter()
+				sub.FormatExprStmt(e)
+				let raw = sub.sb.Build()
+				TrimFormattedBlock(raw, self.indent)
+			}
 			_ => ""
 		}
 	}
+}
+
+func TrimFormattedBlock(raw: String, indent: I64) -> String {
+	var start = 0
+	var ti = 0
+	for ti < indent && start < raw.Len() && raw.ByteAt(start) == ('\t' as I64) {
+		start += 1
+		ti += 1
+	}
+	var end = raw.Len()
+	if end > start && raw.ByteAt(end - 1) == ('\n' as I64) {
+		end -= 1
+	}
+	raw.Slice(start, end)
 }
 
 func FormatCharLit(v: String) -> String {
@@ -749,14 +1512,26 @@ func FormatMultilineParts(unused: List[String], v: String, indentLevel: I64) -> 
 	sb.Build()
 }
 
-pub func FormatSource(src: String) -> String {
-	let res = ParseSource(src)
+pub func TryFormatSource(src: String) -> FormatResult {
+	let lexed = LexSource(src)
+	let res = ParseTokens(lexed.tokens, lexed.errors)
 	if res.errors.Len() > 0 {
-		for e in res.errors {
-			Println("lin fmt: " + e)
-		}
-		os.Exit(1)
+		return FormatResult{ ok: false; formatted: src; errors: res.errors }
 	}
-	var fm = LinFormatter{ sb: StringBuilder.New(); indent: 0 }
-	fm.FormatFile(res.file)
+	let comments = ScanSourceComments(src)
+	let hints = CollectDeclHints(lexed.tokens)
+	var fm = LinFormatter{
+		sb: StringBuilder.New()
+		indent: 0
+		comments: comments
+		cidx: 0
+		curLine: 0
+		curDeclItemLines: List[I64].New()
+		curDeclItemIdx: 0
+	}
+	FormatResult{ ok: true; formatted: fm.FormatFile(res.file, hints); errors: List[String].New() }
+}
+
+pub func FormatSource(src: String) -> String {
+	TryFormatSource(src).formatted
 }

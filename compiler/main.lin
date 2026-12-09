@@ -414,7 +414,14 @@ pub func Main() -> I64 {
 			return 2
 		}
 		let src = fs.ReadText(target)
-		let formatted = FormatSource(src)
+		let res = TryFormatSource(src)
+		if !res.ok {
+			for err in res.errors {
+				Println("lin fmt: " + err)
+			}
+			return 1
+		}
+		let formatted = res.formatted
 		if writeBack {
 			if !fs.WriteText(target, formatted) {
 				Println("lin fmt: 无法写入 " + target)

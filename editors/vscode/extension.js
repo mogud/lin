@@ -343,6 +343,48 @@ function activate(context) {
 	);
 
 	context.subscriptions.push(
+		vscode.languages.registerDocumentSymbolProvider('lin', {
+			async provideDocumentSymbols(document) {
+				const client = await ensureLsp(document.uri, output, diagnostics);
+				if (!client) return [];
+				const toSym = (s) => {
+					const r = new vscode.Range(s.range.start.line, s.range.start.character, s.range.end.line, s.range.end.character);
+					const ds = new vscode.DocumentSymbol(s.name, s.detail || '', s.kind || vscode.SymbolKind.Function, r, r);
+					if (Array.isArray(s.children)) {
+						ds.children = s.children.map(toSym);
+					}
+					return ds;
+				};
+				try {
+					const res = await client.request('textDocument/documentSymbol', {
+						textDocument: { uri: document.uri.toString() }
+					});
+					return Array.isArray(res) ? res.map(toSym) : [];
+				} catch (_) {
+					return [];
+				}
+			}
+		}),
+		vscode.languages.registerCompletionItemProvider('lin', {
+			async provideCompletionItems(document, position) {
+				const client = await ensureLsp(document.uri, output, diagnostics);
+				if (!client) return [];
+				try {
+					const res = await client.request('textDocument/completion', {
+						textDocument: { uri: document.uri.toString() },
+						position: { line: position.line, character: position.character }
+					});
+					if (!Array.isArray(res)) return [];
+					return res.map((it) => {
+						const ci = new vscode.CompletionItem(it.label, it.kind || vscode.CompletionItemKind.Text);
+						if (it.detail) ci.detail = it.detail;
+						return ci;
+					});
+				} catch (_) {
+					return [];
+				}
+			}
+		}, '.'),
 		vscode.commands.registerCommand('lin.formatDocument', async () => {
 			await vscode.commands.executeCommand('editor.action.formatDocument');
 		}),

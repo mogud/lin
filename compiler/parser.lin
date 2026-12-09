@@ -1561,16 +1561,20 @@ pub struct ParseResult {
 	pub errors: List[String]
 }
 
-pub func ParseSource(src: String) -> ParseResult {
-	let lexed = LexSource(src)
+pub func ParseTokens(tokens: List[Token], errors: List[String]) -> ParseResult {
 	var p = Parser{
-		tokens: lexed.tokens
+		tokens: tokens
 		pos: 0
-		errors: lexed.errors
+		errors: errors
 		suppressStructLit: false
 		dummyType: DummyType()
 		dummyExpr: DummyExpr()
 	}
 	let f = p.ParseFile()
 	ParseResult{ file: f; errors: p.errors }
+}
+
+pub func ParseSource(src: String) -> ParseResult {
+	let lexed = LexSource(src)
+	ParseTokens(lexed.tokens, lexed.errors)
 }
