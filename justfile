@@ -43,22 +43,24 @@ bench: build
 bench: build
     ./.lin/bin/lin bench
 
-# 运行指定 .lin 文件或目录
+# 运行指定 .lin 文件或目录（若已存在 .lin/bin/lin 则直接复用；改动 compiler 后请先执行 just build）
 [windows]
-run target: build
-    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe run {{target}}
+run target:
+    if (-not (Test-Path .lin\bin\lin.exe)) { just build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe run {{target}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
-run target: build
+run target:
+    [ -x ./.lin/bin/lin ] || just build
     ./.lin/bin/lin run {{target}}
 
-# 格式化指定 .lin 文件
+# 格式化指定 .lin 文件（若已存在 .lin/bin/lin 则直接复用）
 [windows]
-fmt file: build
-    & .\.lin\bin\lin.exe fmt -w {{file}}
+fmt file:
+    if (-not (Test-Path .lin\bin\lin.exe)) { just build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; & .\.lin\bin\lin.exe fmt -w {{file}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
-fmt file: build
+fmt file:
+    [ -x ./.lin/bin/lin ] || just build
     ./.lin/bin/lin fmt -w {{file}}
 
 # 纯 C17 种子自举不动点校验：bootstrap/lin.c -> lin-seed -> stage1.c & lin -> stage2.c (stage1.c == stage2.c)

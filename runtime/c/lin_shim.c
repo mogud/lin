@@ -46,23 +46,53 @@ void lin_plat_gc_lock(void) { pthread_mutex_lock(&lin_gc_mu); }
 void lin_plat_gc_unlock(void) { pthread_mutex_unlock(&lin_gc_mu); }
 #endif
 
-void lin_plat_write_stdout(const char *data, int64_t len, bool nl) {
-    if (len > 0 && data != NULL) {
-        fwrite(data, 1, (size_t)len, stdout);
+static void lin_plat_write_stream(FILE *stream, const char *data, int64_t len, bool nl) {
+#ifdef _WIN32
+    int fd = _fileno(stream);
+    if (fd >= 0) {
+        HANDLE h = (HANDLE)_get_osfhandle(fd);
+        DWORD mode = 0;
+        if (h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode)) {
+            fflush(stream);
+            if (len > 0 && data != NULL) {
+                int wlen = MultiByteToWideChar(CP_UTF8, 0, data, (int)len, NULL, 0);
+                if (wlen > 0) {
+                    wchar_t stack_buf[512];
+                    wchar_t *wbuf = wlen <= 512 ? stack_buf : (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+                    if (wbuf != NULL) {
+                        MultiByteToWideChar(CP_UTF8, 0, data, (int)len, wbuf, wlen);
+                        DWORD written = 0;
+                        WriteConsoleW(h, wbuf, (DWORD)wlen, &written, NULL);
+                        if (wbuf != stack_buf) free(wbuf);
+                    }
+                }
+            }
+            if (nl) {
+                DWORD written = 0;
+                WriteConsoleW(h, L"\r\n", 2, &written, NULL);
+            }
+            return;
+        }
     }
-    if (nl) putchar('\n');
+#endif
+    if (len > 0 && data != NULL) {
+        fwrite(data, 1, (size_t)len, stream);
+    }
+    if (nl) fputc('\n', stream);
+}
+
+void lin_plat_write_stdout(const char *data, int64_t len, bool nl) {
+    lin_plat_write_stream(stdout, data, len, nl);
 }
 
 void lin_plat_write_stderr(const char *data, int64_t len, bool nl) {
-    if (len > 0 && data != NULL) {
-        fwrite(data, 1, (size_t)len, stderr);
-    }
-    if (nl) fputc('\n', stderr);
+    lin_plat_write_stream(stderr, data, len, nl);
     fflush(stderr);
 }
 
 void lin_plat_write_panic(const char *data, int64_t len) {
-    fprintf(stderr, "panic: %.*s\n", (int)len, data ? data : "");
+    lin_plat_write_stream(stderr, "panic: ", 7, false);
+    lin_plat_write_stream(stderr, data, len, true);
     fflush(stderr);
 }
 
@@ -334,9 +364,43 @@ void lin_test_summary(void) {
 static int lin_saved_argc = 0;
 static char **lin_saved_argv = NULL;
 
+#ifdef _WIN32
+static UINT lin_saved_console_out_cp = 0;
+static UINT lin_saved_console_cp = 0;
+static bool lin_console_cp_saved = false;
+
+static void lin_restore_console_cp(void) {
+    if (!lin_console_cp_saved) return;
+    if (lin_saved_console_out_cp != 0 && lin_saved_console_out_cp != CP_UTF8) {
+        SetConsoleOutputCP(lin_saved_console_out_cp);
+    }
+    if (lin_saved_console_cp != 0 && lin_saved_console_cp != CP_UTF8) {
+        SetConsoleCP(lin_saved_console_cp);
+    }
+}
+
+static void lin_init_console_utf8(void) {
+    if (lin_console_cp_saved) return;
+    lin_saved_console_out_cp = GetConsoleOutputCP();
+    lin_saved_console_cp = GetConsoleCP();
+    if (lin_saved_console_out_cp == 0 && lin_saved_console_cp == 0) return;
+    lin_console_cp_saved = true;
+    if (lin_saved_console_out_cp != 0 && lin_saved_console_out_cp != CP_UTF8) {
+        SetConsoleOutputCP(CP_UTF8);
+    }
+    if (lin_saved_console_cp != 0 && lin_saved_console_cp != CP_UTF8) {
+        SetConsoleCP(CP_UTF8);
+    }
+    atexit(lin_restore_console_cp);
+}
+#endif
+
 void lin_set_args(int argc, char **argv) {
     lin_saved_argc = argc;
     lin_saved_argv = argv;
+#ifdef _WIN32
+    lin_init_console_utf8();
+#endif
 }
 
 LinList *lin_os_args(void) {
