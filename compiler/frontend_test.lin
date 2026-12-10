@@ -1662,7 +1662,9 @@ fun TestBatch1CTypeAliasInternalLabeledForConstArrayAttrTargetsDefConstAndDiscar
 		}
 		"""
 	let badPr = ParseSource(badSrc)
-	t.Equal(badPr.errors.Len(), 0)
+	let badPrSb = StringBuilder.New()
+	for er in badPr.errors { badPrSb.Append(er + "\n") }
+	t.Assert(badPr.errors.Len() == 0, badPrSb.Build())
 	let badFiles = List[FileNode].New()
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
@@ -1678,6 +1680,187 @@ fun TestBatch1CTypeAliasInternalLabeledForConstArrayAttrTargetsDefConstAndDiscar
 	t.Assert(errs.Contains("error[SEM070]"), "expected SEM070: " + errs)
 	t.Assert(errs.Contains("error[SEM071]"), "expected SEM071: " + errs)
 	t.Assert(errs.Contains("error[SEM072]"), "expected SEM072: " + errs)
+}
+
+@Test
+fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntSemFmt(t: *testing.Test) {
+	// 1. Valid Batch 2A + 2B + 2C formatting and semantic acceptance
+	let okSrc = """
+		@ReprC
+		enum(U16) FilePerm {
+			Read = 1 << 0
+			Write = 1 << 1
+			Auto
+		}
+
+		struct RecNode[T] {
+			pub val: T
+			pub next: ?*RecNode[T]
+		}
+
+		trait Combiner[U] {
+			fun Combine(self, other: U) -> U
+			fun CombineTwice(self, other: U) -> U {
+				self.Combine(other)
+			}
+		}
+
+		struct Acc {
+			pub base: I64
+		}
+
+		def[T] RecNode[T] {
+			fun CastWith[R](self, f: (T) -> R) -> R {
+				f(self.val)
+			}
+		}
+
+		def Acc: Combiner[I64] {
+			fun Combine(self, other: I64) -> I64 {
+				self.base + other
+			}
+		}
+
+		def Acc: Ord {
+			fun Cmp(self, other: Self) -> Ordering {
+				if self.base < other.base { return .Less }
+				if self.base > other.base { return .Greater }
+				.Equal
+			}
+		}
+
+		def Acc: Add {
+			fun Add(self, other: Self) -> Self {
+				Acc{ base: self.base + other.base }
+			}
+		}
+
+		def Acc: Neg {
+			fun Neg(self) -> Self {
+				Acc{ base: -self.base }
+			}
+		}
+
+		fun IdFn[T](x: T) -> T { x }
+
+		fun RunMut(var n: I64, cb: (var I64) -> Unit) {
+			cb(var n)
+		}
+
+		fun MaxByOrd[T](a: T, b: T) -> T where T: Ord {
+			if a > b { a } else { b }
+		}
+
+		fun TestAll(var v: I64) -> Bool {
+			let idI64: (I64) -> I64 = IdFn[I64]
+			_ = idI64(7)
+			let a1 = Acc{ base: 10 }
+			let a2 = Acc{ base: 20 }
+			var a3 = a1 + a2
+			a3 += -a1
+			_ = a3.CombineTwice(5)
+			let m = MaxByOrd(a1, a2)
+			_ = m < a2
+			let rn = RecNode[I64]{ val: v; next: .None }
+			_ = rn.CastWith[I64] { x => x + 1 }
+			var mutN = v
+			RunMut(var mutN) { var x => x += 3 }
+			let perm = FilePerm.Auto
+			let raw = perm as U16
+			let back = FilePerm.FromRaw(raw)
+			_ = back
+			true
+		}
+		"""
+	let okPr = ParseSource(okSrc)
+	let okPrSb = StringBuilder.New()
+	for er in okPr.errors { okPrSb.Append(er + "\n") }
+	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
+	let okFiles = List[FileNode].New()
+	okFiles.Push(okPr.file)
+	let okEnv = BuildTypeEnv(okFiles)
+	okEnv.CheckAll()
+	let okSb = StringBuilder.New()
+	for er in okEnv.errors { okSb.Append(er + "\n") }
+	t.Assert(okEnv.errors.Len() == 0, okSb.Build())
+
+	let formatted = FormatSource(okSrc)
+	t.Assert(formatted.Contains("enum(U16) FilePerm {"))
+	t.Assert(formatted.Contains("Write = 1 << 1"))
+	t.Assert(formatted.Contains("cb: (var I64) -> Unit"))
+	t.Equal(FormatSource(formatted), formatted)
+
+	// 2. Reject `where` on struct/enum at parse time
+	let badWhereStruct = ParseSource("struct BadBox[T] where T: Eq { v: T }\n")
+	t.Assert(badWhereStruct.errors.Len() > 0, "expected parse error for where on struct")
+	let badWhereEnum = ParseSource("enum BadOpt[T] where T: Eq { Some(T); None }\n")
+	t.Assert(badWhereEnum.errors.Len() > 0, "expected parse error for where on enum")
+
+	// 3. Semantic diagnostics: SEM073 (missing/mismatch trait impl), SEM074 (var capture), SEM056/SEM010 (Func var), SEM050 (dyn Ord / raw cast to enum), SEM042 (@ReprC non-Int enum), SEM075 (bad enum(Int))
+	let badSrc = """
+		trait TwoMethods {
+			fun ReqA(self) -> I64
+			fun ReqB(self, x: String) -> Bool
+		}
+
+		struct MissingImpl { x: I64 }
+		def MissingImpl: TwoMethods {
+			fun ReqA(self) -> I64 { self.x }
+		}
+
+		struct WrongSig { x: I64 }
+		def WrongSig: TwoMethods {
+			fun ReqA(var self) -> I64 { self.x }
+			fun ReqB(self, x: I64) -> Bool { true }
+		}
+
+		struct DummyOrd { v: I64 }
+		def DummyOrd: Ord {
+			fun Cmp(self, other: Self) -> Ordering { .Equal }
+		}
+
+		@ReprC
+		enum NotBacked { A; B }
+
+		enum(U8) BadDiscs {
+			TooBig = 300
+			DupA = 1
+			DupB = 1
+		}
+
+		fun BadClosuresAndCasts(var p: I64) {
+			let cap = () => p + 1
+			_ = cap
+			let fVar: (var I64) -> Unit = (x) => {}
+			_ = fVar
+			var loc = 1
+			let fMut: (var I64) -> Unit = (var x) => { x += 1 }
+			fMut(loc)
+			let o = DummyOrd{ v: 1 }
+			let d = o as dyn Ord
+			_ = d
+			let badCast = 1 as BadDiscs
+			_ = badCast
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	let badPrSb = StringBuilder.New()
+	for er in badPr.errors { badPrSb.Append(er + "\n") }
+	t.Assert(badPr.errors.Len() == 0, badPrSb.Build())
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let errSb = StringBuilder.New()
+	for er in badEnv.errors { errSb.Append(er + "\n") }
+	let errs = errSb.Build()
+	t.Assert(errs.Contains("error[SEM073]"), "expected SEM073: " + errs)
+	t.Assert(errs.Contains("error[SEM074]"), "expected SEM074: " + errs)
+	t.Assert(errs.Contains("error[SEM056]"), "expected SEM056: " + errs)
+	t.Assert(errs.Contains("error[SEM010]"), "expected SEM010: " + errs)
+	t.Assert(errs.Contains("error[SEM050]"), "expected SEM050: " + errs)
+	t.Assert(errs.Contains("error[SEM042]"), "expected SEM042: " + errs)
+	t.Assert(errs.Contains("error[SEM075]"), "expected SEM075: " + errs)
 }
 
 @Bench

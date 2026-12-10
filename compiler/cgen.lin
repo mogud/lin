@@ -63,6 +63,10 @@ struct CEmitter {
 	funcByMangled: Map[String, *FuncMeta]
 	usedBoxes: Set[String]
 	usedBoxList: List[String]
+	funcRefSet: Set[String]
+	funcRefList: List[*FuncMeta]
+	fromRawSet: Set[String]
+	fromRawList: List[String]
 }
 
 fun HexNibbleVal(ch: I64) -> I64 {
@@ -459,6 +463,43 @@ def CEmitter {
 		sb.Build()
 	}
 
+	fun SubstTypeNodes(self, targs: List[*TypeNode]) -> List[*TypeNode] {
+		if targs.Len() == 0 || self.curTypeSubst.Len() == 0 { return targs }
+		let out = List[*TypeNode].New()
+		for ta in targs {
+			out.Push(self.env.SubstTypeNode(ta, self.curTypeSubst))
+		}
+		out
+	}
+
+	fun SubstGenericFuncValueExpr(self, e: *ExprNode) -> *ExprNode {
+		if self.curTypeSubst.Len() == 0 { return e }
+		match *e {
+			.GenericRef(inner, targs) => &ExprNode.GenericRef(inner, self.SubstTypeNodes(targs))
+			_ => e
+		}
+	}
+
+	fun RegisterFuncValueThunk(var self, fm: *FuncMeta) -> String {
+		self.MarkFuncReachable(fm)
+		let fnT = FuncMetaTypeStr(fm)
+		self.RegisterType(fnT)
+		if !self.funcRefSet.Has(fm.mangled) {
+			self.funcRefSet.Add(fm.mangled)
+			self.funcRefList.Push(fm)
+		}
+		"((lin_F_" + TypeKeyStr(fnT) + "){ .env = NULL, .fn = lin_fnref_" + fm.mangled + " })"
+	}
+
+	fun RegisterFromRawEnum(var self, eName: String) -> String {
+		self.RegisterType(self.env.WrapOption(eName))
+		if !self.fromRawSet.Has(eName) {
+			self.fromRawSet.Add(eName)
+			self.fromRawList.Push(eName)
+		}
+		"lin_enum_from_raw_" + eName
+	}
+
 	fun RegisterEqType(var self, rawT: String) {
 		let t = self.env.ResolveTypeStr(rawT)
 		if t == "" { return }
@@ -484,10 +525,11 @@ def CEmitter {
 			return
 		}
 		if self.env.enums.Has(t) {
+			let em = self.env.enums.GetOr(t, DummyEnumMeta())
+			if em.hasBase { return }
 			if self.eqEnumSet.Has(t) { return }
 			self.eqEnumSet.Add(t)
 			self.eqEnumList.Push(t)
-			let em = self.env.enums.GetOr(t, DummyEnumMeta())
 			for vfts in em.variantFieldTypes {
 				for ft in vfts {
 					self.RegisterEqType(ft)
@@ -520,7 +562,7 @@ def CEmitter {
 			self.Line("if (!lin_str_eq(" + aExpr + ", " + bExpr + ")) return false;")
 		} else if self.env.structs.Has(ft) {
 			self.Line("if (!lin_eq_S_" + ft + "(" + aExpr + ", " + bExpr + ")) return false;")
-		} else if self.env.enums.Has(ft) {
+		} else if self.env.enums.Has(ft) && !self.env.enums.GetOr(ft, DummyEnumMeta()).hasBase {
 			self.Line("if (!lin_eq_E_" + ft + "(" + aExpr + ", " + bExpr + ")) return false;")
 		} else if IsArrayType(ft) {
 			self.Line("if (!lin_eq_A_" + TypeKeyStr(ft) + "(" + aExpr + ", " + bExpr + ")) return false;")
@@ -630,7 +672,7 @@ def CEmitter {
 			}
 			let ps = FuncParamTypes(t)
 			for p in ps {
-				self.RegisterType(p)
+				self.RegisterType(StripVarParam(p))
 			}
 			self.RegisterType(FuncRetType(t))
 			return
@@ -741,6 +783,21 @@ def CEmitter {
 				self.ScanExpr(gv.value, Map[String, String].New())
 			}
 		}
+		for tName in self.env.traitOrder {
+			let tm = self.env.traits.GetOr(tName, DummyTraitMeta())
+			for m in tm.methods {
+				for p in m.params {
+					if !p.isSelf && p.hasType {
+						var pt = self.env.ResolveTypeStr(TypeNodeToStr(p.typ))
+						if p.isVar { pt = "var " + pt }
+						self.RegisterType(StripVarParam(pt))
+					}
+				}
+				if m.hasRet {
+					self.RegisterType(self.env.ResolveTypeStr(TypeNodeToStr(m.retType)))
+				}
+			}
+		}
 		if !self.useDce {
 			for fm in self.env.funcOrder {
 				self.ScanFuncTypes(fm)
@@ -780,9 +837,20 @@ def CEmitter {
 			}
 			.Field(base, fld) => self.ScanExpr(base, locals)
 			.Index(base, idx) => {
-				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(base, locals), self.curTypeSubst)))
-				self.ScanExpr(base, locals)
-				self.ScanExpr(idx, locals)
+				let gfm = self.env.TryResolveGenericFuncValue(e, locals)
+				if gfm.name != "" {
+					_ = self.RegisterFuncValueThunk(gfm)
+				} else {
+					self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(base, locals), self.curTypeSubst)))
+					self.ScanExpr(base, locals)
+					self.ScanExpr(idx, locals)
+				}
+			}
+			.GenericRef(_, _) => {
+				let gfm = self.env.TryResolveGenericFuncValue(self.SubstGenericFuncValueExpr(e), locals)
+				if gfm.name != "" {
+					_ = self.RegisterFuncValueThunk(gfm)
+				}
 			}
 			.Slice(base, hs, s, he, en, inc) => {
 				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(base, locals), self.curTypeSubst)))
@@ -824,18 +892,31 @@ def CEmitter {
 				if hv { self.ScanExpr(val, locals) }
 			}
 			.Call(callee, targs, args) => {
-				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
-				self.ScanExpr(callee, locals)
+				let effTargs = self.SubstTypeNodes(targs)
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(&ExprNode.Call(callee, effTargs, args), locals), self.curTypeSubst)))
+				let isKnownCallee = match *callee {
+					.Ident(nm) => self.env.funcs.Has(nm) || self.env.genericFuncs.Has(nm) || (self.env.curModAlias != "" && (self.env.moduleFuncs.Has(self.env.curModAlias + "." + nm) || self.env.genericFuncs.Has(self.env.curModAlias + "." + nm)))
+					_ => false
+				}
+				if !isKnownCallee {
+					self.ScanExpr(callee, locals)
+				}
 				for a in args {
 					self.ScanExpr(a, locals)
 				}
 			}
 			.StructLit(name, targs, fields) => {
+				let effTargs = self.SubstTypeNodes(targs)
+				let stExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { &ExprNode.StructLit(name, effTargs, fields) } else { e }
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(stExpr, locals), self.curTypeSubst)))
 				for fi in fields {
 					self.ScanExpr(fi.value, locals)
 				}
 			}
 			.VariantStructLit(enName, vName, targs, fields) => {
+				let effTargs = self.SubstTypeNodes(targs)
+				let vstExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { &ExprNode.VariantStructLit(enName, vName, effTargs, fields) } else { e }
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(vstExpr, locals), self.curTypeSubst)))
 				for fi in fields {
 					self.ScanExpr(fi.value, locals)
 				}
@@ -1027,12 +1108,14 @@ def CEmitter {
 			return
 		}
 		if self.env.enums.Has(t) {
-			self.Line("lin_trace_E_" + t + "(&(" + expr + "));")
+			if !self.env.enums.GetOr(t, DummyEnumMeta()).hasBase {
+				self.Line("lin_trace_E_" + t + "(&(" + expr + "));")
+			}
 			return
 		}
 		if IsArrayType(t) {
 			let elem = ArrayElemType(t)
-			if IsPtrType(elem) || IsListType(elem) || IsMapType(elem) || IsSetType(elem) || IsChannelType(elem) || IsMutexType(elem) || elem == "String" || elem == "StringBuilder" || elem == "Task" || self.env.structs.Has(elem) || self.env.enums.Has(elem) {
+			if IsPtrType(elem) || IsListType(elem) || IsMapType(elem) || IsSetType(elem) || IsChannelType(elem) || IsMutexType(elem) || elem == "String" || elem == "StringBuilder" || elem == "Task" || self.env.structs.Has(elem) || (self.env.enums.Has(elem) && !self.env.enums.GetOr(elem, DummyEnumMeta()).hasBase) {
 				self.Line("for (int64_t _lin_ai = 0; _lin_ai < " + ArrayLenStr(t) + "; _lin_ai++) {")
 				self.indent += 1
 				self.EmitTraceField(elem, "(" + expr + ").data[_lin_ai]")
@@ -1049,7 +1132,10 @@ def CEmitter {
 		}
 		if t == "String" { return "LIN_ELEM_STR, NULL" }
 		if self.env.structs.Has(t) { return "LIN_ELEM_STRUCT, &lin_td_S_" + t }
-		if self.env.enums.Has(t) { return "LIN_ELEM_STRUCT, &lin_td_E_" + t }
+		if self.env.enums.Has(t) {
+			if self.env.enums.GetOr(t, DummyEnumMeta()).hasBase { return "LIN_ELEM_RAW, NULL" }
+			return "LIN_ELEM_STRUCT, &lin_td_E_" + t
+		}
 		"LIN_ELEM_RAW, NULL"
 	}
 
@@ -1115,6 +1201,7 @@ def CEmitter {
 			return
 		}
 		if self.env.enums.Has(t) {
+			if self.env.enums.GetOr(t, DummyEnumMeta()).hasBase { return }
 			self.rootSeq += 1
 			let id = I64ToString(self.rootSeq)
 			self.Line("LinGcRootFrame _lin_rf_" + id + ";")
@@ -1290,7 +1377,12 @@ def CEmitter {
 			self.Line("typedef struct lin_T_" + sName + " lin_T_" + sName + ";")
 		}
 		for eName in self.env.enumOrder {
-			self.Line("typedef struct lin_E_" + eName + " lin_E_" + eName + ";")
+			let em = self.env.enums.GetOr(eName, DummyEnumMeta())
+			if em.hasBase {
+				self.Line("typedef " + CTypeOf(self.env, em.baseType) + " lin_E_" + eName + ";")
+			} else {
+				self.Line("typedef struct lin_E_" + eName + " lin_E_" + eName + ";")
+			}
 		}
 		for tName in self.env.traitOrder {
 			if !self.noRuntime {
@@ -1319,6 +1411,24 @@ def CEmitter {
 			self.Line("typedef " + CTypeOf(self.env, rt) + " (*lin_CF_" + cfk + ")(" + psb.Build() + ");")
 		}
 		self.Line("")
+
+		// 1.2. Emit FuncType structs (lin_F_<k>) before structs/vtables that embed them by value
+		for ft in self.funcTypeList {
+			let fk = TypeKeyStr(ft)
+			let ps = FuncParamTypes(ft)
+			let rt = FuncRetType(ft)
+			let psb = StringBuilder.New()
+			psb.Append("void *")
+			for p in ps {
+				psb.Append(", ")
+				let pCT = CFieldTypeOf(self.env, StripVarParam(p))
+				psb.Append(if FuncParamIsVar(p) { pCT + " *" } else { pCT })
+			}
+			self.Line("typedef struct lin_F_" + fk + " { void *env; " + CTypeOf(self.env, rt) + " (*fn)(" + psb.Build() + "); } lin_F_" + fk + ";")
+		}
+		if self.funcTypeList.Len() > 0 {
+			self.Line("")
+		}
 
 		// 1.5. Define scalar/ptr fixed-size Array types before structs so @ReprC structs can embed them
 		for arrT in self.arrayList {
@@ -1353,7 +1463,8 @@ def CEmitter {
 					for p in m.params {
 						if !p.isSelf {
 							psb.Append(", ")
-							psb.Append(CTypeOf(self.env, self.env.ResolveTypeStr(TypeNodeToStr(p.typ))))
+							let pCT = CTypeOf(self.env, self.env.ResolveTypeStr(TypeNodeToStr(p.typ)))
+							psb.Append(if p.isVar { pCT + " *" } else { pCT })
 						}
 					}
 					self.Line(rct + " (*m_" + m.name + ")(" + psb.Build() + ");")
@@ -1377,6 +1488,7 @@ def CEmitter {
 				self.Line("static void lin_trace_S_" + sName + "(void *raw);")
 			}
 			for eName in self.env.enumOrder {
+				if self.env.enums.GetOr(eName, DummyEnumMeta()).hasBase { continue }
 				self.Line("static void lin_trace_E_" + eName + "(void *raw);")
 			}
 			for sName in self.env.structOrder {
@@ -1396,6 +1508,7 @@ def CEmitter {
 			}
 			for eName in self.env.enumOrder {
 				let em = self.env.enums.GetOr(eName, DummyEnumMeta())
+				if em.hasBase { continue }
 				self.Line("static void lin_trace_E_" + eName + "(void *raw) {")
 				self.indent += 1
 				self.Line("lin_E_" + eName + " *v = (lin_E_" + eName + " *)raw;")
@@ -1432,7 +1545,7 @@ def CEmitter {
 				if self.env.structs.Has(elem) {
 					traceFn = "lin_trace_S_" + elem
 				}
-				if self.env.enums.Has(elem) {
+				if self.env.enums.Has(elem) && !self.env.enums.GetOr(elem, DummyEnumMeta()).hasBase {
 					traceFn = "lin_trace_E_" + elem
 				}
 				if elem == "String" {
@@ -1464,23 +1577,6 @@ def CEmitter {
 				self.indent -= 1
 				self.Line("}")
 			}
-			self.Line("")
-		}
-
-		// 6. Emit FuncType structs (lin_F_<k>)
-		for ft in self.funcTypeList {
-			let fk = TypeKeyStr(ft)
-			let ps = FuncParamTypes(ft)
-			let rt = FuncRetType(ft)
-			let psb = StringBuilder.New()
-			psb.Append("void *")
-			for p in ps {
-				psb.Append(", ")
-				psb.Append(CFieldTypeOf(self.env, p))
-			}
-			self.Line("typedef struct lin_F_" + fk + " { void *env; " + CTypeOf(self.env, rt) + " (*fn)(" + psb.Build() + "); } lin_F_" + fk + ";")
-		}
-		if self.funcTypeList.Len() > 0 {
 			self.Line("")
 		}
 
@@ -1600,7 +1696,9 @@ def CEmitter {
 				var pi = 1
 				for pi < fm.paramTypes.Len() {
 					let pn = "p" + I64ToString(pi)
-					psb.Append(", " + CTypeOf(self.env, fm.paramTypes[pi]) + " " + pn)
+					let isVarP = pi < fm.paramIsVar.Len() && fm.paramIsVar[pi]
+					let pCT = CTypeOf(self.env, fm.paramTypes[pi])
+					psb.Append(", " + (if isVarP { pCT + " *" } else { pCT }) + " " + pn)
 					csb.Append(", " + pn)
 					pi += 1
 				}
@@ -1734,8 +1832,56 @@ def CEmitter {
 		if self.eqStructList.Len() > 0 || self.eqEnumList.Len() > 0 || self.eqArrayList.Len() > 0 || self.downcastList.Len() > 0 {
 			self.Line("")
 		}
+		for eName in self.fromRawList {
+			let em = self.env.enums.GetOr(eName, DummyEnumMeta())
+			let optEnum = self.env.WrapOption(eName)
+			let optCT = CTypeOf(self.env, optEnum)
+			let baseCT = CTypeOf(self.env, em.baseType)
+			self.Line("static " + optCT + " lin_enum_from_raw_" + eName + "(" + baseCT + " raw) {")
+			self.indent += 1
+			var di = 0
+			for di < em.discValues.Len() {
+				let vStr = "(" + baseCT + ")" + I64ToString(em.discValues[di])
+				let cond = "raw == " + vStr
+				self.Line((if di == 0 { "if (" } else { "else if (" }) + cond + ") { return ((" + optCT + "){ .tag = 1, .payload.v_Some.f_0 = (lin_E_" + eName + ")raw }); }")
+				di += 1
+			}
+			self.Line("return ((" + optCT + "){ .tag = 0 });")
+			self.indent -= 1
+			self.Line("}")
+		}
+		if self.fromRawList.Len() > 0 {
+			self.Line("")
+		}
 
-		// 10. Emit closures + function bodies
+		// 10. Emit closures + function-value thunks + function bodies
+		for fm in self.funcRefList {
+			let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
+			let rct = CTypeOf(self.env, fm.retType)
+			let psb = StringBuilder.New()
+			let csb = StringBuilder.New()
+			psb.Append("void *_env")
+			var pi = 0
+			for pi < fm.paramTypes.Len() {
+				let pt = fm.paramTypes[pi]
+				let isVarP = pi < fm.paramIsVar.Len() && fm.paramIsVar[pi]
+				let cType = if isVarP { CFieldTypeOf(self.env, pt) + " *" } else { CFieldTypeOf(self.env, pt) }
+				psb.Append(", " + cType + " _p" + I64ToString(pi))
+				if pi > 0 { csb.Append(", ") }
+				csb.Append("_p" + I64ToString(pi))
+				pi += 1
+			}
+			self.Line("static " + rct + " lin_fnref_" + fm.mangled + "(" + psb.Build() + ") {")
+			self.indent += 1
+			self.Line("(void)_env;")
+			if fm.retType == "Unit" {
+				self.Line(callName + "(" + csb.Build() + ");")
+			} else {
+				self.Line("return " + callName + "(" + csb.Build() + ");")
+			}
+			self.indent -= 1
+			self.Line("}")
+		}
 		for cd in self.closureDefs {
 			self.sb.Append(cd)
 		}
@@ -1888,8 +2034,12 @@ def CEmitter {
 
 	fun EmitEnumDef(var self, eName: String, emittedStructs: Set[String], visitingStructs: Set[String], emittedEnums: Set[String], visitingEnums: Set[String]) {
 		if emittedEnums.Has(eName) || visitingEnums.Has(eName) { return }
-		visitingEnums.Add(eName)
 		let em = self.env.enums.GetOr(eName, DummyEnumMeta())
+		if em.hasBase {
+			emittedEnums.Add(eName)
+			return
+		}
+		visitingEnums.Add(eName)
 		var viDep = 0
 		for viDep < em.variantFieldTypes.Len() {
 			for ft in em.variantFieldTypes[viDep] {
@@ -2486,6 +2636,26 @@ def CEmitter {
 				let lt = self.env.ResolveTypeStr(self.env.InferExpr(l, locals))
 				if self.env.ExprDiverges(r) {
 					self.EmitExprAsStmt(r, locals)
+				} else if op != "=" && OpTraitForBinary(op.Slice(0, op.Len() - 1)) != "" && self.env.HasTraitImpl(lt, OpTraitForBinary(op.Slice(0, op.Len() - 1))) {
+					let binOp = op.Slice(0, op.Len() - 1)
+					let fm = self.env.LookupMethod(lt, OpMethodForBinary(binOp))
+					self.MarkFuncReachable(fm)
+					let ct = CTypeOf(self.env, lt)
+					let ls = self.EmitExpr(l, locals)
+					let rs = self.EmitExprExpected(r, locals, lt)
+					self.Line("{ " + ct + " *_lin_lhs = &(" + ls + "); *_lin_lhs = " + fm.mangled + "(*_lin_lhs, " + rs + "); }")
+				} else if (op == "<<=" || op == ">>=") && IsIntType(lt) && !self.noRuntime {
+					let ct = CTypeOf(self.env, lt)
+					let isU = IsUnsignedIntType(lt)
+					let fn = if isU {
+						if op == "<<=" { "lin_u_shl" } else { "lin_u_shr" }
+					} else {
+						if op == "<<=" { "lin_i_shl" } else { "lin_i_shr" }
+					}
+					let castT = if isU { "uint64_t" } else { "int64_t" }
+					let ls = self.EmitExpr(l, locals)
+					let rs = self.EmitExprExpected(r, locals, lt)
+					self.Line("{ " + ct + " *_lin_lhs = &(" + ls + "); *_lin_lhs = (" + ct + ")" + fn + "((" + castT + ")(*_lin_lhs), (int64_t)(" + rs + "), (int64_t)(sizeof(" + ct + ") * 8)); }")
 				} else if (op == "/=" || op == "%=") && IsIntType(lt) {
 					let ls = self.EmitExpr(l, locals)
 					let rs = self.EmitExprExpected(r, locals, lt)
@@ -2879,7 +3049,13 @@ def CEmitter {
 				.Variant(enName, varName, patArgs) => {
 					let targetEnum = if self.env.enums.Has(st) { st } else { enName }
 					let vi = self.env.VariantIndex(targetEnum, varName)
-					self.Line(prefix + scrutTmp + ".tag == " + I64ToString(vi) + ") {")
+					let emVar = self.env.enums.GetOr(targetEnum, DummyEnumMeta())
+					if emVar.hasBase {
+						let baseCT = CTypeOf(self.env, emVar.baseType)
+						self.Line(prefix + scrutTmp + " == (" + baseCT + ")" + I64ToString(emVar.discValues[vi]) + ") {")
+					} else {
+						self.Line(prefix + scrutTmp + ".tag == " + I64ToString(vi) + ") {")
+					}
 					self.indent += 1
 					var fi = 0
 					for fi < patArgs.Len() {
@@ -2906,7 +3082,13 @@ def CEmitter {
 				.VariantNamed(enName, varName, fNames, fPats) => {
 					let targetEnum = if self.env.enums.Has(st) { st } else { enName }
 					let vi = self.env.VariantIndex(targetEnum, varName)
-					self.Line(prefix + scrutTmp + ".tag == " + I64ToString(vi) + ") {")
+					let emVarN = self.env.enums.GetOr(targetEnum, DummyEnumMeta())
+					if emVarN.hasBase {
+						let baseCT = CTypeOf(self.env, emVarN.baseType)
+						self.Line(prefix + scrutTmp + " == (" + baseCT + ")" + I64ToString(emVarN.discValues[vi]) + ") {")
+					} else {
+						self.Line(prefix + scrutTmp + ".tag == " + I64ToString(vi) + ") {")
+					}
 					self.indent += 1
 					var i = 0
 					for i < fNames.Len() {
@@ -3066,14 +3248,24 @@ def CEmitter {
 				if self.env.globalVars.Has(name) {
 					return self.env.globalVarCNames.GetOr(name, "lin_g_" + name)
 				}
+				let tfm = self.env.TryResolveTopFuncValue(e, locals)
+				if tfm.name != "" {
+					return self.RegisterFuncValueThunk(tfm)
+				}
 				"v_" + name
 			}
 			.Unary(op, sub) => {
+				let st = self.env.ResolveTypeStr(self.env.InferExpr(sub, locals))
 				let sv = self.EmitExpr(sub, locals)
 				if op == "&" {
-					let st = self.env.ResolveTypeStr(self.env.InferExpr(sub, locals))
 					self.RegisterType("*" + st)
 					return "lin_alloc_" + TypeKeyStr(st) + "(" + sv + ")"
+				}
+				let uTr = OpTraitForUnary(op)
+				if uTr != "" && self.env.HasTraitImpl(st, uTr) {
+					let fm = self.env.LookupMethod(st, OpMethodForUnary(op))
+					self.MarkFuncReachable(fm)
+					return fm.mangled + "(" + sv + ")"
 				}
 				"(" + op + "(" + sv + "))"
 			}
@@ -3121,6 +3313,9 @@ def CEmitter {
 					return "(!" + fm.mangled + "(" + ls + ", " + rs + "))"
 				}
 				if (op == "==" || op == "!=") && self.env.enums.Has(lt) {
+					if self.env.enums.GetOr(lt, DummyEnumMeta()).hasBase {
+						return "(" + ls + " " + op + " " + rs + ")"
+					}
 					self.RegisterEqType(lt)
 					if op == "==" { return "lin_eq_E_" + lt + "(" + ls + ", " + rs + ")" }
 					return "(!lin_eq_E_" + lt + "(" + ls + ", " + rs + "))"
@@ -3135,6 +3330,32 @@ def CEmitter {
 					let ak = TypeKeyStr(lt)
 					if op == "==" { return "lin_eq_A_" + ak + "(" + ls + ", " + rs + ")" }
 					return "(!lin_eq_A_" + ak + "(" + ls + ", " + rs + "))"
+				}
+				if (op == "<" || op == "<=" || op == ">" || op == ">=") && self.env.HasTraitImpl(lt, "Ord") {
+					let fm = self.env.LookupMethod(lt, "Cmp")
+					self.MarkFuncReachable(fm)
+					let callExpr = fm.mangled + "(" + ls + ", " + rs + ").tag"
+					if op == "<" { return "(" + callExpr + " == 0)" }
+					if op == "<=" { return "(" + callExpr + " != 2)" }
+					if op == ">" { return "(" + callExpr + " == 2)" }
+					return "(" + callExpr + " != 0)"
+				}
+				let opTr = OpTraitForBinary(op)
+				if opTr != "" && opTr != "Ord" && self.env.HasTraitImpl(lt, opTr) {
+					let fm = self.env.LookupMethod(lt, OpMethodForBinary(op))
+					self.MarkFuncReachable(fm)
+					return fm.mangled + "(" + ls + ", " + rs + ")"
+				}
+				if (op == "<<" || op == ">>") && IsIntType(lt) && !self.noRuntime {
+					let ct = CTypeOf(self.env, lt)
+					let isU = IsUnsignedIntType(lt)
+					let fn = if isU {
+						if op == "<<" { "lin_u_shl" } else { "lin_u_shr" }
+					} else {
+						if op == "<<" { "lin_i_shl" } else { "lin_i_shr" }
+					}
+					let castT = if isU { "uint64_t" } else { "int64_t" }
+					return "((" + ct + ")" + fn + "((" + castT + ")(" + ls + "), (int64_t)(" + rs + "), (int64_t)(sizeof(" + ct + ") * 8)))"
 				}
 				if (op == "/" || op == "%") && IsIntType(lt) {
 					if self.noRuntime { return "((" + ls + ") " + op + " (" + rs + "))" }
@@ -3163,6 +3384,9 @@ def CEmitter {
 				let dt = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(typ), self.curTypeSubst))
 				let sv = self.EmitExpr(sub, locals)
 				if self.env.enums.Has(st) && IsIntType(dt) {
+					if self.env.enums.GetOr(st, DummyEnumMeta()).hasBase {
+						return "((" + CTypeOf(self.env, dt) + ")(" + sv + "))"
+					}
 					return "((" + CTypeOf(self.env, dt) + ")((" + sv + ").tag))"
 				}
 				if IsDynType(dt) {
@@ -3176,6 +3400,10 @@ def CEmitter {
 				let staticBase = self.env.ResolveStaticTypeBase(base, locals)
 				if staticBase != "" && self.env.enums.Has(staticBase) {
 					let vi = self.env.VariantIndex(staticBase, fld)
+					let emFld = self.env.enums.GetOr(staticBase, DummyEnumMeta())
+					if emFld.hasBase {
+						return "((lin_E_" + staticBase + ")(" + I64ToString(emFld.discValues[vi]) + "))"
+					}
 					return "((lin_E_" + staticBase + "){ .tag = " + I64ToString(vi) + " })"
 				}
 				if staticBase != "" && self.env.defConsts.Has(staticBase + "." + fld) {
@@ -3204,12 +3432,27 @@ def CEmitter {
 					let vi = self.env.VariantIndex(genEnum, fld)
 					return "((lin_E_" + genEnum + "){ .tag = " + I64ToString(vi) + " })"
 				}
+				let tfm = self.env.TryResolveTopFuncValue(e, locals)
+				if tfm.name != "" {
+					return self.RegisterFuncValueThunk(tfm)
+				}
 				let bt = self.env.InferExpr(base, locals)
 				let bs = self.EmitExpr(base, locals)
 				if IsPtrType(bt) { return "(" + bs + ")->f_" + fld }
 				"(" + bs + ").f_" + fld
 			}
+			.GenericRef(_, _) => {
+				let gfm = self.env.TryResolveGenericFuncValue(self.SubstGenericFuncValueExpr(e), locals)
+				if gfm.name != "" {
+					return self.RegisterFuncValueThunk(gfm)
+				}
+				"0"
+			}
 			.Index(base, idx) => {
+				let gfm = self.env.TryResolveGenericFuncValue(e, locals)
+				if gfm.name != "" {
+					return self.RegisterFuncValueThunk(gfm)
+				}
 				let bt = self.env.InferExpr(base, locals)
 				let bs = self.EmitExpr(base, locals)
 				let is = self.EmitExpr(idx, locals)
@@ -3269,12 +3512,14 @@ def CEmitter {
 				"lin_slice_sub(" + bs + ", " + ss + ", " + es + ", sizeof(" + CTypeOf(self.env, SliceElemType(bt)) + "))"
 			}
 			.StructLit(name, targs, fields) => {
-				let resolvedName = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst))
+				let stExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { &ExprNode.StructLit(name, self.SubstTypeNodes(targs), fields) } else { e }
+				let resolvedName = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(stExpr, locals), self.curTypeSubst))
 				if resolvedName == "Unit" { return "((uint8_t)0)" }
 				self.EmitNamedStructCtor(resolvedName, fields, locals)
 			}
 			.VariantStructLit(enName, vName, targs, fields) => {
-				let resolvedEnum = self.env.ResolveTypeStr(self.env.InferExpr(e, locals))
+				let vstExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { &ExprNode.VariantStructLit(enName, vName, self.SubstTypeNodes(targs), fields) } else { e }
+				let resolvedEnum = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(vstExpr, locals), self.curTypeSubst))
 				self.EmitVariantStructLit(resolvedEnum, vName, fields, locals)
 			}
 			.AnonStructLit(isNamed, posArgs, namedFields) => {
@@ -3431,6 +3676,9 @@ def CEmitter {
 			nfi += 1
 		}
 		if idxs.Len() == 0 {
+			if em.hasBase {
+				return "((lin_E_" + targetEnum + ")(" + I64ToString(em.discValues[vi]) + "))"
+			}
 			return "((lin_E_" + targetEnum + "){ .tag = " + I64ToString(vi) + " })"
 		}
 		let vals = List[String].New()
@@ -3775,6 +4023,10 @@ def CEmitter {
 				}
 				let vi = self.env.VariantIndex(targetEnum, vName)
 				if posArgs.Len() == 0 {
+					let emImp = self.env.enums.GetOr(targetEnum, DummyEnumMeta())
+					if emImp.hasBase {
+						return "((lin_E_" + targetEnum + ")(" + I64ToString(emImp.discValues[vi]) + "))"
+					}
 					return "((lin_E_" + targetEnum + "){ .tag = " + I64ToString(vi) + " })"
 				}
 				let vals = List[String].New()
@@ -4045,13 +4297,16 @@ def CEmitter {
 		let bound = Set[String].New()
 		var i = 0
 		for i < params.Len() {
-			var pt = "I64"
-			if params[i].hasType {
-				pt = TypeNodeToStr(params[i].typ)
+			let pIsVar = params[i].isVar || (i < expParams.Len() && FuncParamIsVar(expParams[i]))
+			let ptRaw = if params[i].hasType {
+				TypeNodeToStr(params[i].typ)
 			} else if i < expParams.Len() {
-				pt = expParams[i]
+				StripVarParam(expParams[i])
+			} else {
+				"I64"
 			}
-			paramTypes.Push(pt)
+			let pt = StripVarParam(ptRaw)
+			paramTypes.Push(if pIsVar { "var " + pt } else { pt })
 			innerLocals.Set(params[i].name, pt)
 			bound.Add(params[i].name)
 			i += 1
@@ -4140,7 +4395,9 @@ def CEmitter {
 		hsb.Append("static " + CTypeOf(self.env, retType) + " lin_cl_" + cid + "(void *_raw_env")
 		var hi = 0
 		for hi < params.Len() {
-			hsb.Append(", " + CFieldTypeOf(self.env, paramTypes[hi]) + " v_" + params[hi].name)
+			let pIsVar = params[hi].isVar || FuncParamIsVar(paramTypes[hi])
+			let pCT = CFieldTypeOf(self.env, StripVarParam(paramTypes[hi]))
+			hsb.Append(", " + (if pIsVar { pCT + " *" } else { pCT }) + " v_" + params[hi].name)
 			hi += 1
 		}
 		hsb.Append(") {")
@@ -4163,8 +4420,13 @@ def CEmitter {
 		}
 		var ri = 0
 		for ri < params.Len() {
-			self.EmitRootPush("v_" + params[ri].name, paramTypes[ri])
-			self.curRootedLocals.Add(params[ri].name)
+			let pIsVar = params[ri].isVar || FuncParamIsVar(paramTypes[ri])
+			if pIsVar {
+				self.curVarParams.Add(params[ri].name)
+			} else {
+				self.EmitRootPush("v_" + params[ri].name, StripVarParam(paramTypes[ri]))
+				self.curRootedLocals.Add(params[ri].name)
+			}
 			ri += 1
 		}
 		let clHeaderSb = self.sb
@@ -4644,15 +4906,7 @@ def CEmitter {
 				if locals.Has(name) {
 					let lt = locals.GetOr(name, "")
 					if IsFuncType(lt) {
-						let sb = StringBuilder.New()
-						sb.Append("v_" + name + ".fn(v_" + name + ".env")
-						var ci = 0
-						for ci < args.Len() {
-							sb.Append(", " + self.EmitExpr(args[ci], locals))
-							ci += 1
-						}
-						sb.Append(")")
-						return sb.Build()
+						return self.EmitFuncValueCall(self.EmitExpr(callee, locals), lt, args, locals)
 					}
 					if IsCFnType(lt) {
 						let ps = FuncParamTypes(CFnInnerType(lt))
@@ -4695,12 +4949,15 @@ def CEmitter {
 				}
 
 				var fm = self.env.LookupMethod("", "")
+				let effTargs = self.SubstTypeNodes(targs)
 				if self.env.curModAlias != "" && self.env.moduleFuncs.Has(self.env.curModAlias + "." + name) {
 					fm = self.env.moduleFuncs.GetOr(self.env.curModAlias + "." + name, fm)
+				} else if self.env.curModAlias != "" && self.env.genericFuncs.Has(self.env.curModAlias + "." + name) {
+					fm = self.env.ResolveGenericFuncCall(self.env.curModAlias + "." + name, effTargs, args, locals)
 				} else if self.env.funcs.Has(name) {
 					fm = self.env.funcs.GetOr(name, fm)
 				} else if self.env.genericFuncs.Has(name) {
-					fm = self.env.ResolveGenericFuncCall(name, targs, args, locals)
+					fm = self.env.ResolveGenericFuncCall(name, effTargs, args, locals)
 				}
 				self.MarkFuncReachable(fm)
 				let argVals = self.EmitCallArgList(fm, 0, args, locals)
@@ -4725,6 +4982,11 @@ def CEmitter {
 				}
 				let enumBase = self.env.ResolveStaticTypeBase(base, locals)
 				if enumBase != "" && self.env.enums.Has(enumBase) {
+					let emCall = self.env.enums.GetOr(enumBase, DummyEnumMeta())
+					if emCall.hasBase && mname == "FromRaw" && args.Len() == 1 {
+						let frFn = self.RegisterFromRawEnum(enumBase)
+						return frFn + "(" + self.EmitExprExpected(args[0], locals, emCall.baseType) + ")"
+					}
 					let vi = self.env.VariantIndex(enumBase, mname)
 					if vi >= 0 {
 						let vals = List[String].New()
@@ -4835,8 +5097,24 @@ def CEmitter {
 						sb.Append(")")
 						return sb.Build()
 					}
+					if self.env.genericFuncs.Has(qkey) {
+						let effTargs = self.SubstTypeNodes(targs)
+						let fm = self.env.ResolveGenericFuncCall(qkey, effTargs, args, locals)
+						self.MarkFuncReachable(fm)
+						let argVals = self.EmitCallArgList(fm, 0, args, locals)
+						let sb = StringBuilder.New()
+						sb.Append(fm.mangled + "(")
+						var ai = 0
+						for ai < argVals.Len() {
+							if ai > 0 { sb.Append(", ") }
+							sb.Append(argVals[ai])
+							ai += 1
+						}
+						sb.Append(")")
+						return sb.Build()
+					}
 					if self.env.importedTypes.Has(qkey) {
-						let resolvedStruct = self.env.importedTypes.GetOr(qkey, mname)
+						let resolvedStruct = self.env.ResolveTypeStr(self.env.InferExpr(&ExprNode.Call(callee, self.SubstTypeNodes(targs), args), locals))
 						return self.EmitStructPositionalCtor(resolvedStruct, args, locals)
 					}
 					if self.env.privateImported.Has(qkey) {
@@ -4846,8 +5124,9 @@ def CEmitter {
 				}
 				let staticBase = self.env.ResolveStaticTypeBase(base, locals)
 				if staticBase != "" && (!self.env.enums.Has(staticBase) || self.env.VariantIndex(staticBase, mname) < 0) {
-					let fm = self.env.LookupMethodOrExt(staticBase, mname, false)
-					if fm.name != "" {
+					let fmRaw = self.env.LookupMethodOrExt(staticBase, mname, false)
+					if fmRaw.name != "" {
+						let fm = if fmRaw.decl.typeParams.Len() > 0 { self.env.ResolveGenericMethodCall(staticBase, fmRaw, 0, self.SubstTypeNodes(targs), args, locals) } else { fmRaw }
 						self.MarkFuncReachable(fm)
 						let argVals = self.EmitCallArgList(fm, 0, args, locals)
 						let sb = StringBuilder.New()
@@ -5214,7 +5493,15 @@ def CEmitter {
 						return "((void)0)"
 					}
 				}
-				let fm = self.env.LookupMethodOrExt(target, mname, false)
+				let fmRaw = self.env.LookupMethodOrExt(target, mname, false)
+				if fmRaw.name == "" && self.env.structs.Has(target) {
+					let fFieldT = self.env.ResolveTypeStr(self.env.LookupField(target, mname))
+					if IsFuncType(fFieldT) {
+						let sep = if IsPtrType(rt) { "->" } else { "." }
+						return self.EmitFuncValueCall("((" + rv + ")" + sep + "f_" + mname + ")", fFieldT, args, locals)
+					}
+				}
+				let fm = if fmRaw.name != "" && fmRaw.decl.typeParams.Len() > 0 { self.env.ResolveGenericMethodCall(target, fmRaw, 1, self.SubstTypeNodes(targs), args, locals) } else { fmRaw }
 				self.MarkFuncReachable(fm)
 				if args.Len() > 0 && rt == "String" && !self.IsStaticOrRootedExpr(base, locals) && self.TailMayAllocate(args, 0, locals) {
 					rv = self.SpillGC(rv, "String")
@@ -5240,8 +5527,37 @@ def CEmitter {
 				sb.Append(")")
 				sb.Build()
 			}
-			_ => "0"
+			_ => {
+				let calT = self.env.ResolveTypeStr(self.env.InferExpr(callee, locals))
+				if IsFuncType(calT) {
+					return self.EmitFuncValueCall(self.EmitExpr(callee, locals), calT, args, locals)
+				}
+				"0"
+			}
 		}
+	}
+
+	fun EmitFuncValueCall(var self, fnExprC: String, fnType: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
+		self.RegisterType(fnType)
+		let ps = FuncParamTypes(fnType)
+		let ftmp = self.NextTmp()
+		self.Line(CTypeOf(self.env, fnType) + " " + ftmp + " = " + fnExprC + ";")
+		let sb = StringBuilder.New()
+		sb.Append(ftmp + ".fn(" + ftmp + ".env")
+		var ci = 0
+		for ci < args.Len() {
+			if ci < ps.Len() && FuncParamIsVar(ps[ci]) {
+				let pt = StripVarParam(ps[ci])
+				sb.Append(", &(" + self.EmitExprExpected(args[ci], locals, pt) + ")")
+			} else {
+				let pt = if ci < ps.Len() { StripVarParam(ps[ci]) } else { "" }
+				let av = if pt != "" { self.EmitExprExpected(args[ci], locals, pt) } else { self.EmitExpr(args[ci], locals) }
+				sb.Append(", " + av)
+			}
+			ci += 1
+		}
+		sb.Append(")")
+		sb.Build()
 	}
 
 	fun EmitOptInner(var self, e: *ExprNode, base: *ExprNode, synName: String, synExpr: *ExprNode, locals: Map[String, String]) -> String {
@@ -5497,6 +5813,10 @@ fun EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool,
 		funcByMangled: Map[String, *FuncMeta].New()
 		usedBoxes: Set[String].New()
 		usedBoxList: List[String].New()
+		funcRefSet: Set[String].New()
+		funcRefList: List[*FuncMeta].New()
+		fromRawSet: Set[String].New()
+		fromRawList: List[String].New()
 	}
 	let out = em.EmitProgram()
 	if env.errors.Len() > 0 {

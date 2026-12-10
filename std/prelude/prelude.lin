@@ -103,6 +103,56 @@ pub trait ToString {
 	fun ToString(self) -> String
 }
 
+pub enum Ordering {
+	Less
+	Equal
+	Greater
+}
+
+pub trait Ord {
+	fun Cmp(self, other: Self) -> Ordering
+}
+
+pub trait Add {
+	fun Add(self, other: Self) -> Self
+}
+
+pub trait Sub {
+	fun Sub(self, other: Self) -> Self
+}
+
+pub trait Mul {
+	fun Mul(self, other: Self) -> Self
+}
+
+pub trait Div {
+	fun Div(self, other: Self) -> Self
+}
+
+pub trait Rem {
+	fun Rem(self, other: Self) -> Self
+}
+
+pub trait Neg {
+	fun Neg(self) -> Self
+}
+
+pub trait BitAnd {
+	fun BitAnd(self, other: Self) -> Self
+}
+
+pub trait BitOr {
+	fun BitOr(self, other: Self) -> Self
+}
+
+pub trait BitXor {
+	fun BitXor(self, other: Self) -> Self
+}
+
+pub trait BitNot {
+	fun BitNot(self) -> Self
+}
+
 // --- Built-in Primitive Scalar Types ---
 
 @Intrinsic

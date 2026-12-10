@@ -1077,6 +1077,18 @@ def Lexer {
 		if rem < 2 { return false }
 		let b0 = self.src.ByteAt(self.pos)
 		let b1 = self.src.ByteAt(self.pos + 1)
+		if rem >= 3 && self.src.ByteAt(self.pos + 2) == ('=' as I64) {
+			if b0 == ('<' as I64) && b1 == ('<' as I64) {
+				self.pos += 3
+				self.tokens.Push(Token{ kind: TOK_OP; text: "<<="; val: "<<="; line: ln })
+				return true
+			}
+			if b0 == ('>' as I64) && b1 == ('>' as I64) {
+				self.pos += 3
+				self.tokens.Push(Token{ kind: TOK_OP; text: ">>="; val: ">>="; line: ln })
+				return true
+			}
+		}
 		if b0 == ('.' as I64) && b1 == ('.' as I64) {
 			if rem >= 3 && self.src.ByteAt(self.pos + 2) == ('.' as I64) {
 				self.pos += 3
@@ -1110,7 +1122,7 @@ def Lexer {
 		} else if b0 == ('?' as I64) {
 			if b1 == ('?' as I64) { s2 = "??" } else if b1 == ('.' as I64) { s2 = "?." } else if b1 == ('[' as I64) { s2 = "?[" }
 		} else if b1 == ('=' as I64) {
-			if b0 == ('+' as I64) { s2 = "+=" } else if b0 == ('*' as I64) { s2 = "*=" } else if b0 == ('/' as I64) { s2 = "/=" } else if b0 == ('%' as I64) { s2 = "%=" }
+			if b0 == ('+' as I64) { s2 = "+=" } else if b0 == ('*' as I64) { s2 = "*=" } else if b0 == ('/' as I64) { s2 = "/=" } else if b0 == ('%' as I64) { s2 = "%=" } else if b0 == ('&' as I64) { s2 = "&=" } else if b0 == ('|' as I64) { s2 = "|=" } else if b0 == ('^' as I64) { s2 = "^=" }
 		}
 		if s2 != "" {
 			self.pos += 2

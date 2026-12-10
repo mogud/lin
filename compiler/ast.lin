@@ -13,8 +13,8 @@ pub enum TypeNode {
 	Ptr(*TypeNode)
 	Optional(*TypeNode)
 	Result(*TypeNode, *TypeNode)
-	Dyn(String)
-	Func(List[*TypeNode], *TypeNode)
+	Dyn(String, List[*TypeNode])
+	Func(List[*TypeNode], List[Bool], *TypeNode)
 	AnonStruct(Bool, List[String], List[*TypeNode])
 	ConstExpr(*ExprNode)
 }
@@ -55,6 +55,8 @@ pub struct VariantDeclNode {
 	pub isNamed: Bool
 	pub fields: List[*TypeNode]
 	pub namedFields: List[FieldDeclNode]
+	pub hasDisc: Bool
+	pub discExpr: *ExprNode
 }
 
 pub struct FieldInitNode {
@@ -169,9 +171,9 @@ pub enum DeclNode {
 	Const(List[AttrNode], I64, String, Bool, *TypeNode, *ExprNode)
 	GlobalVar(List[AttrNode], I64, String, Bool, *TypeNode, *ExprNode)
 	Struct(List[AttrNode], I64, String, List[String], List[FieldDeclNode])
-	Enum(List[AttrNode], I64, String, List[String], List[VariantDeclNode])
-	Trait(List[AttrNode], I64, String, List[FuncDeclNode])
-	Def(List[AttrNode], List[String], List[WhereBoundNode], Bool, String, String, List[FuncDeclNode], List[ConstDeclNode])
+	Enum(List[AttrNode], I64, String, List[String], Bool, *TypeNode, List[VariantDeclNode])
+	Trait(List[AttrNode], I64, String, List[String], List[WhereBoundNode], List[FuncDeclNode])
+	Def(List[AttrNode], List[String], List[WhereBoundNode], Bool, String, List[*TypeNode], String, List[*TypeNode], List[FuncDeclNode], List[ConstDeclNode])
 	TypeAlias(List[AttrNode], I64, String, List[String], *TypeNode)
 	Func(FuncDeclNode)
 }

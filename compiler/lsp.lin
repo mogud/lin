@@ -1123,7 +1123,7 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.Enum(attrs, vis, eName, tps, variants) => {
+			.Enum(attrs, vis, eName, tps, _, _, variants) => {
 				if eName == word && (!requirePub || vis >= VIS_INTERNAL) {
 					let pfx = VisPrefix(vis) + "enum "
 					let sig = pfx + eName + LspFormatTypeParams(tps) + " { ... }"
@@ -1137,7 +1137,7 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.Trait(_, vis, tName, methods) => {
+			.Trait(_, vis, tName, _, _, _) => {
 				if tName == word && (!requirePub || vis >= VIS_INTERNAL) {
 					let pfx = VisPrefix(vis) + "trait "
 					let ln = LspLineForDeclText(entry.text, "trait", word)
@@ -1227,7 +1227,7 @@ fun LspMatchMemberInEntry(entry: LspDocEntry, typeName: String, member: String) 
 					}
 				}
 			}
-			.Enum(_, _, eName, _, variants) => {
+			.Enum(_, _, eName, _, _, _, variants) => {
 				if eName == typeName {
 					for v in variants {
 						if v.name == member {
@@ -1244,7 +1244,7 @@ fun LspMatchMemberInEntry(entry: LspDocEntry, typeName: String, member: String) 
 					}
 				}
 			}
-			.Def(_, _, _, _, _, targetName, methods, consts) => {
+			.Def(_, _, _, _, _, _, targetName, _, methods, consts) => {
 				if targetName == typeName {
 					for c in consts {
 						if c.name == member {
@@ -1381,7 +1381,7 @@ fun LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> L
 					bestFn = fn
 				}
 			}
-			.Def(_, _, _, _, _, _, methods, _) => {
+			.Def(_, _, _, _, _, _, _, _, methods, _) => {
 				for m in methods {
 					if m.hasBody && m.line > 0 && m.line <= targetLine1 && m.line >= bestFn.line {
 						bestFn = m
@@ -1748,7 +1748,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
-			.Enum(_, _, eName, _, variants) => {
+			.Enum(_, _, eName, _, _, _, variants) => {
 				let ln = LspLineForDeclText(text, "enum", eName)
 				let kids = List[LspDocSymbol].New()
 				for v in variants {
@@ -1769,7 +1769,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
-			.Trait(_, _, tName, methods) => {
+			.Trait(_, _, tName, _, _, methods) => {
 				let ln = LspLineForDeclText(text, "trait", tName)
 				let kids = List[LspDocSymbol].New()
 				for m in methods {
@@ -1790,7 +1790,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
-			.Def(_, _, _, hasTrait, traitName, targetName, methods, consts) => {
+			.Def(_, _, _, hasTrait, traitName, _, targetName, _, methods, consts) => {
 				let ln = LspLineForDeclText(text, "def", targetName)
 				let kids = List[LspDocSymbol].New()
 				for c in consts {
@@ -1900,14 +1900,14 @@ fun LspAddMemberCompletionsFromEntry(entry: LspDocEntry, baseType: String, items
 					}
 				}
 			}
-			.Enum(_, _, eName, _, variants) => {
+			.Enum(_, _, eName, _, _, _, variants) => {
 				if eName == baseType {
 					for v in variants {
 						LspAddCompletion(items, seen, v.name, 20, eName)
 					}
 				}
 			}
-			.Def(_, _, _, _, _, targetName, methods, consts) => {
+			.Def(_, _, _, _, _, _, targetName, _, methods, consts) => {
 				if targetName == baseType {
 					for c in consts {
 						LspAddCompletion(items, seen, c.name, 21, "const")
@@ -1935,12 +1935,12 @@ fun LspAddTopDeclCompletionsFromEntry(entry: LspDocEntry, requirePub: Bool, item
 					LspAddCompletion(items, seen, sName, 22, "struct")
 				}
 			}
-			.Enum(_, vis, eName, _, _) => {
+			.Enum(_, vis, eName, _, _, _, _) => {
 				if !requirePub || vis >= VIS_INTERNAL {
 					LspAddCompletion(items, seen, eName, 13, "enum")
 				}
 			}
-			.Trait(_, vis, tName, _) => {
+			.Trait(_, vis, tName, _, _, _) => {
 				if !requirePub || vis >= VIS_INTERNAL {
 					LspAddCompletion(items, seen, tName, 8, "trait")
 				}
@@ -2027,7 +2027,7 @@ fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64
 		for ent in entries {
 			for d in ent.file.decls {
 				match *d {
-					.Enum(_, _, eName, _, variants) => {
+					.Enum(_, _, eName, _, _, _, variants) => {
 						for v in variants {
 							LspAddCompletion(items, seen, v.name, 20, eName)
 						}

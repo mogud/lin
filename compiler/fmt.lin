@@ -608,14 +608,29 @@ def LinFormatter {
 				}
 				os + " ! " + self.FormatType(err)
 			}
-			.Dyn(tr) => "dyn " + tr
-			.Func(ps, ret) => {
+			.Dyn(tr, targs) => {
+				if targs.Len() == 0 { return "dyn " + tr }
+				let sb = StringBuilder.New()
+				sb.Append("dyn " + tr + "[")
+				var i = 0
+				for i < targs.Len() {
+					if i > 0 { sb.Append(", ") }
+					sb.Append(self.FormatType(targs[i]))
+					i += 1
+				}
+				sb.Append("]")
+				sb.Build()
+			}
+			.Func(ps, isVars, ret) => {
 				let sb = StringBuilder.New()
 				sb.Append("(")
 				var i = 0
 				for i < ps.Len() {
 					if i > 0 {
 						sb.Append(", ")
+					}
+					if i < isVars.Len() && isVars[i] {
+						sb.Append("var ")
 					}
 					sb.Append(self.FormatType(ps[i]))
 					i += 1
@@ -820,9 +835,10 @@ def LinFormatter {
 				self.indent -= 1
 				self.LineAt("}", endLine)
 			}
-			.Enum(attrs, vis, name, tps, variants) => {
+			.Enum(attrs, vis, name, tps, hasBase, baseType, variants) => {
 				self.FormatAttrs(attrs)
-				let pfx = VisPrefix(vis) + "enum "
+				let baseStr = if hasBase { "(" + self.FormatType(baseType) + ") " } else { " " }
+				let pfx = VisPrefix(vis) + "enum" + baseStr
 				let hdrLine = if openLine > 0 { openLine } else { startLine }
 				if variants.Len() == 0 && !self.HasCommentsBefore(endLine) {
 					self.LineAt(pfx + name + self.FormatTypeParams(tps) + " {}", endLine)
@@ -847,7 +863,8 @@ def LinFormatter {
 						self.indent -= 1
 						self.Line("}")
 					} else if v.fields.Len() == 0 {
-						self.LineAt(v.name, vline)
+						let dStr = if v.hasDisc { " = " + self.FormatExpr(v.discExpr) } else { "" }
+						self.LineAt(v.name + dStr, vline)
 					} else {
 						let sb = StringBuilder.New()
 						sb.Append(v.name + "(")
@@ -872,15 +889,17 @@ def LinFormatter {
 				self.indent -= 1
 				self.LineAt("}", endLine)
 			}
-			.Trait(attrs, vis, name, methods) => {
+			.Trait(attrs, vis, name, tps, whereBounds, methods) => {
 				self.FormatAttrs(attrs)
 				let pfx = VisPrefix(vis) + "trait "
+				let tpStr = self.FormatTypeParams(tps)
+				let wbStr = self.FormatWhereClause(whereBounds)
 				let hdrLine = if openLine > 0 { openLine } else { startLine }
 				if methods.Len() == 0 && !self.HasCommentsBefore(endLine) {
-					self.LineAt(pfx + name + " {}", endLine)
+					self.LineAt(pfx + name + tpStr + wbStr + " {}", endLine)
 					return
 				}
-				self.LineAt(pfx + name + " {", hdrLine)
+				self.LineAt(pfx + name + tpStr + wbStr + " {", hdrLine)
 				self.lastSrcLine = hdrLine
 				self.indent += 1
 				for m in methods {
@@ -892,13 +911,42 @@ def LinFormatter {
 				self.indent -= 1
 				self.LineAt("}", endLine)
 			}
-			.Def(attrs, tps, whereBounds, hasTrait, traitName, targetName, methods, consts) => {
+			.Def(attrs, tps, whereBounds, hasTrait, traitName, traitTargs, targetName, targetTargs, methods, consts) => {
 				self.FormatAttrs(attrs)
-				let dispTarget = if tps.Len() > 0 { targetName + self.FormatTypeParams(tps) } else { targetName }
+				let dispTarget = if targetTargs.Len() > 0 {
+					let sb = StringBuilder.New()
+					sb.Append(targetName + "[")
+					var ti = 0
+					for ti < targetTargs.Len() {
+						if ti > 0 { sb.Append(", ") }
+						sb.Append(self.FormatType(targetTargs[ti]))
+						ti += 1
+					}
+					sb.Append("]")
+					sb.Build()
+				} else if tps.Len() > 0 {
+					targetName + self.FormatTypeParams(tps)
+				} else {
+					targetName
+				}
+				let dispTrait = if traitTargs.Len() > 0 {
+					let sb = StringBuilder.New()
+					sb.Append(traitName + "[")
+					var ti = 0
+					for ti < traitTargs.Len() {
+						if ti > 0 { sb.Append(", ") }
+						sb.Append(self.FormatType(traitTargs[ti]))
+						ti += 1
+					}
+					sb.Append("]")
+					sb.Build()
+				} else {
+					traitName
+				}
 				let wbStr = self.FormatWhereClause(whereBounds)
-				let head = if hasTrait { "def" + self.FormatTypeParams(tps) + " " + dispTarget + ": " + traitName + wbStr + " {" } else { "def" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {" }
+				let head = if hasTrait { "def" + self.FormatTypeParams(tps) + " " + dispTarget + ": " + dispTrait + wbStr + " {" } else { "def" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {" }
 				let hdrLine = if openLine > 0 { openLine } else { startLine }
-				let emptyHead = if hasTrait { "def" + self.FormatTypeParams(tps) + " " + dispTarget + ": " + traitName + wbStr + " {}" } else { "def" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {}" }
+				let emptyHead = if hasTrait { "def" + self.FormatTypeParams(tps) + " " + dispTarget + ": " + dispTrait + wbStr + " {}" } else { "def" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {}" }
 				if methods.Len() == 0 && consts.Len() == 0 && !self.HasCommentsBefore(endLine) {
 					self.LineAt(emptyHead, endLine)
 					return

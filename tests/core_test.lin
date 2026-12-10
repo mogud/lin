@@ -1943,3 +1943,221 @@ fun TestBatch1CTypeAliasLabeledLoopConstArrayDefConstAndDiscardE2E(t: *testing.T
 	t.Equal(sideLog.Len(), 1)
 	t.Equal(sideLog[0], 99)
 }
+
+// --- Batch 2 E2E Coverage: Generics, Traits, Func(var T), Operator Traits, Shifts, enum(Int) ---
+
+trait Mapper2[U] {
+	fun Apply(self, f: (I64) -> U) -> U
+}
+
+struct Wrap2[T] {
+	pub val: T
+}
+
+def[T] Wrap2[T] {
+	fun Transform[R](self, f: (T) -> R) -> Wrap2[R] {
+		Wrap2[R]{ val: f(self.val) }
+	}
+}
+
+def Wrap2[I64]: Mapper2[I64] {
+	fun Apply(self, f: (I64) -> I64) -> I64 {
+		f(self.val)
+	}
+}
+
+struct ChainNode[T] {
+	pub head: T
+	pub tail: ?*ChainNode[T]
+}
+
+trait Describable2 {
+	fun CoreName(self) -> String
+	fun Fancy(self) -> String {
+		"[" + self.CoreName() + "]"
+	}
+}
+
+struct AlphaItem { pub label: String }
+struct BetaItem { pub label: String }
+
+def AlphaItem: Describable2 {
+	fun CoreName(self) -> String { self.label }
+}
+
+def BetaItem: Describable2 {
+	fun CoreName(self) -> String { self.label }
+	fun Fancy(self) -> String { "{" + self.CoreName() + "!}" }
+}
+
+struct Vec2Op {
+	pub x: I64
+	pub y: I64
+}
+
+def Vec2Op: Eq {
+	fun Eq(self, other: Self) -> Bool {
+		self.x == other.x && self.y == other.y
+	}
+}
+
+def Vec2Op: Ord {
+	fun Cmp(self, other: Self) -> Ordering {
+		let lx = self.x + self.y
+		let rx = other.x + other.y
+		if lx < rx { return .Less }
+		if lx > rx { return .Greater }
+		.Equal
+	}
+}
+
+def Vec2Op: Add {
+	fun Add(self, other: Self) -> Self { Vec2Op{ x: self.x + other.x; y: self.y + other.y } }
+}
+
+def Vec2Op: Sub {
+	fun Sub(self, other: Self) -> Self { Vec2Op{ x: self.x - other.x; y: self.y - other.y } }
+}
+
+def Vec2Op: Mul {
+	fun Mul(self, other: Self) -> Self { Vec2Op{ x: self.x * other.x; y: self.y * other.y } }
+}
+
+def Vec2Op: Neg {
+	fun Neg(self) -> Self { Vec2Op{ x: -self.x; y: -self.y } }
+}
+
+struct MaskBits {
+	pub raw: U32
+}
+
+def MaskBits: Eq {
+	fun Eq(self, other: Self) -> Bool { self.raw == other.raw }
+}
+
+def MaskBits: BitAnd {
+	fun BitAnd(self, other: Self) -> Self { MaskBits{ raw: self.raw & other.raw } }
+}
+
+def MaskBits: BitOr {
+	fun BitOr(self, other: Self) -> Self { MaskBits{ raw: self.raw | other.raw } }
+}
+
+def MaskBits: BitXor {
+	fun BitXor(self, other: Self) -> Self { MaskBits{ raw: self.raw ^ other.raw } }
+}
+
+def MaskBits: BitNot {
+	fun BitNot(self) -> Self { MaskBits{ raw: ~self.raw } }
+}
+
+fun ClampMin2[T](a: T, b: T) -> T where T: Ord {
+	if a < b { a } else { b }
+}
+
+fun BumpVarByFive(var n: I64) {
+	n += 5
+}
+
+struct VarCbBox {
+	pub hook: (var I64) -> Unit
+}
+
+fun ApplyHook2(var target: I64, hook: (var I64) -> Unit) {
+	hook(var target)
+}
+
+@ReprC
+enum(U32) FilePerm2 {
+	Empty = 0
+	Read = 1 << 0
+	Write = 1 << 1
+	Exec = 1 << 2
+	NextAuto
+}
+
+@Test
+fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntE2E(t: *testing.Test) {
+	// 1. Generic struct/method/trait & generic function value & recursive generic struct
+	let w = Wrap2[I64]{ val: 21 }
+	t.Equal(w.Apply { x => x * 2 }, 42)
+	let wt = w.Transform[I64] { x => x + 9 }
+	t.Equal(wt.val, 30)
+
+	let idFn: (I64) -> I64 = Identity[I64]
+	t.Equal(idFn(77), 77)
+
+	let n2 = &ChainNode[I64]{ head: 20; tail: .None }
+	let n1 = ChainNode[I64]{ head: 10; tail: .Some(n2) }
+	let tailHead = match n1.tail {
+		.Some(p) => p.head
+		.None => 0
+	}
+	t.Equal(n1.head + tailHead, 30)
+
+	// 2. Trait default method inheritance & override
+	let a = AlphaItem{ label: "ok" }
+	let b = BetaItem{ label: "ok" }
+	t.Equal(a.Fancy(), "[ok]")
+	t.Equal(b.Fancy(), "{ok!}")
+
+	// 3. Func(var T), var lambdas, top-level var fn value, struct field var fn call
+	var counter = 10
+	ApplyHook2(var counter) { var x => x += 5 }
+	t.Equal(counter, 15)
+
+	let fnVal: (var I64) -> Unit = BumpVarByFive
+	fnVal(var counter)
+	t.Equal(counter, 20)
+
+	let cbBox = VarCbBox{ hook: (var v) => { v *= 3 } }
+	cbBox.hook(var counter)
+	t.Equal(counter, 60)
+
+	// 4. Operator traits: Ord, Add, Sub, Mul, Neg, BitAnd/Or/Xor/Not, compound assign, where bounds
+	var v1 = Vec2Op{ x: 3; y: 4 }
+	let v2 = Vec2Op{ x: 1; y: 2 }
+	t.Assert(v1 > v2 && v2 < v1 && v1 >= v2 && v2 <= v2)
+	t.Assert((v1 + v2) == Vec2Op{ x: 4; y: 6 })
+	t.Assert((v1 - v2) == Vec2Op{ x: 2; y: 2 })
+	t.Assert((v1 * v2) == Vec2Op{ x: 3; y: 8 })
+	t.Assert((-v2) == Vec2Op{ x: -1; y: -2 })
+	v1 += v2
+	t.Assert(v1 == Vec2Op{ x: 4; y: 6 })
+	t.Assert(ClampMin2(v1, v2) == v2)
+
+	let m1 = MaskBits{ raw: 3 as U32 }
+	let m2 = MaskBits{ raw: 6 as U32 }
+	t.Equal((m1 & m2).raw, 2 as U32)
+	t.Equal((m1 | m2).raw, 7 as U32)
+	t.Equal((m1 ^ m2).raw, 5 as U32)
+	t.Equal((~m1).raw, (~(3 as U32)))
+
+	// 5. UB-free signed arithmetic right shift vs unsigned logical right shift & shift compound assign
+	var neg: I64 = -16
+	neg >>= 2
+	t.Equal(neg, -4)
+	var uval: U64 = 0x8000000000000000u64
+	uval >>= 60
+	t.Equal(uval, 8 as U64)
+	uval <<= 2
+	t.Equal(uval, 32 as U64)
+
+	// 6. enum(Int) backed discriminants, match, `as`, and `FromRaw`
+	let p = FilePerm2.NextAuto
+	t.Equal(p as U32, 5 as U32)
+	t.Equal(FilePerm2.Exec as U32, 4 as U32)
+	t.Assert(p != FilePerm2.Read)
+	let mLabel = match FilePerm2.Write {
+		.Empty => "empty"
+		.Read => "r"
+		.Write => "w"
+		.Exec => "x"
+		.NextAuto => "auto"
+	}
+	t.Equal(mLabel, "w")
+	let okPerm = FilePerm2.FromRaw(2 as U32)
+	t.Assert(okPerm == .Some(FilePerm2.Write))
+	let badPerm = FilePerm2.FromRaw(99 as U32)
+	t.Assert(badPerm == .None)
+}

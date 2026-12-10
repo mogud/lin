@@ -225,6 +225,27 @@ static inline uint64_t lin_u64_mod(uint64_t a, uint64_t b) {
     if (b == 0) lin_panic(lin_str_lit("modulo by zero", 14));
     return a % b;
 }
+
+static inline int64_t lin_i_shl(int64_t a, int64_t s, int64_t bits) {
+    if (s < 0 || s >= bits) lin_panic(lin_str_lit("shift out of range", 18));
+    return (int64_t)((uint64_t)a << s);
+}
+
+static inline uint64_t lin_u_shl(uint64_t a, int64_t s, int64_t bits) {
+    if (s < 0 || s >= bits) lin_panic(lin_str_lit("shift out of range", 18));
+    return a << s;
+}
+
+static inline int64_t lin_i_shr(int64_t a, int64_t s, int64_t bits) {
+    if (s < 0 || s >= bits) lin_panic(lin_str_lit("shift out of range", 18));
+    if (a >= 0) return (int64_t)((uint64_t)a >> s);
+    return (int64_t)(~((~(uint64_t)a) >> s));
+}
+
+static inline uint64_t lin_u_shr(uint64_t a, int64_t s, int64_t bits) {
+    if (s < 0 || s >= bits) lin_panic(lin_str_lit("shift out of range", 18));
+    return a >> s;
+}
 LinString lin_os_host_os(void);
 LinString lin_os_host_arch(void);
 

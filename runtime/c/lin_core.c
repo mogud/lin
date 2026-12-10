@@ -20,6 +20,7 @@ typedef struct lin_T_RtTask lin_T_RtTask;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
+typedef struct lin_E_Ordering lin_E_Ordering;
 typedef void (*lin_CF_CFn__Fn_RawPtr__CVoid__Unit)(void *);
 typedef uint64_t (*lin_CF_CFn__Fn_RawPtr__CVoid__U64)(void *);
 typedef bool (*lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool)(void *, void *);
@@ -124,6 +125,9 @@ struct lin_E_TargetOS {
     int32_t tag;
 };
 struct lin_E_TargetArch {
+    int32_t tag;
+};
+struct lin_E_Ordering {
     int32_t tag;
 };
 
