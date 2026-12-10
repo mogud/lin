@@ -1480,3 +1480,117 @@ func TestRuntimePrerequisitesE2E(t: *testing.Test) {
 		t.Equal(gAtomicCounter.Load(), 400)
 	}
 }
+
+enum EqPacket {
+	Empty
+	Pair(I64, String)
+	Boxed(Array[I64, 2])
+}
+
+struct ModEqVal {
+	pub raw: I64
+}
+
+impl Eq for ModEqVal {
+	func Eq(self, other: ModEqVal) -> Bool {
+		(self.raw % 10) == (other.raw % 10)
+	}
+}
+
+trait NamedItem {
+	func Label(self) -> String
+}
+
+struct TagItem {
+	pub tag: String
+	pub count: I64
+}
+
+impl NamedItem for TagItem {
+	func Label(self) -> String { self.tag }
+}
+
+struct NoteItem {
+	pub text: String
+}
+
+impl NamedItem for NoteItem {
+	func Label(self) -> String { self.text }
+}
+
+func AreEqual[T](a: T, b: T) -> Bool where T: Eq {
+	a == b
+}
+
+func ReadLabel[T](x: T) -> String where T: NamedItem {
+	x.Label()
+}
+
+@Test
+func TestEnumArrayEqWhereBoundsTypeIdAndDowncastE2E(t: *testing.Test) {
+	// 1. Payload enum & Array structural == / !=
+	t.Assert(EqPacket.Pair(1, "a") == EqPacket.Pair(1, "a"))
+	t.Assert(EqPacket.Pair(1, "a") != EqPacket.Pair(2, "a"))
+	t.Assert(EqPacket.Pair(1, "a") != EqPacket.Pair(1, "b"))
+	t.Assert(EqPacket.Boxed([10, 20]) == EqPacket.Boxed([10, 20]))
+	t.Assert(EqPacket.Boxed([10, 20]) != EqPacket.Boxed([10, 21]))
+	t.Assert(EqPacket.Empty != EqPacket.Pair(0, ""))
+
+	let a1: Array[I64, 3] = [1, 2, 3]
+	let a2: Array[I64, 3] = [1, 2, 3]
+	let a3: Array[I64, 3] = [1, 2, 4]
+	t.Assert(a1 == a2)
+	t.Assert(a1 != a3)
+
+	// 2. Custom impl Eq overrides == / !=
+	t.Assert(ModEqVal{ raw: 17 } == ModEqVal{ raw: 27 })
+	t.Assert(ModEqVal{ raw: 17 } != ModEqVal{ raw: 18 })
+
+	// 3. Generic where bounds (Eq & user trait)
+	t.Assert(AreEqual(EqPacket.Pair(3, "ok"), EqPacket.Pair(3, "ok")))
+	t.Assert(!AreEqual(EqPacket.Pair(3, "ok"), EqPacket.Pair(4, "ok")))
+	t.Assert(AreEqual(ModEqVal{ raw: 5 }, ModEqVal{ raw: 15 }))
+	t.Equal(ReadLabel(TagItem{ tag: "v1"; count: 2 }), "v1")
+
+	// 4. TypeId[T], dyn Any, Is[T], and Downcast[T] -> Option[*T]
+	t.Assert(TypeId[I64]() != TypeId[String]())
+	t.Assert(TypeId[TagItem]() == TypeId[TagItem]())
+
+	let dynItem: dyn NamedItem = TagItem{ tag: "alpha"; count: 5 } as dyn NamedItem
+	t.Assert(dynItem.Is[TagItem]())
+	t.Assert(!dynItem.Is[NoteItem]())
+	let hitCount = match dynItem.Downcast[TagItem]() {
+		.Some(p) => {
+			p.count += 10
+			p.count
+		}
+		.None => -1
+	}
+	t.Equal(hitCount, 15)
+	let missNote = match dynItem.Downcast[NoteItem]() {
+		.Some(_) => true
+		.None => false
+	}
+	t.Assert(!missNote)
+
+	// 5. Heterogeneous List[dyn Any] boxing & downcasting
+	let bag: List[dyn Any] = [42 as dyn Any, "lin" as dyn Any, TagItem{ tag: "bag"; count: 9 } as dyn Any]
+	t.Assert(bag[0].Is[I64]())
+	t.Assert(bag[1].Is[String]())
+	t.Assert(bag[2].Is[TagItem]())
+	let v0 = match bag[0].Downcast[I64]() {
+		.Some(ip) => *ip
+		.None => 0
+	}
+	t.Equal(v0, 42)
+	let v1 = match bag[1].Downcast[String]() {
+		.Some(sp) => *sp
+		.None => ""
+	}
+	t.Equal(v1, "lin")
+	let v2 = match bag[2].Downcast[TagItem]() {
+		.Some(tp) => tp.tag
+		.None => ""
+	}
+	t.Equal(v2, "bag")
+}

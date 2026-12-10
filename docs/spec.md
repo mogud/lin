@@ -40,7 +40,7 @@
 | 无载荷 `enum` | 整数（`<Int>`） | `e as I64` | 读取枚举 `.tag` 序号 | 已实现 |
 | 带载荷 `enum` / `struct` | 整数（`<Int>`） | 禁止 `as` | 用 `match` 解构或读字段（`SEM050` 拦截） | 已禁止 |
 | 具体类型 `T` | `dyn Trait` | `x as dyn Trait` 或期望类型隐式装箱 | `impl Trait for T` 成立；触发 GC 堆分配，`@NoGC` 禁用（`SEM041`） | 已实现 |
-| `dyn Trait` | 具体类型 `T` | 禁止向下转型 | 不引入 RTTI / `as? T` 向下强转 | 已禁止 |
+| `dyn Trait` | 具体类型 `*T` | `d.Downcast[T]() -> Option[*T]` / `d.Is[T]() -> Bool` | 基于 vtable `type_id` O(1) 比对（无字段元数据表），返回 `Option[*T]` 安全解构 | 已实现 |
 | `RawPtr[T]` | `RawPtr[U]` | `unsafe p.Cast[U]()` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
 | `RawPtr[T]` | `I64` / `USize` | `p.Addr()` | 禁止 `as`（`SEM050`）；满足 `@NoGC` | 已实现 |
 | `I64` | `RawPtr[T]` | `unsafe RawPtr[T].FromAddr(a)` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
@@ -50,8 +50,8 @@
 | `Array[T, N]` | `Slice[T]` | `arr.AsSlice()` | 零拷贝值视图，满足 `@NoGC` | 已实现 |
 | `String` | `RawPtr[U8]`（`\0` 结尾 C 字符串） | `unsafe ffi.ToCString(s)` | 堆分配并拷贝加 `\0`，需 `unsafe Free` | 已实现 |
 | `RawPtr[U8]` / `RawPtr[CChar]` | `String` | `unsafe ffi.StringFromC(p)` / `StringFromBytes(p, n)` | 拷贝进 GC 托管 `String` | 已实现 |
-| 整数 / 浮点 / 枚举 | `String` | `n.ToString()` / `I64ToString` | `(n).ToString()`（`std.strings`）与 `I64ToString`（`prelude`）已实现；其余按需扩展，无隐式 `ToString` | `I64` 已实现 / 其余待扩充 |
-| `String` | 整数 / 浮点 | `I64.Parse(s)` 等 | `I64.Parse(s) -> Option[I64]`（`std.strings`）已实现（含溢出校验）；浮点解析按需扩展 | `I64` 已实现 / 浮点待补 |
+| 整数 / 浮点 / `Bool` / `Char` | `String` | `x.ToString()` / `I64ToString` | 标量、浮点、`Bool`、`Char` 的 `.ToString()`（`std.strings`）与 `I64ToString`（`prelude`）已实现，无隐式 `ToString` | 已实现 |
+| `String` | 整数 / 浮点 | `I64.Parse(s)` / `U64.Parse(s)` / `F64.Parse(s)` | 返回 `Option[T]`（`std.strings`，含溢出与格式校验） | 已实现 |
 
 ## 3. 泛型与 Trait
 
@@ -64,7 +64,7 @@
   - 所有泛型参数默认 **100% 不变（Invariant）**，不引入 `in` / `out` 协变逆变。
 - **减少 Derive 膨胀**：
   - 值类型和 `*T` 默认可直接按值传递，无需 `Copy` / `Clone` derive。
-  - 通用格式化/调试打印由极简只读运行时 `TypeInfo` 支持，无需为每个类型写 `Debug` derive。
+  - 类型身份由纯编译期常量 `TypeName[T]() -> String` 与 `TypeId[T]() -> U64` 提供（无字段级运行时反射元数据表），调试与格式化统一使用 `ToString`、`${...}` 与 Source Generator（`@Serialize`）。
   - 纯值 `struct` / `enum` 默认支持结构 `==` / `!=`。
 
 ## 4. 表达式、Lambda 与注解
@@ -106,7 +106,7 @@
   - 局部变量右值为集合字面量时，类型注解允许省略可推导的泛参或长度（如 `let s: Set = [1, 2]`、`let sl: Slice = [1, 2]`、`let arr: Array = [1, 2]`、`let buf: Array[U8, _] = [1, 2]`、`let empty: Array[I64, _] = []`、`let mp: Map = ["a": 1]`）；无字面量右值或声明签名位置禁止省略（`SEM059`）。
   - 容器关联方法按目标/实参省略泛参：`Array.Zero()`、`List.New()`、`Map.New()`、`Set.New()`、`Channel.New(...)`、`RawPtr.Null()`/`Alloc(...)`/`FromAddr(...)`（按期望类型补全），`Mutex.New(val)` 与 `RawPtr.Of(var x)`（按实参正向推导）；已取消冗余的 `Array[T, N].Of(...)` 写法，统一使用 `[...]` 与 `Array.Zero()`。
 - 基础类型：`Option[T]`、`Result[T, E]`、`Unit`
-- 元数据：`std.reflect`（极简只读 `TypeInfo`，服务通用打印、测试发现等少量动态场景）
+- 通用标识与类型擦除：`Any`（所有具体类型自动满足的空标记 Trait，配合 `d.Is[T]()` / `d.Downcast[T]()`）、`TypeName[T]()`、`TypeId[T]()`（无 `std.reflect` 运行时反射表）
 
 ## 6. 元编程：Source Generator 插件
 

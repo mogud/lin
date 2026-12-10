@@ -109,6 +109,11 @@ pub enum StmtNode {
 	LineMark(I64)
 }
 
+pub struct WhereBoundNode {
+	pub typeParam: String
+	pub traits: List[String]
+}
+
 pub struct FuncDeclNode {
 	pub attrs: List[AttrNode]
 	pub pubFlag: Bool
@@ -116,6 +121,7 @@ pub struct FuncDeclNode {
 	pub name: String
 	pub line: I64
 	pub typeParams: List[String]
+	pub whereBounds: List[WhereBoundNode]
 	pub params: List[ParamNode]
 	pub isCVarArgs: Bool
 	pub hasRet: Bool
@@ -131,7 +137,7 @@ pub enum DeclNode {
 	Struct(List[AttrNode], Bool, String, List[String], List[FieldDeclNode])
 	Enum(List[AttrNode], Bool, String, List[String], List[VariantDeclNode])
 	Trait(Bool, String, List[FuncDeclNode])
-	Impl(List[String], Bool, String, String, List[FuncDeclNode])
+	Impl(List[String], List[WhereBoundNode], Bool, String, String, List[FuncDeclNode])
 	Func(FuncDeclNode)
 }
 

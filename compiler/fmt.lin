@@ -877,11 +877,12 @@ impl LinFormatter {
 				self.indent -= 1
 				self.LineAt("}", endLine)
 			}
-			.Impl(tps, hasTrait, traitName, targetName, methods) => {
+			.Impl(tps, whereBounds, hasTrait, traitName, targetName, methods) => {
 				let dispTarget = if !hasTrait && tps.Len() > 0 { targetName + self.FormatTypeParams(tps) } else { targetName }
-				let head = if hasTrait { "impl" + self.FormatTypeParams(tps) + " " + traitName + " for " + dispTarget + " {" } else { "impl" + self.FormatTypeParams(tps) + " " + dispTarget + " {" }
+				let wbStr = self.FormatWhereClause(whereBounds)
+				let head = if hasTrait { "impl" + self.FormatTypeParams(tps) + " " + traitName + " for " + dispTarget + wbStr + " {" } else { "impl" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {" }
 				let hdrLine = if openLine > 0 { openLine } else { startLine }
-				let emptyHead = if hasTrait { "impl" + self.FormatTypeParams(tps) + " " + traitName + " for " + dispTarget + " {}" } else { "impl" + self.FormatTypeParams(tps) + " " + dispTarget + " {}" }
+				let emptyHead = if hasTrait { "impl" + self.FormatTypeParams(tps) + " " + traitName + " for " + dispTarget + wbStr + " {}" } else { "impl" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {}" }
 				if methods.Len() == 0 && !self.HasCommentsBefore(endLine) {
 					self.LineAt(emptyHead, endLine)
 					return
@@ -959,6 +960,26 @@ impl LinFormatter {
 		sb.Build()
 	}
 
+	func FormatWhereClause(self, bounds: List[WhereBoundNode]) -> String {
+		if bounds.Len() == 0 { return "" }
+		let sb = StringBuilder.New()
+		sb.Append(" where ")
+		var i = 0
+		for i < bounds.Len() {
+			if i > 0 { sb.Append(", ") }
+			let wb = bounds[i]
+			sb.Append(wb.typeParam + ": ")
+			var j = 0
+			for j < wb.traits.Len() {
+				if j > 0 { sb.Append(" + ") }
+				sb.Append(wb.traits[j])
+				j += 1
+			}
+			i += 1
+		}
+		sb.Build()
+	}
+
 	func FormatFunc(var self, fn: FuncDeclNode) {
 		self.FormatFuncWithEnd(fn, 0)
 	}
@@ -971,7 +992,7 @@ impl LinFormatter {
 		}
 		let pfx = if fn.pubFlag { "pub " } else { "" } + if fn.isUnsafe { "unsafe func " } else { "func " }
 		let retStr = if fn.hasRet { " -> " + self.FormatType(fn.retType) } else { "" }
-		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatFuncParams(fn.params, fn.isCVarArgs) + retStr
+		let sig = pfx + fn.name + self.FormatTypeParams(fn.typeParams) + self.FormatFuncParams(fn.params, fn.isCVarArgs) + retStr + self.FormatWhereClause(fn.whereBounds)
 		if !fn.hasBody {
 			self.LineAt(sig, fn.line)
 			if fn.line > 0 { self.lastSrcLine = fn.line }

@@ -57,4 +57,32 @@ func TestStringsCharAndIntConversions(t: *testing.Test) {
 	t.Assert(!pOverflow)
 
 	t.Equal((12345).ToString(), "12345")
+	t.Equal(true.ToString(), "true")
+	t.Equal(false.ToString(), "false")
+	t.Equal('A'.ToString(), "A")
+	t.Equal((42 as U64).ToString(), "42")
+	t.Equal((255 as U8).ToString(), "255")
+	t.Equal((3.25 as F64).ToString(), "3.25")
+
+	let uOk = match U64.Parse(" 18446744073709551615 ") {
+		.Some(v) => v == 18446744073709551615u64
+		.None => false
+	}
+	t.Assert(uOk)
+	let uOver = match U64.Parse("18446744073709551616") {
+		.Some(_) => true
+		.None => false
+	}
+	t.Assert(!uOver)
+
+	let fOk = match F64.Parse(" -12.5e2 ") {
+		.Some(v) => v == -1250.0
+		.None => false
+	}
+	t.Assert(fOk)
+	let fBad = match F64.Parse("12.e") {
+		.Some(_) => true
+		.None => false
+	}
+	t.Assert(!fBad)
 }

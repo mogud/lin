@@ -67,6 +67,8 @@ pub struct Serialize {}
 
 // --- Core Traits ---
 
+pub trait Any {}
+
 pub trait Eq {
 	func Eq(self, other: Self) -> Bool
 }
@@ -189,7 +191,19 @@ impl StringBuilder {
 	pub func AppendI64(var self, n: I64)
 
 	@Intrinsic
+	pub func AppendU64(var self, n: U64)
+
+	@Intrinsic
+	pub func AppendF64(var self, v: F64)
+
+	@Intrinsic
+	pub func AppendBool(var self, b: Bool)
+
+	@Intrinsic
 	pub func AppendChar(var self, c: I64)
+
+	@Intrinsic
+	pub func AppendRune(var self, c: Char)
 
 	@Intrinsic
 	pub func Len(self) -> I64
@@ -516,6 +530,10 @@ pub func I64ToString(n: I64) -> String
 
 @Intrinsic
 pub func TypeName[T]() -> String
+
+@Intrinsic
+@NoGC
+pub func TypeId[T]() -> U64
 
 @Intrinsic
 pub func Spawn(f: () -> Unit) -> Task

@@ -184,3 +184,166 @@ impl I64 {
 		I64ToString(self)
 	}
 }
+
+impl Bool {
+	pub func ToString(self) -> String {
+		if self { "true" } else { "false" }
+	}
+}
+
+impl Char {
+	pub func ToString(self) -> String {
+		let sb = StringBuilder.New()
+		sb.AppendRune(self)
+		sb.Build()
+	}
+}
+
+impl I8 {
+	pub func ToString(self) -> String { I64ToString(self as I64) }
+}
+
+impl I16 {
+	pub func ToString(self) -> String { I64ToString(self as I64) }
+}
+
+impl I32 {
+	pub func ToString(self) -> String { I64ToString(self as I64) }
+}
+
+impl ISize {
+	pub func ToString(self) -> String { I64ToString(self as I64) }
+}
+
+impl U8 {
+	pub func ToString(self) -> String { (self as U64).ToString() }
+}
+
+impl U16 {
+	pub func ToString(self) -> String { (self as U64).ToString() }
+}
+
+impl U32 {
+	pub func ToString(self) -> String { (self as U64).ToString() }
+}
+
+impl USize {
+	pub func ToString(self) -> String { (self as U64).ToString() }
+}
+
+impl U64 {
+	pub func Parse(s: String) -> Option[U64] {
+		let t = s.Trim()
+		if t.Len() == 0 { return .None }
+		var i = 0
+		if t.ByteAt(0) == ('+' as I64) {
+			i = 1
+		}
+		if i >= t.Len() { return .None }
+		var acc: U64 = 0
+		let maxDiv10: U64 = 1844674407370955161
+		for i < t.Len() {
+			let d = t.ByteAt(i) - ('0' as I64)
+			if d < 0 || d > 9 { return .None }
+			let du = d as U64
+			if acc > maxDiv10 || (acc == maxDiv10 && du > (5 as U64)) { return .None }
+			acc = acc * (10 as U64) + du
+			i += 1
+		}
+		.Some(acc)
+	}
+
+	pub func ToString(self) -> String {
+		let sb = StringBuilder.New()
+		sb.AppendU64(self)
+		sb.Build()
+	}
+}
+
+impl F32 {
+	pub func ToString(self) -> String {
+		(self as F64).ToString()
+	}
+}
+
+impl F64 {
+	pub func Parse(s: String) -> Option[F64] {
+		let t = s.Trim()
+		if t.Len() == 0 { return .None }
+		var i = 0
+		var neg = false
+		let first = t.ByteAt(0)
+		if first == ('-' as I64) {
+			neg = true
+			i = 1
+		} else if first == ('+' as I64) {
+			i = 1
+		}
+		var intVal: F64 = 0.0
+		var digits = 0
+		for i < t.Len() {
+			let b = t.ByteAt(i)
+			if b < ('0' as I64) || b > ('9' as I64) { break }
+			intVal = intVal * 10.0 + ((b - ('0' as I64)) as F64)
+			digits += 1
+			i += 1
+		}
+		var fracDiv: F64 = 1.0
+		if i < t.Len() && t.ByteAt(i) == ('.' as I64) {
+			i += 1
+			for i < t.Len() {
+				let b = t.ByteAt(i)
+				if b < ('0' as I64) || b > ('9' as I64) { break }
+				intVal = intVal * 10.0 + ((b - ('0' as I64)) as F64)
+				fracDiv = fracDiv * 10.0
+				digits += 1
+				i += 1
+			}
+		}
+		if digits == 0 { return .None }
+		var expVal = 0
+		if i < t.Len() && (t.ByteAt(i) == ('e' as I64) || t.ByteAt(i) == ('E' as I64)) {
+			i += 1
+			var expNeg = false
+			if i < t.Len() {
+				if t.ByteAt(i) == ('-' as I64) {
+					expNeg = true
+					i += 1
+				} else if t.ByteAt(i) == ('+' as I64) {
+					i += 1
+				}
+			}
+			var expDigits = 0
+			for i < t.Len() {
+				let b = t.ByteAt(i)
+				if b < ('0' as I64) || b > ('9' as I64) { break }
+				if expVal < 10000 {
+					expVal = expVal * 10 + (b - ('0' as I64))
+				}
+				expDigits += 1
+				i += 1
+			}
+			if expDigits == 0 { return .None }
+			if expNeg { expVal = -expVal }
+		}
+		if i != t.Len() { return .None }
+		var res = intVal / fracDiv
+		var e = expVal
+		for e > 0 {
+			res = res * 10.0
+			e -= 1
+		}
+		for e < 0 {
+			res = res / 10.0
+			e += 1
+		}
+		if neg { res = -res }
+		.Some(res)
+	}
+
+	pub func ToString(self) -> String {
+		let sb = StringBuilder.New()
+		sb.AppendF64(self)
+		sb.Build()
+	}
+}

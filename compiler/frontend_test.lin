@@ -1275,6 +1275,62 @@ func TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
 	t.Assert(!csrc.Contains("lin_box_DeadShow_DeadItem("), "unused dyn Trait box must be pruned")
 }
 
+@Test
+func TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
+	// 1. Format preserves where clauses cleanly
+	let rawFmt = "func Same[T](a: T, b: T) -> Bool where T: Eq + Hash {\n\ta == b\n}\n"
+	let formatted = FormatSource(rawFmt)
+	t.Assert(formatted.Contains("func Same[T](a: T, b: T) -> Bool where T: Eq + Hash"), "fmt where: " + formatted)
+
+	// 2. Operator & where bound diagnostics caught at semantic check
+	let badOpsSrc = """
+		struct OpaqueBox {
+			cb: () -> Unit
+		}
+
+		func UnconstrainedEq[T](a: T, b: T) -> Bool {
+			a == b
+		}
+
+		func NeedEq[T](a: T, b: T) -> Bool where T: Eq {
+			a == b
+		}
+
+		func BadOps() {
+			let a = "hi" - 1
+			let b = !42
+			let c = ~true
+			let d = 1 == "hi"
+			let e = NeedEq(OpaqueBox{ cb: () => {} }, OpaqueBox{ cb: () => {} })
+			var x: I64 = 1
+			x = "bad"
+			let _ = a
+			let _ = b
+			let _ = c
+			let _ = d
+			let _ = e
+		}
+		"""
+	let pr = ParseSource(badOpsSrc)
+	t.Equal(pr.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	let sb = StringBuilder.New()
+	for er in env.errors {
+		sb.Append(er + "\n")
+	}
+	let errs = sb.Build()
+	t.Assert(errs.Contains("算术运算符 \"-\""), "bad sub: " + errs)
+	t.Assert(errs.Contains("逻辑非 '!'"), "bad not: " + errs)
+	t.Assert(errs.Contains("按位取反 '~'"), "bad bitnot: " + errs)
+	t.Assert(errs.Contains("比较运算符 \"==\""), "bad eq types: " + errs)
+	t.Assert(errs.Contains("赋值类型不匹配"), "bad assign: " + errs)
+	t.Assert(errs.Contains("未满足 Eq 约束"), "unconstrained generic eq: " + errs)
+	t.Assert(errs.Contains("error[SEM061]"), "call-site unsatisfied where Eq: " + errs)
+}
+
 @Bench
 func BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"

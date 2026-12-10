@@ -1134,7 +1134,7 @@ func LspMatchMemberInEntry(entry: LspDocEntry, typeName: String, member: String)
 					}
 				}
 			}
-			.Impl(_, _, _, targetName, methods) => {
+			.Impl(_, _, _, _, targetName, methods) => {
 				if targetName == typeName {
 					for m in methods {
 						if m.name == member {
@@ -1243,6 +1243,7 @@ func LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> 
 		name: ""
 		line: -1
 		typeParams: List[String].New()
+		whereBounds: List[WhereBoundNode].New()
 		params: List[ParamNode].New()
 		isCVarArgs: false
 		hasRet: false
@@ -1257,7 +1258,7 @@ func LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> 
 					bestFn = fn
 				}
 			}
-			.Impl(_, _, _, _, methods) => {
+			.Impl(_, _, _, _, _, methods) => {
 				for m in methods {
 					if m.hasBody && m.line > 0 && m.line <= targetLine1 && m.line >= bestFn.line {
 						bestFn = m
@@ -1581,7 +1582,7 @@ func LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] 
 					children: kids
 				})
 			}
-			.Impl(_, hasTrait, traitName, targetName, methods) => {
+			.Impl(_, _, hasTrait, traitName, targetName, methods) => {
 				let ln = LspLineForDeclText(text, "impl", if hasTrait { traitName } else { targetName })
 				let kids = List[LspDocSymbol].New()
 				for m in methods {
@@ -1687,7 +1688,7 @@ func LspAddMemberCompletionsFromEntry(entry: LspDocEntry, baseType: String, item
 					}
 				}
 			}
-			.Impl(_, _, _, targetName, methods) => {
+			.Impl(_, _, _, _, targetName, methods) => {
 				if targetName == baseType {
 					for m in methods {
 						LspAddCompletion(items, seen, m.name, 2, LspFormatFuncSig(m))
