@@ -73,3 +73,40 @@ fun TestInvalidHostRejected(t: *testing.Test) {
 	}
 	t.Assert(isErr)
 }
+
+fun CloseAnyNet[C](var c: C) where C: Close {
+	c.Close()
+}
+
+@Test
+fun TestNetCloseTrait(t: *testing.Test) {
+	var listener = match TcpListener.Listen("127.0.0.1", 0) {
+		.Ok(l) => l
+		.Err(e) => {
+			t.Error("Listen failed: " + e)
+			return
+		}
+	}
+	let port = listener.Port()
+	var client = match TcpStream.Connect("127.0.0.1", port) {
+		.Ok(s) => s
+		.Err(e) => {
+			CloseAnyNet(var listener)
+			t.Error("Connect failed: " + e)
+			return
+		}
+	}
+	var server = match listener.Accept() {
+		.Ok(s) => s
+		.Err(e) => {
+			CloseAnyNet(var client)
+			CloseAnyNet(var listener)
+			t.Error("Accept failed: " + e)
+			return
+		}
+	}
+	CloseAnyNet(var client)
+	CloseAnyNet(var server)
+	CloseAnyNet(var listener)
+	t.Assert(true)
+}

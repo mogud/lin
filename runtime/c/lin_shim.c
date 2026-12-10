@@ -462,6 +462,37 @@ bool lin_os_write_file(LinString path, LinString content) {
     return written == (size_t)content.len;
 }
 
+void *lin_fs_open(LinString path, LinString mode) {
+    char *cpath = (char *)malloc((size_t)path.len + 1);
+    memcpy(cpath, path.data, (size_t)path.len);
+    cpath[path.len] = '\0';
+    char *cmode = (char *)malloc((size_t)mode.len + 1);
+    memcpy(cmode, mode.data, (size_t)mode.len);
+    cmode[mode.len] = '\0';
+    FILE *fp = fopen(cpath, cmode);
+    free(cpath);
+    free(cmode);
+    return (void *)fp;
+}
+
+int64_t lin_fs_write(void *fp, LinString content) {
+    if (!fp) return -1;
+    if (content.len <= 0) return 0;
+    return (int64_t)fwrite(content.data, 1, (size_t)content.len, (FILE *)fp);
+}
+
+LinString lin_fs_read_chunk(void *fp, int64_t cap) {
+    if (!fp || cap <= 0) return lin_str_lit("", 0);
+    char *buf = (char *)lin_rt_gc_alloc_bytes((size_t)cap + 1);
+    size_t n = fread(buf, 1, (size_t)cap, (FILE *)fp);
+    buf[n] = '\0';
+    return lin_str_heap(buf, (int64_t)n);
+}
+
+void lin_fs_close(void *fp) {
+    if (fp) fclose((FILE *)fp);
+}
+
 bool lin_os_is_dir(LinString path) {
     if (path.len <= 0) return false;
     char *cpath = (char *)malloc((size_t)path.len + 1);

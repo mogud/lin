@@ -1,0 +1,101 @@
+import std.testing
+
+struct PairBlock {
+	pub a: I64
+	pub b: I64
+}
+
+@NoGC
+unsafe fun UseGenericNoGCAlloc[A](var a: A) -> I64 where A: Allocator {
+	unsafe {
+		let p1 = AllocOne[A, PairBlock](var a)
+		if p1.IsNull() { return -1 }
+		p1.Write(PairBlock{ a: 11; b: 31 })
+		let got = p1.Read()
+		let arr = AllocArray[A, I64](var a, 3)
+		arr.Add(0).Write(100)
+		arr.Add(1).Write(200)
+		arr.Add(2).Write(300)
+		let sum = arr.Read() + arr.Add(1).Read() + arr.Add(2).Read()
+		FreeArray[A, I64](var a, arr, 3)
+		FreeOne[A, PairBlock](var a, p1)
+		got.a + got.b + sum
+	}
+}
+
+@Test
+fun TestSystemAllocatorAndAlignedRealloc(t: *testing.Test) {
+	var sys = SystemAllocator.New()
+	unsafe {
+		let p = sys.AllocRaw(16, 64)
+		t.Assert(!p.IsNull())
+		t.Equal(p.Addr() % 64, 0)
+		p.Cast[I64]().Write(12345)
+		p.Cast[I64]().Add(1).Write(67890)
+		let p2 = sys.ReallocRaw(p, 16, 32, 64)
+		t.Assert(!p2.IsNull())
+		t.Equal(p2.Addr() % 64, 0)
+		t.Equal(p2.Cast[I64]().Read(), 12345)
+		t.Equal(p2.Cast[I64]().Add(1).Read(), 67890)
+		sys.FreeRaw(p2, 32, 64)
+		t.Equal(UseGenericNoGCAlloc(var sys), 642)
+	}
+}
+
+@Test
+fun TestArenaAndFixedBufferAllocators(t: *testing.Test) {
+	var arena = ArenaAllocator.New(256)
+	t.Equal(arena.Cap(), 256)
+	unsafe {
+		t.Equal(UseGenericNoGCAlloc(var arena), 642)
+		t.Assert(arena.Used() > 0)
+		let big = arena.AllocRaw(1024, 8)
+		t.Assert(big.IsNull())
+		arena.Reset()
+		t.Equal(arena.Used(), 0)
+		t.Equal(arena.Remaining(), 256)
+		let okAgain = AllocOne[ArenaAllocator, I64](var arena)
+		t.Assert(!okAgain.IsNull())
+	}
+	arena.Close()
+	t.Equal(arena.Cap(), 0)
+
+	unsafe {
+		let backing = RawPtr[U8].Alloc(128)
+		var fba = FixedBufferAllocator.FromRaw(backing, 128)
+		t.Equal(UseGenericNoGCAlloc(var fba), 642)
+		fba.Reset()
+		t.Equal(fba.Used(), 0)
+		backing.Free()
+	}
+}
+
+@Test
+fun TestPoolAllocatorReuseAndClose(t: *testing.Test) {
+	var pool = PoolAllocator.New(SizeOf[PairBlock](), AlignOf[PairBlock](), 2)
+	t.Equal(pool.CapBlocks(), 2)
+	t.Equal(pool.Available(), 2)
+	unsafe {
+		let b0 = AllocOne[PoolAllocator, PairBlock](var pool)
+		let b1 = AllocOne[PoolAllocator, PairBlock](var pool)
+		t.Assert(!b0.IsNull() && !b1.IsNull())
+		t.Equal(pool.UsedBlocks(), 2)
+		t.Equal(pool.Available(), 0)
+		let b2 = AllocOne[PoolAllocator, PairBlock](var pool)
+		t.Assert(b2.IsNull())
+
+		b0.Write(PairBlock{ a: 7; b: 9 })
+		FreeOne[PoolAllocator, PairBlock](var pool, b0)
+		t.Equal(pool.Available(), 1)
+
+		let bReused = AllocOne[PoolAllocator, PairBlock](var pool)
+		t.Assert(!bReused.IsNull())
+		bReused.Write(PairBlock{ a: 1; b: 2 })
+		t.Equal(bReused.Read().b, 2)
+		FreeOne[PoolAllocator, PairBlock](var pool, b1)
+		FreeOne[PoolAllocator, PairBlock](var pool, bReused)
+		t.Equal(pool.UsedBlocks(), 0)
+	}
+	pool.Close()
+	t.Equal(pool.CapBlocks(), 0)
+}

@@ -108,7 +108,7 @@ fun TraceMap(raw: RawPtr[CVoid]) {
 			for i < m.cap {
 				if m.states.Add(i).Read() == 1 as U8 {
 					if !m.keys.IsNull() && m.keyKind != ELEM_RAW {
-						GcMarkElem(m.keys.Add(ksz * i), m.keyKind, RawPtr.Null())
+						GcMarkElem(m.keys.Add(ksz * i), m.keyKind, m.keyDesc)
 					}
 					if !m.vals.IsNull() && m.valKind != ELEM_RAW {
 						GcMarkElem(m.vals.Add(vsz * i), m.valKind, m.valDesc)
@@ -153,6 +153,13 @@ fun TraceTask(raw: RawPtr[CVoid]) {
 	unsafe {
 		let t = raw.Cast[RtTask]().Read()
 		GcMarkPtr(t.env)
+		GcMarkPtr(t.res)
+		if !t.res.IsNull() && t.resKind != ELEM_RAW {
+			GcMarkElem(t.res.Cast[U8](), t.resKind, t.resDesc)
+		}
+		if t.panicked {
+			LinGcMarkStr(t.panicMsg)
+		}
 	}
 }
 

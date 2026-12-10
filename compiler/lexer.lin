@@ -1112,7 +1112,7 @@ def Lexer {
 		} else if b0 == ('!' as I64) && b1 == ('=' as I64) {
 			s2 = "!="
 		} else if b0 == ('<' as I64) {
-			if b1 == ('=' as I64) { s2 = "<=" } else if b1 == ('<' as I64) { s2 = "<<" }
+			if b1 == ('=' as I64) { s2 = "<=" } else if b1 == ('<' as I64) { s2 = "<<" } else if b1 == ('-' as I64) { s2 = "<-" }
 		} else if b0 == ('>' as I64) {
 			if b1 == ('=' as I64) { s2 = ">=" } else if b1 == ('>' as I64) { s2 = ">>" }
 		} else if b0 == ('&' as I64) && b1 == ('&' as I64) {

@@ -12,3 +12,52 @@ fun TestFsWriteReadAndRemove(t: *testing.Test) {
 	t.Equal(txts[0], "hello.txt")
 	t.Assert(Remove(file), "Remove should delete file")
 }
+
+fun CloseAnyFs[C](var res: C) where C: Close {
+	res.Close()
+}
+
+@Test
+fun TestFsFileOpenReadWriteAndClose(t: *testing.Test) {
+	let dir = t.TempDir()
+	let p = dir + "/stream.txt"
+	var wf = match File.Open(p, "wb") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Error("File.Open write failed: " + e)
+			return
+		}
+	}
+	t.Assert(wf.IsOpen())
+	let wn = match wf.WriteString("hello File + Close") {
+		.Ok(n) => n
+		.Err(e) => {
+			t.Error("WriteString failed: " + e)
+			-1
+		}
+	}
+	t.Equal(wn, 18)
+	CloseAnyFs(var wf)
+	t.Assert(!wf.IsOpen())
+	// Idempotent close
+	wf.Close()
+	t.Assert(!wf.IsOpen())
+
+	var rf = match File.Open(p, "rb") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Error("File.Open read failed: " + e)
+			return
+		}
+	}
+	let txt = match rf.ReadAll() {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Error("ReadAll failed: " + e)
+			""
+		}
+	}
+	t.Equal(txt, "hello File + Close")
+	rf.Close()
+	t.Assert(!rf.IsOpen())
+}

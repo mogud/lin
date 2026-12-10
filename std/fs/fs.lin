@@ -53,3 +53,60 @@ pub fun ListWithExt(dir: String, ext: String) -> List[String] {
 	}
 	out
 }
+
+@Extern("lin_fs_open")
+unsafe fun raw_fs_open(path: String, mode: String) -> RawPtr[CVoid]
+
+@Extern("lin_fs_write")
+unsafe fun raw_fs_write(fp: RawPtr[CVoid], content: String) -> I64
+
+@Extern("lin_fs_read_chunk")
+unsafe fun raw_fs_read_chunk(fp: RawPtr[CVoid], cap: I64) -> String
+
+@Extern("lin_fs_close")
+unsafe fun raw_fs_close(fp: RawPtr[CVoid])
+
+pub struct File {
+	handle: RawPtr[CVoid]
+}
+
+def File {
+	pub fun Open(path: String, mode: String) -> Result[File, String] {
+		let fp = unsafe raw_fs_open(path, mode)
+		if fp.IsNull() {
+			return .Err("failed to open file: " + path)
+		}
+		.Ok(File{ handle: fp })
+	}
+
+	pub fun WriteString(var self, content: String) -> Result[I64, String] {
+		if self.handle.IsNull() { return .Err("file already closed") }
+		let wrote = unsafe raw_fs_write(self.handle, content)
+		if wrote != content.Len() { return .Err("short write") }
+		.Ok(wrote)
+	}
+
+	pub fun ReadAll(var self) -> Result[String, String] {
+		if self.handle.IsNull() { return .Err("file already closed") }
+		let sb = StringBuilder.New()
+		for true {
+			let chunk = unsafe raw_fs_read_chunk(self.handle, 4096)
+			if chunk.Len() == 0 { break }
+			sb.Append(chunk)
+		}
+		.Ok(sb.Build())
+	}
+
+	pub fun IsOpen(self) -> Bool {
+		!self.handle.IsNull()
+	}
+}
+
+def File: Close {
+	pub fun Close(var self) {
+		if !self.handle.IsNull() {
+			unsafe raw_fs_close(self.handle)
+			self.handle = RawPtr[CVoid].Null()
+		}
+	}
+}

@@ -82,6 +82,7 @@ pub struct RtMap {
 	pub hash: CFn[(RawPtr[CVoid]) -> U64]
 	pub eq: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool]
 	pub keyKind: CInt
+	pub keyDesc: RawPtr[RtTypeDesc]
 	pub valKind: CInt
 	pub valDesc: RawPtr[RtTypeDesc]
 }
@@ -110,8 +111,14 @@ pub struct RtChannel {
 
 @ReprC
 pub struct RtTask {
-	pub fn: CFn[(RawPtr[CVoid]) -> Unit]
+	pub fn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit]
 	pub env: RawPtr[CVoid]
+	pub res: RawPtr[CVoid]
+	pub resSize: CSize
+	pub resKind: CInt
+	pub resDesc: RawPtr[RtTypeDesc]
+	pub panicked: Bool
+	pub panicMsg: RtString
 	pub joined: Bool
 	pub osThread: RawPtr[CVoid]
 }
@@ -218,6 +225,9 @@ unsafe fun lin_plat_try_recover_unwind(msgData: RawPtr[CChar], msgLen: I64, outS
 @NoReturn
 @Extern("lin_plat_recover_longjmp")
 unsafe fun lin_plat_recover_longjmp(frame: RawPtr[CVoid])
+
+@Extern("lin_recover_run")
+unsafe fun lin_plat_recover_run(fn: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], outErr: RawPtr[RtString]) -> Bool
 
 @Extern("lin_plat_test_active")
 unsafe fun lin_plat_test_active() -> Bool

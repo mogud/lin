@@ -415,6 +415,7 @@ fun CollectDeclHints(tokens: List[Token]) -> List[FmtDeclHint] {
 }
 
 fun BinaryOpPrec(op: String) -> I64 {
+	if op == "<-" { return 5 }
 	if op == "||" { return 10 }
 	if op == "&&" { return 20 }
 	if op == "==" || op == "!=" { return 30 }
@@ -1426,6 +1427,23 @@ def LinFormatter {
 					if ln > 0 { self.lastSrcLine = ln }
 				}
 			}
+			.Spawn(inner) => {
+				let isBlock = match *inner {
+					.Block(_, _, _) => true
+					_ => false
+				}
+				if isBlock {
+					self.LineAt("spawn {", ln)
+					if ln > 0 { self.lastSrcLine = ln }
+					self.indent += 1
+					self.FormatBlockBody(inner)
+					self.indent -= 1
+					self.Line("}")
+				} else {
+					self.LineAt("spawn " + self.FormatExpr(inner), ln)
+					if ln > 0 { self.lastSrcLine = ln }
+				}
+			}
 			.Pin(targets, inner) => {
 				let sb = StringBuilder.New()
 				sb.Append("pin (")
@@ -1918,6 +1936,15 @@ def LinFormatter {
 					_ => false
 				}
 				let res = if isBlk { "recover " + self.FormatExpr(inner) } else { "recover " + self.FormatExprWithPrec(inner, 105) }
+				if minPrec >= 110 { return "(" + res + ")" }
+				res
+			}
+			.Spawn(inner) => {
+				let isBlk = match *inner {
+					.Block(_, _, _) => true
+					_ => false
+				}
+				let res = if isBlk { "spawn " + self.FormatExpr(inner) } else { "spawn " + self.FormatExprWithPrec(inner, 105) }
 				if minPrec >= 110 { return "(" + res + ")" }
 				res
 			}

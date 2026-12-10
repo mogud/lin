@@ -5,6 +5,8 @@ import std.ffi
 import std.strings
 import std.net
 import std.json { JsonValue }
+import std.alloc
+import std.sync
 
 struct Counter {
 	val: I64
@@ -187,23 +189,23 @@ fun TestSerializeGenerator(t: *testing.Test) {
 
 @Test
 fun TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
-	let ch = Channel[I64].New(2)
+	var ch = Channel[I64].New(2)
 	let mu = Mutex[Counter].New(Counter{ val: 0 })
-	let producer = Spawn(() => {
+	let producer = spawn {
 		var i = 1
 		for i <= 30 {
 			mu.With((c) => {
 				c.val += i
 			})
-			ch.Send(i)
+			_ = ch <- i
 			i += 1
 		}
 		ch.Close()
-	})
+	}
 	var sum = 0
 	var count = 0
 	for count < 30 {
-		sum += ch.Recv()
+		sum += (<-ch) ?? 0
 		count += 1
 	}
 	producer.Join()
@@ -348,8 +350,8 @@ fun TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
 	sb.Append("lin")
 	t.Equal(sb.Build(), "lin")
 
-	let ch = Channel[I64].New(2)
-	ch.Send(7)
+	var ch = Channel[I64].New(2)
+	_ = ch <- 7
 	ch.Close()
 	t.Equal(ch.Len(), 1)
 
@@ -953,11 +955,11 @@ fun TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	unitList.Push(.{})
 	t.Equal(unitList.Len(), 2)
 
-	let ch = Channel[Unit].New(2)
-	ch.Send(.())
-	ch.Send(.{})
-	_ = ch.Recv()
-	_ = ch.Recv()
+	var ch = Channel[Unit].New(2)
+	_ = ch <- .()
+	_ = ch <- .{}
+	_ = <-ch
+	_ = <-ch
 	ch.Close()
 }
 
@@ -1348,8 +1350,8 @@ fun TestCollectionLiteralsAndContainerMethodsE2E(t: *testing.Test) {
 	t.Equal(mu.Get(), 42)
 
 	let ch: Channel[String] = Channel.New(2)
-	ch.Send("ok")
-	t.Equal(ch.Recv(), "ok")
+	_ = ch <- "ok"
+	t.Equal((<-ch) ?? "", "ok")
 
 	let dynSet: Set[I64] = Set.New()
 	dynSet.Add(99)
@@ -1451,28 +1453,28 @@ fun TestRuntimePrerequisitesE2E(t: *testing.Test) {
 		gTlsAccum = 100
 	}
 	let ch: Channel[I64] = Channel.New(2)
-	let t1 = Spawn(() => { unsafe {
+	let t1 = spawn { unsafe {
 		gTlsAccum += 11
 		var k = 0
 		for k < 200 {
 			_ = gAtomicCounter.FetchAdd(1)
 			k += 1
 		}
-		ch.Send(gTlsAccum)
-	} })
-	let t2 = Spawn(() => { unsafe {
+		_ = ch <- gTlsAccum
+	} }
+	let t2 = spawn { unsafe {
 		gTlsAccum += 22
 		var k = 0
 		for k < 200 {
 			_ = gAtomicCounter.FetchAdd(1)
 			k += 1
 		}
-		ch.Send(gTlsAccum)
-	} })
+		_ = ch <- gTlsAccum
+	} }
 	t1.Join()
 	t2.Join()
-	let s1 = ch.Recv()
-	let s2 = ch.Recv()
+	let s1 = (<-ch) ?? 0
+	let s2 = (<-ch) ?? 0
 	// Each spawned thread starts with fresh @ThreadLocal init value (7)
 	t.Equal(s1 + s2, 7 + 11 + (7 + 22))
 	unsafe {
@@ -2417,4 +2419,347 @@ fun TestBatch3CDestructuringForExtAndStackSliceE2E(t: *testing.Test) {
 	t.Equal(SumSlice3CE2E(sFull), 24)
 	t.Equal(sSub[1..=1].Len(), 1)
 	t.Equal(sSub[1..=1][0], 7)
+}
+
+struct CustomKey4AE2E {
+	pub ns: String
+	pub id: I32
+}
+
+def CustomKey4AE2E: Eq {
+	pub fun Eq(self, other: CustomKey4AE2E) -> Bool {
+		self.ns == other.ns && self.id == other.id
+	}
+}
+
+def CustomKey4AE2E: Hash {
+	pub fun Hash(self) -> U64 {
+		var h: U64 = 14695981039346656037
+		var i = 0
+		for i < self.ns.Len() {
+			h ^= self.ns.ByteAt(i) as U64
+			h = h * 1099511628211
+			i += 1
+		}
+		h ^ ((self.id as I64) as U64)
+	}
+}
+
+struct ScoreItem4AE2E {
+	pub name: String
+	pub score: I64
+}
+
+def ScoreItem4AE2E: Ord {
+	pub fun Cmp(self, other: ScoreItem4AE2E) -> Ordering {
+		if self.score < other.score { return .Less }
+		if self.score > other.score { return .Greater }
+		.Equal
+	}
+}
+
+struct WrappedMutSeq4AE2E[T] {
+	buf: List[T]
+}
+
+def[T] WrappedMutSeq4AE2E[T]: MutSeq[T] {
+	pub fun Len(self) -> I64 { self.buf.Len() }
+	pub fun Get(self, idx: I64) -> ?T { self.buf.Get(idx) }
+	pub fun Set(var self, idx: I64, val: T) { self.buf.Set(idx, val) }
+	pub fun Swap(var self, i: I64, j: I64) { self.buf.Swap(i, j) }
+	pub fun UpdateAt(var self, idx: I64, cb: (var T) -> Unit) { self.buf.UpdateAt(idx, cb) }
+}
+
+@Test
+fun TestBatch4AContainersHashSeqMutSeqSortRangeE2E(t: *testing.Test) {
+	// 1. Custom Eq + Hash keys (with GC Strings) & non-8-byte primitive keys in Map/Set
+	let ck1 = CustomKey4AE2E{ ns: "alpha" + "_1"; id: 7 }
+	let ck2 = CustomKey4AE2E{ ns: "beta" + "_2"; id: 19 }
+	let ckLookup = CustomKey4AE2E{ ns: "alpha_" + "1"; id: 7 }
+	let cmap = Map[CustomKey4AE2E, String].New()
+	cmap.Set(ck1, "val-alpha")
+	cmap.Set(ck2, "val-beta")
+	t.Equal(cmap.Len(), 2)
+	t.Assert(cmap.Has(ckLookup))
+	t.Equal(cmap.Get(ckLookup) ?? "miss", "val-alpha")
+	let missKey = CustomKey4AE2E{ ns: "none"; id: 0 }
+	let missNone = match cmap.Get(missKey) {
+		.None => true
+		.Some(_) => false
+	}
+	t.Assert(missNone)
+
+	// GC pressure while keys holding heap Strings remain inside Map
+	var gi = 0
+	for gi < 200 {
+		let tmp = "gc_tmp_" + I64ToString(gi)
+		_ = tmp.Len()
+		gi += 1
+	}
+	t.Equal(cmap.Get(ckLookup) ?? "miss", "val-alpha")
+
+	let cset = Set[CustomKey4AE2E].New()
+	cset.Add(ck1)
+	t.Assert(cset.Has(ckLookup))
+	t.Assert(!cset.Has(ck2))
+
+	let i32Map = Map[I32, String].New()
+	i32Map.Set(10, "ten")
+	i32Map.Set(20, "twenty")
+	t.Equal(i32Map.Get(10) ?? "", "ten")
+	let boolMap = Map[Bool, I64].New()
+	boolMap.Set(true, 11)
+	boolMap.Set(false, 22)
+	t.Equal(boolMap.Get(true) ?? 0, 11)
+	t.Equal(boolMap.Get(false) ?? 0, 22)
+
+	// Map.Keys / Map.Values
+	let mkeys = i32Map.Keys()
+	let mvals = i32Map.Values()
+	t.Equal(mkeys.Len(), 2)
+	t.Equal(mvals.Len(), 2)
+	t.Equal((mkeys[0] + mkeys[1]) as I64, 30)
+
+	// 2. List & Array Get/Set/Swap/UpdateAt/Sort (I64, String, custom Ord)
+	let nums = [5, 2, 9, 1, 7]
+	t.Equal(nums.Get(2) ?? -1, 9)
+	let numNone = match nums.Get(99) {
+		.None => true
+		.Some(_) => false
+	}
+	t.Assert(numNone)
+	nums.Set(2, 3)
+	nums.Swap(0, 3)
+	nums.UpdateAt(0, (var v) => { v += 10 })
+	t.Equal(nums[0], 11)
+	nums.Sort()
+	t.Equal(nums[0], 2)
+	t.Equal(nums[4], 11)
+
+	let strs = ["pear", "apple", "orange", "banana"]
+	strs.Sort()
+	t.Equal(strs[0], "apple")
+	t.Equal(strs[3], "pear")
+
+	let items = [ScoreItem4AE2E{ name: "b"; score: 20 }, ScoreItem4AE2E{ name: "a"; score: 5 }, ScoreItem4AE2E{ name: "c"; score: 10 }]
+	items.Sort()
+	t.Equal(items[0].name, "a")
+	t.Equal(items[2].name, "b")
+
+	var arr: Array[I64, 4] = [40, 10, 30, 20]
+	t.Equal(arr.Get(1) ?? -1, 10)
+	let arrNone = match arr.Get(4) {
+		.None => true
+		.Some(_) => false
+	}
+	t.Assert(arrNone)
+	arr.Set(1, 50)
+	arr.Swap(0, 1)
+	arr.UpdateAt(2, (var x) => { x += 5 })
+	t.Equal(arr[0], 50)
+	t.Equal(arr[2], 35)
+	SortRange(var arr, 0, arr.Len())
+	t.Equal(arr[0], 20)
+	t.Equal(arr[3], 50)
+
+	// 3. Lazy Seq[T], Enumerate, String.Runes, Slice.Get/Seq, MutListView & custom MutSeq[T]
+	let sqRes = nums.Seq().Filter((n) => n >= 3).Map[I64]((n) => n * 2).Skip(1).Take(2).ToList()
+	t.Equal(sqRes.Len(), 2)
+	t.Equal(sqRes[0], 10)
+	t.Equal(sqRes[1], 14)
+
+	t.Assert(nums.Seq().Any((n) => n == 11))
+	t.Assert(nums.Seq().All((n) => n > 0))
+	t.Equal(nums.Seq().Find((n) => n > 6) ?? -1, 7)
+	t.Equal(nums.Seq().Fold[I64](0, (a, b) => a + b), 28)
+	let uniqueSet = [1, 2, 2, 3, 1].Seq().ToSet()
+	t.Equal(uniqueSet.Len(), 3)
+
+	var seqIterSum = 0
+	for x in nums.Seq().Take(3) {
+		seqIterSum += x
+	}
+	t.Equal(seqIterSum, 10)
+
+	let enumList = ["x", "y"].Enumerate().ToList()
+	t.Equal(enumList.Len(), 2)
+	t.Equal(enumList[0].0, 0)
+	t.Equal(enumList[1].1, "y")
+
+	let sl = arr.AsSlice()
+	t.Equal(sl.Get(1) ?? -1, 35)
+	let slNone = match sl.Get(10) {
+		.None => true
+		.Some(_) => false
+	}
+	t.Assert(slNone)
+	t.Equal(sl.Seq().Fold[I64](0, (a, b) => a + b), 145)
+
+	let runes = "A\u{4F60}\u{1F680}B".Runes().ToList()
+	t.Equal(runes.Len(), 4)
+	t.Equal(runes[0] as I64, 65)
+	t.Equal(runes[1] as I64, 0x4F60)
+	t.Equal(runes[2] as I64, 0x1F680)
+	t.Equal(runes[3] as I64, 66)
+
+	let subTarget = [100, 9, 4, 7, 1, 200]
+	var view = subTarget.SubMut(1, 5)
+	SortRange(var view, 0, view.Len())
+	t.Equal(subTarget[0], 100)
+	t.Equal(subTarget[1], 1)
+	t.Equal(subTarget[4], 9)
+	t.Equal(subTarget[5], 200)
+
+	var customSeq = WrappedMutSeq4AE2E[I64]{ buf: [30, 10, 20] }
+	SortRange(var customSeq, 0, customSeq.Len())
+	t.Equal(customSeq.buf[0], 10)
+	t.Equal(customSeq.buf[2], 30)
+}
+
+@Test
+fun TestBatch4BStdAllocAndSyncCrossModuleE2E(t: *testing.Test) {
+	var arena = alloc.ArenaAllocator.New(128)
+	unsafe {
+		let p = alloc.AllocOne[alloc.ArenaAllocator, I64](var arena)
+		t.Assert(!p.IsNull())
+		p.Write(777)
+		t.Equal(p.Read(), 777)
+	}
+	arena.Close()
+
+	var once = sync.Once[I64].New()
+	let v1 = once.GetOrInit(() => 99)
+	let v2 = once.GetOrInit(() => 100)
+	t.Equal(v1, 99)
+	t.Equal(v2, 99)
+
+	var lz = sync.Lazy[String].New(() => "lazy-ok")
+	t.Equal(lz.Get(), "lazy-ok")
+}
+
+fun ComputeTask4C(n: I64) -> I64 {
+	n * 2
+}
+
+fun CloseResource4C[T: Close](var res: T) {
+	res.Close()
+}
+
+@Test
+fun TestBatch4CSpawnTaskResultPanicAndChannelE2E(t: *testing.Test) {
+	let tExpr: Task[I64] = spawn ComputeTask4C(21)
+	t.Equal(tExpr.Join(), 42)
+
+	let tStr = spawn { "hello-" + "spawn" }
+	t.Equal(tStr.Join(), "hello-spawn")
+
+	let tPanic = spawn {
+		if true { panic("task-boom-4c") }
+		123
+	}
+	let caught = recover { tPanic.Join() }
+	match caught {
+		.Ok(_) => t.Assert(false, "expected Join to rethrow task panic")
+		.Err(msg) => t.Equal(msg, "task-boom-4c")
+	}
+
+	let tRec = spawn recover {
+		if true { panic("inner-recover-4c") }
+		77
+	}
+	match tRec.Join() {
+		.Ok(_) => t.Assert(false, "expected inner recover Err")
+		.Err(msg) => t.Equal(msg, "inner-recover-4c")
+	}
+
+	let flag = new AtomicI64.New(0)
+	let tDiscard = spawn {
+		_ = (*flag).FetchAdd(1)
+		999
+	}
+	_ = tDiscard.Join()
+	t.Equal((*flag).Load(), 1)
+
+	let ch = Channel[I64].New(2)
+	t.Equal(ch.Cap(), 2)
+	t.Equal(ch.Len(), 0)
+	t.Assert(!ch.IsClosed())
+
+	let pair = ch.Split()
+	var tx = pair.0
+	let rx = pair.1
+
+	let emptyRecv = match rx.TryRecv() {
+		.Ok(_) => false
+		.Empty => true
+		.Closed => false
+	}
+	t.Assert(emptyRecv)
+
+	let s1 = match tx.TrySend(10) {
+		.Ok => true
+		.Full => false
+		.Closed => false
+	}
+	let s2 = match tx.TrySend(20) {
+		.Ok => true
+		.Full => false
+		.Closed => false
+	}
+	let s3 = match tx.TrySend(30) {
+		.Ok => false
+		.Full => true
+		.Closed => false
+	}
+	t.Assert(s1 && s2 && s3)
+	t.Equal(rx.Cap(), 2)
+	t.Equal(rx.Len(), 2)
+
+	let got1 = match rx.TryRecv() {
+		.Ok(v) => v
+		_ => -1
+	}
+	t.Equal(got1, 10)
+	t.Equal(<-rx ?? -1, 20)
+
+	let senderDone = spawn {
+		_ = tx <- 100
+		_ = tx <- 200
+		tx.Close()
+		tx.Close()
+	}
+	senderDone.Join()
+
+	t.Assert(rx.IsClosed())
+	t.Equal(<-rx ?? -1, 100)
+	t.Equal(<-rx ?? -1, 200)
+	let afterNone = match <-rx {
+		.None => true
+		.Some(_) => false
+	}
+	t.Assert(afterNone)
+
+	let closedRecv = match rx.TryRecv() {
+		.Closed => true
+		_ => false
+	}
+	t.Assert(closedRecv)
+
+	let closedTrySend = match tx.TrySend(55) {
+		.Closed => true
+		_ => false
+	}
+	t.Assert(closedTrySend)
+
+	let sendErr = match tx <- 55 {
+		.Ok(_) => false
+		.Err(e) => match e {
+			.Closed => true
+		}
+	}
+	t.Assert(sendErr)
+
+	var ch2 = Channel[I64].New(1)
+	CloseResource4C[Channel[I64]](var ch2)
+	t.Assert(ch2.IsClosed())
 }

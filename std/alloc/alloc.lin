@@ -1,0 +1,326 @@
+// std.alloc: unmanaged allocator trait, typed @NoGC helpers, and System/Arena/FixedBuffer/Pool allocators.
+
+@NoGC
+fun AlignUp(addr: I64, align: I64) -> I64 {
+	let a = if align <= 1 { 1 } else { align }
+	((addr + a - 1) / a) * a
+}
+
+@NoGC
+fun MaxI64(a: I64, b: I64) -> I64 {
+	if a > b { a } else { b }
+}
+
+pub trait Allocator {
+	@NoGC
+	unsafe fun AllocRaw(var self, size: I64, align: I64) -> RawPtr[CVoid]
+
+	@NoGC
+	unsafe fun FreeRaw(var self, ptr: RawPtr[CVoid], size: I64, align: I64)
+
+	@NoGC
+	unsafe fun ReallocRaw(var self, ptr: RawPtr[CVoid], oldSize: I64, newSize: I64, align: I64) -> RawPtr[CVoid] {
+		unsafe {
+			if ptr.IsNull() {
+				return self.AllocRaw(newSize, align)
+			}
+			if newSize <= 0 {
+				self.FreeRaw(ptr, oldSize, align)
+				return RawPtr[CVoid].Null()
+			}
+			let nextPtr = self.AllocRaw(newSize, align)
+			if nextPtr.IsNull() {
+				return RawPtr[CVoid].Null()
+			}
+			let copyN = if oldSize < newSize { oldSize } else { newSize }
+			let src = ptr.Cast[U8]()
+			let dst = nextPtr.Cast[U8]()
+			var i = 0
+			for i < copyN {
+				dst.Add(i).Write(src.Add(i).Read())
+				i += 1
+			}
+			self.FreeRaw(ptr, oldSize, align)
+			nextPtr
+		}
+	}
+}
+
+@NoGC
+pub unsafe fun AllocOne[A, T](var alloc: A) -> RawPtr[T] where A: Allocator {
+	let sz = SizeOf[T]()
+	let al = AlignOf[T]()
+	unsafe alloc.AllocRaw(sz, al).Cast[T]()
+}
+
+@NoGC
+pub unsafe fun AllocArray[A, T](var alloc: A, count: I64) -> RawPtr[T] where A: Allocator {
+	if count <= 0 { return RawPtr[T].Null() }
+	let sz = SizeOf[T]() * count
+	let al = AlignOf[T]()
+	unsafe alloc.AllocRaw(sz, al).Cast[T]()
+}
+
+@NoGC
+pub unsafe fun FreeOne[A, T](var alloc: A, ptr: RawPtr[T]) where A: Allocator {
+	if ptr.IsNull() { return }
+	unsafe alloc.FreeRaw(ptr.Cast[CVoid](), SizeOf[T](), AlignOf[T]())
+}
+
+@NoGC
+pub unsafe fun FreeArray[A, T](var alloc: A, ptr: RawPtr[T], count: I64) where A: Allocator {
+	if ptr.IsNull() || count <= 0 { return }
+	unsafe alloc.FreeRaw(ptr.Cast[CVoid](), SizeOf[T]() * count, AlignOf[T]())
+}
+
+pub struct SystemAllocator {}
+
+def SystemAllocator {
+	@NoGC
+	pub fun New() -> SystemAllocator {
+		SystemAllocator{}
+	}
+}
+
+def SystemAllocator: Allocator {
+	@NoGC
+	pub unsafe fun AllocRaw(var self, size: I64, align: I64) -> RawPtr[CVoid] {
+		if size < 0 { return RawPtr[CVoid].Null() }
+		let effSize = MaxI64(size, 1)
+		let effAlign = MaxI64(align, 8)
+		unsafe {
+			let raw = RawPtr[U8].Alloc(effSize + effAlign + 8)
+			if raw.IsNull() { return RawPtr[CVoid].Null() }
+			let rawAddr = raw.Addr()
+			let alignedAddr = AlignUp(rawAddr + 8, effAlign)
+			RawPtr[I64].FromAddr(alignedAddr - 8).Write(rawAddr)
+			RawPtr[CVoid].FromAddr(alignedAddr)
+		}
+	}
+
+	@NoGC
+	pub unsafe fun FreeRaw(var self, ptr: RawPtr[CVoid], size: I64, align: I64) {
+		_ = size
+		_ = align
+		if ptr.IsNull() { return }
+		unsafe {
+			let rawAddr = RawPtr[I64].FromAddr(ptr.Addr() - 8).Read()
+			RawPtr[U8].FromAddr(rawAddr).Free()
+		}
+	}
+}
+
+pub struct ArenaAllocator {
+	buf: RawPtr[U8]
+	cap: I64
+	offset: I64
+}
+
+def ArenaAllocator {
+	@NoGC
+	pub fun New(capBytes: I64) -> ArenaAllocator {
+		if capBytes <= 0 {
+			return ArenaAllocator{ buf: RawPtr[U8].Null(); cap: 0; offset: 0 }
+		}
+		let raw = unsafe RawPtr[U8].Alloc(capBytes)
+		let actualCap = if raw.IsNull() { 0 } else { capBytes }
+		ArenaAllocator{ buf: raw; cap: actualCap; offset: 0 }
+	}
+
+	@NoGC
+	pub fun Reset(var self) {
+		self.offset = 0
+	}
+
+	@NoGC
+	pub fun Used(self) -> I64 { self.offset }
+
+	@NoGC
+	pub fun Cap(self) -> I64 { self.cap }
+
+	@NoGC
+	pub fun Remaining(self) -> I64 { self.cap - self.offset }
+}
+
+def ArenaAllocator: Allocator {
+	@NoGC
+	pub unsafe fun AllocRaw(var self, size: I64, align: I64) -> RawPtr[CVoid] {
+		if self.buf.IsNull() || size < 0 { return RawPtr[CVoid].Null() }
+		let effSize = MaxI64(size, 1)
+		let baseAddr = self.buf.Addr()
+		let alignedAddr = AlignUp(baseAddr + self.offset, align)
+		let nextOff = (alignedAddr - baseAddr) + effSize
+		if nextOff > self.cap { return RawPtr[CVoid].Null() }
+		self.offset = nextOff
+		unsafe RawPtr[CVoid].FromAddr(alignedAddr)
+	}
+
+	@NoGC
+	pub unsafe fun FreeRaw(var self, ptr: RawPtr[CVoid], size: I64, align: I64) {
+		_ = ptr
+		_ = size
+		_ = align
+	}
+}
+
+def ArenaAllocator: Close {
+	@NoGC
+	pub fun Close(var self) {
+		if !self.buf.IsNull() {
+			unsafe self.buf.Free()
+			self.buf = RawPtr[U8].Null()
+		}
+		self.cap = 0
+		self.offset = 0
+	}
+}
+
+pub struct FixedBufferAllocator {
+	buf: RawPtr[U8]
+	cap: I64
+	offset: I64
+}
+
+def FixedBufferAllocator {
+	@NoGC
+	pub unsafe fun FromRaw(buf: RawPtr[U8], capBytes: I64) -> FixedBufferAllocator {
+		if buf.IsNull() || capBytes <= 0 {
+			return FixedBufferAllocator{ buf: RawPtr[U8].Null(); cap: 0; offset: 0 }
+		}
+		FixedBufferAllocator{ buf: buf; cap: capBytes; offset: 0 }
+	}
+
+	@NoGC
+	pub fun Reset(var self) {
+		self.offset = 0
+	}
+
+	@NoGC
+	pub fun Used(self) -> I64 { self.offset }
+
+	@NoGC
+	pub fun Cap(self) -> I64 { self.cap }
+}
+
+def FixedBufferAllocator: Allocator {
+	@NoGC
+	pub unsafe fun AllocRaw(var self, size: I64, align: I64) -> RawPtr[CVoid] {
+		if self.buf.IsNull() || size < 0 { return RawPtr[CVoid].Null() }
+		let effSize = MaxI64(size, 1)
+		let baseAddr = self.buf.Addr()
+		let alignedAddr = AlignUp(baseAddr + self.offset, align)
+		let nextOff = (alignedAddr - baseAddr) + effSize
+		if nextOff > self.cap { return RawPtr[CVoid].Null() }
+		self.offset = nextOff
+		unsafe RawPtr[CVoid].FromAddr(alignedAddr)
+	}
+
+	@NoGC
+	pub unsafe fun FreeRaw(var self, ptr: RawPtr[CVoid], size: I64, align: I64) {
+		_ = ptr
+		_ = size
+		_ = align
+	}
+}
+
+pub struct PoolAllocator {
+	blockSize: I64
+	blockAlign: I64
+	stride: I64
+	capBlocks: I64
+	usedBlocks: I64
+	buf: RawPtr[U8]
+	freeHead: RawPtr[CVoid]
+}
+
+def PoolAllocator {
+	@NoGC
+	pub fun New(blockSize: I64, blockAlign: I64, blockCount: I64) -> PoolAllocator {
+		if blockCount <= 0 {
+			return PoolAllocator{
+				blockSize: 0; blockAlign: 8; stride: 0; capBlocks: 0; usedBlocks: 0
+				buf: RawPtr[U8].Null(); freeHead: RawPtr[CVoid].Null()
+			}
+		}
+		let effAlign = MaxI64(blockAlign, 8)
+		let effSize = MaxI64(blockSize, 8)
+		let stride = AlignUp(effSize, effAlign)
+		let totalBytes = stride * blockCount + effAlign
+		let buf = unsafe RawPtr[U8].Alloc(totalBytes)
+		if buf.IsNull() {
+			return PoolAllocator{
+				blockSize: effSize; blockAlign: effAlign; stride: stride; capBlocks: 0; usedBlocks: 0
+				buf: RawPtr[U8].Null(); freeHead: RawPtr[CVoid].Null()
+			}
+		}
+		let startAddr = AlignUp(buf.Addr(), effAlign)
+		unsafe {
+			var i = 0
+			for i < blockCount {
+				let blkAddr = startAddr + i * stride
+				let nextAddr = if i + 1 < blockCount { startAddr + (i + 1) * stride } else { 0 }
+				RawPtr[I64].FromAddr(blkAddr).Write(nextAddr)
+				i += 1
+			}
+		}
+		PoolAllocator{
+			blockSize: effSize
+			blockAlign: effAlign
+			stride: stride
+			capBlocks: blockCount
+			usedBlocks: 0
+			buf: buf
+			freeHead: unsafe RawPtr[CVoid].FromAddr(startAddr)
+		}
+	}
+
+	@NoGC
+	pub fun Available(self) -> I64 { self.capBlocks - self.usedBlocks }
+
+	@NoGC
+	pub fun UsedBlocks(self) -> I64 { self.usedBlocks }
+
+	@NoGC
+	pub fun CapBlocks(self) -> I64 { self.capBlocks }
+}
+
+def PoolAllocator: Allocator {
+	@NoGC
+	pub unsafe fun AllocRaw(var self, size: I64, align: I64) -> RawPtr[CVoid] {
+		if size > self.stride || align > self.blockAlign || self.freeHead.IsNull() {
+			return RawPtr[CVoid].Null()
+		}
+		unsafe {
+			let blk = self.freeHead
+			let nextAddr = blk.Cast[I64]().Read()
+			self.freeHead = RawPtr[CVoid].FromAddr(nextAddr)
+			self.usedBlocks += 1
+			blk
+		}
+	}
+
+	@NoGC
+	pub unsafe fun FreeRaw(var self, ptr: RawPtr[CVoid], size: I64, align: I64) {
+		_ = size
+		_ = align
+		if ptr.IsNull() { return }
+		unsafe {
+			ptr.Cast[I64]().Write(self.freeHead.Addr())
+			self.freeHead = ptr
+			self.usedBlocks -= 1
+		}
+	}
+}
+
+def PoolAllocator: Close {
+	@NoGC
+	pub fun Close(var self) {
+		if !self.buf.IsNull() {
+			unsafe self.buf.Free()
+			self.buf = RawPtr[U8].Null()
+		}
+		self.freeHead = RawPtr[CVoid].Null()
+		self.capBlocks = 0
+		self.usedBlocks = 0
+	}
+}

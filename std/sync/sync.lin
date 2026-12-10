@@ -1,0 +1,75 @@
+// std.sync: thread-safe lazy initialization primitives (Once[T], Lazy[T]).
+
+pub struct Once[T] {
+	state: *AtomicI64
+	mu: Mutex[Option[T]]
+}
+
+def[T] Once[T] {
+	pub fun New() -> Once[T] {
+		Once[T]{
+			state: new AtomicI64.New(0)
+			mu: Mutex[Option[T]].New(Option[T].None)
+		}
+	}
+
+	pub fun IsInitialized(self) -> Bool {
+		let st = self.state
+		(*st).Load() == 2
+	}
+
+	pub fun Get(self) -> Option[T] {
+		let st = self.state
+		if (*st).Load() != 2 {
+			return Option[T].None
+		}
+		self.mu.Get()
+	}
+
+	pub fun GetOrInit(var self, initFn: () -> T) -> T {
+		let st = self.state
+		if (*st).Load() == 2 {
+			match self.mu.Get() {
+				.Some(v) => { return v }
+				.None => {}
+			}
+		}
+		self.mu.With((slot) => {
+			match *slot {
+				.Some(_) => {}
+				.None => {
+					let v = initFn()
+					*slot = Option[T].Some(v)
+					(*st).Store(2)
+				}
+			}
+		})
+		match self.mu.Get() {
+			.Some(v) => v
+			.None => panic("Once.GetOrInit: value uninitialized after init")
+		}
+	}
+}
+
+pub struct Lazy[T] {
+	once: Once[T]
+	initFn: () -> T
+}
+
+def[T] Lazy[T] {
+	pub fun New(initFn: () -> T) -> Lazy[T] {
+		Lazy[T]{
+			once: Once[T].New()
+			initFn: initFn
+		}
+	}
+
+	pub fun IsInitialized(self) -> Bool {
+		self.once.IsInitialized()
+	}
+
+	pub fun Get(var self) -> T {
+		let fn = self.initFn
+		self.once.GetOrInit(fn)
+	}
+}

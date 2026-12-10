@@ -2089,7 +2089,7 @@ fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64
 	if preludeEnt.uri != "" {
 		LspAddTopDeclCompletionsFromEntry(preludeEnt, true, items, seen)
 	}
-	let kws = ["fun", "struct", "enum", "trait", "def", "const", "let", "var", "pub", "import", "if", "else", "for", "in", "match", "return", "break", "continue", "defer", "unsafe", "pin", "panic", "recover", "try", "new", "dyn", "as", "self", "true", "false"]
+	let kws = ["fun", "struct", "enum", "trait", "def", "const", "let", "var", "pub", "import", "if", "else", "for", "in", "match", "return", "break", "continue", "defer", "unsafe", "pin", "panic", "recover", "spawn", "try", "new", "dyn", "as", "self", "true", "false"]
 	for kw in kws {
 		LspAddCompletion(items, seen, kw, 14, "keyword")
 	}

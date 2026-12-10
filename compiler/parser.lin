@@ -21,6 +21,7 @@ fun BinaryPrec(tok: Token) -> I64 {
 		return -1
 	}
 	let op = tok.text
+	if op == "<-" { return 5 }
 	if op == "||" { return 10 }
 	if op == "&&" { return 20 }
 	if op == "==" || op == "!=" { return 30 }
@@ -1421,6 +1422,13 @@ def Parser {
 				}
 				return new ExprNode.Recover(self.ParseExpr(100))
 			}
+			if t.text == "spawn" {
+				_ = self.Next()
+				if self.IsPunct("{") {
+					return new ExprNode.Spawn(self.ParseBlock())
+				}
+				return new ExprNode.Spawn(self.ParseExpr(100))
+			}
 			if t.text == "panic" {
 				_ = self.Next()
 				return new ExprNode.Panic(self.ParseExpr(0))
@@ -1538,7 +1546,7 @@ def Parser {
 				}
 				return new ExprNode.ImplicitVariant(vName, List[*ExprNode].New(), List[FieldInitNode].New(), false)
 			}
-			if t.text == "-" || t.text == "!" || t.text == "~" || t.text == "&" || t.text == "*" {
+			if t.text == "-" || t.text == "!" || t.text == "~" || t.text == "&" || t.text == "*" || t.text == "<-" {
 				let op = self.Next().text
 				return new ExprNode.Unary(op, self.ParseExpr(100))
 			}

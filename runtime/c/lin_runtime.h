@@ -6,6 +6,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
+static inline void lin_rt_copy(void *dst, const void *src, size_t n) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    for (size_t i = 0; i < n; i++) d[i] = s[i];
+}
+
 typedef void (*LinTraceFn)(void *payload);
 
 typedef struct LinTypeDesc {
@@ -70,6 +76,7 @@ typedef struct LinMutex LinMutex;
 typedef struct LinChannel LinChannel;
 typedef struct LinTask LinTask;
 typedef void (*LinTaskFn)(void *env);
+typedef void (*LinTaskRunFn)(void *env, void *out_res);
 
 extern _Thread_local LinGcRootFrame *lin_gc_top_frame;
 
@@ -136,6 +143,16 @@ static inline bool lin_str_starts_with(LinString s, LinString prefix) {
     return true;
 }
 
+static inline int lin_str_cmp(LinString a, LinString b) {
+    int64_t n = a.len < b.len ? a.len : b.len;
+    for (int64_t i = 0; i < n; i++) {
+        unsigned char ca = (unsigned char)a.data[i];
+        unsigned char cb = (unsigned char)b.data[i];
+        if (ca != cb) return ca < cb ? -1 : 1;
+    }
+    return a.len < b.len ? -1 : (a.len > b.len ? 1 : 0);
+}
+
 LinString lin_str_concat(LinString a, LinString b);
 int64_t lin_str_byte_at(LinString s, int64_t idx);
 LinString lin_str_slice(LinString s, int64_t start, int64_t end);
@@ -173,6 +190,7 @@ bool lin_eq_str_ptr(const void *a, const void *b);
 
 LinMap *lin_map_new(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq);
 LinMap *lin_map_new_traced(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq, LinElemKind key_kind, LinElemKind val_kind, const LinTypeDesc *val_desc);
+LinMap *lin_map_new_traced2(size_t key_size, size_t val_size, LinHashFn hash, LinEqFn eq, LinElemKind key_kind, const LinTypeDesc *key_desc, LinElemKind val_kind, const LinTypeDesc *val_desc);
 void lin_map_set(LinMap *m, const void *key, const void *val);
 bool lin_map_get(LinMap *m, const void *key, void *out_val);
 bool lin_map_has(LinMap *m, const void *key);
@@ -190,6 +208,10 @@ bool lin_os_is_dir(LinString path);
 LinList *lin_os_list_dir(LinString dir);
 bool lin_os_mkdir_all(LinString dir);
 bool lin_os_remove(LinString path);
+void *lin_fs_open(LinString path, LinString mode);
+int64_t lin_fs_write(void *fp, LinString content);
+LinString lin_fs_read_chunk(void *fp, int64_t cap);
+void lin_fs_close(void *fp);
 int64_t lin_os_now_nanos(void);
 int64_t lin_os_run_cmd(LinString cmd);
 LinString lin_os_read_stdin_line(void);
@@ -258,14 +280,17 @@ void lin_mutex_lock(LinMutex *m);
 void lin_mutex_unlock(LinMutex *m);
 
 LinChannel *lin_chan_new_traced(size_t elem_size, int64_t cap, LinElemKind elem_kind, const LinTypeDesc *elem_desc);
-void lin_chan_send(LinChannel *ch, const void *val);
+bool lin_chan_send_res(LinChannel *ch, const void *val);
+int32_t lin_chan_try_send(LinChannel *ch, const void *val);
 bool lin_chan_recv(LinChannel *ch, void *out_val);
+int32_t lin_chan_try_recv(LinChannel *ch, void *out_val);
 void lin_chan_close(LinChannel *ch);
 int64_t lin_chan_len(LinChannel *ch);
+int64_t lin_chan_cap(LinChannel *ch);
 bool lin_chan_is_closed(LinChannel *ch);
 
-LinTask *lin_task_spawn(LinTaskFn fn, void *env);
-void lin_task_join(LinTask *t);
+LinTask *lin_task_spawn_traced(LinTaskRunFn fn, void *env, size_t res_size, LinElemKind res_kind, const LinTypeDesc *res_desc);
+void lin_task_join_val(LinTask *t, void *out_res);
 
 void lin_print_i64(int64_t v, bool nl);
 void lin_print_u64(uint64_t v, bool nl);

@@ -2224,6 +2224,169 @@ fun TestBatch3CDestructuringForExtAndStackSliceSemFmt(t: *testing.Test) {
 	t.Assert(sem077 >= 4, "expected at least 4 SEM077 stack slice escape errors, got: " + errs)
 }
 
+@Test
+fun TestBatch4AHashSortMutSeqAndPreludeSemFmt(t: *testing.Test) {
+	let okSrc = """
+		struct HashKey4A {
+			pub tag: String
+			pub id: I64
+		}
+		def HashKey4A: Eq {
+			pub fun Eq(self, other: HashKey4A) -> Bool {
+				self.tag == other.tag && self.id == other.id
+			}
+		}
+		def HashKey4A: Hash {
+			pub fun Hash(self) -> U64 {
+				(self.id as U64) ^ (self.tag.Len() as U64)
+			}
+		}
+		struct Score4A {
+			pub val: I64
+		}
+		def Score4A: Ord {
+			pub fun Cmp(self, other: Score4A) -> Ordering {
+				if self.val < other.val { return .Less }
+				if self.val > other.val { return .Greater }
+				.Equal
+			}
+		}
+		fun UseAll4A(var xs: List[Score4A], mp: Map[HashKey4A, I32], text: String) -> I64 {
+			xs.Sort()
+			let gotOpt = xs.Get(0)
+			_ = gotOpt
+			xs.Set(0, Score4A{ val: 9 })
+			xs.Swap(0, 0)
+			xs.UpdateAt(0, (var s) => { s.val += 1 })
+			let keys = mp.Keys()
+			let vals = mp.Values()
+			_ = vals
+			let _sum = xs.Seq().Map[I64]((s) => s.val).Filter((v) => v > 0).Take(2).Skip(0).Fold[I64](0, (a, b) => a + b)
+			let _set = xs.Seq().Map[I64]((s) => s.val).ToSet()
+			let _enum = xs.Enumerate().ToList()
+			let _runes = text.Runes().ToList()
+			let _sub = xs.SubMut(0, xs.Len())
+			SortRange(var xs, 0, xs.Len())
+			var arr: Array[I64, 3] = [3, 1, 2]
+			SortRange(var arr, 0, arr.Len())
+			keys.Len() + arr[0]
+		}
+		"""
+	let okPr = ParseSource(okSrc)
+	t.Assert(okPr.errors.Len() == 0, "Batch 4A okSrc parse errors")
+	let okFiles = List[FileNode].New()
+	okFiles.Push(okPr.file)
+	let okEnv = BuildTypeEnv(okFiles)
+	okEnv.CheckAll()
+	let okErrSb = StringBuilder.New()
+	for er in okEnv.errors { okErrSb.Append(er + "\n") }
+	t.Equal(okEnv.errors.Len(), 0, "Batch 4A okSrc sem errors: " + okErrSb.Build())
+
+	let badSrc = """
+		struct NoHashOrOrd4A {
+			pub x: I64
+		}
+		fun BadContainers4A() {
+			let m1 = Map[NoHashOrOrd4A, I64].New()
+			_ = m1
+			let s1 = Set[NoHashOrOrd4A].New()
+			_ = s1
+			let xs = List[NoHashOrOrd4A].New()
+			xs.Sort()
+			let seq = xs.Seq()
+			_ = seq.ToSet()
+			let arr: Array[I64, 2] = [1, 2]
+			arr.Set(0, 9)
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	t.Assert(badPr.errors.Len() == 0)
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let badSb = StringBuilder.New()
+	for er in badEnv.errors { badSb.Append(er + "\n") }
+	let badErrs = badSb.Build()
+	t.Assert(badErrs.Contains("error[SEM010]"), "expected SEM010 for non-Hash/non-Ord: " + badErrs)
+	t.Assert(badErrs.Contains("error[SEM061]"), "expected SEM061 for Seq[NoHash].ToSet: " + badErrs)
+	t.Assert(badErrs.Contains("error[SEM016]"), "expected SEM016 for immutable Array.Set: " + badErrs)
+}
+
+@Test
+fun TestBatch4CSpawnAndChannelFrontend(t: *testing.Test) {
+	let src = """
+		fun Worker4C(x: I64) -> I64 { x * 2 }
+		fun Demo4C() -> I64 {
+			var ch = Channel[I64].New(4)
+			let pair = ch.Split()
+			var tx: Sender[I64] = pair.0
+			let rx: Receiver[I64] = pair.1
+			_ = tx <- (10 + 5)
+			let t1: Task[I64] = spawn Worker4C(21)
+			let t2 = spawn {
+				let v = <-rx ?? 0
+				v + t1.Join()
+			}
+			_ = spawn { tx.Close() }
+			match tx.TrySend(1) {
+				.Ok => {}
+				.Full => {}
+				.Closed => {}
+			}
+			match rx.TryRecv() {
+				.Ok(v) => { _ = v }
+				.Empty => {}
+				.Closed => {}
+			}
+			t2.Join()
+		}
+		"""
+	let fmted = FormatSource(src)
+	t.Assert(fmted.Contains("tx <- 10 + 5") || fmted.Contains("tx <- (10 + 5)"), "fmt binary <-: " + fmted)
+	t.Assert(fmted.Contains("<-rx"), "fmt prefix <-: " + fmted)
+	t.Assert(fmted.Contains("spawn Worker4C(21)"), "fmt spawn expr: " + fmted)
+	t.Assert(fmted.Contains("spawn {"), "fmt spawn block: " + fmted)
+	let fmted2 = FormatSource(fmted)
+	t.Equal(fmted, fmted2, "Batch 4C format idempotent")
+
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	let errSb = StringBuilder.New()
+	for er in env.errors { errSb.Append(er + "\n") }
+	t.Assert(env.errors.Len() == 0, "Batch 4C sem ok: " + errSb.Build())
+
+	let badSrc = """
+		fun Bad4C() {
+			spawn { 42 }
+			let ch = Channel[I64].New(2)
+			let pair = ch.Split()
+			let tx = pair.0
+			let rx = pair.1
+			_ = rx <- 1
+			_ = <-tx
+			ch.Send(1)
+			_ = ch.Recv()
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	t.Equal(badPr.errors.Len(), 0)
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let badSb = StringBuilder.New()
+	for er in badEnv.errors { badSb.Append(er + "\n") }
+	let badErrs = badSb.Build()
+	t.Assert(badErrs.Contains("error[SEM071]"), "expected SEM071 for bare spawn: " + badErrs)
+	t.Assert(badErrs.Contains("error[SEM010]"), "expected SEM010 for directional arrow mismatch: " + badErrs)
+	t.Assert(badErrs.Contains("error[SEM015]"), "expected SEM015 for removed Send/Recv: " + badErrs)
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"

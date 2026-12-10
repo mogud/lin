@@ -157,6 +157,78 @@ pub trait Iter[T] {
 	fun Next(var self) -> ?T
 }
 
+pub trait MutSeq[T] {
+	fun Len(self) -> I64
+	fun Get(self, idx: I64) -> ?T
+	fun Set(var self, idx: I64, val: T)
+	fun Swap(var self, i: I64, j: I64)
+	fun UpdateAt(var self, idx: I64, cb: (var T) -> Unit)
+}
+
+@Intrinsic
+pub struct Seq[T] {
+	pub nextFn: () -> ?T
+}
+
+def[T] Seq[T]: Iter[T] {
+	@Intrinsic
+	pub fun Next(var self) -> ?T
+}
+
+def[T] Seq[T] {
+	@Intrinsic
+	pub fun From(nextFn: () -> ?T) -> Seq[T]
+
+	@Intrinsic
+	pub fun Filter(self, pred: (T) -> Bool) -> Seq[T]
+
+	@Intrinsic
+	pub fun Map[U](self, f: (T) -> U) -> Seq[U]
+
+	@Intrinsic
+	pub fun Take(self, n: I64) -> Seq[T]
+
+	@Intrinsic
+	pub fun Skip(self, n: I64) -> Seq[T]
+
+	@Intrinsic
+	pub fun Enumerate(self) -> Seq[struct(I64, T)]
+
+	@Intrinsic
+	pub fun Find(self, pred: (T) -> Bool) -> ?T
+
+	@Intrinsic
+	pub fun Any(self, pred: (T) -> Bool) -> Bool
+
+	@Intrinsic
+	pub fun All(self, pred: (T) -> Bool) -> Bool
+
+	@Intrinsic
+	pub fun Fold[U](self, init: U, f: (U, T) -> U) -> U
+
+	@Intrinsic
+	pub fun ToList(self) -> List[T]
+
+	@Intrinsic
+	pub fun ToSet(self) -> Set[T] where T: Eq, T: Hash
+}
+
+@Intrinsic
+pub struct MutListView[T] {}
+
+def[T] MutListView[T]: MutSeq[T] {
+	@Intrinsic
+	pub fun Len(self) -> I64
+	@Intrinsic
+	pub fun Get(self, idx: I64) -> ?T
+	@Intrinsic
+	pub fun Set(var self, idx: I64, val: T)
+	@Intrinsic
+	pub fun Swap(var self, i: I64, j: I64)
+	@Intrinsic
+	pub fun UpdateAt(var self, idx: I64, cb: (var T) -> Unit)
+}
+
 // --- Built-in Primitive Scalar Types ---
 
 @Intrinsic
@@ -251,6 +323,9 @@ def String {
 
 	@Intrinsic
 	pub fun AsRawPtr(self) -> RawPtr[U8]
+
+	@Intrinsic
+	pub fun Runes(self) -> Seq[Char]
 }
 
 @Intrinsic
@@ -311,6 +386,30 @@ def[T] List[T] {
 
 	@Intrinsic
 	pub fun AsRawPtr(self) -> RawPtr[T]
+
+	@Intrinsic
+	pub fun Get(self, idx: I64) -> ?T
+
+	@Intrinsic
+	pub fun Set(var self, idx: I64, val: T)
+
+	@Intrinsic
+	pub fun Swap(var self, i: I64, j: I64)
+
+	@Intrinsic
+	pub fun UpdateAt(var self, idx: I64, cb: (var T) -> Unit)
+
+	@Intrinsic
+	pub fun Sort(var self)
+
+	@Intrinsic
+	pub fun Seq(self) -> Seq[T]
+
+	@Intrinsic
+	pub fun Enumerate(self) -> Seq[struct(I64, T)]
+
+	@Intrinsic
+	pub fun SubMut(self, from: I64, to: I64) -> MutListView[T]
 }
 
 @Intrinsic
@@ -322,6 +421,15 @@ def[T] Slice[T] {
 
 	@Intrinsic
 	pub fun AsRawPtr(self) -> RawPtr[T]
+
+	@Intrinsic
+	pub fun Get(self, idx: I64) -> ?T
+
+	@Intrinsic
+	pub fun Seq(self) -> Seq[T]
+
+	@Intrinsic
+	pub fun Enumerate(self) -> Seq[struct(I64, T)]
 }
 
 @Intrinsic
@@ -335,6 +443,9 @@ def[K, V] Map[K, V] {
 	pub fun Set(var self, key: K, val: V)
 
 	@Intrinsic
+	pub fun Get(self, key: K) -> ?V
+
+	@Intrinsic
 	pub fun GetOr(self, key: K, fallback: V) -> V
 
 	@Intrinsic
@@ -345,6 +456,12 @@ def[K, V] Map[K, V] {
 
 	@Intrinsic
 	pub fun Len(self) -> I64
+
+	@Intrinsic
+	pub fun Keys(self) -> List[K]
+
+	@Intrinsic
+	pub fun Values(self) -> List[V]
 }
 
 @Intrinsic
@@ -369,12 +486,67 @@ def[T] Set[T] {
 
 // --- Built-in Concurrency Types ---
 
-@Intrinsic
-pub struct Task {}
+pub enum ChanSendError {
+	Closed
+}
 
-def Task {
+pub enum TrySend {
+	Ok
+	Full
+	Closed
+}
+
+pub enum TryRecv[T] {
+	Ok(T)
+	Empty
+	Closed
+}
+
+@Intrinsic
+pub struct Task[T] {}
+
+def[T] Task[T] {
 	@Intrinsic
-	pub fun Join(self)
+	pub fun Join(self) -> T
+}
+
+@Intrinsic
+pub struct Sender[T] {}
+
+def[T] Sender[T] {
+	@Intrinsic
+	pub fun TrySend(self, val: T) -> TrySend
+
+	@Intrinsic
+	pub fun Len(self) -> I64
+
+	@Intrinsic
+	pub fun Cap(self) -> I64
+
+	@Intrinsic
+	pub fun IsClosed(self) -> Bool
+}
+
+def[T] Sender[T]: Close {
+	@Intrinsic
+	pub fun Close(var self)
+}
+
+@Intrinsic
+pub struct Receiver[T] {}
+
+def[T] Receiver[T] {
+	@Intrinsic
+	pub fun TryRecv(self) -> TryRecv[T]
+
+	@Intrinsic
+	pub fun Len(self) -> I64
+
+	@Intrinsic
+	pub fun Cap(self) -> I64
+
+	@Intrinsic
+	pub fun IsClosed(self) -> Bool
 }
 
 @Intrinsic
@@ -385,19 +557,27 @@ def[T] Channel[T] {
 	pub fun New(cap: I64) -> Channel[T]
 
 	@Intrinsic
-	pub fun Send(self, val: T)
+	pub fun Split(self) -> struct(Sender[T], Receiver[T])
 
 	@Intrinsic
-	pub fun Recv(self) -> Option[T]
+	pub fun TrySend(self, val: T) -> TrySend
 
 	@Intrinsic
-	pub fun Close(self)
+	pub fun TryRecv(self) -> TryRecv[T]
 
 	@Intrinsic
 	pub fun Len(self) -> I64
 
 	@Intrinsic
+	pub fun Cap(self) -> I64
+
+	@Intrinsic
 	pub fun IsClosed(self) -> Bool
+}
+
+def[T] Channel[T]: Close {
+	@Intrinsic
+	pub fun Close(var self)
 }
 
 @Intrinsic
@@ -588,6 +768,28 @@ def[T, N] Array[T, N] {
 	@Intrinsic
 	@NoGC
 	pub unsafe fun AsRawPtr(self) -> RawPtr[T]
+
+	@Intrinsic
+	@NoGC
+	pub fun Get(self, idx: I64) -> ?T
+
+	@Intrinsic
+	@NoGC
+	pub fun Set(var self, idx: I64, val: T)
+
+	@Intrinsic
+	@NoGC
+	pub fun Swap(var self, i: I64, j: I64)
+
+	@Intrinsic
+	@NoGC
+	pub fun UpdateAt(var self, idx: I64, cb: (var T) -> Unit)
+
+	@Intrinsic
+	pub fun Seq(self) -> Seq[T]
+
+	@Intrinsic
+	pub fun Enumerate(self) -> Seq[struct(I64, T)]
 }
 
 // --- Minimal Global Prelude Functions ---
@@ -612,9 +814,6 @@ pub fun TypeName[T]() -> String
 pub fun TypeId[T]() -> U64
 
 @Intrinsic
-pub fun Spawn(f: () -> Unit) -> Task
-
-@Intrinsic
 @NoGC
 pub fun SizeOf[T]() -> I64
 
@@ -632,3 +831,6 @@ pub fun CStr(s: String) -> RawPtr[CChar]
 
 @Intrinsic
 pub fun asm(template: String)
+
+@Intrinsic
+pub fun SortRange[C, T](var c: C, start: I64, end: I64) where C: MutSeq[T], T: Ord

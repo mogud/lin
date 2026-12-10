@@ -125,6 +125,7 @@ pub enum ExprNode {
 	Pin(List[*ExprNode], *ExprNode)
 	Panic(*ExprNode)
 	Recover(*ExprNode)
+	Spawn(*ExprNode)
 	VarArg(*ExprNode)
 	Spread(*ExprNode)
 	AnonStructLit(Bool, List[*ExprNode], List[FieldInitNode])

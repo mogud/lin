@@ -117,6 +117,8 @@ pub struct TypeEnv {
 	pub genericEnums: Map[String, *EnumMeta]
 	pub traits: Map[String, *TraitMeta]
 	pub genericTraits: Map[String, *TraitMeta]
+	pub traitInstBase: Map[String, String]
+	pub traitInstArgs: Map[String, List[String]]
 	pub importedTraits: Map[String, String]
 	pub traitOrder: List[String]
 	pub traitImpls: List[TraitImplMeta]
@@ -494,6 +496,15 @@ pub fun ResolveGenericTypeRef(base: *ExprNode) -> String {
 			}
 			if gname == "Channel" && targs.Len() == 1 {
 				return "Channel[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			if gname == "Sender" && targs.Len() == 1 {
+				return "Sender[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			if gname == "Receiver" && targs.Len() == 1 {
+				return "Receiver[" + TypeNodeToStr(targs[0]) + "]"
+			}
+			if gname == "Task" && targs.Len() == 1 {
+				return "Task[" + TypeNodeToStr(targs[0]) + "]"
 			}
 			if gname == "Mutex" && targs.Len() == 1 {
 				return "Mutex[" + TypeNodeToStr(targs[0]) + "]"
@@ -1019,6 +1030,43 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	ordNames.Push("Greater")
 	RegisterBuiltinEnum(env, "Ordering", ordNames)
 
+	let cseNames = List[String].New()
+	cseNames.Push("Closed")
+	RegisterBuiltinEnum(env, "ChanSendError", cseNames)
+
+	let tsNames = List[String].New()
+	tsNames.Push("Ok")
+	tsNames.Push("Full")
+	tsNames.Push("Closed")
+	RegisterBuiltinEnum(env, "TrySend", tsNames)
+
+	let trTps = List[String].New()
+	trTps.Push("T")
+	let trVars = List[VariantDeclNode].New()
+	let trOkFields = List[*TypeNode].New()
+	trOkFields.Push(new TypeNode.Named("T", List[*TypeNode].New()))
+	trVars.Push(VariantDeclNode{ name: "Ok"; isNamed: false; fields: trOkFields; namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
+	trVars.Push(VariantDeclNode{ name: "Empty"; isNamed: false; fields: List[*TypeNode].New(); namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
+	trVars.Push(VariantDeclNode{ name: "Closed"; isNamed: false; fields: List[*TypeNode].New(); namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
+	let trVfts = List[List[String]].New()
+	let trOkFts = List[String].New()
+	trOkFts.Push("T")
+	trVfts.Push(trOkFts)
+	trVfts.Push(List[String].New())
+	trVfts.Push(List[String].New())
+	env.genericEnums.Set("TryRecv", new EnumMeta{
+		name: "TryRecv"
+		modAlias: ""
+		attrs: List[AttrNode].New()
+		typeParams: trTps
+		hasBase: false
+		baseType: ""
+		discValues: List[I64].New()
+		variants: trVars
+		variantFieldTypes: trVfts
+		methods: Map[String, *FuncMeta].New()
+	})
+
 	RegisterBuiltinBinOpTrait(env, "Ord", "Cmp", "Ordering")
 	RegisterBuiltinBinOpTrait(env, "Add", "Add", "Self")
 	RegisterBuiltinBinOpTrait(env, "Sub", "Sub", "Self")
@@ -1062,6 +1110,105 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		whereBounds: List[WhereBoundNode].New()
 		methods: iterMethods
 	})
+
+	let msMethods = List[FuncDeclNode].New()
+	let msTNode = new TypeNode.Named("T", List[*TypeNode].New())
+	let msI64Node = new TypeNode.Named("I64", List[*TypeNode].New())
+	let msOptTArgs = List[*TypeNode].New()
+	msOptTArgs.Push(msTNode)
+	let msOptTNode = new TypeNode.Named("Option", msOptTArgs)
+	let msSelfRo = List[ParamNode].New()
+	msSelfRo.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: false; isSelf: true; isVariadic: false })
+	msMethods.Push(FuncDeclNode{
+		attrs: List[AttrNode].New(); vis: VIS_PUB; isUnsafe: false; name: "Len"; line: 0
+		typeParams: List[String].New(); whereBounds: List[WhereBoundNode].New(); params: msSelfRo
+		isCVarArgs: false; hasRet: true; retType: msI64Node; hasBody: false; body: DummyExpr()
+	})
+	let msGetPs = List[ParamNode].New()
+	msGetPs.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: false; isSelf: true; isVariadic: false })
+	msGetPs.Push(ParamNode{ name: "idx"; hasType: true; typ: msI64Node; isVar: false; isSelf: false; isVariadic: false })
+	msMethods.Push(FuncDeclNode{
+		attrs: List[AttrNode].New(); vis: VIS_PUB; isUnsafe: false; name: "Get"; line: 0
+		typeParams: List[String].New(); whereBounds: List[WhereBoundNode].New(); params: msGetPs
+		isCVarArgs: false; hasRet: true; retType: msOptTNode; hasBody: false; body: DummyExpr()
+	})
+	let msSetPs = List[ParamNode].New()
+	msSetPs.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: true; isSelf: true; isVariadic: false })
+	msSetPs.Push(ParamNode{ name: "idx"; hasType: true; typ: msI64Node; isVar: false; isSelf: false; isVariadic: false })
+	msSetPs.Push(ParamNode{ name: "val"; hasType: true; typ: msTNode; isVar: false; isSelf: false; isVariadic: false })
+	msMethods.Push(FuncDeclNode{
+		attrs: List[AttrNode].New(); vis: VIS_PUB; isUnsafe: false; name: "Set"; line: 0
+		typeParams: List[String].New(); whereBounds: List[WhereBoundNode].New(); params: msSetPs
+		isCVarArgs: false; hasRet: false; retType: DummyType(); hasBody: false; body: DummyExpr()
+	})
+	let msSwapPs = List[ParamNode].New()
+	msSwapPs.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: true; isSelf: true; isVariadic: false })
+	msSwapPs.Push(ParamNode{ name: "i"; hasType: true; typ: msI64Node; isVar: false; isSelf: false; isVariadic: false })
+	msSwapPs.Push(ParamNode{ name: "j"; hasType: true; typ: msI64Node; isVar: false; isSelf: false; isVariadic: false })
+	msMethods.Push(FuncDeclNode{
+		attrs: List[AttrNode].New(); vis: VIS_PUB; isUnsafe: false; name: "Swap"; line: 0
+		typeParams: List[String].New(); whereBounds: List[WhereBoundNode].New(); params: msSwapPs
+		isCVarArgs: false; hasRet: false; retType: DummyType(); hasBody: false; body: DummyExpr()
+	})
+	let cbP = List[*TypeNode].New()
+	cbP.Push(msTNode)
+	let cbVars = List[Bool].New()
+	cbVars.Push(true)
+	let cbTypeNode = new TypeNode.Func(cbP, cbVars, new TypeNode.Named("Unit", List[*TypeNode].New()))
+	let msUpdPs = List[ParamNode].New()
+	msUpdPs.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: true; isSelf: true; isVariadic: false })
+	msUpdPs.Push(ParamNode{ name: "idx"; hasType: true; typ: msI64Node; isVar: false; isSelf: false; isVariadic: false })
+	msUpdPs.Push(ParamNode{ name: "cb"; hasType: true; typ: cbTypeNode; isVar: false; isSelf: false; isVariadic: false })
+	msMethods.Push(FuncDeclNode{
+		attrs: List[AttrNode].New(); vis: VIS_PUB; isUnsafe: false; name: "UpdateAt"; line: 0
+		typeParams: List[String].New(); whereBounds: List[WhereBoundNode].New(); params: msUpdPs
+		isCVarArgs: false; hasRet: false; retType: DummyType(); hasBody: false; body: DummyExpr()
+	})
+	let msTps = List[String].New()
+	msTps.Push("T")
+	env.genericTraits.Set("MutSeq", new TraitMeta{
+		name: "MutSeq"
+		modAlias: "__prelude__"
+		vis: VIS_PUB
+		attrs: List[AttrNode].New()
+		typeParams: msTps
+		whereBounds: List[WhereBoundNode].New()
+		methods: msMethods
+	})
+}
+
+fun BuiltinPreludeSource() -> String {
+	let sb = StringBuilder.New()
+	sb.Append("pub struct Seq[T] {\n\tpub nextFn: () -> Option[T]\n}\n")
+	sb.Append("def[T] Seq[T]: Iter[T] {\n\tpub fun Next(var self) -> Option[T] {\n\t\tlet f = self.nextFn\n\t\tf()\n\t}\n}\n")
+	sb.Append("def[T] Seq[T] {\n")
+	sb.Append("\tpub fun From(nextFn: () -> Option[T]) -> Seq[T] {\n\t\tSeq[T]{ nextFn: nextFn }\n\t}\n")
+	sb.Append("\tpub fun Filter(self, pred: (T) -> Bool) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tfor {\n\t\t\t\t\tmatch src() {\n\t\t\t\t\t\t.Some(v) => {\n\t\t\t\t\t\t\tif pred(v) { return Option[T].Some(v) }\n\t\t\t\t\t\t}\n\t\t\t\t\t\t.None => { return Option[T].None }\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tOption[T].None\n\t\t\t}\n\t\t}\n\t}\n")
+	sb.Append("\tpub fun Map[U](self, f: (T) -> U) -> Seq[U] {\n\t\tlet src = self.nextFn\n\t\tSeq[U]{\n\t\t\tnextFn: () => {\n\t\t\t\tmatch src() {\n\t\t\t\t\t.Some(v) => Option[U].Some(f(v))\n\t\t\t\t\t.None => Option[U].None\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n")
+	sb.Append("\tpub fun Take(self, n: I64) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tlet rem = new n\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tif *rem <= 0 { return Option[T].None }\n\t\t\t\t*rem = *rem - 1\n\t\t\t\tsrc()\n\t\t\t}\n\t\t}\n\t}\n")
+	sb.Append("\tpub fun Skip(self, n: I64) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tlet rem = new n\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tfor *rem > 0 {\n\t\t\t\t\t*rem = *rem - 1\n\t\t\t\t\tmatch src() {\n\t\t\t\t\t\t.None => { return Option[T].None }\n\t\t\t\t\t\t.Some(_) => {}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tsrc()\n\t\t\t}\n\t\t}\n\t}\n")
+	sb.Append("\tpub fun Find(self, pred: (T) -> Bool) -> Option[T] {\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tif pred(v) { return Option[T].Some(v) }\n\t\t\t\t}\n\t\t\t\t.None => { return Option[T].None }\n\t\t\t}\n\t\t}\n\t\tOption[T].None\n\t}\n")
+	sb.Append("\tpub fun Any(self, pred: (T) -> Bool) -> Bool {\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tif pred(v) { return true }\n\t\t\t\t}\n\t\t\t\t.None => { return false }\n\t\t\t}\n\t\t}\n\t\tfalse\n\t}\n")
+	sb.Append("\tpub fun All(self, pred: (T) -> Bool) -> Bool {\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tif !pred(v) { return false }\n\t\t\t\t}\n\t\t\t\t.None => { return true }\n\t\t\t}\n\t\t}\n\t\ttrue\n\t}\n")
+	sb.Append("\tpub fun Fold[U](self, init: U, f: (U, T) -> U) -> U {\n\t\tlet src = self.nextFn\n\t\tvar acc = init\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => { acc = f(acc, v) }\n\t\t\t\t.None => { return acc }\n\t\t\t}\n\t\t}\n\t\tacc\n\t}\n")
+	sb.Append("\tpub fun ToList(self) -> List[T] {\n\t\tlet out = List[T].New()\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => { out.Push(v) }\n\t\t\t\t.None => { return out }\n\t\t\t}\n\t\t}\n\t\tout\n\t}\n")
+	sb.Append("}\n")
+	sb.Append("pub fun __LinSeqEnumerate[T](s: Seq[T]) -> Seq[struct(I64, T)] {\n\tlet src = s.nextFn\n\tlet idx = new 0\n\tSeq[struct(I64, T)]{\n\t\tnextFn: () => {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tlet cur = *idx\n\t\t\t\t\t*idx = cur + 1\n\t\t\t\t\tOption[struct(I64, T)].Some(.(cur, v))\n\t\t\t\t}\n\t\t\t\t.None => Option[struct(I64, T)].None\n\t\t\t}\n\t\t}\n\t}\n}\n")
+	sb.Append("pub fun __LinSeqToSet[T](s: Seq[T]) -> Set[T] where T: Eq, T: Hash {\n\tlet out = Set[T].New()\n\tlet src = s.nextFn\n\tfor {\n\t\tmatch src() {\n\t\t\t.Some(v) => { out.Add(v) }\n\t\t\t.None => { return out }\n\t\t}\n\t}\n\tout\n}\n")
+	sb.Append("pub struct MutListView[T] {\n\tlist: List[T]\n\toffset: I64\n\tlength: I64\n}\n")
+	sb.Append("def[T] MutListView[T]: MutSeq[T] {\n")
+	sb.Append("\tpub fun Len(self) -> I64 { self.length }\n")
+	sb.Append("\tpub fun Get(self, idx: I64) -> Option[T] {\n\t\tif idx < 0 || idx >= self.length { return Option[T].None }\n\t\tself.list.Get(self.offset + idx)\n\t}\n")
+	sb.Append("\tpub fun Set(var self, idx: I64, val: T) {\n\t\tAssert(idx >= 0 && idx < self.length, \"MutListView.Set: index out of bounds\")\n\t\tself.list.Set(self.offset + idx, val)\n\t}\n")
+	sb.Append("\tpub fun Swap(var self, i: I64, j: I64) {\n\t\tAssert(i >= 0 && i < self.length && j >= 0 && j < self.length, \"MutListView.Swap: index out of bounds\")\n\t\tself.list.Swap(self.offset + i, self.offset + j)\n\t}\n")
+	sb.Append("\tpub fun UpdateAt(var self, idx: I64, cb: (var T) -> Unit) {\n\t\tAssert(idx >= 0 && idx < self.length, \"MutListView.UpdateAt: index out of bounds\")\n\t\tself.list.UpdateAt(self.offset + idx, cb)\n\t}\n")
+	sb.Append("}\n")
+	sb.Append("pub fun __LinListSeq[T](xs: List[T]) -> Seq[T] {\n\tlet idx = new 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n")
+	sb.Append("pub fun __LinSliceSeq[T](xs: Slice[T]) -> Seq[T] {\n\tlet idx = new 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n")
+	sb.Append("pub fun __LinListSubMut[T](xs: List[T], from: I64, to: I64) -> MutListView[T] {\n\tAssert(from >= 0 && from <= to && to <= xs.Len(), \"List.SubMut: range out of bounds\")\n\tMutListView[T]{ list: xs; offset: from; length: to - from }\n}\n")
+	sb.Append("pub fun __LinStrRunes(s: String) -> Seq[Char] {\n\tlet idx = new 0\n\tlet n = s.Len()\n\tSeq[Char]{\n\t\tnextFn: () => {\n\t\t\tvar i = *idx\n\t\t\tif i >= n { return Option[Char].None }\n\t\t\tlet b0 = s.ByteAt(i)\n\t\t\tvar cp = 65533\n\t\t\tif b0 < 128 {\n\t\t\t\tcp = b0\n\t\t\t\ti += 1\n\t\t\t} else if (b0 & 224) == 192 && i + 1 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tif (b1 & 192) == 128 {\n\t\t\t\t\tcp = ((b0 & 31) << 6) | (b1 & 63)\n\t\t\t\t\ti += 2\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 240) == 224 && i + 2 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 {\n\t\t\t\t\tcp = ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)\n\t\t\t\t\ti += 3\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 248) == 240 && i + 3 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tlet b3 = s.ByteAt(i + 3)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 && (b3 & 192) == 128 {\n\t\t\t\t\tcp = ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)\n\t\t\t\t\ti += 4\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\ti += 1\n\t\t\t}\n\t\t\t*idx = i\n\t\t\tunsafe { Option[Char].Some(Char.FromCodeUnchecked(cp as U32)) }\n\t\t}\n\t}\n}\n")
+	sb.Append("pub fun SortRange[C, T](var c: C, start: I64, end: I64) where C: MutSeq[T], T: Ord {\n\tAssert(start >= 0 && start <= end && end <= c.Len(), \"SortRange: range out of bounds\")\n\tlet n = end - start\n\tif n <= 1 { return }\n\tvar gap = 1\n\tfor gap < n / 3 { gap = gap * 3 + 1 }\n\tfor gap >= 1 {\n\t\tvar i = start + gap\n\t\tfor i < end {\n\t\t\tvar j = i\n\t\t\tfor j >= start + gap {\n\t\t\t\tlet a = match c.Get(j) {\n\t\t\t\t\t.Some(v) => v\n\t\t\t\t\t.None => { break }\n\t\t\t\t}\n\t\t\t\tlet b = match c.Get(j - gap) {\n\t\t\t\t\t.Some(v) => v\n\t\t\t\t\t.None => { break }\n\t\t\t\t}\n\t\t\t\tif a < b {\n\t\t\t\t\tc.Swap(j - gap, j)\n\t\t\t\t\tj -= gap\n\t\t\t\t} else {\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t\ti += 1\n\t\t}\n\t\tgap = gap / 3\n\t}\n}\n")
+	sb.Build()
 }
 
 fun RegisterBuiltinBinOpTrait(env: *TypeEnv, trName: String, methodName: String, retTypeName: String) {
@@ -1228,6 +1375,30 @@ pub fun ChannelElemType(t: String) -> String {
 	t.Slice(8, t.Len() - 1)
 }
 
+pub fun IsSenderType(t: String) -> Bool {
+	t.StartsWith("Sender[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+}
+
+pub fun SenderElemType(t: String) -> String {
+	t.Slice(7, t.Len() - 1)
+}
+
+pub fun IsReceiverType(t: String) -> Bool {
+	t.StartsWith("Receiver[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+}
+
+pub fun ReceiverElemType(t: String) -> String {
+	t.Slice(9, t.Len() - 1)
+}
+
+pub fun IsTaskType(t: String) -> Bool {
+	t.StartsWith("Task[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+}
+
+pub fun TaskElemType(t: String) -> String {
+	t.Slice(5, t.Len() - 1)
+}
+
 pub fun IsMutexType(t: String) -> Bool {
 	t.StartsWith("Mutex[") && t.ByteAt(t.Len() - 1) == (']' as I64)
 }
@@ -1292,7 +1463,7 @@ pub fun DynTraitName(t: String) -> String {
 }
 
 pub fun IsGenericNamedType(t: String) -> Bool {
-	if IsPtrType(t) || IsListType(t) || IsSliceType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || IsFuncType(t) || IsDynType(t) {
+	if IsPtrType(t) || IsListType(t) || IsSliceType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsSenderType(t) || IsReceiverType(t) || IsTaskType(t) || IsMutexType(t) || IsFuncType(t) || IsDynType(t) {
 		return false
 	}
 	t.Contains("[") && t.ByteAt(t.Len() - 1) == (']' as I64)
@@ -1343,6 +1514,9 @@ pub fun SubstTypeStr(t: String, subst: Map[String, String]) -> String {
 	if IsMapType(t) { return "Map[" + SubstTypeStr(MapKeyType(t), subst) + "," + SubstTypeStr(MapValType(t), subst) + "]" }
 	if IsSetType(t) { return "Set[" + SubstTypeStr(SetElemType(t), subst) + "]" }
 	if IsChannelType(t) { return "Channel[" + SubstTypeStr(ChannelElemType(t), subst) + "]" }
+	if IsSenderType(t) { return "Sender[" + SubstTypeStr(SenderElemType(t), subst) + "]" }
+	if IsReceiverType(t) { return "Receiver[" + SubstTypeStr(ReceiverElemType(t), subst) + "]" }
+	if IsTaskType(t) { return "Task[" + SubstTypeStr(TaskElemType(t), subst) + "]" }
 	if IsMutexType(t) { return "Mutex[" + SubstTypeStr(MutexElemType(t), subst) + "]" }
 	if IsFuncType(t) {
 		let sb = StringBuilder.New()
@@ -1474,6 +1648,15 @@ pub fun TypeKeyStr(t: String) -> String {
 	if IsChannelType(t) {
 		return "Channel_" + TypeKeyStr(ChannelElemType(t))
 	}
+	if IsSenderType(t) {
+		return "Sender_" + TypeKeyStr(SenderElemType(t))
+	}
+	if IsReceiverType(t) {
+		return "Receiver_" + TypeKeyStr(ReceiverElemType(t))
+	}
+	if IsTaskType(t) {
+		return "Task_" + TypeKeyStr(TaskElemType(t))
+	}
 	if IsMutexType(t) {
 		return "Mutex_" + TypeKeyStr(MutexElemType(t))
 	}
@@ -1531,6 +1714,8 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		genericEnums: Map[String, *EnumMeta].New()
 		traits: Map[String, *TraitMeta].New()
 		genericTraits: Map[String, *TraitMeta].New()
+		traitInstBase: Map[String, String].New()
+		traitInstArgs: Map[String, List[String]].New()
 		importedTraits: Map[String, String].New()
 		traitOrder: List[String].New()
 		traitImpls: List[TraitImplMeta].New()
@@ -1595,8 +1780,38 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	let hostOS = os.HostOS()
 	let hostArch = os.HostArch()
 
+	var isRuntimeMode = false
+	var hasBuiltinPrelude = false
+	for rf in files {
+		for rd in rf.decls {
+			match *rd {
+				.Struct(_, _, sName, _, _) => {
+					if sName == "Seq" { hasBuiltinPrelude = true }
+				}
+				.Func(fn) => {
+					if ExportSymbolName(fn.attrs, fn.name) == "lin_gc_init" {
+						isRuntimeMode = true
+					}
+				}
+				_ => {}
+			}
+		}
+	}
+	let allFiles = List[FileNode].New()
+	if !isRuntimeMode && !hasBuiltinPrelude {
+		let pr = ParseSource(BuiltinPreludeSource())
+		if pr.errors.Len() > 0 {
+			for pe in pr.errors { env.errors.Push("builtin prelude parse error: " + pe) }
+		} else {
+			allFiles.Push(pr.file)
+		}
+	}
+	for rf in files {
+		allFiles.Push(rf)
+	}
+
 	// Pass 1: collect structs, enums, traits, consts, global vars, type aliases, and module imports
-	for f in files {
+	for f in allFiles {
 		let fMod = if f.modAlias != "" { f.modAlias } else { "_root_" }
 		if !env.pkgByMod.Has(fMod) || f.pkgName != "" {
 			let pnm = if f.pkgName != "" { f.pkgName } else { "_root_" }
@@ -1850,7 +2065,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	}
 
 	// Pass 1.5: pre-bind selective types so extension `def LocalAlias` resolves in Pass 2
-	for f in files {
+	for f in allFiles {
 		if f.modAlias != "" { continue }
 		for d in f.decls {
 			match *d {
@@ -1890,7 +2105,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 
 	// Pass 2: collect funcs and `def` methods (inherent, extension, trait, and generic)
 	let seenTraitImpls = Set[String].New()
-	for f in files {
+	for f in allFiles {
 		let ownerMod = if f.modAlias != "" { f.modAlias } else { "_root_" }
 		let fileSeenDef = Set[String].New()
 		for d in f.decls {
@@ -2147,7 +2362,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	}
 
 	// Pass 2.5: bind selective imports `import mod { Sym1; Sym2 }`
-	for f in files {
+	for f in allFiles {
 		if f.modAlias != "" { continue }
 		for d in f.decls {
 			match *d {
@@ -2358,6 +2573,9 @@ def TypeEnv {
 		if IsMapType(t) { return self.ContainsActiveTypeParam(MapKeyType(t)) || self.ContainsActiveTypeParam(MapValType(t)) }
 		if IsSetType(t) { return self.ContainsActiveTypeParam(SetElemType(t)) }
 		if IsChannelType(t) { return self.ContainsActiveTypeParam(ChannelElemType(t)) }
+		if IsSenderType(t) { return self.ContainsActiveTypeParam(SenderElemType(t)) }
+		if IsReceiverType(t) { return self.ContainsActiveTypeParam(ReceiverElemType(t)) }
+		if IsTaskType(t) { return self.ContainsActiveTypeParam(TaskElemType(t)) }
 		if IsMutexType(t) { return self.ContainsActiveTypeParam(MutexElemType(t)) }
 		if IsFuncType(t) {
 			for p in FuncParamTypes(t) {
@@ -2490,20 +2708,40 @@ def TypeEnv {
 		}
 		if resolvedBound == "Any" { return !IsDynType(t) }
 		if resolvedBound == "Eq" { return self.IsEqComparableType(t, Set[String].New()) }
-		if resolvedBound == "Ord" && (IsNumType(t) || t == "Char") { return true }
+		if resolvedBound == "Ord" && (IsNumType(t) || t == "Char" || t == "String") { return true }
+		if resolvedBound == "Hash" { return self.IsHashableBuiltinKey(t) || self.HasTraitImpl(t, "Hash") }
+		if resolvedBound == "Close" && (IsChannelType(t) || IsSenderType(t)) { return true }
 		if resolvedBound == "Add" && (IsNumType(t) || t == "String") { return true }
 		if (resolvedBound == "Sub" || resolvedBound == "Mul" || resolvedBound == "Div" || resolvedBound == "Neg") && IsNumType(t) { return true }
 		if (resolvedBound == "Rem" || resolvedBound == "BitAnd" || resolvedBound == "BitOr" || resolvedBound == "BitXor" || resolvedBound == "BitNot") && IsIntType(t) { return true }
+		if resolvedBound.StartsWith("MutSeq__") && self.traitInstArgs.Has(resolvedBound) {
+			let msArgs = self.traitInstArgs.GetOr(resolvedBound, List[String].New())
+			if msArgs.Len() == 1 {
+				let wantElem = self.ResolveTypeStr(msArgs[0])
+				if IsListType(t) && self.ResolveTypeStr(ListElemType(t)) == wantElem { return true }
+				if IsArrayType(t) && self.ResolveTypeStr(ArrayElemType(t)) == wantElem { return true }
+			}
+		}
 		self.HasTraitImpl(t, resolvedBound)
 	}
 
+	pub fun IsHashableBuiltinKey(self, rawT: String) -> Bool {
+		let t = self.ResolveTypeStr(rawT)
+		IsNumType(t) || t == "Bool" || t == "Char" || t == "String" || IsRawPtrType(t) || IsPtrType(t) || (self.enums.Has(t) && self.enums.GetOr(t, DummyEnumMeta()).hasBase)
+	}
+
 	fun CheckWhereBounds(self, bounds: List[WhereBoundNode], subst: Map[String, String], kindLabel: String) {
+		self.CheckWhereBoundsCtx(bounds, subst, kindLabel, self.curModAlias)
+	}
+
+	fun CheckWhereBoundsCtx(self, bounds: List[WhereBoundNode], subst: Map[String, String], kindLabel: String, modCtx: String) {
 		for wb in bounds {
 			let concreteT = self.ResolveTypeStr(subst.GetOr(wb.typeParam, ""))
 			if concreteT == "" || self.activeTypeParams.Has(concreteT) { continue }
 			for tr in wb.traits {
 				let subTr = SubstTypeStr(tr, subst)
-				if !self.SatisfiesTrait(concreteT, subTr) {
+				let resolvedTr = if IsGenericNamedType(subTr) { subTr } else { self.ResolveTraitKeyCtx(subTr, modCtx) }
+				if !self.SatisfiesTrait(concreteT, resolvedTr) {
 					self.AddError("error[SEM061]: 类型 \"" + concreteT + "\" 未满足 " + kindLabel + " 泛型约束 where " + wb.typeParam + ": " + subTr)
 				}
 			}
@@ -2809,6 +3047,9 @@ def TypeEnv {
 		if IsMapType(t) { return "Map[" + self.ResolveTypeStrCtx(MapKeyType(t), modCtx, depth) + "," + self.ResolveTypeStrCtx(MapValType(t), modCtx, depth) + "]" }
 		if IsSetType(t) { return "Set[" + self.ResolveTypeStrCtx(SetElemType(t), modCtx, depth) + "]" }
 		if IsChannelType(t) { return "Channel[" + self.ResolveTypeStrCtx(ChannelElemType(t), modCtx, depth) + "]" }
+		if IsSenderType(t) { return "Sender[" + self.ResolveTypeStrCtx(SenderElemType(t), modCtx, depth) + "]" }
+		if IsReceiverType(t) { return "Receiver[" + self.ResolveTypeStrCtx(ReceiverElemType(t), modCtx, depth) + "]" }
+		if IsTaskType(t) { return "Task[" + self.ResolveTypeStrCtx(TaskElemType(t), modCtx, depth) + "]" }
 		if IsMutexType(t) { return "Mutex[" + self.ResolveTypeStrCtx(MutexElemType(t), modCtx, depth) + "]" }
 		if IsFuncType(t) {
 			let sb = StringBuilder.New()
@@ -3034,6 +3275,8 @@ def TypeEnv {
 			methods: instMethods
 		}
 		self.traits.Set(mname, inst)
+		self.traitInstBase.Set(mname, actualBase)
+		self.traitInstArgs.Set(mname, args)
 		self.traitOrder.Push(mname)
 		mname
 	}
@@ -3120,6 +3363,7 @@ def TypeEnv {
 	fun InstantiateGenericImplForType(self, base: String, mname: String, args: List[String], targetMethods: Map[String, *FuncMeta]) {
 		for gi in self.genericImpls {
 			if gi.targetName != base { continue }
+			let giMod = if gi.ownerMod == "_root_" || gi.ownerMod == "__prelude__" { "" } else { gi.ownerMod }
 			let isubst = Map[String, String].New()
 			var matchOk = true
 			if gi.targetTypeArgs.Len() > 0 && gi.targetTypeArgs.Len() == args.Len() {
@@ -3134,7 +3378,7 @@ def TypeEnv {
 						if isubst.Has(pat) && isubst.GetOr(pat, "") != args[tj] { matchOk = false }
 						isubst.Set(pat, args[tj])
 					} else {
-						let resPat = self.ResolveTypeStr(pat)
+						let resPat = self.ResolveTypeStrCtx(pat, giMod, 0)
 						if resPat != args[tj] { matchOk = false }
 					}
 					tj += 1
@@ -3147,15 +3391,15 @@ def TypeEnv {
 				}
 			}
 			if !matchOk { continue }
-			self.CheckWhereBounds(gi.whereBounds, isubst, "def " + base)
+			self.CheckWhereBoundsCtx(gi.whereBounds, isubst, "def " + base, giMod)
 			if gi.hasTrait {
-				var instTrait = gi.traitName
+				var instTrait = self.ResolveTraitKeyCtx(gi.traitName, giMod)
 				if gi.traitTypeArgs.Len() > 0 {
 					let rargs = List[String].New()
 					for ta in gi.traitTypeArgs {
-						rargs.Push(self.ResolveTypeStr(SubstTypeStr(ta, isubst)))
+						rargs.Push(self.ResolveTypeStrCtx(SubstTypeStr(ta, isubst), giMod, 0))
 					}
-					instTrait = self.EnsureTraitInst(gi.traitName, rargs)
+					instTrait = self.EnsureTraitInst(instTrait, rargs)
 				}
 				self.traitImpls.Push(TraitImplMeta{
 					traitName: instTrait
@@ -3163,6 +3407,7 @@ def TypeEnv {
 				})
 				for m in gi.methods {
 					let fm = self.MakeFuncMetaSubst(mname, m, isubst, "")
+					fm.modAlias = giMod
 					for tp in gi.typeParams {
 						if isubst.Has(tp) {
 							fm.substKeys.Push(tp)
@@ -3171,10 +3416,10 @@ def TypeEnv {
 					}
 					var pi = 0
 					for pi < fm.paramTypes.Len() {
-						fm.paramTypes[pi] = self.ResolveTypeStr(fm.paramTypes[pi])
+						fm.paramTypes[pi] = self.ResolveTypeStrCtx(fm.paramTypes[pi], giMod, 0)
 						pi += 1
 					}
-					fm.retType = self.ResolveTypeStr(fm.retType)
+					fm.retType = self.ResolveTypeStrCtx(fm.retType, giMod, 0)
 					targetMethods.Set(m.name, fm)
 					if m.typeParams.Len() == 0 {
 						self.funcOrder.Push(fm)
@@ -3184,6 +3429,7 @@ def TypeEnv {
 			} else {
 				for m in gi.methods {
 					let fm = self.MakeFuncMetaSubst(mname, m, isubst, "")
+					fm.modAlias = giMod
 					for tp in gi.typeParams {
 						if isubst.Has(tp) {
 							fm.substKeys.Push(tp)
@@ -3192,10 +3438,10 @@ def TypeEnv {
 					}
 					var pi = 0
 					for pi < fm.paramTypes.Len() {
-						fm.paramTypes[pi] = self.ResolveTypeStr(fm.paramTypes[pi])
+						fm.paramTypes[pi] = self.ResolveTypeStrCtx(fm.paramTypes[pi], giMod, 0)
 						pi += 1
 					}
-					fm.retType = self.ResolveTypeStr(fm.retType)
+					fm.retType = self.ResolveTypeStrCtx(fm.retType, giMod, 0)
 					targetMethods.Set(m.name, fm)
 					if m.typeParams.Len() == 0 {
 						self.funcOrder.Push(fm)
@@ -3339,8 +3585,11 @@ def TypeEnv {
 			subst.Set(fn.typeParams[i], args[i])
 			i += 1
 		}
-		self.CheckWhereBounds(fn.whereBounds, subst, "fun " + base)
+		let dotIdx = IndexOfByte(base, 46)
+		let fnMod = if dotIdx > 0 { base.Slice(0, dotIdx) } else { "" }
+		self.CheckWhereBoundsCtx(fn.whereBounds, subst, "fun " + base, fnMod)
 		let fm = self.MakeFuncMetaSubst("", fn, subst, "lin_fn_" + mname)
+		fm.modAlias = fnMod
 		i = 0
 		for i < fn.typeParams.Len() && i < args.Len() {
 			fm.substKeys.Push(fn.typeParams[i])
@@ -3349,10 +3598,10 @@ def TypeEnv {
 		}
 		var pi = 0
 		for pi < fm.paramTypes.Len() {
-			fm.paramTypes[pi] = self.ResolveTypeStr(fm.paramTypes[pi])
+			fm.paramTypes[pi] = self.ResolveTypeStrCtx(fm.paramTypes[pi], fnMod, 0)
 			pi += 1
 		}
-		fm.retType = self.ResolveTypeStr(fm.retType)
+		fm.retType = self.ResolveTypeStrCtx(fm.retType, fnMod, 0)
 		self.funcs.Set(mname, fm)
 		self.funcOrder.Push(fm)
 		fm
@@ -3431,6 +3680,52 @@ def TypeEnv {
 			let em = self.enums.GetOr(typeName, DummyEnumMeta())
 			if em.methods.Has(methodName) {
 				return em.methods.GetOr(methodName, dummy)
+			}
+		}
+		if IsGenericNamedType(typeName) {
+			let gbase = GenericBaseName(typeName)
+			let targs = GenericTypeArgs(typeName)
+			var resolvedBase = gbase
+			if !self.genericStructs.Has(resolvedBase) && !self.genericEnums.Has(resolvedBase) {
+				if self.curModAlias != "" && (self.genericStructs.Has("mod_" + self.curModAlias + "_" + gbase) || self.genericEnums.Has("mod_" + self.curModAlias + "_" + gbase)) {
+					resolvedBase = "mod_" + self.curModAlias + "_" + gbase
+				} else if self.importedTypes.Has(gbase) {
+					resolvedBase = self.importedTypes.GetOr(gbase, gbase)
+				} else if self.selectiveTypes.Has(gbase) {
+					resolvedBase = self.selectiveTypes.GetOr(gbase, gbase)
+				}
+			}
+			for gi in self.genericImpls {
+				if gi.targetName == resolvedBase {
+					let pats = if gi.targetTypeArgs.Len() > 0 { gi.targetTypeArgs } else { gi.typeParams }
+					if pats.Len() != targs.Len() { continue }
+					let subst = Map[String, String].New()
+					var ti = 0
+					var matched = true
+					for ti < pats.Len() {
+						let pat = pats[ti]
+						let argT = self.ResolveTypeStr(targs[ti])
+						var isTp = false
+						for tp in gi.typeParams {
+							if tp == pat { isTp = true; break }
+						}
+						if isTp {
+							subst.Set(pat, argT)
+						} else if self.ResolveTypeStr(pat) != argT {
+							matched = false
+							break
+						}
+						ti += 1
+					}
+					if !matched { continue }
+					for m in gi.methods {
+						if m.name == methodName {
+							let gmFm = self.MakeFuncMetaSubst(typeName, m, subst, "")
+							gmFm.modAlias = if gi.ownerMod == "_root_" { "" } else { gi.ownerMod }
+							return gmFm
+						}
+					}
+				}
 			}
 		}
 		dummy
@@ -3542,8 +3837,23 @@ def TypeEnv {
 				}
 				if actual != "" && (self.genericStructs.Has(actual) || self.genericEnums.Has(actual)) {
 					let resArgs = List[String].New()
+					var hasTpArg = false
 					for ta in targs {
-						resArgs.Push(self.ResolveTypeStr(TypeNodeToStr(ta)))
+						let ra = self.ResolveTypeStr(TypeNodeToStr(ta))
+						if self.ContainsActiveTypeParam(ra) { hasTpArg = true }
+						resArgs.Push(ra)
+					}
+					if hasTpArg {
+						let sb = StringBuilder.New()
+						sb.Append(actual + "[")
+						var ai = 0
+						for ai < resArgs.Len() {
+							if ai > 0 { sb.Append(",") }
+							sb.Append(resArgs[ai])
+							ai += 1
+						}
+						sb.Append("]")
+						return sb.Build()
 					}
 					if self.genericStructs.Has(actual) { return self.EnsureStructInst(actual, resArgs) }
 					return self.EnsureEnumInst(actual, resArgs)
@@ -3554,11 +3864,46 @@ def TypeEnv {
 		}
 	}
 
+	pub fun MergeActiveWhereBounds(var self, tp: String, traits: List[String]) {
+		let merged = List[String].New()
+		if self.activeWhereBounds.Has(tp) {
+			for prev in self.activeWhereBounds.GetOr(tp, List[String].New()) {
+				merged.Push(prev)
+			}
+		}
+		for tr in traits {
+			merged.Push(tr)
+		}
+		self.activeWhereBounds.Set(tp, merged)
+	}
+
+	pub fun HasEnumTypeAny(self, t: String) -> Bool {
+		if self.enums.Has(t) { return true }
+		if IsGenericNamedType(t) {
+			let base = GenericBaseName(t)
+			return self.genericEnums.Has(base) || self.genericEnums.Has(self.importedTypes.GetOr(base, base)) || self.genericEnums.Has(self.selectiveTypes.GetOr(base, base))
+		}
+		false
+	}
+
+	pub fun LookupEnumMetaAny(self, t: String) -> *EnumMeta {
+		if self.enums.Has(t) { return self.enums.GetOr(t, DummyEnumMeta()) }
+		if IsGenericNamedType(t) {
+			let base = GenericBaseName(t)
+			if self.genericEnums.Has(base) { return self.genericEnums.GetOr(base, DummyEnumMeta()) }
+			let imp = self.importedTypes.GetOr(base, "")
+			if imp != "" && self.genericEnums.Has(imp) { return self.genericEnums.GetOr(imp, DummyEnumMeta()) }
+			let sel = self.selectiveTypes.GetOr(base, "")
+			if sel != "" && self.genericEnums.Has(sel) { return self.genericEnums.GetOr(sel, DummyEnumMeta()) }
+		}
+		DummyEnumMeta()
+	}
+
 	pub fun VariantIndex(self, enumName: String, varName: String) -> I64 {
-		if !self.enums.Has(enumName) {
+		if !self.HasEnumTypeAny(enumName) {
 			return -1
 		}
-		let em = self.enums.GetOr(enumName, DummyEnumMeta())
+		let em = self.LookupEnumMetaAny(enumName)
 		var i = 0
 		for i < em.variants.Len() {
 			if em.variants[i].name == varName {
@@ -3570,10 +3915,10 @@ def TypeEnv {
 	}
 
 	pub fun VariantFieldType(self, enumName: String, varIdx: I64, fieldIdx: I64) -> String {
-		if !self.enums.Has(enumName) {
+		if !self.HasEnumTypeAny(enumName) {
 			return "I64"
 		}
-		let em = self.enums.GetOr(enumName, DummyEnumMeta())
+		let em = self.LookupEnumMetaAny(enumName)
 		if varIdx < 0 || varIdx >= em.variantFieldTypes.Len() {
 			return "I64"
 		}
@@ -3581,12 +3926,23 @@ def TypeEnv {
 		if fieldIdx < 0 || fieldIdx >= v.Len() {
 			return "I64"
 		}
-		v[fieldIdx]
+		let ft = v[fieldIdx]
+		if !self.enums.Has(enumName) && IsGenericNamedType(enumName) {
+			let targs = GenericTypeArgs(enumName)
+			let subst = Map[String, String].New()
+			var k = 0
+			for k < em.typeParams.Len() && k < targs.Len() {
+				subst.Set(em.typeParams[k], self.ResolveTypeStr(targs[k]))
+				k += 1
+			}
+			return self.ResolveTypeStr(SubstTypeStr(ft, subst))
+		}
+		ft
 	}
 
 	pub fun VariantFieldIndex(self, enumName: String, varIdx: I64, fieldName: String) -> I64 {
-		if !self.enums.Has(enumName) { return -1 }
-		let em = self.enums.GetOr(enumName, DummyEnumMeta())
+		if !self.HasEnumTypeAny(enumName) { return -1 }
+		let em = self.LookupEnumMetaAny(enumName)
 		if varIdx < 0 || varIdx >= em.variants.Len() { return -1 }
 		let v = em.variants[varIdx]
 		var i = 0
@@ -3640,6 +3996,11 @@ def TypeEnv {
 				let st = self.ResolveTypeStr(self.InferExpr(sub, locals))
 				if op == "new" { return "*" + st }
 				if op == "&" { return "RawPtr[" + st + "]" }
+				if op == "<-" {
+					if IsChannelType(st) { return self.WrapOption(ChannelElemType(st)) }
+					if IsReceiverType(st) { return self.WrapOption(ReceiverElemType(st)) }
+					return self.WrapOption("I64")
+				}
 				if op == "*" {
 					if IsRawPtrType(st) { return RawPtrElemType(st) }
 					return StripPtr(st)
@@ -3648,6 +4009,9 @@ def TypeEnv {
 				st
 			}
 			.Binary(op, l, r) => {
+				if op == "<-" {
+					return self.WrapResult("Unit", "ChanSendError")
+				}
 				if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||" {
 					return "Bool"
 				}
@@ -3661,7 +4025,7 @@ def TypeEnv {
 			.Cast(sub, typ) => self.ResolveTypeStr(TypeNodeToStr(typ))
 			.Field(base, fld) => {
 				let staticBase = self.ResolveStaticTypeBase(base, locals)
-				if staticBase != "" && self.enums.Has(staticBase) {
+				if staticBase != "" && self.HasEnumTypeAny(staticBase) {
 					return staticBase
 				}
 				if staticBase != "" && self.defConsts.Has(staticBase + "." + fld) {
@@ -3772,7 +4136,17 @@ def TypeEnv {
 			.Break(_) => "Unit"
 			.Continue(_) => "Unit"
 			.StructLit(name, targs, fields) => {
-				if self.genericStructs.Has(name) {
+				var effGenName = name
+				if !self.genericStructs.Has(effGenName) {
+					if self.curModAlias != "" && self.genericStructs.Has("mod_" + self.curModAlias + "_" + name) {
+						effGenName = "mod_" + self.curModAlias + "_" + name
+					} else if self.importedTypes.Has(name) && self.genericStructs.Has(self.importedTypes.GetOr(name, name)) {
+						effGenName = self.importedTypes.GetOr(name, name)
+					} else if self.selectiveTypes.Has(name) && self.genericStructs.Has(self.selectiveTypes.GetOr(name, name)) {
+						effGenName = self.selectiveTypes.GetOr(name, name)
+					}
+				}
+				if self.genericStructs.Has(effGenName) {
 					let resArgs = List[String].New()
 					var hasActiveTp = false
 					if targs.Len() > 0 {
@@ -3782,7 +4156,7 @@ def TypeEnv {
 							resArgs.Push(ra)
 						}
 					} else {
-						let tmpl = self.genericStructs.GetOr(name, DummyStructMeta())
+						let tmpl = self.genericStructs.GetOr(effGenName, DummyStructMeta())
 						let inferred = Map[String, String].New()
 						for fi in fields {
 							var idx = 0
@@ -3803,7 +4177,7 @@ def TypeEnv {
 					}
 					if hasActiveTp {
 						let sb = StringBuilder.New()
-						sb.Append(name + "[")
+						sb.Append(effGenName + "[")
 						var ai = 0
 						for ai < resArgs.Len() {
 							if ai > 0 { sb.Append(",") }
@@ -3813,7 +4187,7 @@ def TypeEnv {
 						sb.Append("]")
 						return sb.Build()
 					}
-					return self.EnsureStructInst(name, resArgs)
+					return self.EnsureStructInst(effGenName, resArgs)
 				}
 				if self.curModAlias != "" {
 					let mName = "mod_" + self.curModAlias + "_" + name
@@ -3919,6 +4293,11 @@ def TypeEnv {
 				rArgs.Push(okT)
 				rArgs.Push("String")
 				self.EnsureEnumInst("Result", rArgs)
+			}
+			.Spawn(blk) => {
+				let innerT = self.ResolveTypeStr(self.InferExpr(blk, locals))
+				let t = if innerT == "" { "Unit" } else { innerT }
+				"Task[" + t + "]"
 			}
 			.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
@@ -4124,8 +4503,23 @@ def TypeEnv {
 				}
 				if enName != "" && self.genericEnums.Has(enName) {
 					let resArgs = List[String].New()
+					var hasTpArg = false
 					for ta in targs {
-						resArgs.Push(self.ResolveTypeStr(TypeNodeToStr(ta)))
+						let ra = self.ResolveTypeStr(TypeNodeToStr(ta))
+						if self.ContainsActiveTypeParam(ra) { hasTpArg = true }
+						resArgs.Push(ra)
+					}
+					if hasTpArg {
+						let sb = StringBuilder.New()
+						sb.Append(enName + "[")
+						var ti = 0
+						for ti < resArgs.Len() {
+							if ti > 0 { sb.Append(",") }
+							sb.Append(resArgs[ti])
+							ti += 1
+						}
+						sb.Append("]")
+						return sb.Build()
 					}
 					return self.EnsureEnumInst(enName, resArgs)
 				}
@@ -4142,7 +4536,7 @@ def TypeEnv {
 				if nm != "_" { locals.Set(nm, exp) }
 			}
 			.Variant(enName, varName, args) => {
-				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
+				let targetEnum = if self.HasEnumTypeAny(exp) { exp } else { enName }
 				let vi = self.VariantIndex(targetEnum, varName)
 				if vi >= 0 {
 					var i = 0
@@ -4154,7 +4548,7 @@ def TypeEnv {
 				}
 			}
 			.VariantNamed(enName, varName, fNames, fPats) => {
-				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
+				let targetEnum = if self.HasEnumTypeAny(exp) { exp } else { enName }
 				let vi = self.VariantIndex(targetEnum, varName)
 				if vi >= 0 {
 					var i = 0
@@ -4218,7 +4612,6 @@ def TypeEnv {
 	fun InferCall(self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
 		match *callee {
 			.Ident(name) => {
-				if name == "Spawn" { return "Task" }
 				if name == "SizeOf" || name == "AlignOf" { return "I64" }
 				if name == "CStr" { return "RawPtr[CChar]" }
 				if name == "I64ToString" || name == "TypeName" { return "String" }
@@ -4331,11 +4724,11 @@ def TypeEnv {
 				}
 				let staticBase = self.ResolveStaticTypeBase(base, locals)
 				if staticBase != "" {
-					if self.enums.Has(staticBase) {
+					if self.HasEnumTypeAny(staticBase) {
 						if self.VariantIndex(staticBase, mname) >= 0 {
 							return staticBase
 						}
-						let em = self.enums.GetOr(staticBase, DummyEnumMeta())
+						let em = self.LookupEnumMetaAny(staticBase)
 						if em.hasBase && mname == "FromRaw" {
 							return self.WrapOption(staticBase)
 						}
@@ -4463,6 +4856,7 @@ def TypeEnv {
 					if mname == "AsRawPtr" { return "RawPtr[U8]" }
 					if mname == "Slice" { return "String" }
 					if mname == "Contains" || mname == "StartsWith" { return "Bool" }
+					if mname == "Runes" { return self.EnsureStructInst("Seq", ["Char"]) }
 				}
 				if mname == "AsRawPtr" {
 					if IsPtrType(rt) { return "RawPtr[" + StripPtr(rt) + "]" }
@@ -4471,8 +4865,13 @@ def TypeEnv {
 					if IsArrayType(rt) { return "RawPtr[" + ArrayElemType(rt) + "]" }
 				}
 				if IsArrayType(rt) {
+					let elem = self.ResolveTypeStr(ArrayElemType(rt))
 					if mname == "Len" { return "I64" }
-					if mname == "AsSlice" { return "Slice[" + ArrayElemType(rt) + "]" }
+					if mname == "AsSlice" { return "Slice[" + elem + "]" }
+					if mname == "Get" { return self.WrapOption(elem) }
+					if mname == "Seq" { return self.EnsureStructInst("Seq", [elem]) }
+					if mname == "Enumerate" { return self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"]) }
+					return "Unit"
 				}
 				if rt == "StringBuilder" {
 					if mname == "Build" { return "String" }
@@ -4480,17 +4879,29 @@ def TypeEnv {
 					return "Unit"
 				}
 				if IsListType(rt) {
+					let elem = self.ResolveTypeStr(ListElemType(rt))
 					if mname == "Len" { return "I64" }
-					if mname == "Pop" { return ListElemType(rt) }
+					if mname == "Pop" { return elem }
+					if mname == "Get" { return self.WrapOption(elem) }
+					if mname == "Seq" { return self.EnsureStructInst("Seq", [elem]) }
+					if mname == "Enumerate" { return self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"]) }
+					if mname == "SubMut" { return self.EnsureStructInst("MutListView", [elem]) }
 					return "Unit"
 				}
 				if IsSliceType(rt) {
+					let elem = self.ResolveTypeStr(SliceElemType(rt))
 					if mname == "Len" { return "I64" }
+					if mname == "Get" { return self.WrapOption(elem) }
+					if mname == "Seq" { return self.EnsureStructInst("Seq", [elem]) }
+					if mname == "Enumerate" { return self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"]) }
 				}
 				if IsMapType(rt) {
 					if mname == "Len" { return "I64" }
 					if mname == "Has" || mname == "Delete" { return "Bool" }
 					if mname == "GetOr" { return MapValType(rt) }
+					if mname == "Get" { return self.WrapOption(MapValType(rt)) }
+					if mname == "Keys" { return "List[" + MapKeyType(rt) + "]" }
+					if mname == "Values" { return "List[" + MapValType(rt) + "]" }
 					return "Unit"
 				}
 				if IsSetType(rt) {
@@ -4498,12 +4909,28 @@ def TypeEnv {
 					if mname == "Has" || mname == "Delete" { return "Bool" }
 					return "Unit"
 				}
-				if rt == "Task" {
+				if IsTaskType(rt) {
+					if mname == "Join" { return TaskElemType(rt) }
 					return "Unit"
 				}
 				if IsChannelType(rt) {
-					if mname == "Recv" { return ChannelElemType(rt) }
-					if mname == "Len" { return "I64" }
+					let ce = ChannelElemType(rt)
+					if mname == "Split" { return self.EnsureAnonStruct("AnonPos(Sender[" + ce + "],Receiver[" + ce + "])") }
+					if mname == "TrySend" { return "TrySend" }
+					if mname == "TryRecv" { return self.EnsureEnumInst("TryRecv", [ce]) }
+					if mname == "Len" || mname == "Cap" { return "I64" }
+					if mname == "IsClosed" { return "Bool" }
+					return "Unit"
+				}
+				if IsSenderType(rt) {
+					if mname == "TrySend" { return "TrySend" }
+					if mname == "Len" || mname == "Cap" { return "I64" }
+					if mname == "IsClosed" { return "Bool" }
+					return "Unit"
+				}
+				if IsReceiverType(rt) {
+					if mname == "TryRecv" { return self.EnsureEnumInst("TryRecv", [ReceiverElemType(rt)]) }
+					if mname == "Len" || mname == "Cap" { return "I64" }
 					if mname == "IsClosed" { return "Bool" }
 					return "Unit"
 				}
@@ -4511,7 +4938,19 @@ def TypeEnv {
 					if mname == "Get" { return MutexElemType(rt) }
 					return "Unit"
 				}
-				let target = StripPtr(self.ResolveTypeStr(rt))
+				let rtResolved = self.ResolveTypeStr(rt)
+				let rawTarget = if IsPtrType(rtResolved) { rtResolved.Slice(1, rtResolved.Len()) } else { rtResolved }
+				let target = if IsGenericNamedType(rawTarget) { rawTarget } else { StripPtr(rtResolved) }
+				if target.StartsWith("Seq__") && (mname == "Enumerate" || mname == "ToSet") {
+					let seqSm = self.structs.GetOr(target, DummyStructMeta())
+					if seqSm.name != "" && seqSm.fieldTypes.Len() > 0 && IsFuncType(seqSm.fieldTypes[0]) {
+						let seqElem = self.ResolveTypeStr(self.TryUnwrapOption(FuncRetType(seqSm.fieldTypes[0])))
+						if seqElem != "" {
+							if mname == "Enumerate" { return self.EnsureStructInst("Seq", ["AnonPos(I64," + seqElem + ")"]) }
+							if mname == "ToSet" { return "Set[" + seqElem + "]" }
+						}
+					}
+				}
 				if target == "mod_testing_Test" {
 					if mname == "TempDir" { return "String" }
 					return "Unit"
@@ -4838,9 +5277,72 @@ def TypeEnv {
 		resArgs
 	}
 
+	fun InferMissingFromWhereBounds(self, bounds: List[WhereBoundNode], inferred: Map[String, String]) {
+		for wb in bounds {
+			let concreteOwner = self.ResolveTypeStr(inferred.GetOr(wb.typeParam, ""))
+			if concreteOwner == "" { continue }
+			for tr in wb.traits {
+				if IsGenericNamedType(tr) {
+					var trBase = GenericBaseName(tr)
+					if self.importedTraits.Has(trBase) { trBase = self.importedTraits.GetOr(trBase, trBase) }
+					let trArgs = GenericTypeArgs(tr)
+					if trBase == "MutSeq" && trArgs.Len() == 1 && !inferred.Has(trArgs[0]) {
+						if IsListType(concreteOwner) {
+							inferred.Set(trArgs[0], self.ResolveTypeStr(ListElemType(concreteOwner)))
+							continue
+						}
+						if IsArrayType(concreteOwner) {
+							inferred.Set(trArgs[0], self.ResolveTypeStr(ArrayElemType(concreteOwner)))
+							continue
+						}
+					}
+					for ti in self.traitImpls {
+						if ti.targetName == concreteOwner && self.traitInstBase.GetOr(ti.traitName, "") == trBase {
+							let iargs = self.traitInstArgs.GetOr(ti.traitName, List[String].New())
+							var k = 0
+							for k < trArgs.Len() && k < iargs.Len() {
+								if !inferred.Has(trArgs[k]) {
+									inferred.Set(trArgs[k], self.ResolveTypeStr(iargs[k]))
+								}
+								k += 1
+							}
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+
 	pub fun ResolveGenericFuncCall(self, name: String, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> *FuncMeta {
 		let fn = self.genericFuncs.GetOr(name, DummyFuncDecl())
-		let resArgs = self.InferTypeArgsFromCall(fn.typeParams, fn.params, 0, Map[String, String].New(), targs, args, locals)
+		if fn.whereBounds.Len() == 0 || targs.Len() > 0 {
+			let resArgs = self.InferTypeArgsFromCall(fn.typeParams, fn.params, 0, Map[String, String].New(), targs, args, locals)
+			return self.EnsureFuncInst(name, resArgs)
+		}
+		// Unify parameter types first, then resolve missing type parameters via where bounds (e.g. T from C: MutSeq[T]).
+		let inferred = Map[String, String].New()
+		var pi = 0
+		var ai = 0
+		for pi < fn.params.Len() && ai < args.Len() {
+			let p = fn.params[pi]
+			if !p.isVar && p.hasType {
+				let pt = TypeNodeToStr(p.typ)
+				let at = self.ResolveTypeStr(self.InferExpr(args[ai], locals))
+				if !inferred.Has(pt) { inferred.Set(pt, at) }
+			} else if p.isVar && p.hasType {
+				let pt = TypeNodeToStr(p.typ)
+				let at = self.ResolveTypeStr(self.InferExpr(args[ai], locals))
+				if !inferred.Has(pt) { inferred.Set(pt, at) }
+			}
+			pi += 1
+			ai += 1
+		}
+		self.InferMissingFromWhereBounds(fn.whereBounds, inferred)
+		let resArgs = List[String].New()
+		for tp in fn.typeParams {
+			resArgs.Push(self.ResolveTypeStr(inferred.GetOr(tp, "I64")))
+		}
 		self.EnsureFuncInst(name, resArgs)
 	}
 
@@ -5197,6 +5699,7 @@ def TypeEnv {
 			}
 			.Unsafe(blk) => self.CheckClosureVarCapExpr(blk, bound)
 			.Recover(blk) => self.CheckClosureVarCapExpr(blk, bound)
+			.Spawn(blk) => self.CheckClosureVarCapExpr(blk, bound)
 			.Panic(arg) => self.CheckClosureVarCapExpr(arg, bound)
 			.VarArg(sub) => self.CheckClosureVarCapExpr(sub, bound)
 			.Spread(sub) => self.CheckClosureVarCapExpr(sub, bound)
@@ -5411,6 +5914,7 @@ def TypeEnv {
 			}
 			.Unsafe(blk) => self.CheckStackSliceClosureCaptureExpr(blk, bound)
 			.Recover(blk) => self.CheckStackSliceClosureCaptureExpr(blk, bound)
+			.Spawn(blk) => self.CheckStackSliceClosureCaptureExpr(blk, bound)
 			.Panic(arg) => self.CheckStackSliceClosureCaptureExpr(arg, bound)
 			.VarArg(sub) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
 			.Spread(sub) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
@@ -5998,6 +6502,7 @@ def TypeEnv {
 			.Pin(_, blk) => self.ExprDiverges(blk)
 			.Panic(_) => true
 			.Recover(_) => false
+			.Spawn(_) => false
 			.Return(_, _) => true
 			.Break(_) => true
 			.Continue(_) => true
@@ -6613,7 +7118,8 @@ def TypeEnv {
 		for gname in self.genericFuncOrder {
 			let gfn = self.genericFuncs.GetOr(gname, DummyFuncDecl())
 			if !gfn.hasBody { continue }
-			self.curModAlias = ""
+			let gdot = IndexOfByte(gname, 46)
+			self.curModAlias = if gdot > 0 { gname.Slice(0, gdot) } else { "" }
 			self.curLine = gfn.line
 			self.inUnsafe = false
 			self.inNoGC = IsNoGCFunc(gfn.attrs)
@@ -6636,11 +7142,12 @@ def TypeEnv {
 				}
 				for tr in wb.traits {
 					let baseTr = if IsGenericNamedType(tr) { GenericBaseName(tr) } else { tr }
-					if !self.traits.Has(tr) && !self.genericTraits.Has(baseTr) && !self.importedTraits.Has(baseTr) {
+					let resTr = self.ResolveTraitKeyCtx(tr, self.curModAlias)
+					if !self.traits.Has(resTr) && !self.genericTraits.Has(baseTr) && !self.importedTraits.Has(baseTr) {
 						self.AddError("error[SEM061]: where 约束引用了未定义的 Trait \"" + tr + "\"")
 					}
 				}
-				self.activeWhereBounds.Set(wb.typeParam, wb.traits)
+				self.MergeActiveWhereBounds(wb.typeParam, wb.traits)
 			}
 			let glocals = Map[String, String].New()
 			let gmuts = Set[String].New()
@@ -6705,10 +7212,10 @@ def TypeEnv {
 				for tp in gi.typeParams { self.activeTypeParams.Add(tp) }
 				for tp in gm.typeParams { self.activeTypeParams.Add(tp) }
 				for wb in gi.whereBounds {
-					self.activeWhereBounds.Set(wb.typeParam, wb.traits)
+					self.MergeActiveWhereBounds(wb.typeParam, wb.traits)
 				}
 				for wb in gm.whereBounds {
-					self.activeWhereBounds.Set(wb.typeParam, wb.traits)
+					self.MergeActiveWhereBounds(wb.typeParam, wb.traits)
 				}
 				let mlocals = Map[String, String].New()
 				let mmuts = Set[String].New()
@@ -6751,7 +7258,7 @@ def TypeEnv {
 			self.activeTypeParams = Set[String].New()
 			self.activeWhereBounds = Map[String, List[String]].New()
 			for tp in gmf.decl.typeParams { self.activeTypeParams.Add(tp) }
-			for wb in gmf.decl.whereBounds { self.activeWhereBounds.Set(wb.typeParam, wb.traits) }
+			for wb in gmf.decl.whereBounds { self.MergeActiveWhereBounds(wb.typeParam, wb.traits) }
 			let mlocals = Map[String, String].New()
 			let mmuts = Set[String].New()
 			self.activeVarParams = Set[String].New()
@@ -7122,6 +7629,9 @@ def TypeEnv {
 		}
 		let kt = MapKeyType(targetType)
 		let vt = MapValType(targetType)
+		if kt != "" && kt != "__unknown__" && (!self.SatisfiesTrait(kt, "Hash") || !self.SatisfiesTrait(kt, "Eq")) {
+			self.AddError("error[SEM010]: Map 键类型 \"" + kt + "\" 必须实现 Eq 与 Hash")
+		}
 		let prevSA = self.sliceLitAllowed
 		self.sliceLitAllowed = false
 		var i = 0
@@ -7522,8 +8032,20 @@ def TypeEnv {
 			}
 			return
 		}
+		if op == "<-" {
+			if !IsChannelType(lt) && !IsSenderType(lt) {
+				self.AddError("error[SEM010]: 中缀发送运算符 '<-' 左侧必须是 Channel[T] 或 Sender[T]，实际为 " + lt)
+				return
+			}
+			let elemT = if IsChannelType(lt) { ChannelElemType(lt) } else { SenderElemType(lt) }
+			if !self.TypesCompatible(elemT, rt) {
+				self.AddError("error[SEM010]: 通道发送值类型不匹配：期望 " + elemT + "，实际为 " + rt)
+			}
+			_ = self.WrapResult("Unit", "ChanSendError")
+			return
+		}
 		if op == "<" || op == "<=" || op == ">" || op == ">=" {
-			if lt == rt && self.HasTraitImpl(lt, "Ord") { return }
+			if lt == rt && (self.HasTraitImpl(lt, "Ord") || self.SatisfiesTrait(lt, "Ord")) { return }
 			let ok = (IsNumType(lt) && IsNumType(rt) && (self.TypesCompatible(lt, rt) || self.TypesCompatible(rt, lt))) || (lt == "Char" && rt == "Char")
 			if !ok {
 				self.AddError("error[SEM010]: 比较运算符 \"" + op + "\" 不支持类型 " + lt + " 与 " + rt)
@@ -7689,6 +8211,13 @@ def TypeEnv {
 			self.AddError("error[SEM010]: 按位取反 '~' 仅支持整数或实现 BitNot 的类型，实际为 " + st)
 		} else if op == "-" && !IsNumType(st) && !self.HasTraitImpl(st, "Neg") {
 			self.AddError("error[SEM010]: 一元负号 '-' 仅支持数值或实现 Neg 的类型，实际为 " + st)
+		} else if op == "<-" {
+			if !IsChannelType(st) && !IsReceiverType(st) {
+				self.AddError("error[SEM010]: 前缀接收运算符 '<-' 仅支持 Channel[T] 或 Receiver[T]，实际为 " + st)
+			} else {
+				let et = if IsChannelType(st) { ChannelElemType(st) } else { ReceiverElemType(st) }
+				_ = self.WrapOption(et)
+			}
 		} else if op == "*" {
 			if IsRawPtrType(st) {
 				if !self.inUnsafe {
@@ -7768,12 +8297,12 @@ def TypeEnv {
 				}
 			}
 			.Variant(enName, varName, args) => {
-				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
-				if !self.enums.Has(targetEnum) {
+				let targetEnum = if self.HasEnumTypeAny(exp) { exp } else { enName }
+				if !self.HasEnumTypeAny(targetEnum) {
 					self.AddError("error[SEM010]: 模式 \"" + varName + "\" 无法匹配非枚举类型 " + exp)
 					return
 				}
-				if exp != "" && self.enums.Has(exp) && enName != "" && enName != exp && targetEnum != exp {
+				if exp != "" && self.HasEnumTypeAny(exp) && enName != "" && enName != exp && targetEnum != exp {
 					self.AddError("error[SEM010]: 枚举模式 \"" + enName + "." + varName + "\" 与目标类型 " + exp + " 不匹配")
 					return
 				}
@@ -7782,7 +8311,7 @@ def TypeEnv {
 					self.AddError("error[SEM010]: 枚举 \"" + targetEnum + "\" 不存在成员 \"" + varName + "\"")
 					return
 				}
-				let em = self.enums.GetOr(targetEnum, DummyEnumMeta())
+				let em = self.LookupEnumMetaAny(targetEnum)
 				let vd = em.variants[vi]
 				if args.Len() != vd.fields.Len() {
 					self.AddError("error[SEM010]: 枚举成员 \"" + targetEnum + "." + varName + "\" 期望 " + I64ToString(vd.fields.Len()) + " 个载荷字段，实际 " + I64ToString(args.Len()))
@@ -7796,8 +8325,8 @@ def TypeEnv {
 				}
 			}
 			.VariantNamed(enName, varName, fNames, fPats) => {
-				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
-				if !self.enums.Has(targetEnum) {
+				let targetEnum = if self.HasEnumTypeAny(exp) { exp } else { enName }
+				if !self.HasEnumTypeAny(targetEnum) {
 					self.AddError("error[SEM010]: 具名变体模式无法匹配非枚举类型 " + exp)
 					return
 				}
@@ -8059,14 +8588,18 @@ def TypeEnv {
 			if wf != "" { return "false, " + wf }
 			return ""
 		}
-		if self.enums.Has(t0) {
-			let em = self.enums.GetOr(t0, DummyEnumMeta())
+		if self.HasEnumTypeAny(t0) {
+			let em = self.LookupEnumMetaAny(t0)
 			var vi = 0
 			for vi < em.variants.Len() {
 				let vd = em.variants[vi]
 				let vTypes = List[String].New()
 				let ftList = em.variantFieldTypes[vi]
-				for ft in ftList { vTypes.Push(ft) }
+				var fk = 0
+				for fk < ftList.Len() {
+					vTypes.Push(self.VariantFieldType(t0, vi, fk))
+					fk += 1
+				}
 				for tt in tailTypes { vTypes.Push(tt) }
 				let vRows = List[List[*PatternNode]].New()
 				for r in rows {
@@ -8164,7 +8697,7 @@ def TypeEnv {
 			if !hasF { return "false" }
 			return ""
 		}
-		if self.enums.Has(st) {
+		if self.HasEnumTypeAny(st) {
 			let rows = List[List[*PatternNode]].New()
 			for p in flat {
 				let r = List[*PatternNode].New()
@@ -8419,6 +8952,20 @@ def TypeEnv {
 				}
 				var lt = ""
 				var rt = ""
+				if op == "<-" {
+					self.CheckExpr(l, locals, mutLocals, curRet)
+					lt = self.ResolveTypeStr(self.InferExpr(l, locals))
+					if IsChannelType(lt) || IsSenderType(lt) {
+						let et = if IsChannelType(lt) { ChannelElemType(lt) } else { SenderElemType(lt) }
+						self.CheckExprExpected(r, locals, mutLocals, curRet, et)
+						rt = self.ResolveTypeStr(self.InferExprExpected(r, locals, et))
+					} else {
+						self.CheckExpr(r, locals, mutLocals, curRet)
+						rt = self.ResolveTypeStr(self.InferExpr(r, locals))
+					}
+					self.CheckBinaryOpTypes(op, lt, rt)
+					return
+				}
 				if (op == "==" || op == "!=") && rIsImp && !lIsImp {
 					self.CheckExpr(l, locals, mutLocals, curRet)
 					lt = self.ResolveTypeStr(self.InferExpr(l, locals))
@@ -8874,9 +9421,13 @@ def TypeEnv {
 								let genEnum = self.TryResolveGenericEnumRef(fBase)
 								if genEnum != "" {
 									let vi = self.VariantIndex(genEnum, mname)
-									let em = self.enums.GetOr(genEnum, DummyEnumMeta())
+									let em = self.LookupEnumMetaAny(genEnum)
 									if vi >= 0 && vi < em.variantFieldTypes.Len() {
-										for ft in em.variantFieldTypes[vi] { expParams.Push(ft) }
+										var fk = 0
+										for fk < em.variantFieldTypes[vi].Len() {
+											expParams.Push(self.VariantFieldType(genEnum, vi, fk))
+											fk += 1
+										}
 									}
 								} else if ResolveGenericTypeRef(fBase) == "" {
 								let rtPre = self.ResolveTypeStr(self.InferExpr(fBase, locals))
@@ -8886,24 +9437,56 @@ def TypeEnv {
 										self.FillCallExpectedParams(dfm, 1, args, expParams)
 									}
 								} else if rtPre != "" {
-									let mOwnerPre = StripPtr(rtPre)
+									let rawMPre = if IsPtrType(rtPre) { rtPre.Slice(1, rtPre.Len()) } else { rtPre }
+									let mOwnerPre = if IsGenericNamedType(rawMPre) { rawMPre } else { StripPtr(rtPre) }
 									let mfm = self.LookupMethodOrExt(mOwnerPre, mname, false)
 									if mfm.name != "" {
 										let effMfm = if mfm.decl.typeParams.Len() > 0 { self.ResolveGenericMethodCall(mOwnerPre, mfm, 1, targs, args, locals) } else { mfm }
 										self.FillCallExpectedParams(effMfm, 1, args, expParams)
-									} else if IsListType(rtPre) && mname == "Push" {
-										expParams.Push(ListElemType(rtPre))
+									} else if IsListType(rtPre) {
+										let et = ListElemType(rtPre)
+										if mname == "Push" {
+											expParams.Push(et)
+										} else if mname == "Get" {
+											expParams.Push("I64")
+										} else if mname == "Set" {
+											expParams.Push("I64")
+											expParams.Push(et)
+										} else if mname == "Swap" || mname == "SubMut" {
+											expParams.Push("I64")
+											expParams.Push("I64")
+										} else if mname == "UpdateAt" {
+											expParams.Push("I64")
+											expParams.Push("Func(var " + et + ")->Unit")
+										}
+									} else if IsSliceType(rtPre) && mname == "Get" {
+										expParams.Push("I64")
+									} else if IsArrayType(rtPre) {
+										let et = ArrayElemType(rtPre)
+										if mname == "Get" {
+											expParams.Push("I64")
+										} else if mname == "Set" {
+											expParams.Push("I64")
+											expParams.Push(et)
+										} else if mname == "Swap" {
+											expParams.Push("I64")
+											expParams.Push("I64")
+										} else if mname == "UpdateAt" {
+											expParams.Push("I64")
+											expParams.Push("Func(var " + et + ")->Unit")
+										}
 									} else if IsSetType(rtPre) && (mname == "Add" || mname == "Has" || mname == "Delete") {
 										expParams.Push(SetElemType(rtPre))
 									} else if IsMapType(rtPre) {
 										if mname == "Set" || mname == "GetOr" {
 											expParams.Push(MapKeyType(rtPre))
 											expParams.Push(MapValType(rtPre))
-										} else if mname == "Has" || mname == "Delete" {
+										} else if mname == "Has" || mname == "Delete" || mname == "Get" {
 											expParams.Push(MapKeyType(rtPre))
 										}
-									} else if IsChannelType(rtPre) && mname == "Send" {
-										expParams.Push(ChannelElemType(rtPre))
+									} else if (IsChannelType(rtPre) || IsSenderType(rtPre)) && mname == "TrySend" {
+										let et = if IsChannelType(rtPre) { ChannelElemType(rtPre) } else { SenderElemType(rtPre) }
+										expParams.Push(et)
 									} else if IsMutexType(rtPre) {
 										if mname == "Set" {
 											expParams.Push(MutexElemType(rtPre))
@@ -9161,7 +9744,7 @@ def TypeEnv {
 						}
 						let staticBase = self.ResolveStaticTypeBase(base, locals)
 						if staticBase != "" {
-							if self.enums.Has(staticBase) && self.VariantIndex(staticBase, mname) >= 0 {
+							if self.HasEnumTypeAny(staticBase) && self.VariantIndex(staticBase, mname) >= 0 {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
@@ -9243,8 +9826,21 @@ def TypeEnv {
 								}
 								self.RejectUnexpectedSpecialArgs(args)
 								return
-							} else if self.inNoGC {
-								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的关联函数 \"" + genTypeRef + "." + mname + "\"")
+							} else {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的关联函数 \"" + genTypeRef + "." + mname + "\"")
+								}
+								if IsMapType(genTypeRef) && mname == "New" {
+									let kt = self.ResolveTypeStr(MapKeyType(genTypeRef))
+									if !self.SatisfiesTrait(kt, "Hash") || !self.SatisfiesTrait(kt, "Eq") {
+										self.AddError("error[SEM010]: Map 键类型 \"" + kt + "\" 必须实现 Eq 与 Hash")
+									}
+								} else if IsSetType(genTypeRef) && mname == "New" {
+									let et = self.ResolveTypeStr(SetElemType(genTypeRef))
+									if !self.SatisfiesTrait(et, "Hash") || !self.SatisfiesTrait(et, "Eq") {
+										self.AddError("error[SEM010]: Set 元素类型 \"" + et + "\" 必须实现 Eq 与 Hash")
+									}
+								}
 							}
 							self.RejectUnexpectedSpecialArgs(args)
 							return
@@ -9293,6 +9889,59 @@ def TypeEnv {
 							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
+						if IsChannelType(recvT) || IsSenderType(recvT) || IsReceiverType(recvT) {
+							if IsChannelType(recvT) {
+								let ce = ChannelElemType(recvT)
+								if mname == "Split" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Channel.Split 不接受参数") }
+									_ = self.EnsureAnonStruct("AnonPos(Sender[" + ce + "],Receiver[" + ce + "])")
+								} else if mname == "TrySend" {
+									if args.Len() != 1 { self.AddError("error[SEM026]: Channel.TrySend 期望 1 个参数") }
+								} else if mname == "TryRecv" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Channel.TryRecv 不接受参数") }
+									_ = self.EnsureEnumInst("TryRecv", [ce])
+								} else if mname == "Close" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Channel.Close 不接受参数") }
+									self.CheckMutableLvalue(base, locals, mutLocals, true)
+								} else if mname == "Len" || mname == "Cap" || mname == "IsClosed" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Channel." + mname + " 不接受参数") }
+								} else {
+									self.AddError("error[SEM015]: 类型 \"" + recvT + "\" 中不存在方法 \"" + mname + "\"")
+								}
+							} else if IsSenderType(recvT) {
+								if mname == "TrySend" {
+									if args.Len() != 1 { self.AddError("error[SEM026]: Sender.TrySend 期望 1 个参数") }
+								} else if mname == "Close" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Sender.Close 不接受参数") }
+									self.CheckMutableLvalue(base, locals, mutLocals, true)
+								} else if mname == "Len" || mname == "Cap" || mname == "IsClosed" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Sender." + mname + " 不接受参数") }
+								} else {
+									self.AddError("error[SEM015]: 类型 \"" + recvT + "\" 中不存在方法 \"" + mname + "\"")
+								}
+							} else {
+								let re = ReceiverElemType(recvT)
+								if mname == "TryRecv" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Receiver.TryRecv 不接受参数") }
+									_ = self.EnsureEnumInst("TryRecv", [re])
+								} else if mname == "Len" || mname == "Cap" || mname == "IsClosed" {
+									if args.Len() != 0 { self.AddError("error[SEM026]: Receiver." + mname + " 不接受参数") }
+								} else {
+									self.AddError("error[SEM015]: 类型 \"" + recvT + "\" 中不存在方法 \"" + mname + "\"")
+								}
+							}
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
+						if IsTaskType(recvT) {
+							if mname != "Join" {
+								self.AddError("error[SEM015]: 类型 \"" + recvT + "\" 中不存在方法 \"" + mname + "\"")
+							} else if args.Len() != 0 {
+								self.AddError("error[SEM026]: Task.Join 不接受参数")
+							}
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
 						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT) || IsSliceType(recvT) || IsArrayType(recvT)) && mname == "AsRawPtr" && !self.inUnsafe {
 							self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
 						}
@@ -9312,7 +9961,8 @@ def TypeEnv {
 							}
 							return
 						}
-						let mOwner = StripPtr(recvT)
+						let rawMOwner = if IsPtrType(recvT) { recvT.Slice(1, recvT.Len()) } else { recvT }
+						let mOwner = if IsGenericNamedType(rawMOwner) { rawMOwner } else { StripPtr(recvT) }
 						if self.activeWhereBounds.Has(mOwner) {
 							let dfm = self.LookupBoundTraitMethodMeta(mOwner, mname)
 							if dfm.name != "" {
@@ -9323,9 +9973,179 @@ def TypeEnv {
 							}
 							return
 						}
+						if IsListType(recvT) {
+							let elem = self.ResolveTypeStr(ListElemType(recvT))
+							if mname == "Get" {
+								if args.Len() != 1 { self.AddError("error[SEM026]: List.Get 期望 1 个下标参数") }
+								_ = self.WrapOption(elem)
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Set" {
+								if args.Len() != 2 { self.AddError("error[SEM026]: List.Set 期望 2 个参数 (idx, val)") }
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Swap" {
+								if args.Len() != 2 { self.AddError("error[SEM026]: List.Swap 期望 2 个参数 (i, j)") }
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "UpdateAt" {
+								if args.Len() != 2 {
+									self.AddError("error[SEM026]: List.UpdateAt 期望 2 个参数 (idx, cb)")
+								} else {
+									let cbt = self.ResolveTypeStr(self.InferExprExpected(args[1], locals, "Func(var " + elem + ")->Unit"))
+									if !self.TypesCompatible("Func(var " + elem + ")->Unit", cbt) {
+										self.AddError("error[SEM010]: List.UpdateAt 回调类型不匹配：期望 (var " + elem + ") -> Unit，实际为 " + cbt)
+									}
+								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Sort" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: List.Sort 不接受参数") }
+								if !self.SatisfiesTrait(elem, "Ord") {
+									self.AddError("error[SEM010]: List[" + elem + "].Sort 要求元素类型实现 Ord")
+								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Seq" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: List.Seq 不接受参数") }
+								_ = self.EnsureStructInst("Seq", [elem])
+								_ = self.EnsureFuncInst("__LinListSeq", [elem])
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Enumerate" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: List.Enumerate 不接受参数") }
+								_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"])
+								_ = self.EnsureFuncInst("__LinListSeq", [elem])
+								_ = self.EnsureFuncInst("__LinSeqEnumerate", [elem])
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "SubMut" {
+								if args.Len() != 2 { self.AddError("error[SEM026]: List.SubMut 期望 2 个参数 (from, to)") }
+								_ = self.EnsureStructInst("MutListView", [elem])
+								_ = self.EnsureFuncInst("__LinListSubMut", [elem])
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
+						}
+						if IsSliceType(recvT) {
+							let elem = self.ResolveTypeStr(SliceElemType(recvT))
+							if mname == "Get" {
+								if args.Len() != 1 { self.AddError("error[SEM026]: Slice.Get 期望 1 个下标参数") }
+								_ = self.WrapOption(elem)
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Seq" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: Slice.Seq 不接受参数") }
+								_ = self.EnsureStructInst("Seq", [elem])
+								_ = self.EnsureFuncInst("__LinSliceSeq", [elem])
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Enumerate" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: Slice.Enumerate 不接受参数") }
+								_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"])
+								_ = self.EnsureFuncInst("__LinSliceSeq", [elem])
+								_ = self.EnsureFuncInst("__LinSeqEnumerate", [elem])
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
+						}
+						if IsArrayType(recvT) {
+							let elem = self.ResolveTypeStr(ArrayElemType(recvT))
+							if mname == "Get" {
+								if args.Len() != 1 { self.AddError("error[SEM026]: Array.Get 期望 1 个下标参数") }
+								_ = self.WrapOption(elem)
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Set" {
+								self.CheckMutableLvalue(base, locals, mutLocals, true)
+								if args.Len() != 2 { self.AddError("error[SEM026]: Array.Set 期望 2 个参数 (idx, val)") }
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Swap" {
+								self.CheckMutableLvalue(base, locals, mutLocals, true)
+								if args.Len() != 2 { self.AddError("error[SEM026]: Array.Swap 期望 2 个参数 (i, j)") }
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "UpdateAt" {
+								self.CheckMutableLvalue(base, locals, mutLocals, true)
+								if args.Len() != 2 {
+									self.AddError("error[SEM026]: Array.UpdateAt 期望 2 个参数 (idx, cb)")
+								} else {
+									let cbt = self.ResolveTypeStr(self.InferExprExpected(args[1], locals, "Func(var " + elem + ")->Unit"))
+									if !self.TypesCompatible("Func(var " + elem + ")->Unit", cbt) {
+										self.AddError("error[SEM010]: Array.UpdateAt 回调类型不匹配：期望 (var " + elem + ") -> Unit，实际为 " + cbt)
+									}
+								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Seq" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: Array.Seq 不接受参数") }
+								_ = self.EnsureStructInst("Seq", [elem])
+								_ = self.EnsureFuncInst("__LinListSeq", [elem])
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Enumerate" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: Array.Enumerate 不接受参数") }
+								_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"])
+								_ = self.EnsureFuncInst("__LinListSeq", [elem])
+								_ = self.EnsureFuncInst("__LinSeqEnumerate", [elem])
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
+						}
+						if IsMapType(recvT) {
+							if mname == "Get" {
+								if args.Len() != 1 { self.AddError("error[SEM026]: Map.Get 期望 1 个键参数") }
+								_ = self.WrapOption(self.ResolveTypeStr(MapValType(recvT)))
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Keys" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: Map.Keys 不接受参数") }
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Values" {
+								if args.Len() != 0 { self.AddError("error[SEM026]: Map.Values 不接受参数") }
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
+						}
+						if recvT == "String" && mname == "Runes" {
+							if args.Len() != 0 { self.AddError("error[SEM026]: String.Runes 不接受参数") }
+							_ = self.EnsureStructInst("Seq", ["Char"])
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
+						if recvT.StartsWith("Seq__") && (mname == "Enumerate" || mname == "ToSet") {
+							let seqSm = self.structs.GetOr(recvT, DummyStructMeta())
+							if seqSm.name != "" && seqSm.fieldTypes.Len() > 0 && IsFuncType(seqSm.fieldTypes[0]) {
+								let seqElem = self.ResolveTypeStr(self.TryUnwrapOption(FuncRetType(seqSm.fieldTypes[0])))
+								if seqElem != "" {
+									if mname == "Enumerate" {
+										if args.Len() != 0 { self.AddError("error[SEM026]: Seq.Enumerate 不接受参数") }
+										_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + seqElem + ")"])
+										_ = self.EnsureFuncInst("__LinSeqEnumerate", [seqElem])
+										self.RejectUnexpectedSpecialArgs(args)
+										return
+									}
+									if mname == "ToSet" {
+										if args.Len() != 0 { self.AddError("error[SEM026]: Seq.ToSet 不接受参数") }
+										if !self.SatisfiesTrait(seqElem, "Hash") || !self.SatisfiesTrait(seqElem, "Eq") {
+											self.AddError("error[SEM061]: 类型 \"" + seqElem + "\" 未满足 Seq.ToSet 泛型约束 where T: Eq, T: Hash")
+										} else {
+											_ = self.EnsureFuncInst("__LinSeqToSet", [seqElem])
+										}
+										self.RejectUnexpectedSpecialArgs(args)
+										return
+									}
+								}
+							}
+						}
 						let mfmRaw = self.LookupMethodOrExt(mOwner, mname, true)
 						if mfmRaw.name != "" {
 							let mfm = if mfmRaw.decl.typeParams.Len() > 0 { self.ResolveGenericMethodCall(mOwner, mfmRaw, 1, targs, args, locals) } else { mfmRaw }
+							if mfm.decl.whereBounds.Len() > 0 && mfm.typeSubst.Len() > 0 {
+								self.CheckWhereBounds(mfm.decl.whereBounds, mfm.typeSubst, mOwner + "." + mname)
+							}
 							if IsUnsafeFunc(mfm.decl) && !self.inUnsafe {
 								self.AddError("error[SEM040]: 调用 unsafe 方法 \"" + mOwner + "." + mname + "\" 必须在 unsafe 块内")
 							}
@@ -9505,6 +10325,42 @@ def TypeEnv {
 				rArgs.Push("String")
 				self.EnsureEnumInst("Result", rArgs)
 			}
+			.Spawn(blk) => {
+				if self.inNoGC {
+					self.AddError("error[SEM041]: @NoGC 函数内禁止使用 spawn")
+				}
+				if self.activeVarParams.Len() > 0 {
+					self.CheckClosureVarCapExpr(blk, List[String].New())
+				}
+				if self.stackSliceLocals.Len() > 0 {
+					self.CheckStackSliceClosureCaptureExpr(blk, List[String].New())
+				}
+				let innerRet = self.ResolveTypeStr(self.InferExpr(blk, locals))
+				let prevRec = self.inRecover
+				let prevLoopD = self.recoverLoopDepth
+				let prevDef = self.inDefer
+				let prevDld = self.deferLoopDepth
+				let prevLabels = self.loopLabels
+				self.inRecover = false
+				self.recoverLoopDepth = 0
+				self.inDefer = false
+				self.deferLoopDepth = 0
+				self.loopLabels = List[String].New()
+				let isBlk = match *blk {
+					.Block(_, _, _) => true
+					_ => false
+				}
+				if isBlk {
+					self.CheckBlock(blk, locals, mutLocals, innerRet, false)
+				} else {
+					self.CheckExpr(blk, locals, mutLocals, innerRet)
+				}
+				self.inRecover = prevRec
+				self.recoverLoopDepth = prevLoopD
+				self.inDefer = prevDef
+				self.deferLoopDepth = prevDld
+				self.loopLabels = prevLabels
+			}
 			.StrInterp(_, exprs) => {
 				if self.inNoGC {
 					self.AddError("error[SEM041]: @NoGC 函数内禁止使用字符串内插")
@@ -9618,7 +10474,7 @@ fun IsWordByte(b: I64) -> Bool {
 
 fun IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
-	if name == "Spawn" || name == "TypeName" || name == "TypeId" || name == "I64ToString" { return true }
+	if name == "TypeName" || name == "TypeId" || name == "I64ToString" { return true }
 	if name == "SizeOf" || name == "AlignOf" || name == "AtomicFence" || name == "CStr" { return true }
 	if name == "asm" { return true }
 	false
@@ -9629,5 +10485,5 @@ fun IsUnsafeBuiltin(name: String) -> Bool {
 }
 
 fun IsAllocatingBuiltin(name: String) -> Bool {
-	name == "Spawn" || name == "I64ToString"
+	name == "I64ToString"
 }

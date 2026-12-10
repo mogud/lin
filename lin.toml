@@ -14,6 +14,8 @@ members = [
 	"std/strings",
 	"std/net",
 	"std/json",
+	"std/alloc",
+	"std/sync",
 	"std/testing",
 	"tests",
 ]

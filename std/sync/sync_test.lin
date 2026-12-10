@@ -1,0 +1,57 @@
+import std.testing
+
+@Test
+fun TestOnceSingleAndConcurrentInit(t: *testing.Test) {
+	var once = Once[I64].New()
+	t.Assert(!once.IsInitialized())
+	let beforeNone = match once.Get() {
+		.None => true
+		.Some(_) => false
+	}
+	t.Assert(beforeNone)
+
+	let calls = new AtomicI64.New(0)
+	let done = Channel[I64].New(4)
+	var i = 0
+	for i < 4 {
+		let o = once
+		let c = calls
+		let d = done
+		_ = spawn {
+			var localOnce = o
+			let v = localOnce.GetOrInit(() => {
+				_ = (*c).FetchAdd(1)
+				42
+			})
+			_ = d <- v
+		}
+		i += 1
+	}
+	var sum = 0
+	var j = 0
+	for j < 4 {
+		sum += (<-done) ?? 0
+		j += 1
+	}
+	t.Equal(sum, 168)
+	t.Equal((*calls).Load(), 1)
+	t.Assert(once.IsInitialized())
+	t.Equal(once.Get() ?? -1, 42)
+}
+
+@Test
+fun TestLazyDeferredInit(t: *testing.Test) {
+	let runs = new AtomicI64.New(0)
+	var lz = Lazy[String].New(() => {
+		_ = (*runs).FetchAdd(1)
+		"computed-" + I64ToString((*runs).Load())
+	})
+	t.Assert(!lz.IsInitialized())
+	t.Equal((*runs).Load(), 0)
+	let first = lz.Get()
+	t.Equal(first, "computed-1")
+	t.Assert(lz.IsInitialized())
+	let second = lz.Get()
+	t.Equal(second, "computed-1")
+	t.Equal((*runs).Load(), 1)
+}

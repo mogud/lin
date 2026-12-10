@@ -373,7 +373,9 @@ def TcpStream {
 		unsafe heap.Free()
 		.Ok(out)
 	}
+}
 
+def TcpStream: Close {
 	pub fun Close(var self) {
 		if self.handle != -1 {
 			RawClose(self.handle)
@@ -424,7 +426,9 @@ def TcpListener {
 		}
 		.Ok(TcpStream{ handle: client })
 	}
+}
 
+def TcpListener: Close {
 	pub fun Close(var self) {
 		if self.handle != -1 {
 			RawClose(self.handle)
