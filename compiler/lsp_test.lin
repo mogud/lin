@@ -186,4 +186,12 @@ func TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 		}
 		t.Equal(testHits, 1)
 	}
+
+	// Virtual diff URIs (e.g., git:/... in VS Code Source Control diff view) must not produce false diagnostics
+	let gitUri = "git:/d%3A/Projects/lin/compiler/cgen.lin?%7B%22path%22%3A%22d%3A%5C%5CProjects%5C%5Clin%5C%5Ccompiler%5C%5Ccgen.lin%22%2C%22ref%22%3A%22HEAD%22%7D"
+	let gitSrc = "func UsesMissingSibling(x: UnknownSiblingType) -> I64 { MissingSiblingHelper(x) }\n"
+	let gitDiags = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(gitUri) + "\",\"text\":\"" + LspEscapeJson(gitSrc) + "\"}}}")
+	t.Equal(gitDiags.Len(), 1)
+	t.Assert(gitDiags[0].Contains("\"diagnostics\":[]"), "git virtual diff uri must emit empty diagnostics: " + gitDiags[0])
+	t.Equal(LspUriToPath(gitUri), "")
 }

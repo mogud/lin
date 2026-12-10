@@ -1992,6 +1992,7 @@ static int64_t lin_fn_LspFindScopedKeyValuePos(LinString v_json, LinString v_sco
 static LinString lin_fn_LspJsonExtractString(LinString v_json, LinString v_key);
 static int64_t lin_fn_LspJsonExtractInt(LinString v_json, LinString v_key, int64_t v_fallback);
 static LinString lin_fn_LspJsonExtractId(LinString v_json);
+static bool lin_fn_LspIsFileUri(LinString v_uri);
 static LinString lin_fn_LspUriToPath(LinString v_uri);
 static LinString lin_fn_LspPathToUri(LinString v_p);
 static LinString lin_fn_LspPathKey(LinString v_p);
@@ -10915,6 +10916,13 @@ static LinList * lin_fn_LspCollectDiagnostics(LinString v_uri, LinString v_text,
     void **_lin_rs_4[] = { (void **)&v_diags };
     LinGcRootFrame _lin_rf_4;
     lin_gc_push_frame(&_lin_rf_4, _lin_rs_4, 1);
+    if ((((!lin_str_eq(v_uri, lin_str_lit("", 0))) && (!(lin_fn_LspIsFileUri(v_uri)))) && (!(lin_str_starts_with(v_uri, lin_str_lit("untitled:", 9)))))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinList * _lin_ret = v_diags;
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
+    }
     lin_T_ParseResult v_selfRes = lin_fn_ParseSource(v_text);
     LinGcRootFrame _lin_rf_5;
     lin_gc_push_traced(&_lin_rf_5, &v_selfRes, lin_trace_S_ParseResult);
@@ -11077,6 +11085,13 @@ static LinString lin_fn_LspReadDocOrFile(LinMap * v_docs, LinString v_uri, LinSt
         return _lin_ret;
         lin_gc_top_frame = _lin_blk_frame;
     }
+    if (lin_str_eq(v_path, lin_str_lit("", 0))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString _lin_ret = lin_str_lit("", 0);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
+    }
     LinString _lin_ret = lin_fn_mod_fs_ReadText(v_path);
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
@@ -11087,6 +11102,13 @@ static LinString lin_fn_LspUriToPath(LinString v_uri) {
     (void)_lin_entry_frame;
     LinGcRootFrame _lin_rf_1;
     lin_gc_push_traced(&_lin_rf_1, &v_uri, lin_gc_trace_str);
+    if ((!(lin_fn_LspIsFileUri(v_uri)))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString _lin_ret = lin_str_lit("", 0);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
+    }
     LinString v_raw = v_uri;
     LinGcRootFrame _lin_rf_2;
     lin_gc_push_traced(&_lin_rf_2, &v_raw, lin_gc_trace_str);
@@ -22247,6 +22269,16 @@ static LinString lin_fn_LspPathKey(LinString v_p) {
     return _lin_ret;
 }
 
+static bool lin_fn_LspIsFileUri(LinString v_uri) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LinGcRootFrame _lin_rf_1;
+    lin_gc_push_traced(&_lin_rf_1, &v_uri, lin_gc_trace_str);
+    bool _lin_ret = (lin_str_eq(v_uri, lin_str_lit("", 0)) || lin_str_starts_with(v_uri, lin_str_lit("file://", 7)));
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
 static LinList * lin_fn_LspLoadFiles(LinString v_uri, LinString v_text, LinMap * v_docs) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -22273,11 +22305,21 @@ static LinList * lin_fn_LspLoadFiles(LinString v_uri, LinString v_text, LinMap *
     lin_gc_push_traced(&_lin_rf_7, &v_filePath, lin_gc_trace_str);
     lin_set_add_String(v_seenPaths, lin_fn_LspPathKey(v_filePath));
     lin_list_push_LspDocEntry(v_entries, ((lin_T_LspDocEntry){ .f_uri = v_uri, .f_path = v_filePath, .f_text = v_text, .f_modAlias = lin_str_lit("", 0), .f_parseOk = (lin_list_len((v_selfRes).f_errors) == ((int64_t)0)), .f_file = (v_selfRes).f_file }));
-    LinString v_dir = lin_fn_DirOfPath(v_filePath);
+    LinString _lin_b1 = {0};
+    if ((!lin_str_eq(v_filePath, lin_str_lit("", 0)))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        _lin_b1 = lin_fn_DirOfPath(v_filePath);
+        lin_gc_top_frame = _lin_blk_frame;
+    } else {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        _lin_b1 = lin_str_lit("", 0);
+        lin_gc_top_frame = _lin_blk_frame;
+    }
+    LinString v_dir = _lin_b1;
     LinGcRootFrame _lin_rf_8;
     lin_gc_push_traced(&_lin_rf_8, &v_dir, lin_gc_trace_str);
     bool v_selfIsTest = lin_fn_EndsWith(v_filePath, lin_str_lit("_test.lin", 9));
-    if (lin_fn_mod_fs_IsDirectory(v_dir)) {
+    if (((!lin_str_eq(v_dir, lin_str_lit("", 0))) && lin_fn_mod_fs_IsDirectory(v_dir))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinList * v_dirEntries = lin_fn_mod_fs_ListEntries(v_dir);
         void **_lin_rs_1[] = { (void **)&v_dirEntries };
@@ -22285,12 +22327,12 @@ static LinList * lin_fn_LspLoadFiles(LinString v_uri, LinString v_text, LinMap *
         lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
         {
             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-            LinList * _lin_b1 = v_dirEntries;
-            void **_lin_rs_1[] = { (void **)&_lin_b1 };
+            LinList * _lin_b2 = v_dirEntries;
+            void **_lin_rs_1[] = { (void **)&_lin_b2 };
             LinGcRootFrame _lin_rf_1;
             lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
-            for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
-                LinString v_name = ((LinString *)_lin_b1->data)[_lin_b2];
+            for (int64_t _lin_b3 = 0; _lin_b3 < _lin_b2->len; _lin_b3++) {
+                LinString v_name = ((LinString *)_lin_b2->data)[_lin_b3];
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 LinGcRootFrame _lin_rf_1;
@@ -22356,34 +22398,34 @@ static LinList * lin_fn_LspLoadFiles(LinString v_uri, LinString v_text, LinMap *
         v_idx += ((int64_t)1);
         {
             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-            LinList * _lin_b3 = ((v_cur).f_file).f_decls;
-            void **_lin_rs_1[] = { (void **)&_lin_b3 };
+            LinList * _lin_b4 = ((v_cur).f_file).f_decls;
+            void **_lin_rs_1[] = { (void **)&_lin_b4 };
             LinGcRootFrame _lin_rf_1;
             lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
-            for (int64_t _lin_b4 = 0; _lin_b4 < _lin_b3->len; _lin_b4++) {
-                lin_E_DeclNode * v_d = ((lin_E_DeclNode * *)_lin_b3->data)[_lin_b4];
+            for (int64_t _lin_b5 = 0; _lin_b5 < _lin_b4->len; _lin_b5++) {
+                lin_E_DeclNode * v_d = ((lin_E_DeclNode * *)_lin_b4->data)[_lin_b5];
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 void **_lin_rs_1[] = { (void **)&v_d };
                 LinGcRootFrame _lin_rf_1;
                 lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
                 {
-                    lin_E_DeclNode _lin_b5 = (*(v_d));
-                    if (_lin_b5.tag == 0) {
-                        LinString v_impPath = _lin_b5.payload.v_Import.f_0;
-                        LinString v_alias = _lin_b5.payload.v_Import.f_1;
+                    lin_E_DeclNode _lin_b6 = (*(v_d));
+                    if (_lin_b6.tag == 0) {
+                        LinString v_impPath = _lin_b6.payload.v_Import.f_0;
+                        LinString v_alias = _lin_b6.payload.v_Import.f_1;
                         LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                        LinString _lin_b6 = {0};
+                        LinString _lin_b7 = {0};
                         if ((!lin_str_eq(v_alias, lin_str_lit("", 0)))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            _lin_b6 = v_alias;
+                            _lin_b7 = v_alias;
                             lin_gc_top_frame = _lin_blk_frame;
                         } else {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                            _lin_b6 = lin_fn_DefaultImportAlias(v_impPath);
+                            _lin_b7 = lin_fn_DefaultImportAlias(v_impPath);
                             lin_gc_top_frame = _lin_blk_frame;
                         }
-                        LinString v_modAlias = _lin_b6;
+                        LinString v_modAlias = _lin_b7;
                         LinGcRootFrame _lin_rf_1;
                         lin_gc_push_traced(&_lin_rf_1, &v_modAlias, lin_gc_trace_str);
                         if (lin_set_has_String(v_seenAliases, v_modAlias)) {
@@ -22404,12 +22446,12 @@ static LinList * lin_fn_LspLoadFiles(LinString v_uri, LinString v_text, LinMap *
                             lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
                             {
                                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                LinList * _lin_b7 = v_modFiles;
-                                void **_lin_rs_1[] = { (void **)&_lin_b7 };
+                                LinList * _lin_b8 = v_modFiles;
+                                void **_lin_rs_1[] = { (void **)&_lin_b8 };
                                 LinGcRootFrame _lin_rf_1;
                                 lin_gc_push_frame(&_lin_rf_1, _lin_rs_1, 1);
-                                for (int64_t _lin_b8 = 0; _lin_b8 < _lin_b7->len; _lin_b8++) {
-                                    LinString v_mf = ((LinString *)_lin_b7->data)[_lin_b8];
+                                for (int64_t _lin_b9 = 0; _lin_b9 < _lin_b8->len; _lin_b9++) {
+                                    LinString v_mf = ((LinString *)_lin_b8->data)[_lin_b9];
                                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                     (void)_lin_loop_frame;
                                     LinGcRootFrame _lin_rf_1;

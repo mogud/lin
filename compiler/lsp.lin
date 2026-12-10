@@ -403,7 +403,12 @@ pub func LspJsonExtractId(json: String) -> String {
 	json.Slice(pos, j)
 }
 
+func LspIsFileUri(uri: String) -> Bool {
+	uri == "" || uri.StartsWith("file://")
+}
+
 pub func LspUriToPath(uri: String) -> String {
+	if !LspIsFileUri(uri) { return "" }
 	var raw = uri
 	if raw.StartsWith("file:///") {
 		raw = raw.Slice(8, raw.Len())
@@ -480,6 +485,7 @@ func LspReadDocOrFile(docs: Map[String, String], uri: String, path: String) -> S
 	let key = LspDocKey(uri)
 	if docs.Has(key) { return docs.GetOr(key, "") }
 	if docs.Has(uri) { return docs.GetOr(uri, "") }
+	if path == "" { return "" }
 	fs.ReadText(path)
 }
 
@@ -838,9 +844,9 @@ func LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[
 		parseOk: selfRes.errors.Len() == 0
 		file: selfRes.file
 	})
-	let dir = DirOfPath(filePath)
+	let dir = if filePath != "" { DirOfPath(filePath) } else { "" }
 	let selfIsTest = EndsWith(filePath, "_test.lin")
-	if fs.IsDirectory(dir) {
+	if dir != "" && fs.IsDirectory(dir) {
 		let dirEntries = fs.ListEntries(dir)
 		for name in dirEntries {
 			if !EndsWith(name, ".lin") { continue }
@@ -1822,6 +1828,9 @@ func LspCollectCompletions(uri: String, text: String, line: I64, col: I64, docs:
 
 func LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String]) -> List[String] {
 	let diags = List[String].New()
+	if uri != "" && !LspIsFileUri(uri) && !uri.StartsWith("untitled:") {
+		return diags
+	}
 	let selfRes = ParseSource(text)
 	if selfRes.errors.Len() > 0 {
 		for e in selfRes.errors {

@@ -205,13 +205,21 @@ async function ensureLsp(uri, output, diagnostics) {
 	return lspClient;
 }
 
+function isSupportedLspDocument(doc) {
+	return !!doc && doc.languageId === 'lin' && (doc.uri.scheme === 'file' || doc.uri.scheme === 'untitled');
+}
+
 function activate(context) {
 	const output = vscode.window.createOutputChannel('Lin');
 	const diagnostics = vscode.languages.createDiagnosticCollection('lin');
+	const linSelector = [
+		{ scheme: 'file', language: 'lin' },
+		{ scheme: 'untitled', language: 'lin' }
+	];
 	context.subscriptions.push(output, diagnostics);
 
 	const syncOpen = async (doc) => {
-		if (doc.languageId !== 'lin') return;
+		if (!isSupportedLspDocument(doc)) return;
 		const client = await ensureLsp(doc.uri, output, diagnostics);
 		if (!client) return;
 		client.notify('textDocument/didOpen', {
@@ -234,7 +242,7 @@ function activate(context) {
 		}),
 		vscode.workspace.onDidChangeTextDocument(async (ev) => {
 			const doc = ev.document;
-			if (doc.languageId !== 'lin') return;
+			if (!isSupportedLspDocument(doc)) return;
 			const client = await ensureLsp(doc.uri, output, diagnostics);
 			if (!client) return;
 			client.notify('textDocument/didChange', {
@@ -243,7 +251,7 @@ function activate(context) {
 			});
 		}),
 		vscode.workspace.onDidSaveTextDocument(async (doc) => {
-			if (doc.languageId !== 'lin') return;
+			if (!isSupportedLspDocument(doc)) return;
 			const client = await ensureLsp(doc.uri, output, diagnostics);
 			if (!client) return;
 			client.notify('textDocument/didSave', {
@@ -251,8 +259,8 @@ function activate(context) {
 			});
 		}),
 		vscode.workspace.onDidCloseTextDocument((doc) => {
-			if (doc.languageId !== 'lin') return;
 			diagnostics.delete(doc.uri);
+			if (!isSupportedLspDocument(doc)) return;
 			if (lspClient && lspClient.ready) {
 				lspClient.notify('textDocument/didClose', {
 					textDocument: { uri: doc.uri.toString() }
@@ -262,7 +270,7 @@ function activate(context) {
 	);
 
 	context.subscriptions.push(
-		vscode.languages.registerDocumentFormattingEditProvider('lin', {
+		vscode.languages.registerDocumentFormattingEditProvider(linSelector, {
 			async provideDocumentFormattingEdits(document) {
 				const cfg = vscode.workspace.getConfiguration('lin', document.uri);
 				if (!cfg.get('format.enable', true)) {
@@ -298,7 +306,7 @@ function activate(context) {
 	);
 
 	context.subscriptions.push(
-		vscode.languages.registerHoverProvider('lin', {
+		vscode.languages.registerHoverProvider(linSelector, {
 			async provideHover(document, position) {
 				const client = await ensureLsp(document.uri, output, diagnostics);
 				if (!client) return null;
@@ -318,7 +326,7 @@ function activate(context) {
 	);
 
 	context.subscriptions.push(
-		vscode.languages.registerDefinitionProvider('lin', {
+		vscode.languages.registerDefinitionProvider(linSelector, {
 			async provideDefinition(document, position) {
 				const client = await ensureLsp(document.uri, output, diagnostics);
 				if (!client) return null;
@@ -343,7 +351,7 @@ function activate(context) {
 	);
 
 	context.subscriptions.push(
-		vscode.languages.registerDocumentSymbolProvider('lin', {
+		vscode.languages.registerDocumentSymbolProvider(linSelector, {
 			async provideDocumentSymbols(document) {
 				const client = await ensureLsp(document.uri, output, diagnostics);
 				if (!client) return [];
@@ -365,7 +373,7 @@ function activate(context) {
 				}
 			}
 		}),
-		vscode.languages.registerCompletionItemProvider('lin', {
+		vscode.languages.registerCompletionItemProvider(linSelector, {
 			async provideCompletionItems(document, position) {
 				const client = await ensureLsp(document.uri, output, diagnostics);
 				if (!client) return [];
