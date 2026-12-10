@@ -42,7 +42,7 @@
 | `U8` | `Char` | `b as Char` | `0..255` 恒为合法 Unicode 标量 | 已实现 |
 | 其他整数（`I64` / `U32` 等） | `Char` | `Char.FromCode(n)`（`import std.strings`） | 禁止 `as`（`SEM050`）；校验 Unicode 标量返回 `?Char`（底层 `unsafe Char.FromCodeUnchecked`） | 已实现 |
 | 无载荷 `enum` | 整数（`<Int>`） | `e as U32` / `e as I64` | 读取枚举 `.tag` 或显式底层整数判别值 | 已实现 |
-| 整数（`<Int>`） | `?enum(Int)` | `FileMode.FromRaw(n)` | 安全校验构造 `?E`，禁止不校验 `as` 强转进枚举 | 待实现 |
+| 整数（`<Int>`） | `?enum(Int)` | `FileMode.FromRaw(n)` | 安全校验构造 `?E`，禁止不校验 `as` 强转进枚举 | 已实现 |
 | 带载荷 `enum` / `struct` | 整数（`<Int>`） | 禁止 `as` | 用 `match` 解构或读字段（`SEM050` 拦截） | 已禁止 |
 | 具体类型 `T` | `dyn Trait` | `x as dyn Trait` 或期望类型隐式装箱 | `def T: Trait` 成立；触发 GC 堆分配，`@NoGC` 禁用（`SEM041`） | 已实现 |
 | `dyn Trait` | 具体类型 `*T` | `d.Downcast[T]() -> ?*T` / `d.Is[T]() -> Bool` | 基于 vtable `type_id` O(1) 比对（无字段元数据表），返回 `?*T` 安全解构 | 已实现 |
