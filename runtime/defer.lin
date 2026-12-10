@@ -52,7 +52,7 @@ pub fun LinDeferPush(fn: CFn[(RawPtr[CVoid]) -> Unit], trace: CFn[(RawPtr[CVoid]
 					lin_plat_write_stderr(errMsg, c_strlen(errMsg) as I64, false)
 					c_abort()
 				}
-				c_memcpy(nbuf.Cast[CVoid](), inlinePtr.Cast[CVoid](), gDeferUsed)
+				_ = c_memcpy(nbuf.Cast[CVoid](), inlinePtr.Cast[CVoid](), gDeferUsed)
 				gDeferBuf = nbuf
 			} else {
 				let nbuf = c_realloc(gDeferBuf.Cast[CVoid](), ncap as CSize).Cast[U8]()

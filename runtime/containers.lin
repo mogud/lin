@@ -113,7 +113,7 @@ pub fun LinSliceSub(s: RtSlice, startIn: I64, endIn: I64, elemSize: CSize) -> Rt
 pub fun LinHashI64(key: RawPtr[CVoid]) -> U64 {
 	unsafe {
 		var x: U64 = 0
-		c_memcpy(RawPtr.Of(var x).Cast[CVoid](), key, SizeOf[I64]() as CSize)
+		_ = c_memcpy(RawPtr.Of(var x).Cast[CVoid](), key, SizeOf[I64]() as CSize)
 		x = x ^ x >> 33
 		x = x * 0xff51afd7ed558ccd
 		x = x ^ x >> 33
@@ -127,8 +127,8 @@ pub fun LinEqI64Ptr(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool {
 	unsafe {
 		var x: I64 = 0
 		var y: I64 = 0
-		c_memcpy(RawPtr.Of(var x).Cast[CVoid](), a, SizeOf[I64]() as CSize)
-		c_memcpy(RawPtr.Of(var y).Cast[CVoid](), b, SizeOf[I64]() as CSize)
+		_ = c_memcpy(RawPtr.Of(var x).Cast[CVoid](), a, SizeOf[I64]() as CSize)
+		_ = c_memcpy(RawPtr.Of(var y).Cast[CVoid](), b, SizeOf[I64]() as CSize)
 		x == y
 	}
 }
@@ -138,7 +138,7 @@ pub fun LinEqI64Ptr(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool {
 pub fun LinHashStr(key: RawPtr[CVoid]) -> U64 {
 	unsafe {
 		var s = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
-		c_memcpy(RawPtr.Of(var s).Cast[CVoid](), key, SizeOf[RtString]() as CSize)
+		_ = c_memcpy(RawPtr.Of(var s).Cast[CVoid](), key, SizeOf[RtString]() as CSize)
 		var h: U64 = 14695981039346656037
 		let p = s.data.Cast[U8]()
 		var i = 0
@@ -157,8 +157,8 @@ pub fun LinEqStrPtr(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool {
 	unsafe {
 		var x = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
 		var y = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
-		c_memcpy(RawPtr.Of(var x).Cast[CVoid](), a, SizeOf[RtString]() as CSize)
-		c_memcpy(RawPtr.Of(var y).Cast[CVoid](), b, SizeOf[RtString]() as CSize)
+		_ = c_memcpy(RawPtr.Of(var x).Cast[CVoid](), a, SizeOf[RtString]() as CSize)
+		_ = c_memcpy(RawPtr.Of(var y).Cast[CVoid](), b, SizeOf[RtString]() as CSize)
 		RtStrEq(x, y)
 	}
 }
@@ -263,7 +263,7 @@ pub fun LinMapSet(mPtr: RawPtr[RtMap], key: RawPtr[CVoid], val: RawPtr[CVoid]) {
 			if st == 0 as U8 {
 				let dst = if firstTomb >= 0 { firstTomb } else { slot }
 				m.states.Add(dst).Write(1 as U8)
-				c_memcpy(m.keys.Add(ksz * dst).Cast[CVoid](), key, m.keySize)
+				_ = c_memcpy(m.keys.Add(ksz * dst).Cast[CVoid](), key, m.keySize)
 				if vsz > 0 && !val.IsNull() {
 					c_memcpy(m.vals.Add(vsz * dst).Cast[CVoid](), val, m.valSize)
 				}

@@ -58,7 +58,7 @@ pub fun LinAssertEqI64(actual: I64, expected: I64) {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
 			let p = buf.AsRawPtr()
-			c_snprintf(p, 128 as CSize, CStr("AssertEq failed: actual=%lld, expected=%lld"), actual as CLongLong, expected as CLongLong)
+			_ = c_snprintf(p, 128 as CSize, CStr("AssertEq failed: actual=%lld, expected=%lld"), actual as CLongLong, expected as CLongLong)
 			TestFailCstr(p)
 		}
 	}
@@ -71,7 +71,7 @@ pub fun LinAssertEqF64(actual: F64, expected: F64) {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
 			let p = buf.AsRawPtr()
-			c_snprintf(p, 128 as CSize, CStr("AssertEq failed: actual=%g, expected=%g"), actual, expected)
+			_ = c_snprintf(p, 128 as CSize, CStr("AssertEq failed: actual=%g, expected=%g"), actual, expected)
 			TestFailCstr(p)
 		}
 	}
@@ -86,7 +86,7 @@ pub fun LinAssertEqBool(actual: Bool, expected: Bool) {
 			let p = buf.AsRawPtr()
 			let astr = if actual { CStr("true") } else { CStr("false") }
 			let estr = if expected { CStr("true") } else { CStr("false") }
-			c_snprintf(p, 128 as CSize, CStr("AssertEq failed: actual=%s, expected=%s"), astr, estr)
+			_ = c_snprintf(p, 128 as CSize, CStr("AssertEq failed: actual=%s, expected=%s"), astr, estr)
 			TestFailCstr(p)
 		}
 	}
@@ -103,7 +103,7 @@ pub fun LinAssertEqStr(actual: RtString, expected: RtString) {
 			let elen = if expected.len > 180 { 180 as CInt } else { expected.len as CInt }
 			let ap = if !actual.data.IsNull() { actual.data } else { CStr("") }
 			let ep = if !expected.data.IsNull() { expected.data } else { CStr("") }
-			c_snprintf(p, 512 as CSize, CStr("AssertEq failed: actual=\"%.*s\", expected=\"%.*s\""), alen, ap, elen, ep)
+			_ = c_snprintf(p, 512 as CSize, CStr("AssertEq failed: actual=\"%.*s\", expected=\"%.*s\""), alen, ap, elen, ep)
 			TestFailCstr(p)
 		}
 	}
@@ -116,7 +116,7 @@ pub fun LinAssertNeI64(actual: I64, expected: I64) {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
 			let p = buf.AsRawPtr()
-			c_snprintf(p, 128 as CSize, CStr("AssertNe failed: both equal %lld"), actual as CLongLong)
+			_ = c_snprintf(p, 128 as CSize, CStr("AssertNe failed: both equal %lld"), actual as CLongLong)
 			TestFailCstr(p)
 		}
 	}
@@ -129,7 +129,7 @@ pub fun LinAssertNeF64(actual: F64, expected: F64) {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
 			let p = buf.AsRawPtr()
-			c_snprintf(p, 128 as CSize, CStr("AssertNe failed: both equal %g"), actual)
+			_ = c_snprintf(p, 128 as CSize, CStr("AssertNe failed: both equal %g"), actual)
 			TestFailCstr(p)
 		}
 	}
@@ -143,7 +143,7 @@ pub fun LinAssertNeBool(actual: Bool, expected: Bool) {
 			var buf: Array[CChar, 128] = Array.Zero()
 			let p = buf.AsRawPtr()
 			let astr = if actual { CStr("true") } else { CStr("false") }
-			c_snprintf(p, 128 as CSize, CStr("AssertNe failed: both equal %s"), astr)
+			_ = c_snprintf(p, 128 as CSize, CStr("AssertNe failed: both equal %s"), astr)
 			TestFailCstr(p)
 		}
 	}
@@ -158,7 +158,7 @@ pub fun LinAssertNeStr(actual: RtString, expected: RtString) {
 			let p = buf.AsRawPtr()
 			let alen = if actual.len > 200 { 200 as CInt } else { actual.len as CInt }
 			let ap = if !actual.data.IsNull() { actual.data } else { CStr("") }
-			c_snprintf(p, 512 as CSize, CStr("AssertNe failed: both equal \"%.*s\""), alen, ap)
+			_ = c_snprintf(p, 512 as CSize, CStr("AssertNe failed: both equal \"%.*s\""), alen, ap)
 			TestFailCstr(p)
 		}
 	}
@@ -174,9 +174,9 @@ pub fun LinTestTempDir(testName: RtString) -> RtString {
 		let p = buf.AsRawPtr()
 		let len = c_snprintf(p, 128 as CSize, CStr(".lin/tmp/t_%lld"), gTestTmpSeq as CLongLong) as I64
 		let heap = GcAllocRawBytes(len + 1)
-		c_memcpy(heap.Cast[CVoid](), p.Cast[CVoid](), (len + 1) as CSize)
+		_ = c_memcpy(heap.Cast[CVoid](), p.Cast[CVoid](), (len + 1) as CSize)
 		let dir = RtStrHeap(heap, len)
-		lin_plat_mkdir_all(dir)
+		_ = lin_plat_mkdir_all(dir)
 		dir
 	}
 }

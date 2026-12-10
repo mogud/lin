@@ -45,7 +45,7 @@ fun TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 
 	let impSrc = "import std.time\nfun Now() -> I64 {\n\ttime.NowNanos()\n}\n"
 	let impOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(impSrc) + "\"}}}"
-	let _ = LspHandleRequest(var st, impOpen)
+	_ = LspHandleRequest(var st, impOpen)
 	let impHover = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
 	t.Equal(impHover.Len(), 1)
 	t.Assert(impHover[0].Contains("pub fun NowNanos() -> I64"))
@@ -55,7 +55,7 @@ fun TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 
 	let preSrc = "fun Hi(x: I64) {\n\tPrintln(\"ok\")\n}\n"
 	let preOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(preSrc) + "\"}}}"
-	LspHandleRequest(var st, preOpen)
+	_ = LspHandleRequest(var st, preOpen)
 	let preHover = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":1,\"character\":3}}}")
 	t.Equal(preHover.Len(), 1)
 	t.Assert(preHover[0].Contains("pub fun Println(val: String)"))
@@ -80,14 +80,14 @@ fun TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 	let uri = "file:///tmp/demo_lsp_adv.lin"
 
 	// Invalid syntax formatting returns [] without exiting
-	LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"fun Broken( {\"}}}")
+	_ = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"fun Broken( {\"}}}")
 	let badFmt = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"}}}")
 	t.Equal(badFmt.Len(), 1)
 	t.Assert(badFmt[0].Contains("\"result\":[]"), "badFmt: " + badFmt[0])
 
 	// Unformatted file without trailing newline gives accurate end position
 	let ugly = "fun F()->I64{1}"
-	LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(ugly) + "\"}]}}")
+	_ = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(ugly) + "\"}]}}")
 	let goodFmt = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"}}}")
 	t.Equal(goodFmt.Len(), 1)
 	t.Assert(goodFmt[0].Contains("\"end\":{\"line\":0,\"character\":15}"), "goodFmt: " + goodFmt[0])
@@ -119,7 +119,7 @@ fun TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 			a
 		}
 		"""
-	LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"text\":\"" + LspEscapeJson(richSrc) + "\"}}")
+	_ = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"text\":\"" + LspEscapeJson(richSrc) + "\"}}")
 
 	// Hover local `pt` on line 11 (`let a = pt.x`)
 	let hLocal = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":11,\"character\":10}}}")
@@ -145,7 +145,7 @@ fun TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 
 	// Completion on `time.` and `pt.`
 	let compModSrc = "import std.time\nfun F() {\n\ttime.\n}\n"
-	LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(compModSrc) + "\"}]}}")
+	_ = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(compModSrc) + "\"}]}}")
 	let compMod = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":6}}}")
 	t.Assert(compMod[0].Contains("\"label\":\"NowNanos\""), "module completion: " + compMod[0])
 
@@ -157,7 +157,7 @@ fun TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 			pt.
 		}
 		"""
-	LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(compMemSrc) + "\"}]}}")
+	_ = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"contentChanges\":[{\"text\":\"" + LspEscapeJson(compMemSrc) + "\"}]}}")
 	let compMem = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":4,\"character\":4}}}")
 	t.Assert(compMem[0].Contains("\"label\":\"x\""), "member field completion: " + compMem[0])
 	t.Assert(compMem[0].Contains("\"label\":\"Sum\""), "member method completion: " + compMem[0])

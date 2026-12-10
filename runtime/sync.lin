@@ -92,7 +92,7 @@ pub fun LinChanSend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) {
 		}
 		let esz = ch.elemSize as I64
 		let tail = (ch.head + ch.count) % ch.cap
-		c_memcpy(ch.buf.Add(esz * tail).Cast[CVoid](), val, ch.elemSize)
+		_ = c_memcpy(ch.buf.Add(esz * tail).Cast[CVoid](), val, ch.elemSize)
 		ch.count += 1
 		chPtr.Write(ch)
 		lin_plat_chan_signal_not_empty(osSync)
@@ -111,12 +111,12 @@ pub fun LinChanRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> Bool {
 		}
 		var ch = chPtr.Read()
 		if ch.count == 0 {
-			c_memset(outVal, 0 as CInt, ch.elemSize)
+			_ = c_memset(outVal, 0 as CInt, ch.elemSize)
 			lin_plat_chan_unlock(osSync)
 			return false
 		}
 		let esz = ch.elemSize as I64
-		c_memcpy(outVal, ch.buf.Add(esz * ch.head).Cast[CVoid](), ch.elemSize)
+		_ = c_memcpy(outVal, ch.buf.Add(esz * ch.head).Cast[CVoid](), ch.elemSize)
 		ch.head = (ch.head + 1) % ch.cap
 		ch.count -= 1
 		chPtr.Write(ch)

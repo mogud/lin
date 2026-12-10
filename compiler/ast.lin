@@ -1,10 +1,22 @@
+pub const VIS_PRIVATE: I64 = 0
+pub const VIS_INTERNAL: I64 = 1
+pub const VIS_PUB: I64 = 2
+
+pub fun VisPrefix(vis: I64) -> String {
+	if vis == VIS_PUB { return "pub " }
+	if vis == VIS_INTERNAL { return "internal " }
+	""
+}
+
 pub enum TypeNode {
 	Named(String, List[*TypeNode])
 	Ptr(*TypeNode)
 	Optional(*TypeNode)
+	Result(*TypeNode, *TypeNode)
 	Dyn(String)
 	Func(List[*TypeNode], *TypeNode)
 	AnonStruct(Bool, List[String], List[*TypeNode])
+	ConstExpr(*ExprNode)
 }
 
 pub struct ParamNode {
@@ -30,7 +42,7 @@ pub struct AttrNode {
 
 pub struct FieldDeclNode {
 	pub attrs: List[AttrNode]
-	pub pubFlag: Bool
+	pub vis: I64
 	pub isLet: Bool
 	pub name: String
 	pub typ: *TypeNode
@@ -67,6 +79,8 @@ pub enum ExprNode {
 	IntLit(String, String, String)
 	FloatLit(String, String, String)
 	StrLit(String)
+	ByteLit(String, String)
+	ByteStrLit(String, String)
 	StrInterp(List[String], List[*ExprNode])
 	CharLit(String)
 	BoolLit(Bool)
@@ -75,9 +89,17 @@ pub enum ExprNode {
 	Binary(String, *ExprNode, *ExprNode)
 	Cast(*ExprNode, *TypeNode)
 	Field(*ExprNode, String)
+	OptField(*ExprNode, String)
 	GenericRef(*ExprNode, List[*TypeNode])
 	Index(*ExprNode, *ExprNode)
+	OptIndex(*ExprNode, *ExprNode)
 	Slice(*ExprNode, Bool, *ExprNode, Bool, *ExprNode, Bool)
+	OptSlice(*ExprNode, Bool, *ExprNode, Bool, *ExprNode, Bool)
+	NullCoalesce(*ExprNode, *ExprNode)
+	Try(*ExprNode)
+	Return(Bool, *ExprNode)
+	Break(String)
+	Continue(String)
 	Call(*ExprNode, List[*TypeNode], List[*ExprNode])
 	StructLit(String, List[*TypeNode], List[FieldInitNode])
 	VariantStructLit(String, String, List[*TypeNode], List[FieldInitNode])
@@ -86,7 +108,7 @@ pub enum ExprNode {
 	MapLit(List[*ExprNode], List[*ExprNode])
 	Block(List[*StmtNode], Bool, *ExprNode)
 	If(*ExprNode, *ExprNode, Bool, *ExprNode)
-	For(String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode)
+	For(String, String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode)
 	Match(*ExprNode, List[MatchArmNode])
 	Lambda(List[ParamNode], *ExprNode)
 	Unsafe(*ExprNode)
@@ -100,10 +122,12 @@ pub enum ExprNode {
 
 pub enum StmtNode {
 	Binding(Bool, String, Bool, *TypeNode, *ExprNode)
+	Const(String, Bool, *TypeNode, *ExprNode)
+	Discard(*ExprNode)
 	Assign(String, *ExprNode, *ExprNode)
 	Return(Bool, *ExprNode)
-	Break
-	Continue
+	Break(String)
+	Continue(String)
 	Defer(*ExprNode)
 	Expr(*ExprNode)
 	LineMark(I64)
@@ -116,7 +140,7 @@ pub struct WhereBoundNode {
 
 pub struct FuncDeclNode {
 	pub attrs: List[AttrNode]
-	pub pubFlag: Bool
+	pub vis: I64
 	pub isUnsafe: Bool
 	pub name: String
 	pub line: I64
@@ -130,18 +154,38 @@ pub struct FuncDeclNode {
 	pub body: *ExprNode
 }
 
+pub struct ConstDeclNode {
+	pub attrs: List[AttrNode]
+	pub vis: I64
+	pub name: String
+	pub line: I64
+	pub hasType: Bool
+	pub typ: *TypeNode
+	pub value: *ExprNode
+}
+
 pub enum DeclNode {
-	Import(String, String, List[String])
-	Const(List[AttrNode], Bool, String, Bool, *TypeNode, *ExprNode)
-	GlobalVar(List[AttrNode], Bool, String, Bool, *TypeNode, *ExprNode)
-	Struct(List[AttrNode], Bool, String, List[String], List[FieldDeclNode])
-	Enum(List[AttrNode], Bool, String, List[String], List[VariantDeclNode])
-	Trait(Bool, String, List[FuncDeclNode])
-	Def(List[String], List[WhereBoundNode], Bool, String, String, List[FuncDeclNode])
+	Import(String, String, List[String], List[String])
+	Const(List[AttrNode], I64, String, Bool, *TypeNode, *ExprNode)
+	GlobalVar(List[AttrNode], I64, String, Bool, *TypeNode, *ExprNode)
+	Struct(List[AttrNode], I64, String, List[String], List[FieldDeclNode])
+	Enum(List[AttrNode], I64, String, List[String], List[VariantDeclNode])
+	Trait(List[AttrNode], I64, String, List[FuncDeclNode])
+	Def(List[AttrNode], List[String], List[WhereBoundNode], Bool, String, String, List[FuncDeclNode], List[ConstDeclNode])
+	TypeAlias(List[AttrNode], I64, String, List[String], *TypeNode)
 	Func(FuncDeclNode)
+}
+
+pub struct DocEntry {
+	pub kind: I64
+	pub line: I64
+	pub text: String
 }
 
 pub struct FileNode {
 	pub modAlias: String
 	pub decls: List[*DeclNode]
+	pub fileDoc: String
+	pub docs: List[DocEntry]
+	pub pkgName: String
 }

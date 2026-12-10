@@ -17,6 +17,7 @@ typedef struct lin_T_RtMap lin_T_RtMap;
 typedef struct lin_T_RtMutex lin_T_RtMutex;
 typedef struct lin_T_RtChannel lin_T_RtChannel;
 typedef struct lin_T_RtTask lin_T_RtTask;
+typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
 typedef void (*lin_CF_CFn__Fn_RawPtr__CVoid__Unit)(void *);
@@ -115,6 +116,9 @@ struct lin_T_RtTask {
     void * f_env;
     bool f_joined;
     void * f_osThread;
+};
+struct lin_E_AttrTarget {
+    int32_t tag;
 };
 struct lin_E_TargetOS {
     int32_t tag;

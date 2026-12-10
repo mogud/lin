@@ -259,7 +259,7 @@ fun TempWorkDir(entry: String) -> String {
 		rel = "root"
 	}
 	let tmpDir = ".lin/tmp/" + rel
-	fs.EnsureDir(tmpDir)
+	_ = fs.EnsureDir(tmpDir)
 	tmpDir
 }
 
@@ -308,10 +308,10 @@ fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDi
 	}
 	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir, optFlags) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 	let rc = os.RunCmd(ccCmd)
-	fs.Remove(tmpC)
+	_ = fs.Remove(tmpC)
 	if rc != 0 { return rc }
 	let runRc = os.RunCmd(ToExecPath(outExe))
-	fs.Remove(outExe)
+	_ = fs.Remove(outExe)
 	runRc
 }
 
@@ -327,6 +327,8 @@ fun LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Strin
 		os.Exit(1)
 	}
 	let baseDir = if fs.IsDirectory(entry) { entry } else { DirOfPath(entry) }
+	let rootManifest = LoadManifest(projectDir)
+	let rootPkg = if rootManifest.found && rootManifest.name != "" { rootManifest.name } else { "_root_" }
 	let out = List[FileNode].New()
 	let seenAliases = Set[String].New()
 	for path in paths {
@@ -342,7 +344,9 @@ fun LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Strin
 			}
 			os.Exit(1)
 		}
-		out.Push(res.file)
+		var rf = res.file
+		rf.pkgName = rootPkg
+		out.Push(rf)
 	}
 	var fi = 0
 	for fi < out.Len() {
@@ -350,15 +354,17 @@ fun LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Strin
 		fi += 1
 		for d in curFile.decls {
 			match *d {
-				.Import(impPath, aliasRaw, _) => {
+				.Import(impPath, aliasRaw, _, _) => {
 					let alias = if aliasRaw != "" { aliasRaw } else { DefaultImportAlias(impPath) }
 					if !seenAliases.Has(alias) {
 						seenAliases.Add(alias)
 						let relDir = ImportRelDir(impPath)
 						let depFiles = List[String].New()
+						var depPkg = curFile.pkgName
 						if deps.Has(impPath) {
 							let depRoot = JoinRel(projectDir, deps.GetOr(impPath, ""))
 							let depManifest = LoadManifest(depRoot)
+							depPkg = if depManifest.found && depManifest.name != "" { depManifest.name } else { "dep:" + impPath }
 							let depTarget = if depManifest.found { JoinRel(depRoot, depManifest.entry) } else { depRoot }
 							if fs.IsDirectory(depTarget) {
 								for f in ResolveInputFiles(depTarget, false) {
@@ -372,12 +378,24 @@ fun LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Strin
 							let candDir = baseDir + "/" + relDir
 							let candFile = candDir + ".lin"
 							if fs.IsDirectory(candDir) {
+								let candManifest = LoadManifest(candDir)
+								if candManifest.found && candManifest.name != "" {
+									depPkg = candManifest.name
+								} else if impPath.StartsWith("std.") && curFile.pkgName != "std" {
+									depPkg = "std"
+								}
 								for f in ResolveInputFiles(candDir, false) {
 									depFiles.Push(f)
 								}
 							} else if fs.ReadText(candFile).Len() > 0 {
+								if impPath.StartsWith("std.") && curFile.pkgName != "std" {
+									depPkg = "std"
+								}
 								depFiles.Push(candFile)
 							} else if fs.IsDirectory(relDir) {
+								if impPath.StartsWith("std.") && curFile.pkgName != "std" {
+									depPkg = "std"
+								}
 								for f in ResolveInputFiles(relDir, false) {
 									depFiles.Push(f)
 								}
@@ -396,7 +414,7 @@ fun LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Strin
 								}
 								os.Exit(1)
 							}
-							out.Push(FileNode{ modAlias: alias; decls: depRes.file.decls })
+							out.Push(FileNode{ modAlias: alias; decls: depRes.file.decls; fileDoc: depRes.file.fileDoc; docs: depRes.file.docs; pkgName: depPkg })
 						}
 					}
 				}
@@ -648,14 +666,14 @@ pub fun Main() -> I64 {
 		let ccFlags = CcFlags()
 		let ccCmd = "gcc " + ccFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir, ccFlags) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 		let rc = os.RunCmd(ccCmd)
-		fs.Remove(tmpC)
+		_ = fs.Remove(tmpC)
 		if rc != 0 { return rc }
 		if !isRun {
 			Println("built " + outExe)
 			return 0
 		}
 		let runRc = os.RunCmd(ToExecPath(outExe))
-		fs.Remove(outExe)
+		_ = fs.Remove(outExe)
 		return runRc
 	}
 	if cmd == "test" || cmd == "bench" {

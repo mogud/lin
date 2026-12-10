@@ -876,7 +876,7 @@ fun LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[L
 		idx += 1
 		for d in cur.file.decls {
 			match *d {
-				.Import(impPath, alias, _) => {
+				.Import(impPath, alias, _, _) => {
 					let modAlias = if alias != "" { alias } else { DefaultImportAlias(impPath) }
 					if seenAliases.Has(modAlias) { continue }
 					seenAliases.Add(modAlias)
@@ -897,7 +897,7 @@ fun LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[L
 								text: msrc
 								modAlias: modAlias
 								parseOk: mres.errors.Len() == 0
-								file: FileNode{ modAlias: modAlias; decls: mres.file.decls }
+								file: FileNode{ modAlias: modAlias; decls: mres.file.decls; fileDoc: mres.file.fileDoc; docs: mres.file.docs; pkgName: "" }
 							})
 						}
 					}
@@ -932,7 +932,7 @@ fun LspFormatTypeParams(tps: List[String]) -> String {
 
 fun LspFormatFuncSig(fn: FuncDeclNode) -> String {
 	let fm = NewEmptyFormatter(0)
-	let pfx = if fn.pubFlag { "pub " } else { "" } + if fn.isUnsafe { "unsafe fun " } else { "fun " }
+	let pfx = VisPrefix(fn.vis) + if fn.isUnsafe { "unsafe fun " } else { "fun " }
 	let retStr = if fn.hasRet { " -> " + fm.FormatType(fn.retType) } else { "" }
 	pfx + fn.name + fm.FormatTypeParams(fn.typeParams) + fm.FormatFuncParams(fn.params, fn.isCVarArgs) + retStr
 }
@@ -1000,7 +1000,7 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 	for d in entry.file.decls {
 		match *d {
 			.Func(fn) => {
-				if fn.name == word && (!requirePub || fn.pubFlag) {
+				if fn.name == word && (!requirePub || fn.vis >= VIS_INTERNAL) {
 					let ln = if fn.line > 0 { fn.line - 1 } else { LspLineForDeclText(entry.text, "fun", word) }
 					return LspSymbolMatch{
 						found: true
@@ -1011,9 +1011,9 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.Struct(attrs, isPub, sName, tps, fields) => {
-				if sName == word && (!requirePub || isPub) {
-					let pfx = if isPub { "pub struct " } else { "struct " }
+			.Struct(attrs, vis, sName, tps, fields) => {
+				if sName == word && (!requirePub || vis >= VIS_INTERNAL) {
+					let pfx = VisPrefix(vis) + "struct "
 					let sig = pfx + sName + LspFormatTypeParams(tps) + " {}"
 					let ln = LspLineForDeclText(entry.text, "struct", word)
 					return LspSymbolMatch{
@@ -1025,9 +1025,9 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.Enum(attrs, isPub, eName, tps, variants) => {
-				if eName == word && (!requirePub || isPub) {
-					let pfx = if isPub { "pub enum " } else { "enum " }
+			.Enum(attrs, vis, eName, tps, variants) => {
+				if eName == word && (!requirePub || vis >= VIS_INTERNAL) {
+					let pfx = VisPrefix(vis) + "enum "
 					let sig = pfx + eName + LspFormatTypeParams(tps) + " { ... }"
 					let ln = LspLineForDeclText(entry.text, "enum", word)
 					return LspSymbolMatch{
@@ -1039,9 +1039,9 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.Trait(isPub, tName, methods) => {
-				if tName == word && (!requirePub || isPub) {
-					let pfx = if isPub { "pub trait " } else { "trait " }
+			.Trait(_, vis, tName, methods) => {
+				if tName == word && (!requirePub || vis >= VIS_INTERNAL) {
+					let pfx = VisPrefix(vis) + "trait "
 					let ln = LspLineForDeclText(entry.text, "trait", word)
 					return LspSymbolMatch{
 						found: true
@@ -1052,9 +1052,9 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.Const(_, isPub, cName, hasType, typ, _) => {
-				if cName == word && (!requirePub || isPub) {
-					let pfx = if isPub { "pub const " } else { "const " }
+			.Const(_, vis, cName, hasType, typ, _) => {
+				if cName == word && (!requirePub || vis >= VIS_INTERNAL) {
+					let pfx = VisPrefix(vis) + "const "
 					let ts = if hasType { ": " + LspFormatTypeNode(typ) } else { "" }
 					let ln = LspLineForDeclText(entry.text, "const", word)
 					return LspSymbolMatch{
@@ -1066,9 +1066,9 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.GlobalVar(_, isPub, gName, hasType, typ, _) => {
-				if gName == word && (!requirePub || isPub) {
-					let pfx = if isPub { "pub unsafe var " } else { "unsafe var " }
+			.GlobalVar(_, vis, gName, hasType, typ, _) => {
+				if gName == word && (!requirePub || vis >= VIS_INTERNAL) {
+					let pfx = VisPrefix(vis) + "unsafe var "
 					let ts = if hasType { ": " + LspFormatTypeNode(typ) } else { "" }
 					let ln = LspLineForDeclText(entry.text, "var", word)
 					return LspSymbolMatch{
@@ -1077,6 +1077,18 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 						line: ln
 						signature: pfx + gName + ts
 						kind: 13
+					}
+				}
+			}
+			.TypeAlias(_, vis, aName, tps, target) => {
+				if aName == word && (!requirePub || vis >= VIS_INTERNAL) {
+					let ln = LspLineForDeclText(entry.text, "type", word)
+					return LspSymbolMatch{
+						found: true
+						uri: entry.uri
+						line: ln
+						signature: VisPrefix(vis) + "type " + aName + LspFormatTypeParams(tps) + " = " + LspFormatTypeNode(target)
+						kind: 26
 					}
 				}
 			}
@@ -1105,7 +1117,7 @@ fun LspMatchMemberInEntry(entry: LspDocEntry, typeName: String, member: String) 
 						if fl.name == member {
 							let sLine = LspLineForDeclText(entry.text, "struct", sName)
 							let fLine = LspFindLineInRange(entry.text, sLine, member, true)
-							let pfx = if fl.pubFlag { "pub " } else { "" } + if fl.isLet { "let " } else { "" }
+							let pfx = VisPrefix(fl.vis) + if fl.isLet { "let " } else { "" }
 							return LspSymbolMatch{
 								found: true
 								uri: entry.uri
@@ -1134,8 +1146,21 @@ fun LspMatchMemberInEntry(entry: LspDocEntry, typeName: String, member: String) 
 					}
 				}
 			}
-			.Def(_, _, _, _, targetName, methods) => {
+			.Def(_, _, _, _, _, targetName, methods, consts) => {
 				if targetName == typeName {
+					for c in consts {
+						if c.name == member {
+							let ts = if c.hasType { ": " + LspFormatTypeNode(c.typ) } else { "" }
+							let ln = if c.line > 0 { c.line - 1 } else { LspLineForDeclText(entry.text, "const", member) }
+							return LspSymbolMatch{
+								found: true
+								uri: entry.uri
+								line: ln
+								signature: VisPrefix(c.vis) + "const " + c.name + ts
+								kind: 14
+							}
+						}
+					}
 					for m in methods {
 						if m.name == member {
 							let ln = if m.line > 0 { m.line - 1 } else { LspLineForDeclText(entry.text, "fun", member) }
@@ -1202,7 +1227,7 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 				LspCollectLocalsBeforeLine(eb, targetLine1, env, localsMap, out)
 			}
 		}
-		.For(vname, hi, ie, _, _, body) => {
+		.For(_, vname, hi, ie, _, _, body) => {
 			if hi && vname != "" && vname != "_" {
 				let it = env.InferExpr(ie, localsMap)
 				var et = "I64"
@@ -1238,7 +1263,7 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 fun LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> List[LspLocalVar] {
 	var bestFn = FuncDeclNode{
 		attrs: List[AttrNode].New()
-		pubFlag: false
+		vis: VIS_PRIVATE
 		isUnsafe: false
 		name: ""
 		line: -1
@@ -1258,7 +1283,7 @@ fun LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> L
 					bestFn = fn
 				}
 			}
-			.Def(_, _, _, _, _, methods) => {
+			.Def(_, _, _, _, _, _, methods, _) => {
 				for m in methods {
 					if m.hasBody && m.line > 0 && m.line <= targetLine1 && m.line >= bestFn.line {
 						bestFn = m
@@ -1332,7 +1357,7 @@ fun LspLoadPreludeEntry(baseDir: String) -> LspDocEntry {
 		text: ""
 		modAlias: ""
 		parseOk: false
-		file: FileNode{ modAlias: ""; decls: List[*DeclNode].New() }
+		file: FileNode{ modAlias: ""; decls: List[*DeclNode].New(); fileDoc: ""; docs: List[DocEntry].New(); pkgName: "" }
 	}
 }
 
@@ -1352,16 +1377,22 @@ fun LspFindSymbolAt(uri: String, text: String, line: I64, col: I64, docs: Map[St
 	let allFiles = List[FileNode].New()
 	let importAliasPaths = Map[String, String].New()
 	let selectiveMap = Map[String, String].New()
+	let selectiveOrigMap = Map[String, String].New()
 	for ent in entries {
 		allFiles.Push(ent.file)
 		if ent.modAlias == "" {
 			for d in ent.file.decls {
 				match *d {
-					.Import(impPath, alias, symbols) => {
+					.Import(impPath, alias, symbols, symbolAliases) => {
 						let effAlias = if alias != "" { alias } else { DefaultImportAlias(impPath) }
 						importAliasPaths.Set(effAlias, impPath)
-						for sym in symbols {
-							selectiveMap.Set(sym, effAlias)
+						var si = 0
+						for si < symbols.Len() {
+							let sym = symbols[si]
+							let localSym = if si < symbolAliases.Len() && symbolAliases[si] != "" { symbolAliases[si] } else { sym }
+							selectiveMap.Set(localSym, effAlias)
+							selectiveOrigMap.Set(localSym, sym)
+							si += 1
 						}
 					}
 					_ => {}
@@ -1394,7 +1425,7 @@ fun LspFindSymbolAt(uri: String, text: String, line: I64, col: I64, docs: Map[St
 			}
 		}
 		// 1c. Type name static / variant lookup (`Point.New`, `Option.Some`, `RawPtr.Of`)
-		let lookupBase = if recvType != "" { LspStripGenericBase(recvType) } else { ctx.qualifier }
+		let lookupBase = if recvType != "" { LspStripGenericBase(recvType) } else { selectiveOrigMap.GetOr(ctx.qualifier, ctx.qualifier) }
 		for ent in entries {
 			let m = LspMatchMemberInEntry(ent, lookupBase, word)
 			if m.found { return m }
@@ -1445,9 +1476,10 @@ fun LspFindSymbolAt(uri: String, text: String, line: I64, col: I64, docs: Map[St
 	// 4. Selectively imported symbol
 	if selectiveMap.Has(word) {
 		let targetMod = selectiveMap.GetOr(word, "")
+		let origWord = selectiveOrigMap.GetOr(word, word)
 		for ent in entries {
 			if ent.modAlias == targetMod {
-				let m = LspMatchTopDeclInEntry(ent, word, true)
+				let m = LspMatchTopDeclInEntry(ent, origWord, true)
 				if m.found { return m }
 			}
 		}
@@ -1561,7 +1593,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
-			.Trait(_, tName, methods) => {
+			.Trait(_, _, tName, methods) => {
 				let ln = LspLineForDeclText(text, "trait", tName)
 				let kids = List[LspDocSymbol].New()
 				for m in methods {
@@ -1582,9 +1614,20 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
-			.Def(_, _, hasTrait, traitName, targetName, methods) => {
+			.Def(_, _, _, hasTrait, traitName, targetName, methods, consts) => {
 				let ln = LspLineForDeclText(text, "def", targetName)
 				let kids = List[LspDocSymbol].New()
+				for c in consts {
+					let cln = if c.line > 0 { c.line - 1 } else { LspFindLineInRange(text, ln, c.name, false) }
+					let cts = if c.hasType { LspFormatTypeNode(c.typ) } else { "const" }
+					kids.Push(LspDocSymbol{
+						name: c.name
+						detail: cts
+						kind: 14
+						line: cln
+						children: List[LspDocSymbol].New()
+					})
+				}
 				for m in methods {
 					let mln = if m.line > 0 { m.line - 1 } else { LspFindLineInRange(text, ln, m.name, false) }
 					kids.Push(LspDocSymbol{
@@ -1688,8 +1731,11 @@ fun LspAddMemberCompletionsFromEntry(entry: LspDocEntry, baseType: String, items
 					}
 				}
 			}
-			.Def(_, _, _, _, targetName, methods) => {
+			.Def(_, _, _, _, _, targetName, methods, consts) => {
 				if targetName == baseType {
+					for c in consts {
+						LspAddCompletion(items, seen, c.name, 21, "const")
+					}
 					for m in methods {
 						LspAddCompletion(items, seen, m.name, 2, LspFormatFuncSig(m))
 					}
@@ -1704,35 +1750,40 @@ fun LspAddTopDeclCompletionsFromEntry(entry: LspDocEntry, requirePub: Bool, item
 	for d in entry.file.decls {
 		match *d {
 			.Func(fn) => {
-				if !requirePub || fn.pubFlag {
+				if !requirePub || fn.vis >= VIS_INTERNAL {
 					LspAddCompletion(items, seen, fn.name, 3, LspFormatFuncSig(fn))
 				}
 			}
-			.Struct(_, isPub, sName, _, _) => {
-				if !requirePub || isPub {
+			.Struct(_, vis, sName, _, _) => {
+				if !requirePub || vis >= VIS_INTERNAL {
 					LspAddCompletion(items, seen, sName, 22, "struct")
 				}
 			}
-			.Enum(_, isPub, eName, _, _) => {
-				if !requirePub || isPub {
+			.Enum(_, vis, eName, _, _) => {
+				if !requirePub || vis >= VIS_INTERNAL {
 					LspAddCompletion(items, seen, eName, 13, "enum")
 				}
 			}
-			.Trait(isPub, tName, _) => {
-				if !requirePub || isPub {
+			.Trait(_, vis, tName, _) => {
+				if !requirePub || vis >= VIS_INTERNAL {
 					LspAddCompletion(items, seen, tName, 8, "trait")
 				}
 			}
-			.Const(_, isPub, cName, hasType, typ, _) => {
-				if !requirePub || isPub {
+			.Const(_, vis, cName, hasType, typ, _) => {
+				if !requirePub || vis >= VIS_INTERNAL {
 					let det = if hasType { LspFormatTypeNode(typ) } else { "const" }
 					LspAddCompletion(items, seen, cName, 21, det)
 				}
 			}
-			.GlobalVar(_, isPub, gName, hasType, typ, _) => {
-				if !requirePub || isPub {
+			.GlobalVar(_, vis, gName, hasType, typ, _) => {
+				if !requirePub || vis >= VIS_INTERNAL {
 					let det = if hasType { LspFormatTypeNode(typ) } else { "unsafe var" }
 					LspAddCompletion(items, seen, gName, 6, det)
+				}
+			}
+			.TypeAlias(_, vis, aName, _, _) => {
+				if !requirePub || vis >= VIS_INTERNAL {
+					LspAddCompletion(items, seen, aName, 25, "type")
 				}
 			}
 			_ => {}
@@ -1752,7 +1803,7 @@ fun LspCollectCompletions(uri: String, text: String, line: I64, col: I64, docs: 
 		if ent.modAlias == "" {
 			for d in ent.file.decls {
 				match *d {
-					.Import(impPath, alias, _) => {
+					.Import(impPath, alias, _, _) => {
 						let effAlias = if alias != "" { alias } else { DefaultImportAlias(impPath) }
 						importAliases.Add(effAlias)
 					}
@@ -1878,6 +1929,57 @@ fun LspDiagnosticsNotification(uri: String, diags: List[String]) -> String {
 	sb.Build()
 }
 
+fun LspExtractDocForSymbol(uri: String, declLine0: I64, docs: Map[String, String]) -> String {
+	if declLine0 <= 0 { return "" }
+	let text = LspReadDocOrFile(docs, uri, LspUriToPath(uri))
+	if text == "" { return "" }
+	let lines = List[String].New()
+	var pos = 0
+	var lineNum = 0
+	for pos < text.Len() && lineNum < declLine0 {
+		var nl = pos
+		for nl < text.Len() && text.ByteAt(nl) != '\n' as I64 {
+			nl += 1
+		}
+		lines.Push(text.Slice(pos, nl))
+		pos = nl + 1
+		lineNum += 1
+	}
+	var idx = lines.Len() - 1
+	for idx >= 0 {
+		let tr = TrimSpaces(lines[idx])
+		if tr.StartsWith("@") {
+			idx -= 1
+			continue
+		}
+		break
+	}
+	let docLines = List[String].New()
+	for idx >= 0 {
+		let tr = TrimSpaces(lines[idx])
+		if !tr.StartsWith("///") { break }
+		var body = tr.Slice(3, tr.Len())
+		if body.StartsWith(" ") {
+			body = body.Slice(1, body.Len())
+		}
+		docLines.Push(body)
+		idx -= 1
+	}
+	if docLines.Len() == 0 { return "" }
+	let sb = StringBuilder.New()
+	var k = docLines.Len() - 1
+	var first = true
+	for k >= 0 {
+		if !first {
+			sb.Append("\n")
+		}
+		first = false
+		sb.Append(docLines[k])
+		k -= 1
+	}
+	sb.Build()
+}
+
 pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	let out = List[String].New()
 	let method = LspJsonExtractString(msg, "method")
@@ -1921,7 +2023,7 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	if method == "textDocument/didClose" {
 		let uri = LspJsonExtractString(msg, "uri")
 		if uri != "" {
-			state.docs.Delete(LspDocKey(uri))
+			_ = state.docs.Delete(LspDocKey(uri))
 			out.Push(LspDiagnosticsNotification(uri, List[String].New()))
 		}
 		return out
@@ -1949,7 +2051,12 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 			out.Push("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":null}")
 			return out
 		}
-		let md = "```lin\n" + sym.signature + "\n```"
+		let doc = LspExtractDocForSymbol(sym.uri, sym.line, state.docs)
+		let md = if doc != "" {
+			"```lin\n" + sym.signature + "\n```\n\n" + doc
+		} else {
+			"```lin\n" + sym.signature + "\n```"
+		}
 		let resp = "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"" + LspEscapeJson(md) + "\"}}}"
 		out.Push(resp)
 		return out

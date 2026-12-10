@@ -12,6 +12,8 @@ const TOK_PUNCT: I64 = 10
 const TOK_STR_START: I64 = 11
 const TOK_STR_MID: I64 = 12
 const TOK_STR_END: I64 = 13
+const TOK_BYTE: I64 = 14
+const TOK_BYTES: I64 = 15
 
 pub struct Token {
 	pub kind: I64
@@ -30,7 +32,7 @@ pub fun IsKeyword(s: String) -> Bool {
 	if s == "let" || s == "var" || s == "const" || s == "struct" || s == "enum" {
 		return true
 	}
-	if s == "trait" || s == "def" || s == "import" || s == "pub" || s == "self" || s == "unsafe" || s == "pin" || s == "panic" || s == "recover" {
+	if s == "trait" || s == "def" || s == "import" || s == "pub" || s == "self" || s == "unsafe" || s == "pin" || s == "panic" || s == "recover" || s == "try" {
 		return true
 	}
 	false

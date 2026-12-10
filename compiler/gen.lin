@@ -11,7 +11,7 @@ pub fun GenerateSerializeSource(files: List[FileNode]) -> String {
 	for f in files {
 		for d in f.decls {
 			match *d {
-				.Struct(attrs, isPub, name, tps, fields) => {
+				.Struct(attrs, _, name, tps, fields) => {
 					if HasAttrName(attrs, "Serialize") && tps.Len() == 0 {
 						targets.Push(SerializeTarget{ name: name; fields: fields })
 						serializable.Add(name)

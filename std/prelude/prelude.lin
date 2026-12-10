@@ -3,27 +3,45 @@
 
 // --- Built-in Attributes ---
 
-@Attribute
-pub struct Attribute {}
+pub enum AttrTarget {
+	All
+	Struct
+	Enum
+	Trait
+	Def
+	Func
+	Method
+	Field
+	Const
+	GlobalVar
+	TypeAlias
+	Param
+}
 
-@Attribute
+@Attribute(targets: [.Struct])
+pub struct Attribute {
+	pub targets: Slice[AttrTarget] = [.All]
+	pub allowMultiple: Bool = false
+}
+
+@Attribute(targets: [.Func])
 pub struct Test {}
 
-@Attribute
+@Attribute(targets: [.Func])
 pub struct Bench {}
 
-@Attribute
+@Attribute(targets: [.Func, .Method])
 pub struct NoGC {}
 
-@Attribute
+@Attribute(targets: [.Func, .Method])
 pub struct NoReturn {}
 
-@Attribute
+@Attribute(targets: [.Func, .Method, .GlobalVar])
 pub struct Export {
 	pub symbol: String = ""
 }
 
-@Attribute
+@Attribute(targets: [.GlobalVar])
 pub struct ThreadLocal {}
 
 pub enum TargetOS {
@@ -44,25 +62,25 @@ pub enum TargetArch {
 	AArch64
 }
 
-@Attribute
+@Attribute(targets: [.Func, .Method, .GlobalVar])
 pub struct Extern {
 	pub symbol: String = ""
 	pub lib: String = ""
 }
 
-@Attribute
+@Attribute(targets: [.Struct, .Enum, .Trait, .Def, .Func, .Method, .Const, .GlobalVar, .TypeAlias])
 pub struct When {
 	pub os: TargetOS = .Any
 	pub arch: TargetArch = .Any
 }
 
-@Attribute
+@Attribute(targets: [.Struct, .Enum])
 pub struct ReprC {}
 
-@Attribute
+@Attribute(targets: [.Struct, .Enum, .Func, .Method])
 pub struct Intrinsic {}
 
-@Attribute
+@Attribute(targets: [.Struct, .Enum])
 pub struct Serialize {}
 
 // --- Core Traits ---
@@ -163,6 +181,10 @@ def String {
 
 	@Intrinsic
 	pub fun ByteAt(self, idx: I64) -> I64
+
+	@Intrinsic
+	@NoGC
+	pub fun Bytes(self) -> Slice[U8]
 
 	@Intrinsic
 	pub fun Slice(self, start: I64, end: I64) -> String

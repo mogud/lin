@@ -1,6 +1,6 @@
-import std.path { Path }
+import std.path { Path; Path as AliasedPath }
 import std.testing
-import std.time
+import std.time { NowNanos as AliasedNowNanos }
 import std.ffi
 import std.strings
 import std.net
@@ -938,8 +938,8 @@ fun TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	let u0: Unit = .()
 	let u1: struct() = .{}
 	let u2 = EchoUnit(u0)
-	let _ = EchoUnit(u1)
-	let _ = u2
+	_ = EchoUnit(u1)
+	_ = u2
 
 	let res: Result[Unit, String] = Result[Unit, String].Ok(.())
 	let okCode = match res {
@@ -956,8 +956,8 @@ fun TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	let ch = Channel[Unit].New(2)
 	ch.Send(.())
 	ch.Send(.{})
-	let _ = ch.Recv()
-	let _ = ch.Recv()
+	_ = ch.Recv()
+	_ = ch.Recv()
 	ch.Close()
 }
 
@@ -1455,7 +1455,7 @@ fun TestRuntimePrerequisitesE2E(t: *testing.Test) {
 		gTlsAccum += 11
 		var k = 0
 		for k < 200 {
-			gAtomicCounter.FetchAdd(1)
+			_ = gAtomicCounter.FetchAdd(1)
 			k += 1
 		}
 		ch.Send(gTlsAccum)
@@ -1464,7 +1464,7 @@ fun TestRuntimePrerequisitesE2E(t: *testing.Test) {
 		gTlsAccum += 22
 		var k = 0
 		for k < 200 {
-			gAtomicCounter.FetchAdd(1)
+			_ = gAtomicCounter.FetchAdd(1)
 			k += 1
 		}
 		ch.Send(gTlsAccum)
@@ -1593,4 +1593,353 @@ fun TestEnumArrayEqWhereBoundsTypeIdAndDowncastE2E(t: *testing.Test) {
 		.None => ""
 	}
 	t.Equal(v2, "bag")
+}
+
+struct OptProfile {
+	pub name: String
+	pub nick: ?String
+	pub tags: List[String]
+	pub next: ?*OptProfile
+}
+
+def OptProfile {
+	pub fun Label(self) -> String {
+		self.name
+	}
+
+	pub fun NextNick(self) -> ?String {
+		self.nick
+	}
+
+	pub fun PickWith(self, extra: String) -> String {
+		self.name + ":" + extra
+	}
+}
+
+fun HelperTryOptSimple(x: ?I64, y: ?I64) -> ?I64 {
+	let a = try x
+	let b = try y
+	.Some(a + b)
+}
+
+fun HelperTryResult(a: ?I64, b: ?I64, trace: List[String]) -> I64 ! String {
+	defer trace.Push("cleanup")
+	let x = try a.OkOr("missing a")
+	let y = b ?? return .Err("missing b")
+	.Ok(x * 10 + y)
+}
+
+fun HelperChainResult(flag: Bool) -> I64 ! String {
+	let first: I64 ! String = if flag { .Ok(7) } else { .Err("fail-first") }
+	let v = try first
+	.Ok(v + 5)
+}
+
+@Test
+fun TestOptionalResultSugarAndTryControlFlowE2E(t: *testing.Test) {
+	// 1. ?T, ??T, T ! E, ?T ! E type syntax & ?. / ?[i] / auto-flatten
+	let leaf = &OptProfile{ name: "leaf"; nick: .Some("mini"); tags: ["t0", "t1"]; next: .None }
+	let root = OptProfile{ name: "root"; nick: .None; tags: ["alpha", "beta", "gamma"]; next: .Some(leaf) }
+	let optRoot: ?OptProfile = .Some(root)
+	let emptyRoot: ?OptProfile = .None
+
+	t.Equal(optRoot?.name ?? "none", "root")
+	t.Equal(emptyRoot?.name ?? "none", "none")
+	t.Equal(optRoot?.Label() ?? "none", "root")
+	t.Equal(optRoot?.NextNick() ?? "no-nick", "no-nick")
+	t.Equal(optRoot?.next?.nick ?? "no-next", "mini")
+	t.Equal(optRoot?.next?.Label() ?? "no-next", "leaf")
+	t.Equal(emptyRoot?.next?.name ?? "no-next", "no-next")
+	t.Equal(optRoot?.tags?[1] ?? "none", "beta")
+	t.Equal(emptyRoot?.tags?[1] ?? "none", "none")
+
+	let slicedLen = (optRoot?.tags?[1..3])?.Len() ?? -1
+	t.Equal(slicedLen, 2)
+
+	// 2. Short-circuit laziness on ?. and ??
+	let sideHits = &OptProfile{ name: "hits"; nick: .None; tags: []; next: .None }
+	let bumpStr = () => {
+		sideHits.tags.Push("str")
+		"bumped"
+	}
+	let bumpVal = () => {
+		sideHits.tags.Push("val")
+		99
+	}
+	t.Assert(match emptyRoot?.PickWith(bumpStr()) {
+		.Some(_) => false
+		.None => true
+	})
+	let present: ?I64 = .Some(7)
+	t.Equal(present ?? bumpVal(), 7)
+	t.Equal(sideHits.tags.Len(), 0)
+	let absent: ?I64 = .None
+	t.Equal(absent ?? bumpVal(), 99)
+	t.Equal(sideHits.tags.Len(), 1)
+	t.Equal(optRoot?.PickWith(bumpStr()) ?? "", "root:bumped")
+	t.Equal(sideHits.tags.Len(), 2)
+
+	// 3. Right-associative ?? chaining (?T ?? ?T ?? T) and ?? break/continue in loop
+	let n1: ?I64 = .None
+	let n2: ?I64 = .Some(33)
+	let chainedOpt: ?I64 = n1 ?? n2
+	t.Equal(chainedOpt ?? 0, 33)
+	t.Equal(n1 ?? n2 ?? 0, 33)
+
+	let loopItems: List[?I64] = [.Some(2), .None, .Some(5), .Some(-1), .Some(100)]
+	var loopSum = 0
+	for item in loopItems {
+		let val = item ?? continue
+		if val < 0 { break }
+		loopSum += val
+	}
+	t.Equal(loopSum, 7)
+
+	// 4. try expr on Option and Result + OkOr / Ok + defer cleanup
+	t.Equal(HelperTryOptSimple(.Some(4), .Some(6)) ?? -1, 10)
+	t.Equal(HelperTryOptSimple(.Some(4), .None) ?? -1, -1)
+
+	let trace = List[String].New()
+	let r1 = HelperTryResult(.Some(3), .Some(4), trace)
+	t.Equal(r1.Ok() ?? -1, 34)
+	t.Equal(trace.Len(), 1)
+
+	let r2 = HelperTryResult(.None, .Some(4), trace)
+	let e2 = match r2 {
+		.Ok(_) => ""
+		.Err(msg) => msg
+	}
+	t.Equal(e2, "missing a")
+	t.Equal(trace.Len(), 2)
+
+	let r3 = HelperTryResult(.Some(3), .None, trace)
+	let e3 = match r3 {
+		.Ok(_) => ""
+		.Err(msg) => msg
+	}
+	t.Equal(e3, "missing b")
+	t.Equal(trace.Len(), 3)
+
+	t.Equal(HelperChainResult(true).Ok() ?? -1, 12)
+	t.Assert(match HelperChainResult(false).Ok() {
+		.Some(_) => false
+		.None => true
+	})
+
+	// 5. ?? fallback directly on Result[T, E] and ?? panic divergence check
+	let okRes: I64 ! String = .Ok(88)
+	let errRes: I64 ! String = .Err("boom")
+	t.Equal(okRes ?? 0, 88)
+	t.Equal(errRes ?? 123, 123)
+	let recPanic = recover {
+		let v: I64 = errRes ?? panic("coalesce-panic")
+		v
+	}
+	t.Assert(match recPanic {
+		.Ok(_) => false
+		.Err(msg) => msg == "coalesce-panic"
+	})
+}
+
+@NoGC
+fun HelperBatch1BNoGcBytes(s: String) -> U8 {
+	let b = b'z'
+	let lit: Slice[U8] = b"\x01\x02"
+	let sb = s.Bytes()
+	if sb.Len() > 0 { return sb[0] + lit[1] }
+	b
+}
+
+@Test
+fun TestBatch1BBytesNestedTupleArraySliceAndImportAliasE2E(t: *testing.Test) {
+	// 1. Byte literals `b'...'`
+	let chA: U8 = b'a'
+	let chNl = b'\n'
+	let chZero = b'\0'
+	let chFf = b'\xff'
+	t.Equal(chA as I64, 97)
+	t.Equal(chNl as I64, 10)
+	t.Equal(chZero as I64, 0)
+	t.Equal(chFf as I64, 255)
+
+	// 2. Byte string literals -> Slice[U8] & C17 octal escape boundary test (`\xff\x001`)
+	let bs = b"\xff\x001"
+	t.Equal(bs.Len(), 3)
+	t.Equal(bs[0] as I64, 255)
+	t.Equal(bs[1] as I64, 0)
+	t.Equal(bs[2] as I64, 49)
+
+	// Raw byte string `b#"..."#`
+	let rbs = b#"a\n\"b"#
+	t.Equal(rbs.Len(), 6)
+	t.Equal(rbs[0] as I64, 97)
+	t.Equal(rbs[1] as I64, 92)
+	t.Equal(rbs[2] as I64, 110)
+	t.Equal(rbs[3] as I64, 92)
+	t.Equal(rbs[4] as I64, 34)
+	t.Equal(rbs[5] as I64, 98)
+
+	// Empty byte string
+	let emptyBs = b""
+	t.Equal(emptyBs.Len(), 0)
+
+	// 3. Array[U8, N] & partial Array from byte string literal
+	let arr3: Array[U8, 3] = b"ABC"
+	let arrInf1: Array[_, _] = b"xy"
+	let arrInf2: Array = b"hi!"
+	t.Equal(arr3[0] as I64, 65)
+	t.Equal(arr3[2] as I64, 67)
+	t.Equal(arrInf1.Len(), 2)
+	t.Equal(arrInf1[1] as I64, 121)
+	t.Equal(arrInf2.Len(), 3)
+
+	// 4. String.Bytes() and @NoGC bytes
+	let sb = "ABC".Bytes()
+	t.Equal(sb.Len(), 3)
+	t.Equal(sb[0] as I64, 65)
+	t.Equal(sb[1] as I64, 66)
+	t.Equal(sb[2] as I64, 67)
+	t.Equal(HelperBatch1BNoGcBytes("A") as I64, 67)
+	t.Equal(HelperBatch1BNoGcBytes("") as I64, 122)
+
+	// 5. Nested tuple indexing `.0.1`
+	let nested = .(10, .(20, .(30, 40)))
+	t.Equal(nested.0, 10)
+	t.Equal(nested.1.0, 20)
+	t.Equal(nested.1.1.0, 30)
+	t.Equal(nested.1.1.1, 40)
+
+	// 6. Array & Slice `[a..b]` and `[..]` range slicing
+	let nums: Array[I64, 5] = [10, 20, 30, 40, 50]
+	let s1 = nums[1..4]
+	t.Equal(s1.Len(), 3)
+	t.Equal(s1[0], 20)
+	t.Equal(s1[2], 40)
+	let s2 = s1[1..=2]
+	t.Equal(s2.Len(), 2)
+	t.Equal(s2[0], 30)
+	t.Equal(s2[1], 40)
+	let s3 = nums[..]
+	t.Equal(s3.Len(), 5)
+	t.Equal(s3[..2].Len(), 2)
+	t.Equal(s3[3..][1], 50)
+
+	// 7. Selective import aliasing `import mod { A as B }`
+	let joined = AliasedPath.New("a").Join("b").ToString()
+	t.Equal(joined, "a/b")
+	t.Assert(AliasedNowNanos() > 0)
+}
+
+type Score = I64
+type OptNumPair[A, B] = ?struct(A, B)
+
+const BATCH1C_TOP_A = 2
+const BATCH1C_TOP_B = BATCH1C_TOP_A + 1
+
+@Attribute(targets: [.Func, .Method], allowMultiple: true)
+struct MetaTag {
+	pub label: String
+}
+
+struct Batch1CHelper {
+	pub v: I64
+}
+
+def Batch1CHelper {
+	pub const BASE: I64 = 2
+	pub const MAGIC: Score = 42
+}
+
+struct Batch1CPlatform {
+	pub dummy: I64
+}
+
+@When(os: .Windows)
+def Batch1CPlatform {
+	pub fun Kind(self) -> String { "windows" }
+}
+
+@When(os: .NotWindows)
+def Batch1CPlatform {
+	pub fun Kind(self) -> String { "non-windows" }
+}
+
+fun HelperBatch1CSideEffect(var log: List[I64], val: I64) -> I64 {
+	log.Push(val)
+	val * 10
+}
+
+@MetaTag("batch1c")
+@MetaTag("e2e")
+@Test
+fun TestBatch1CTypeAliasLabeledLoopConstArrayDefConstAndDiscardE2E(t: *testing.Test) {
+	// 1. Contextual keywords `type` & `internal` as local names + type aliases
+	let type = 11
+	let internal = 22
+	let sc: Score = type + internal
+	t.Equal(sc, 33)
+	let pair: OptNumPair[I64, String] = .Some(.(7, "ok"))
+	t.Equal(pair?.0 ?? -1, 7)
+
+	// 2. def const + module const + local const folding in Array[T, N]
+	t.Equal(Batch1CHelper.BASE, 2)
+	t.Equal(Batch1CHelper.MAGIC, 42)
+	const LOCAL_OFFSET = 1
+	// Size = 3 + 2 + 1 = 6
+	let arr: Array[I64, BATCH1C_TOP_B + Batch1CHelper.BASE + LOCAL_OFFSET] = [10, 20, 30, 40, 50, 60]
+	t.Equal(arr.Len(), 6)
+	t.Equal(arr[5], 60)
+
+	// 3. @When on def
+	let plat = Batch1CPlatform{ dummy: 0 }
+	t.Assert(plat.Kind() == "windows" || plat.Kind() == "non-windows")
+
+	// 4. Labeled loops (`outer: for ... { break outer; continue outer }`) across range, list, and while-cond loops
+	var sum = 0
+	outerRange: for i in 0..5 {
+		for j in 0..5 {
+			if j == 2 && i == 1 {
+				continue outerRange
+			}
+			if i == 3 && j == 1 {
+				break outerRange
+			}
+			sum += 1
+		}
+	}
+	// i=0: 5; i=1: j=0,1 then continue outerRange -> +2; i=2: 5; i=3: j=0 then break outerRange -> +1; total = 13
+	t.Equal(sum, 13)
+
+	let rows = [[1, 2], [3, 4], [5, 6]]
+	var listHits = 0
+	outerList: for row in rows {
+		for x in row {
+			if x == 3 { continue outerList }
+			if x == 6 { break outerList }
+			listHits += x
+		}
+	}
+	// row0: 1+2=3; row1: x=3 skips 4; row2: 5 then x=6 breaks -> 3+5=8
+	t.Equal(listHits, 8)
+
+	var wi = 0
+	var condHits = 0
+	outerCond: for wi < 10 {
+		wi += 1
+		var wj = 0
+		for wj < 5 {
+			wj += 1
+			if wj == 2 && wi == 2 { continue outerCond }
+			if wi == 4 { break outerCond }
+			condHits += 1
+		}
+	}
+	// wi=1: 5; wi=2: wj=1 then continue outerCond -> +1; wi=3: 5; wi=4: wj=1? no check before condHits -> break outerCond -> 0; total = 11
+	t.Equal(condHits, 11)
+
+	// 5. Explicit discard `_ = expr` executes side effects
+	var sideLog = List[I64].New()
+	_ = HelperBatch1CSideEffect(var sideLog, 99)
+	t.Equal(sideLog.Len(), 1)
+	t.Equal(sideLog[0], 99)
 }

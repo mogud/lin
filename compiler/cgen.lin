@@ -43,6 +43,9 @@ struct CEmitter {
 	closureDefs: List[String]
 	deferSeq: I64
 	recoverSeq: I64
+	loopSeq: I64
+	loopLabels: List[String]
+	loopIds: List[String]
 	curRet: String
 	curAssignType: String
 	curVarParams: Set[String]
@@ -60,6 +63,52 @@ struct CEmitter {
 	funcByMangled: Map[String, *FuncMeta]
 	usedBoxes: Set[String]
 	usedBoxList: List[String]
+}
+
+fun HexNibbleVal(ch: I64) -> I64 {
+	if ch >= 48 && ch <= 57 { return ch - 48 }
+	if ch >= 97 && ch <= 102 { return ch - 97 + 10 }
+	if ch >= 65 && ch <= 70 { return ch - 65 + 10 }
+	0
+}
+
+fun EncodeHexByteStrToCOctalLit(hexVal: String) -> String {
+	let sb = StringBuilder.New()
+	sb.Append("\"")
+	var i = 0
+	for i + 1 < hexVal.Len() {
+		let bv = HexNibbleVal(hexVal.ByteAt(i)) * 16 + HexNibbleVal(hexVal.ByteAt(i + 1))
+		if bv >= 32 && bv <= 126 && bv != 34 && bv != 92 && bv != 63 {
+			sb.AppendChar(bv)
+		} else {
+			let d2 = bv / 64
+			let rem = bv % 64
+			let d1 = rem / 8
+			let d0 = rem % 8
+			sb.AppendChar(92)
+			sb.AppendChar(48 + d2)
+			sb.AppendChar(48 + d1)
+			sb.AppendChar(48 + d0)
+		}
+		i += 2
+	}
+	sb.Append("\"")
+	sb.Build()
+}
+
+fun EncodeHexByteStrToCArrayInit(hexVal: String) -> String {
+	if hexVal.Len() == 0 { return "{ 0 }" }
+	let sb = StringBuilder.New()
+	sb.Append("{ ")
+	var i = 0
+	for i + 1 < hexVal.Len() {
+		if i > 0 { sb.Append(", ") }
+		sb.Append("(uint8_t)0x")
+		sb.Append(hexVal.Slice(i, i + 2))
+		i += 2
+	}
+	sb.Append(" }")
+	sb.Build()
 }
 
 fun CTypeOf(env: *TypeEnv, t: String) -> String {
@@ -143,7 +192,7 @@ fun HasDeferInExpr(e: *ExprNode) -> Bool {
 			hasTail && HasDeferInExpr(tail)
 		}
 		.If(_, tb, he, eb) => HasDeferInExpr(tb) || he && HasDeferInExpr(eb)
-		.For(_, _, _, _, _, body) => HasDeferInExpr(body)
+		.For(_, _, _, _, _, _, body) => HasDeferInExpr(body)
 		.Match(_, arms) => {
 			for arm in arms {
 				if HasDeferInExpr(arm.body) { return true }
@@ -154,6 +203,12 @@ fun HasDeferInExpr(e: *ExprNode) -> Bool {
 		.Pin(_, blk) => HasDeferInExpr(blk)
 		.VarArg(sub) => HasDeferInExpr(sub)
 		.Spread(sub) => HasDeferInExpr(sub)
+		.OptField(sub, _) => HasDeferInExpr(sub)
+		.OptIndex(sub, idx) => HasDeferInExpr(sub) || HasDeferInExpr(idx)
+		.OptSlice(sub, hs, s, he, en, _) => HasDeferInExpr(sub) || (hs && HasDeferInExpr(s)) || (he && HasDeferInExpr(en))
+		.NullCoalesce(l, r) => HasDeferInExpr(l) || HasDeferInExpr(r)
+		.Try(sub) => HasDeferInExpr(sub)
+		.Return(hv, val) => hv && HasDeferInExpr(val)
 		_ => false
 	}
 }
@@ -216,6 +271,8 @@ def CEmitter {
 			.FloatLit(_, _, _) => true
 			.StrLit(_) => true
 			.CharLit(_) => true
+			.ByteLit(_, _) => true
+			.ByteStrLit(_, _) => true
 			.BoolLit(_) => true
 			.Ident(name) => {
 				if !locals.Has(name) { return false }
@@ -256,6 +313,8 @@ def CEmitter {
 			.FloatLit(_, _, _) => false
 			.StrLit(_) => false
 			.CharLit(_) => false
+			.ByteLit(_, _) => false
+			.ByteStrLit(_, _) => false
 			.BoolLit(_) => false
 			.Ident(_) => false
 			.Unary(op, sub) => {
@@ -296,6 +355,12 @@ def CEmitter {
 			.VarArg(sub) => self.ExprMayAllocate(sub, locals)
 			.Spread(sub) => self.ExprMayAllocate(sub, locals)
 			.Unsafe(sub) => self.ExprMayAllocate(sub, locals)
+			.OptField(sub, _) => self.ExprMayAllocate(sub, locals)
+			.OptIndex(sub, idx) => self.ExprMayAllocate(sub, locals) || self.ExprMayAllocate(idx, locals)
+			.OptSlice(sub, hs, s, he, en, _) => self.ExprMayAllocate(sub, locals) || (hs && self.ExprMayAllocate(s, locals)) || (he && self.ExprMayAllocate(en, locals))
+			.NullCoalesce(l, r) => self.ExprMayAllocate(l, locals) || self.ExprMayAllocate(r, locals)
+			.Try(sub) => self.ExprMayAllocate(sub, locals)
+			.Return(hv, val) => hv && self.ExprMayAllocate(val, locals)
 			.StructLit(_, _, fields) => self.TailFieldInitsMayAllocate(fields, 0, locals)
 			.VariantStructLit(_, _, _, fields) => self.TailFieldInitsMayAllocate(fields, 0, locals)
 			.ImplicitVariant(_, posArgs, namedFields, _) => {
@@ -437,7 +502,7 @@ def CEmitter {
 
 	fun RegisterDowncast(var self, traitName: String, targetRaw: String) {
 		let targetT = self.env.ResolveTypeStr(targetRaw)
-		let _ = self.env.EnsureEnumInst("Option", ["*" + targetT])
+		_ = self.env.EnsureEnumInst("Option", ["*" + targetT])
 		let key = traitName + "|" + targetT
 		if !self.downcastSet.Has(key) {
 			self.downcastSet.Add(key)
@@ -604,6 +669,7 @@ def CEmitter {
 		let prevMod = self.env.curModAlias
 		self.curTypeSubst = fm.typeSubst
 		self.env.curModAlias = fm.modAlias
+		self.env.localConstIntVals = Map[String, I64].New()
 		self.RegisterType(fm.retType)
 		for pt in fm.paramTypes {
 			self.RegisterType(pt)
@@ -663,6 +729,12 @@ def CEmitter {
 				self.ScanExpr(cm.value, Map[String, String].New())
 			}
 		}
+		for dc in self.env.defConstOrder {
+			self.RegisterType(dc.typ)
+			if !self.useDce {
+				self.ScanExpr(dc.value, Map[String, String].New())
+			}
+		}
 		for gv in self.env.globalVarOrder {
 			self.RegisterType(gv.typ)
 			if !self.useDce && !HasExternAttr(gv.attrs) {
@@ -714,6 +786,7 @@ def CEmitter {
 			}
 			.Slice(base, hs, s, he, en, inc) => {
 				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(base, locals), self.curTypeSubst)))
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
 				self.ScanExpr(base, locals)
 				if hs {
 					self.ScanExpr(s, locals)
@@ -721,6 +794,34 @@ def CEmitter {
 				if he {
 					self.ScanExpr(en, locals)
 				}
+			}
+			.ByteStrLit(_, _) => self.RegisterType("Slice[U8]")
+			.OptField(base, _) => {
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
+				self.ScanExpr(base, locals)
+			}
+			.OptIndex(base, idx) => {
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
+				self.ScanExpr(base, locals)
+				self.ScanExpr(idx, locals)
+			}
+			.OptSlice(base, hs, s, he, en, _) => {
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
+				self.ScanExpr(base, locals)
+				if hs { self.ScanExpr(s, locals) }
+				if he { self.ScanExpr(en, locals) }
+			}
+			.NullCoalesce(l, r) => {
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
+				self.ScanExpr(l, locals)
+				self.ScanExpr(r, locals)
+			}
+			.Try(sub) => {
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(sub, locals), self.curTypeSubst)))
+				self.ScanExpr(sub, locals)
+			}
+			.Return(hv, val) => {
+				if hv { self.ScanExpr(val, locals) }
 			}
 			.Call(callee, targs, args) => {
 				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
@@ -808,7 +909,7 @@ def CEmitter {
 					self.ScanExpr(elseBlk, locals)
 				}
 			}
-			.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
+			.For(_, vname, hasIter, iterExpr, hasCond, condExpr, body) => {
 				if hasIter {
 					let it = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(iterExpr, locals), self.curTypeSubst))
 					self.RegisterType(it)
@@ -852,6 +953,22 @@ def CEmitter {
 				locals.Set(name, bt)
 				self.ScanExpr(val, locals)
 			}
+			.Const(name, hasType, typ, val) => {
+				var ct = ""
+				if hasType {
+					ct = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(typ), self.curTypeSubst))
+				} else {
+					ct = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(val, locals), self.curTypeSubst))
+				}
+				if IsIntType(ct) {
+					let ev = self.env.EvalConstI64Ast(val, Set[String].New())
+					if ev.ok { self.env.localConstIntVals.Set(name, ev.val) }
+				}
+				self.RegisterType(ct)
+				locals.Set(name, ct)
+				self.ScanExpr(val, locals)
+			}
+			.Discard(e) => self.ScanExpr(e, locals)
 			.Assign(op, l, r) => {
 				self.ScanExpr(l, locals)
 				self.ScanExpr(r, locals)
@@ -1021,6 +1138,16 @@ def CEmitter {
 			}
 			self.Line("static const " + CTypeOf(self.env, cm.typ) + " lin_c_" + cm.name + " = " + initExpr + ";")
 		}
+		for dc in self.env.defConstOrder {
+			let locals = Map[String, String].New()
+			self.env.curModAlias = if dc.ownerMod == "_root_" { "" } else { dc.ownerMod }
+			let initExpr = match *dc.value {
+				.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
+				_ => self.EmitExprExpected(dc.value, locals, dc.typ)
+			}
+			self.Line("static const " + CTypeOf(self.env, dc.typ) + " lin_dc_" + SafeCIdent(dc.actualTarget) + "_" + dc.name + " = " + initExpr + ";")
+		}
+		self.env.curModAlias = ""
 		for gv in self.env.globalVarOrder {
 			let cName = self.env.globalVarCNames.GetOr(gv.name, "lin_g_" + gv.name)
 			let tl = if HasThreadLocalAttr(gv.attrs) { "_Thread_local " } else { "" }
@@ -1202,47 +1329,16 @@ def CEmitter {
 			}
 		}
 
-		// 2. Define structs, enums & trait vtables
+		// 2. Define structs, enums & trait vtables (unified value-dependency order)
 		let emittedStructs = Set[String].New()
 		let visitingStructs = Set[String].New()
+		let emittedEnums = Set[String].New()
+		let visitingEnums = Set[String].New()
 		for sName in self.env.structOrder {
-			self.EmitStructDef(sName, emittedStructs, visitingStructs)
+			self.EmitStructDef(sName, emittedStructs, visitingStructs, emittedEnums, visitingEnums)
 		}
 		for eName in self.env.enumOrder {
-			let em = self.env.enums.GetOr(eName, DummyEnumMeta())
-			self.Line("struct lin_E_" + eName + " {")
-			self.indent += 1
-			self.Line("int32_t tag;")
-			var hasPayload = false
-			for v in em.variants {
-				if v.fields.Len() > 0 {
-					hasPayload = true
-				}
-			}
-			if hasPayload {
-				self.Line("union {")
-				self.indent += 1
-				var vi = 0
-				for vi < em.variants.Len() {
-					let v = em.variants[vi]
-					if v.fields.Len() > 0 {
-						self.Line("struct {")
-						self.indent += 1
-						var fidx = 0
-						for fidx < v.fields.Len() {
-							self.Line(CFieldTypeOf(self.env, em.variantFieldTypes[vi][fidx]) + " f_" + I64ToString(fidx) + ";")
-							fidx += 1
-						}
-						self.indent -= 1
-						self.Line("} v_" + v.name + ";")
-					}
-					vi += 1
-				}
-				self.indent -= 1
-				self.Line("} payload;")
-			}
-			self.indent -= 1
-			self.Line("};")
+			self.EmitEnumDef(eName, emittedStructs, visitingStructs, emittedEnums, visitingEnums)
 		}
 		if !self.noRuntime {
 			for tName in self.env.traitOrder {
@@ -1763,13 +1859,15 @@ def CEmitter {
 		}
 	}
 
-	fun EmitStructDef(var self, sName: String, emitted: Set[String], visiting: Set[String]) {
-		if emitted.Has(sName) || visiting.Has(sName) { return }
-		visiting.Add(sName)
+	fun EmitStructDef(var self, sName: String, emittedStructs: Set[String], visitingStructs: Set[String], emittedEnums: Set[String], visitingEnums: Set[String]) {
+		if emittedStructs.Has(sName) || visitingStructs.Has(sName) { return }
+		visitingStructs.Add(sName)
 		let sm = self.env.structs.GetOr(sName, DummyStructMeta())
 		for ft in sm.fieldTypes {
 			if self.env.structs.Has(ft) {
-				self.EmitStructDef(ft, emitted, visiting)
+				self.EmitStructDef(ft, emittedStructs, visitingStructs, emittedEnums, visitingEnums)
+			} else if self.env.enums.Has(ft) {
+				self.EmitEnumDef(ft, emittedStructs, visitingStructs, emittedEnums, visitingEnums)
 			}
 		}
 		self.Line("struct lin_T_" + sName + " {")
@@ -1785,7 +1883,58 @@ def CEmitter {
 		}
 		self.indent -= 1
 		self.Line("};")
-		emitted.Add(sName)
+		emittedStructs.Add(sName)
+	}
+
+	fun EmitEnumDef(var self, eName: String, emittedStructs: Set[String], visitingStructs: Set[String], emittedEnums: Set[String], visitingEnums: Set[String]) {
+		if emittedEnums.Has(eName) || visitingEnums.Has(eName) { return }
+		visitingEnums.Add(eName)
+		let em = self.env.enums.GetOr(eName, DummyEnumMeta())
+		var viDep = 0
+		for viDep < em.variantFieldTypes.Len() {
+			for ft in em.variantFieldTypes[viDep] {
+				if self.env.structs.Has(ft) {
+					self.EmitStructDef(ft, emittedStructs, visitingStructs, emittedEnums, visitingEnums)
+				} else if self.env.enums.Has(ft) {
+					self.EmitEnumDef(ft, emittedStructs, visitingStructs, emittedEnums, visitingEnums)
+				}
+			}
+			viDep += 1
+		}
+		self.Line("struct lin_E_" + eName + " {")
+		self.indent += 1
+		self.Line("int32_t tag;")
+		var hasPayload = false
+		for v in em.variants {
+			if v.fields.Len() > 0 {
+				hasPayload = true
+			}
+		}
+		if hasPayload {
+			self.Line("union {")
+			self.indent += 1
+			var vi = 0
+			for vi < em.variants.Len() {
+				let v = em.variants[vi]
+				if v.fields.Len() > 0 {
+					self.Line("struct {")
+					self.indent += 1
+					var fidx = 0
+					for fidx < v.fields.Len() {
+						self.Line(CFieldTypeOf(self.env, em.variantFieldTypes[vi][fidx]) + " f_" + I64ToString(fidx) + ";")
+						fidx += 1
+					}
+					self.indent -= 1
+					self.Line("} v_" + v.name + ";")
+				}
+				vi += 1
+			}
+			self.indent -= 1
+			self.Line("} payload;")
+		}
+		self.indent -= 1
+		self.Line("};")
+		emittedEnums.Add(eName)
 	}
 
 	fun FuncHeader(self, fm: *FuncMeta) -> String {
@@ -2118,16 +2267,29 @@ def CEmitter {
 		"_lin_res_" + rid
 	}
 
+	fun LookupLoopId(self, label: String) -> String {
+		var i = self.loopLabels.Len() - 1
+		for i >= 0 {
+			if self.loopLabels[i] == label { return self.loopIds[i] }
+			i -= 1
+		}
+		""
+	}
+
 	fun EmitFunc(var self, fm: *FuncMeta) {
 		self.curRet = fm.retType
 		self.curAssignType = ""
 		self.curVarParams = Set[String].New()
 		self.curVarLocals = Set[String].New()
 		self.curRootedLocals = Set[String].New()
+		self.loopLabels = List[String].New()
+		self.loopIds = List[String].New()
+		self.env.localConstIntVals = Map[String, I64].New()
 		self.curHasDefer = HasDeferInExpr(fm.decl.body)
 		self.funcDeferDecls = List[String].New()
 		self.curTypeSubst = fm.typeSubst
 		self.env.curModAlias = fm.modAlias
+		self.env.localConstIntVals = Map[String, I64].New()
 		self.rootSeq = 0
 		self.tmpSeq = 0
 		self.resSeq = 0
@@ -2269,9 +2431,9 @@ def CEmitter {
 				locals.Set(name, bt)
 				if isVar {
 					self.curVarLocals.Add(name)
-					self.curRootedLocals.Delete(name)
+					_ = self.curRootedLocals.Delete(name)
 				} else {
-					self.curVarLocals.Delete(name)
+					_ = self.curVarLocals.Delete(name)
 					if bt != "Unit" && !self.env.ExprDiverges(val) {
 						self.curRootedLocals.Add(name)
 					}
@@ -2291,6 +2453,34 @@ def CEmitter {
 					self.Line(CTypeOf(self.env, bt) + " v_" + name + " = " + ev + ";")
 					self.EmitRootPush("v_" + name, bt)
 				}
+			}
+			.Const(name, hasType, typ, val) => {
+				var ct = ""
+				if hasType {
+					ct = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(typ), self.curTypeSubst))
+				} else {
+					ct = self.env.ResolveTypeStr(self.env.InferExpr(val, locals))
+				}
+				if IsIntType(ct) {
+					let ev = self.env.EvalConstI64Ast(val, Set[String].New())
+					if ev.ok { self.env.localConstIntVals.Set(name, ev.val) }
+				}
+				self.RegisterType(ct)
+				locals.Set(name, ct)
+				_ = self.curVarLocals.Delete(name)
+				if ct != "Unit" && !self.env.ExprDiverges(val) {
+					self.curRootedLocals.Add(name)
+				}
+				let ev = self.EmitExprExpected(val, locals, ct)
+				if name != "_" {
+					self.Line(CTypeOf(self.env, ct) + " v_" + name + " = " + ev + ";")
+					self.EmitRootPush("v_" + name, ct)
+				} else {
+					self.Line(ev + ";")
+				}
+			}
+			.Discard(e) => {
+				self.EmitExprAsStmt(e, locals)
 			}
 			.Assign(op, l, r) => {
 				let lt = self.env.ResolveTypeStr(self.env.InferExpr(l, locals))
@@ -2350,13 +2540,21 @@ def CEmitter {
 					self.Line("return;")
 				}
 			}
-			.Break => {
-				self.RestoreGcFrame("_lin_loop_frame")
-				self.Line("break;")
+			.Break(lbl) => {
+				if lbl != "" {
+					self.Line("goto _lin_brk_" + self.LookupLoopId(lbl) + ";")
+				} else {
+					self.RestoreGcFrame("_lin_loop_frame")
+					self.Line("break;")
+				}
 			}
-			.Continue => {
-				self.RestoreGcFrame("_lin_loop_frame")
-				self.Line("continue;")
+			.Continue(lbl) => {
+				if lbl != "" {
+					self.Line("goto _lin_cont_" + self.LookupLoopId(lbl) + ";")
+				} else {
+					self.RestoreGcFrame("_lin_loop_frame")
+					self.Line("continue;")
+				}
 			}
 			.Defer(e) => {
 				self.EmitDeferStmt(e, locals)
@@ -2400,7 +2598,30 @@ def CEmitter {
 				}
 				self.Line("}")
 			}
-			.For(vname, hasIter, iterExpr, hasCond, condExpr, body) => {
+			.For(label, vname, hasIter, iterExpr, hasCond, condExpr, body) => {
+				self.loopSeq += 1
+				let lid = I64ToString(self.loopSeq)
+				let prevLabels = self.loopLabels
+				let prevIds = self.loopIds
+				let nextLabels = List[String].New()
+				let nextIds = List[String].New()
+				var li = 0
+				for li < prevLabels.Len() {
+					nextLabels.Push(prevLabels[li])
+					nextIds.Push(prevIds[li])
+					li += 1
+				}
+				nextLabels.Push(label)
+				nextIds.Push(lid)
+				self.loopLabels = nextLabels
+				self.loopIds = nextIds
+				let outGc = "_lin_lp_out_" + lid
+				if label != "" {
+					self.PushGcFrame(outGc)
+					if !self.SkipGCFrames() {
+						self.Line("(void)" + outGc + ";")
+					}
+				}
 				if hasIter {
 					let isRange = match *iterExpr {
 						.Binary(op, l, r) => op == ".." || op == "..="
@@ -2417,6 +2638,7 @@ def CEmitter {
 								self.indent += 1
 								self.PushGcFrame("_lin_loop_frame")
 								self.EmitScopedBlock(body, locals, false, "")
+								if label != "" { self.Line("_lin_cont_" + lid + ":; (void)0;") }
 								self.RestoreGcFrame("_lin_loop_frame")
 								self.indent -= 1
 								self.Line("}")
@@ -2459,10 +2681,11 @@ def CEmitter {
 						self.curRootedLocals.Add(vname)
 						self.EmitBlock(body, locals, false, "")
 						if !wasRooted {
-							self.curRootedLocals.Delete(vname)
+							_ = self.curRootedLocals.Delete(vname)
 						}
 						self.tmpSeq = prevBodyTmp
 						self.rootSeq = prevBodyRoot
+						if label != "" { self.Line("_lin_cont_" + lid + ":; (void)0;") }
 						self.RestoreGcFrame("_lin_loop_frame")
 						self.indent -= 1
 						self.Line("}")
@@ -2478,6 +2701,7 @@ def CEmitter {
 					self.indent += 1
 					self.PushGcFrame("_lin_loop_frame")
 					self.EmitScopedBlock(body, locals, false, "")
+					if label != "" { self.Line("_lin_cont_" + lid + ":; (void)0;") }
 					self.RestoreGcFrame("_lin_loop_frame")
 					self.indent -= 1
 					self.Line("}")
@@ -2486,10 +2710,17 @@ def CEmitter {
 					self.indent += 1
 					self.PushGcFrame("_lin_loop_frame")
 					self.EmitScopedBlock(body, locals, false, "")
+					if label != "" { self.Line("_lin_cont_" + lid + ":; (void)0;") }
 					self.RestoreGcFrame("_lin_loop_frame")
 					self.indent -= 1
 					self.Line("}")
 				}
+				if label != "" {
+					self.Line("_lin_brk_" + lid + ":;")
+					self.RestoreGcFrame(outGc)
+				}
+				self.loopLabels = prevLabels
+				self.loopIds = prevIds
 			}
 			.Match(scrut, arms) => self.EmitMatchStmt(scrut, arms, locals, "")
 			.Unsafe(inner) => {
@@ -2548,6 +2779,46 @@ def CEmitter {
 				self.indent -= 1
 				self.Line("}")
 			}
+			.Return(hasVal, val) => {
+				if hasVal && self.curRet != "Unit" {
+					if self.env.ExprDiverges(val) {
+						self.EmitExprAsStmt(val, locals)
+					} else {
+						let rv = self.EmitExprExpected(val, locals, self.curRet)
+						self.Line(CTypeOf(self.env, self.curRet) + " _lin_ret = " + rv + ";")
+						if self.curHasDefer {
+							self.Line("lin_defer_run_until(_lin_entry_defer);")
+						}
+						self.RestoreGcFrame("_lin_entry_frame")
+						self.Line("return _lin_ret;")
+					}
+				} else {
+					if hasVal {
+						self.EmitExprAsStmt(val, locals)
+					}
+					if self.curHasDefer {
+						self.Line("lin_defer_run_until(_lin_entry_defer);")
+					}
+					self.RestoreGcFrame("_lin_entry_frame")
+					self.Line("return;")
+				}
+			}
+			.Break(lbl) => {
+				if lbl != "" {
+					self.Line("goto _lin_brk_" + self.LookupLoopId(lbl) + ";")
+				} else {
+					self.RestoreGcFrame("_lin_loop_frame")
+					self.Line("break;")
+				}
+			}
+			.Continue(lbl) => {
+				if lbl != "" {
+					self.Line("goto _lin_cont_" + self.LookupLoopId(lbl) + ";")
+				} else {
+					self.RestoreGcFrame("_lin_loop_frame")
+					self.Line("continue;")
+				}
+			}
 			_ => {
 				let ev = self.EmitExpr(e, locals)
 				self.Line(ev + ";")
@@ -2587,7 +2858,7 @@ def CEmitter {
 					self.indent += 1
 					locals.Set(nm, st)
 					if self.curRootedLocals.Has(nm) {
-						self.curRootedLocals.Delete(nm)
+						_ = self.curRootedLocals.Delete(nm)
 						shadowed.Push(nm)
 					}
 					self.Line(CTypeOf(self.env, st) + " v_" + nm + " = " + scrutTmp + ";")
@@ -2617,7 +2888,7 @@ def CEmitter {
 							.Ident(bn) => {
 								locals.Set(bn, ft)
 								if self.curRootedLocals.Has(bn) {
-									self.curRootedLocals.Delete(bn)
+									_ = self.curRootedLocals.Delete(bn)
 									shadowed.Push(bn)
 								}
 								self.Line(CFieldTypeOf(self.env, ft) + " v_" + bn + " = " + scrutTmp + ".payload.v_" + varName + ".f_" + I64ToString(fi) + ";")
@@ -2645,7 +2916,7 @@ def CEmitter {
 							.Ident(bn) => {
 								locals.Set(bn, ft)
 								if self.curRootedLocals.Has(bn) {
-									self.curRootedLocals.Delete(bn)
+									_ = self.curRootedLocals.Delete(bn)
 									shadowed.Push(bn)
 								}
 								self.Line(CFieldTypeOf(self.env, ft) + " v_" + bn + " = " + scrutTmp + ".payload.v_" + varName + ".f_" + I64ToString(fi) + ";")
@@ -2762,6 +3033,11 @@ def CEmitter {
 			}
 			.CharLit(v) => {
 				"((uint32_t)" + I64ToString(DecodeUTF8CharCodepoint(v)) + ")"
+			}
+			.ByteLit(_, val) => "((uint8_t)" + val + "u)"
+			.ByteStrLit(_, hexVal) => {
+				self.RegisterType("Slice[U8]")
+				"((LinSlice){ .data = (void *)" + EncodeHexByteStrToCOctalLit(hexVal) + ", .len = " + I64ToString(hexVal.Len() / 2) + " })"
 			}
 			.BoolLit(v) => if v { "true" } else { "false" }
 			.Ident(name) => {
@@ -2902,6 +3178,9 @@ def CEmitter {
 					let vi = self.env.VariantIndex(staticBase, fld)
 					return "((lin_E_" + staticBase + "){ .tag = " + I64ToString(vi) + " })"
 				}
+				if staticBase != "" && self.env.defConsts.Has(staticBase + "." + fld) {
+					return "lin_dc_" + SafeCIdent(staticBase) + "_" + fld
+				}
 				let baseIdent = match *base {
 					.Ident(nm) => nm
 					_ => ""
@@ -2941,9 +3220,36 @@ def CEmitter {
 				"(*lin_slice_at_" + TypeKeyStr(SliceElemType(bt)) + "(" + bs + ", " + is + "))"
 			}
 			.Slice(base, hs, s, he, en, inc) => {
-				let bt = self.env.InferExpr(base, locals)
+				let bt = self.env.ResolveTypeStr(self.env.InferExpr(base, locals))
 				let bs = self.EmitExpr(base, locals)
 				let ss = if hs { self.EmitExpr(s, locals) } else { "0" }
+				if IsArrayType(bt) {
+					let elem = ArrayElemType(bt)
+					self.RegisterType("Slice[" + elem + "]")
+					let lenStr = ArrayLenStr(bt)
+					var arrSlice = ""
+					let isLval = match *base {
+						.Ident(_) => true
+						.Field(_, _) => true
+						.Index(_, _) => true
+						_ => false
+					}
+					if isLval {
+						arrSlice = "((LinSlice){ .data = (void *)((" + bs + ").data), .len = " + lenStr + " })"
+					} else {
+						let atmp = self.NextRes()
+						self.Line(CTypeOf(self.env, bt) + " " + atmp + " = " + bs + ";")
+						arrSlice = "((LinSlice){ .data = (void *)(" + atmp + ".data), .len = " + lenStr + " })"
+					}
+					var es = lenStr
+					if he {
+						es = self.EmitExpr(en, locals)
+						if inc {
+							es = "((" + es + ") + 1)"
+						}
+					}
+					return "lin_slice_sub(" + arrSlice + ", " + ss + ", " + es + ", sizeof(" + CTypeOf(self.env, elem) + "))"
+				}
 				var es = ""
 				if he {
 					es = self.EmitExpr(en, locals)
@@ -2956,8 +3262,10 @@ def CEmitter {
 					es = "(" + bs + ").len"
 				}
 				if IsListType(bt) {
+					self.RegisterType("Slice[" + ListElemType(bt) + "]")
 					return "lin_list_slice(" + bs + ", " + ss + ", " + es + ")"
 				}
+				self.RegisterType(bt)
 				"lin_slice_sub(" + bs + ", " + ss + ", " + es + ", sizeof(" + CTypeOf(self.env, SliceElemType(bt)) + "))"
 			}
 			.StructLit(name, targs, fields) => {
@@ -3060,6 +3368,32 @@ def CEmitter {
 				self.EmitRecoverExpr(blk, locals, resType)
 			}
 			.Call(callee, targs, args) => self.EmitCall(callee, targs, args, locals)
+			.OptField(base, fld) => {
+				let synName = self.NextRes()
+				self.EmitOptInner(e, base, synName, &ExprNode.Field(&ExprNode.Ident(synName), fld), locals)
+			}
+			.OptIndex(base, idx) => {
+				let synName = self.NextRes()
+				self.EmitOptInner(e, base, synName, &ExprNode.Index(&ExprNode.Ident(synName), idx), locals)
+			}
+			.OptSlice(base, hs, s, he, en, inc) => {
+				let synName = self.NextRes()
+				self.EmitOptInner(e, base, synName, &ExprNode.Slice(&ExprNode.Ident(synName), hs, s, he, en, inc), locals)
+			}
+			.NullCoalesce(l, r) => self.EmitNullCoalesce(e, l, r, locals, "")
+			.Try(sub) => self.EmitTryExpr(sub, locals)
+			.Return(_, _) => {
+				self.EmitExprAsStmt(e, locals)
+				"((uint8_t)0)"
+			}
+			.Break(_) => {
+				self.EmitExprAsStmt(e, locals)
+				"((uint8_t)0)"
+			}
+			.Continue(_) => {
+				self.EmitExprAsStmt(e, locals)
+				"((uint8_t)0)"
+			}
 			.VarArg(sub) => self.EmitExpr(sub, locals)
 			.Spread(sub) => self.EmitExpr(sub, locals)
 			.If(cond, thenBlk, hasElse, elseBlk) => self.EmitIfExprWithType(e, cond, thenBlk, hasElse, elseBlk, locals, "")
@@ -3335,6 +3669,13 @@ def CEmitter {
 					"((double)" + v + ")"
 				}
 			}
+			.ByteStrLit(_, hexVal) => {
+				if IsArrayType(resolvedExp) && ArrayElemType(resolvedExp) == "U8" {
+					self.RegisterType(resolvedExp)
+					return "((" + CTypeOf(self.env, resolvedExp) + "){ .data = " + EncodeHexByteStrToCArrayInit(hexVal) + " })"
+				}
+				self.EmitExpr(e, locals)
+			}
 			.ListLit(elems) => {
 				if IsListType(resolvedExp) || IsSetType(resolvedExp) || IsSliceType(resolvedExp) || IsArrayType(resolvedExp) {
 					return self.EmitSeqLit(elems, resolvedExp, locals)
@@ -3409,6 +3750,23 @@ def CEmitter {
 				}
 				let resType = self.env.ResolveTypeStr(self.env.InferExpr(e, locals))
 				self.EmitRecoverExpr(blk, locals, resType)
+			}
+			.NullCoalesce(l, r) => self.EmitNullCoalesce(e, l, r, locals, resolvedExp)
+			.Call(callee, targs, args) => {
+				match *callee {
+					.Field(fBase, mname) => {
+						if mname == "OkOr" && args.Len() == 1 && resolvedExp != "" {
+							let bt = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(fBase, locals), self.curTypeSubst))
+							let optIn = self.env.TryUnwrapOption(bt)
+							let expPair = self.env.TryUnwrapResult(resolvedExp)
+							if optIn != "" && expPair.Len() == 2 {
+								return self.EmitOptionOkOr(fBase, bt, optIn, args[0], expPair[1], locals)
+							}
+						}
+					}
+					_ => {}
+				}
+				self.EmitExpr(e, locals)
 			}
 			.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
 				let targetEnum = self.env.ResolveTypeStr(expected)
@@ -3501,6 +3859,24 @@ def CEmitter {
 					self.CollectFreeExpr(en, bound, outer, out, seen)
 				}
 			}
+			.OptField(base, _) => self.CollectFreeExpr(base, bound, outer, out, seen)
+			.OptIndex(base, idx) => {
+				self.CollectFreeExpr(base, bound, outer, out, seen)
+				self.CollectFreeExpr(idx, bound, outer, out, seen)
+			}
+			.OptSlice(base, hs, s, he, en, _) => {
+				self.CollectFreeExpr(base, bound, outer, out, seen)
+				if hs { self.CollectFreeExpr(s, bound, outer, out, seen) }
+				if he { self.CollectFreeExpr(en, bound, outer, out, seen) }
+			}
+			.NullCoalesce(l, r) => {
+				self.CollectFreeExpr(l, bound, outer, out, seen)
+				self.CollectFreeExpr(r, bound, outer, out, seen)
+			}
+			.Try(sub) => self.CollectFreeExpr(sub, bound, outer, out, seen)
+			.Return(hv, val) => {
+				if hv { self.CollectFreeExpr(val, bound, outer, out, seen) }
+			}
 			.Call(callee, targs, args) => {
 				self.CollectFreeExpr(callee, bound, outer, out, seen)
 				for a in args {
@@ -3574,6 +3950,12 @@ def CEmitter {
 							bound.Add(bname)
 							innerBound.Add(bname)
 						}
+						.Const(cname, _, _, cval) => {
+							self.CollectFreeExpr(cval, bound, outer, out, seen)
+							bound.Add(cname)
+							innerBound.Add(cname)
+						}
+						.Discard(de) => self.CollectFreeExpr(de, bound, outer, out, seen)
 						.Assign(op, l, r) => {
 							self.CollectFreeExpr(l, bound, outer, out, seen)
 							self.CollectFreeExpr(r, bound, outer, out, seen)
@@ -3599,7 +3981,7 @@ def CEmitter {
 					self.CollectFreeExpr(eb, bound, outer, out, seen)
 				}
 			}
-			.For(vname, hi, ie, hc, ce, body) => {
+			.For(_, vname, hi, ie, hc, ce, body) => {
 				if hi {
 					self.CollectFreeExpr(ie, bound, outer, out, seen)
 				}
@@ -4180,6 +4562,11 @@ def CEmitter {
 
 	fun EmitCall(var self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
 		match *callee {
+			.OptField(optBase, mname) => {
+				let synName = self.NextRes()
+				let synExpr = &ExprNode.Call(&ExprNode.Field(&ExprNode.Ident(synName), mname), targs, args)
+				return self.EmitOptInner(&ExprNode.Call(callee, targs, args), optBase, synName, synExpr, locals)
+			}
 			.Ident(name) => {
 				if name == "Println" || name == "Print" {
 					let nl = if name == "Println" { "true" } else { "false" }
@@ -4478,6 +4865,29 @@ def CEmitter {
 					}
 				}
 				let rt = self.env.InferExpr(base, locals)
+				let optIn = self.env.TryUnwrapOption(rt)
+				if optIn != "" && mname == "OkOr" && args.Len() == 1 {
+					let errT = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(args[0], locals), self.curTypeSubst))
+					return self.EmitOptionOkOr(base, rt, optIn, args[0], errT, locals)
+				}
+				let resPair = self.env.TryUnwrapResult(rt)
+				if resPair.Len() == 2 && mname == "Ok" && args.Len() == 0 {
+					let resT = self.env.ResolveTypeStr(SubstTypeStr(rt, self.curTypeSubst))
+					let optT = self.env.WrapOption(resPair[0])
+					self.RegisterType(resT)
+					self.RegisterType(optT)
+					let rv = self.EmitExpr(base, locals)
+					let rtmp = self.NextRes()
+					let otmp = self.NextRes()
+					self.Line(CTypeOf(self.env, resT) + " " + rtmp + " = " + rv + ";")
+					self.Line(CTypeOf(self.env, optT) + " " + otmp + " = ((" + CTypeOf(self.env, optT) + "){ .tag = 0 });")
+					self.Line("if (" + rtmp + ".tag == 0) {")
+					self.indent += 1
+					self.Line(otmp + " = ((" + CTypeOf(self.env, optT) + "){ .tag = 1, .payload.v_Some.f_0 = " + rtmp + ".payload.v_Ok.f_0 });")
+					self.indent -= 1
+					self.Line("}")
+					return otmp
+				}
 				var rv = self.EmitExpr(base, locals)
 				if IsDynType(rt) {
 					if mname == "Is" && targs.Len() == 1 {
@@ -4523,6 +4933,12 @@ def CEmitter {
 					if mname == "Len" { return "lin_str_len(" + rv + ")" }
 					if mname == "ByteAt" {
 						return "lin_str_byte_at(" + rv + ", " + self.EmitExpr(args[0], locals) + ")"
+					}
+					if mname == "Bytes" {
+						self.RegisterType("Slice[U8]")
+						let stmp = self.NextRes()
+						self.Line("LinString " + stmp + " = " + rv + ";")
+						return "((LinSlice){ .data = (void *)lin_str_as_raw_ptr(" + stmp + "), .len = lin_str_len(" + stmp + ") })"
 					}
 					if mname == "Slice" {
 						return "lin_str_slice(" + rv + ", " + self.EmitExpr(args[0], locals) + ", " + self.EmitExpr(args[1], locals) + ")"
@@ -4827,6 +5243,148 @@ def CEmitter {
 			_ => "0"
 		}
 	}
+
+	fun EmitOptInner(var self, e: *ExprNode, base: *ExprNode, synName: String, synExpr: *ExprNode, locals: Map[String, String]) -> String {
+		let bt = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(base, locals), self.curTypeSubst))
+		let innerT = self.env.TryUnwrapOption(bt)
+		let outT = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst))
+		self.RegisterType(bt)
+		self.RegisterType(outT)
+		let bv = self.EmitExpr(base, locals)
+		let btmp = self.NextRes()
+		let otmp = self.NextRes()
+		self.Line(CTypeOf(self.env, bt) + " " + btmp + " = " + bv + ";")
+		self.Line(CTypeOf(self.env, outT) + " " + otmp + " = ((" + CTypeOf(self.env, outT) + "){ .tag = 0 });")
+		self.Line("if (" + btmp + ".tag == 1) {")
+		self.indent += 1
+		self.PushGcFrame("_lin_blk_frame")
+		let varCName = "v_" + synName
+		self.Line(CTypeOf(self.env, innerT) + " " + varCName + " = " + btmp + ".payload.v_Some.f_0;")
+		self.EmitRootPush(varCName, innerT)
+		locals.Set(synName, innerT)
+		let innerRetT = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(synExpr, locals), self.curTypeSubst))
+		let iv = self.EmitExpr(synExpr, locals)
+		_ = locals.Delete(synName)
+		if innerRetT == "Unit" {
+			self.Line(iv + ";")
+			self.Line(otmp + " = ((" + CTypeOf(self.env, outT) + "){ .tag = 1, .payload.v_Some.f_0 = 0 });")
+		} else if self.env.TryUnwrapOption(innerRetT) != "" {
+			self.Line(otmp + " = " + iv + ";")
+		} else {
+			self.Line(otmp + " = ((" + CTypeOf(self.env, outT) + "){ .tag = 1, .payload.v_Some.f_0 = " + iv + " });")
+		}
+		self.RestoreGcFrame("_lin_blk_frame")
+		self.indent -= 1
+		self.Line("}")
+		otmp
+	}
+
+	fun EmitNullCoalesce(var self, e: *ExprNode, l: *ExprNode, r: *ExprNode, locals: Map[String, String], expected: String) -> String {
+		let lt = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(l, locals), self.curTypeSubst))
+		let optIn = self.env.TryUnwrapOption(lt)
+		let okTag = if optIn != "" { "1" } else { "0" }
+		let okVar = if optIn != "" { "v_Some" } else { "v_Ok" }
+		let rawResT = if expected != "" { self.env.InferExprExpected(e, locals, expected) } else { self.env.InferExpr(e, locals) }
+		let resT = self.env.ResolveTypeStr(SubstTypeStr(rawResT, self.curTypeSubst))
+		self.RegisterType(lt)
+		self.RegisterType(resT)
+		let lv = self.EmitExpr(l, locals)
+		let ltmp = self.NextRes()
+		self.Line(CTypeOf(self.env, lt) + " " + ltmp + " = " + lv + ";")
+		let outIsOpt = optIn != "" && self.env.TryUnwrapOption(resT) == optIn
+		if resT == "Unit" {
+			self.Line("if (" + ltmp + ".tag != " + okTag + ") {")
+			self.indent += 1
+			self.PushGcFrame("_lin_blk_frame")
+			self.EmitExprAsStmt(r, locals)
+			self.RestoreGcFrame("_lin_blk_frame")
+			self.indent -= 1
+			self.Line("}")
+			return "((uint8_t)0)"
+		}
+		let otmp = self.NextRes()
+		self.Line(CTypeOf(self.env, resT) + " " + otmp + " = {0};")
+		self.Line("if (" + ltmp + ".tag == " + okTag + ") {")
+		self.indent += 1
+		if outIsOpt {
+			self.Line(otmp + " = " + ltmp + ";")
+		} else {
+			self.Line(otmp + " = " + ltmp + ".payload." + okVar + ".f_0;")
+		}
+		self.indent -= 1
+		self.Line("} else {")
+		self.indent += 1
+		self.PushGcFrame("_lin_blk_frame")
+		if self.env.ExprDiverges(r) {
+			self.EmitExprAsStmt(r, locals)
+		} else {
+			let rv = self.EmitExprExpected(r, locals, resT)
+			self.Line(otmp + " = " + rv + ";")
+		}
+		self.RestoreGcFrame("_lin_blk_frame")
+		self.indent -= 1
+		self.Line("}")
+		otmp
+	}
+
+	fun EmitTryExpr(var self, sub: *ExprNode, locals: Map[String, String]) -> String {
+		let subT = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(sub, locals), self.curTypeSubst))
+		let optIn = self.env.TryUnwrapOption(subT)
+		self.RegisterType(subT)
+		self.RegisterType(self.curRet)
+		let sv = self.EmitExpr(sub, locals)
+		let stmp = self.NextRes()
+		self.Line(CTypeOf(self.env, subT) + " " + stmp + " = " + sv + ";")
+		if optIn != "" {
+			self.Line("if (" + stmp + ".tag != 1) {")
+			self.indent += 1
+			self.Line(CTypeOf(self.env, self.curRet) + " _lin_ret = ((" + CTypeOf(self.env, self.curRet) + "){ .tag = 0 });")
+			if self.curHasDefer {
+				self.Line("lin_defer_run_until(_lin_entry_defer);")
+			}
+			self.RestoreGcFrame("_lin_entry_frame")
+			self.Line("return _lin_ret;")
+			self.indent -= 1
+			self.Line("}")
+			return "(" + stmp + ".payload.v_Some.f_0)"
+		}
+		self.Line("if (" + stmp + ".tag != 0) {")
+		self.indent += 1
+		self.Line(CTypeOf(self.env, self.curRet) + " _lin_ret = ((" + CTypeOf(self.env, self.curRet) + "){ .tag = 1, .payload.v_Err.f_0 = " + stmp + ".payload.v_Err.f_0 });")
+		if self.curHasDefer {
+			self.Line("lin_defer_run_until(_lin_entry_defer);")
+		}
+		self.RestoreGcFrame("_lin_entry_frame")
+		self.Line("return _lin_ret;")
+		self.indent -= 1
+		self.Line("}")
+		"(" + stmp + ".payload.v_Ok.f_0)"
+	}
+
+	fun EmitOptionOkOr(var self, base: *ExprNode, rt: String, optIn: String, errExpr: *ExprNode, errT: String, locals: Map[String, String]) -> String {
+		let optT = self.env.ResolveTypeStr(SubstTypeStr(rt, self.curTypeSubst))
+		let resT = self.env.WrapResult(optIn, errT)
+		self.RegisterType(optT)
+		self.RegisterType(resT)
+		let ov = self.EmitExpr(base, locals)
+		let otmp = self.NextRes()
+		let rtmp = self.NextRes()
+		self.Line(CTypeOf(self.env, optT) + " " + otmp + " = " + ov + ";")
+		self.Line(CTypeOf(self.env, resT) + " " + rtmp + " = {0};")
+		self.Line("if (" + otmp + ".tag == 1) {")
+		self.indent += 1
+		self.Line(rtmp + " = ((" + CTypeOf(self.env, resT) + "){ .tag = 0, .payload.v_Ok.f_0 = " + otmp + ".payload.v_Some.f_0 });")
+		self.indent -= 1
+		self.Line("} else {")
+		self.indent += 1
+		self.PushGcFrame("_lin_blk_frame")
+		let ev = self.EmitExprExpected(errExpr, locals, errT)
+		self.Line(rtmp + " = ((" + CTypeOf(self.env, resT) + "){ .tag = 1, .payload.v_Err.f_0 = " + ev + " });")
+		self.RestoreGcFrame("_lin_blk_frame")
+		self.indent -= 1
+		self.Line("}")
+		rtmp
+	}
 }
 
 fun DecodeUTF8CharCodepoint(v: String) -> I64 {
@@ -4919,6 +5477,9 @@ fun EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool,
 		closureDefs: List[String].New()
 		deferSeq: 0
 		recoverSeq: 0
+		loopSeq: 0
+		loopLabels: List[String].New()
+		loopIds: List[String].New()
 		curRet: "Unit"
 		curAssignType: ""
 		curVarParams: Set[String].New()

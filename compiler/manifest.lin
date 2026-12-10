@@ -221,9 +221,9 @@ pub fun InitProject(dir: String, pkgName: String) -> Bool {
 	let name = if pkgName != "" { pkgName } else { "app" }
 	let rootPrefix = if dir == "." || dir == "" { "" } else { dir + "/" }
 	if dir != "." && dir != "" {
-		fs.EnsureDir(dir)
+		_ = fs.EnsureDir(dir)
 	}
-	fs.EnsureDir(rootPrefix + "src")
+	_ = fs.EnsureDir(rootPrefix + "src")
 
 	let toml = "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nentry = \"src\"\n\n[dependencies]\n"
 	if !fs.WriteText(rootPrefix + "lin.toml", toml) { return false }

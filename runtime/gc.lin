@@ -161,11 +161,11 @@ fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
 	unsafe {
 		if kind == ELEM_PTR {
 			var child: RawPtr[CVoid] = RawPtr.Null()
-			c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+			_ = c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
 			GcMarkPtr(child)
 		} else if kind == ELEM_STR {
 			var s = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
-			c_memcpy(RawPtr.Of(var s).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RtString]() as CSize)
+			_ = c_memcpy(RawPtr.Of(var s).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RtString]() as CSize)
 			LinGcMarkStr(s)
 		} else if kind == ELEM_STRUCT && !desc.IsNull() {
 			let d = desc.Read()
@@ -178,7 +178,7 @@ fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
 			for i < pcnt {
 				let off = d.ptrOffsets.Add(i).Read() as I64
 				var child: RawPtr[CVoid] = RawPtr.Null()
-				c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+				_ = c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
 				GcMarkPtr(child)
 				i += 1
 			}
@@ -206,7 +206,7 @@ fun GcMarkPtr(payload: RawPtr[CVoid]) {
 		for i < pcnt {
 			let off = d.ptrOffsets.Add(i).Read() as I64
 			var child: RawPtr[CVoid] = RawPtr.Null()
-			c_memcpy(RawPtr.Of(var child).Cast[CVoid](), base.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+			_ = c_memcpy(RawPtr.Of(var child).Cast[CVoid](), base.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
 			GcMarkPtr(child)
 			i += 1
 		}
