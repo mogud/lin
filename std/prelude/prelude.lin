@@ -426,9 +426,6 @@ def[T] Slice[T] {
 	pub fun Len(self) -> I64
 
 	@Intrinsic
-	pub fun AsRawPtr(self) -> RawPtr[T]
-
-	@Intrinsic
 	pub fun Get(self, idx: I64) -> ?T
 
 	@Intrinsic

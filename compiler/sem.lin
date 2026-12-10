@@ -179,6 +179,7 @@ pub struct TypeEnv {
 	pub curModAlias: String
 	pub curLine: I64
 	pub inUnsafe: Bool
+	pub inPin: Bool
 	pub inNoGC: Bool
 	pub inRecover: Bool
 	pub recoverLoopDepth: I64
@@ -1805,6 +1806,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		curModAlias: ""
 		curLine: 0
 		inUnsafe: false
+		inPin: false
 		inNoGC: false
 		inRecover: false
 		recoverLoopDepth: 0
@@ -5210,7 +5212,6 @@ def TypeEnv {
 				if mname == "AsRawPtr" {
 					if IsPtrType(rt) { return "RawPtr[" + StripPtr(rt) + "]" }
 					if IsListType(rt) { return "RawPtr[" + ListElemType(rt) + "]" }
-					if IsSliceType(rt) { return "RawPtr[" + SliceElemType(rt) + "]" }
 					if IsArrayType(rt) { return "RawPtr[" + ArrayElemType(rt) + "]" }
 				}
 				if IsArrayType(rt) {
@@ -6506,17 +6507,20 @@ def TypeEnv {
 		let prevLoopD = self.recoverLoopDepth
 		let prevDef = self.inDefer
 		let prevDld = self.deferLoopDepth
+		let prevPin = self.inPin
 		let prevLabels = self.loopLabels
 		self.inRecover = false
 		self.recoverLoopDepth = 0
 		self.inDefer = false
 		self.deferLoopDepth = 0
+		self.inPin = false
 		self.loopLabels = List[String].New()
 		self.CheckExpr(body, locals, mutLocals, expRet)
 		self.inRecover = prevRec
 		self.recoverLoopDepth = prevLoopD
 		self.inDefer = prevDef
 		self.deferLoopDepth = prevDld
+		self.inPin = prevPin
 		self.loopLabels = prevLabels
 		self.activeVarParams = prevVarParams
 		self.RestoreLocalBindings(pNames, locals, savedHas, savedVals)
@@ -7583,6 +7587,7 @@ def TypeEnv {
 			self.curModAlias = fm.modAlias
 			self.curLine = fm.decl.line
 			self.inUnsafe = false
+			self.inPin = false
 			self.inNoGC = IsNoGCFunc(fm.decl.attrs)
 			self.inRecover = false
 			self.recoverLoopDepth = 0
@@ -7620,6 +7625,7 @@ def TypeEnv {
 			self.curModAlias = if gdot > 0 { gname.Slice(0, gdot) } else { "" }
 			self.curLine = gfn.line
 			self.inUnsafe = false
+			self.inPin = false
 			self.inNoGC = IsNoGCFunc(gfn.attrs)
 			self.inRecover = false
 			self.recoverLoopDepth = 0
@@ -7696,6 +7702,7 @@ def TypeEnv {
 				if !gm.hasBody { continue }
 				self.curLine = gm.line
 				self.inUnsafe = false
+				self.inPin = false
 				self.inNoGC = IsNoGCFunc(gm.attrs)
 				self.inRecover = false
 				self.recoverLoopDepth = 0
@@ -7744,6 +7751,7 @@ def TypeEnv {
 			self.curModAlias = gmf.modAlias
 			self.curLine = gmf.decl.line
 			self.inUnsafe = false
+			self.inPin = false
 			self.inNoGC = IsNoGCFunc(gmf.decl.attrs)
 			self.inRecover = false
 			self.recoverLoopDepth = 0
@@ -8469,6 +8477,9 @@ def TypeEnv {
 				}
 				self.inUnsafe = prev
 			}
+			.Pin(targets, blk) => {
+				self.CheckPinExpr(targets, blk, locals, mutLocals, curRet, expected)
+			}
 			.Spread(sub) => {
 				if expected != "" {
 					self.CheckExprExpected(sub, locals, mutLocals, curRet, expected)
@@ -8715,6 +8726,108 @@ def TypeEnv {
 		if nonLvalueRoot {
 			self.AddError("error[SEM010]: 目标不是可取物理地址的左值")
 		}
+	}
+
+	fun TypeHasManagedGcRoot(self, t: String) -> Bool {
+		let visited = Set[String].New()
+		self.TypeHasManagedGcRootVisited(t, visited)
+	}
+
+	fun TypeHasManagedGcRootVisited(self, rawT: String, visited: Set[String]) -> Bool {
+		let t = self.ResolveTypeStr(rawT)
+		if t == "" || self.activeTypeParams.Has(t) { return false }
+		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsSenderType(t) || IsReceiverType(t) || IsTaskType(t) || IsMutexType(t) || t == "StringBuilder" || t == "String" || IsFuncType(t) || IsDynType(t) {
+			return true
+		}
+		if IsSliceType(t) || IsRawPtrType(t) || IsCFuncType(t) || IsAtomicType(t) {
+			return false
+		}
+		if IsArrayType(t) {
+			return self.TypeHasManagedGcRootVisited(ArrayElemType(t), visited)
+		}
+		let optIn = self.TryUnwrapOption(t)
+		if optIn != "" {
+			return self.TypeHasManagedGcRootVisited(optIn, visited)
+		}
+		let resPair = self.TryUnwrapResult(t)
+		if resPair.Len() == 2 {
+			return self.TypeHasManagedGcRootVisited(resPair[0], visited) || self.TypeHasManagedGcRootVisited(resPair[1], visited)
+		}
+		if visited.Has(t) { return false }
+		visited.Add(t)
+		if self.structs.Has(t) {
+			let sm = self.structs.GetOr(t, DummyStructMeta())
+			for ft in sm.fieldTypes {
+				if self.TypeHasManagedGcRootVisited(ft, visited) { return true }
+			}
+			return false
+		}
+		if self.enums.Has(t) {
+			let em = self.enums.GetOr(t, DummyEnumMeta())
+			for vftList in em.variantFieldTypes {
+				for vft in vftList {
+					if self.TypeHasManagedGcRootVisited(vft, visited) { return true }
+				}
+			}
+			return false
+		}
+		false
+	}
+
+	fun ExprBaseIsManagedHeap(self, e: *ExprNode, locals: Map[String, String]) -> Bool {
+		var cur = e
+		for {
+			var next = cur
+			var stepped = false
+			match *cur {
+				.Field(b, _) => {
+					let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+					if IsPtrType(pt) { return true }
+					next = b
+					stepped = true
+				}
+				.Index(b, _) => {
+					let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+					if IsPtrType(pt) || IsListType(pt) { return true }
+					if IsArrayType(pt) {
+						next = b
+						stepped = true
+					}
+				}
+				.Unary(op, b) => {
+					if op == "*" {
+						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+						return IsPtrType(pt)
+					}
+				}
+				_ => {}
+			}
+			if !stepped { break }
+			cur = next
+		}
+		false
+	}
+
+	fun CheckPinExpr(var self, targets: List[*ExprNode], blk: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
+		for tg in targets {
+			self.CheckExpr(tg, locals, mutLocals, curRet)
+			let tt = self.ResolveTypeStr(self.InferExpr(tg, locals))
+			if tt != "" {
+				if IsSliceType(tt) {
+					self.AddError("error[SEM040]: Slice[T] 是非持有视图，不能直接 pin（请改为 pin 其宿主容器，如 pin (list) { ... }；栈定长数组与静态字节串无需 pin）")
+				} else if !self.TypeHasManagedGcRoot(tt) {
+					self.AddError("error[SEM010]: 类型 \"" + tt + "\" 不含 GC 托管存储，无需使用 pin")
+				}
+			}
+		}
+		let prevPin = self.inPin
+		self.inPin = true
+		if expected != "" {
+			self.CheckExprExpected(blk, locals, mutLocals, curRet, expected)
+		} else {
+			self.CheckBlock(blk, locals, mutLocals, curRet, false)
+		}
+		self.inPin = prevPin
 	}
 
 	fun CheckStructFieldOrMethodAccess(var self, stName: String, fld: String) {
@@ -10507,8 +10620,20 @@ def TypeEnv {
 							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
-						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT) || IsSliceType(recvT) || IsArrayType(recvT)) && mname == "AsRawPtr" && !self.inUnsafe {
-							self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
+						if (recvT == "String" || IsPtrType(recvT) || IsListType(recvT)) && mname == "AsRawPtr" {
+							if !self.inUnsafe {
+								self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
+							}
+							if !self.inPin {
+								self.AddError("error[SEM040]: 托管对象 " + recvT + ".AsRawPtr 必须在 pin (...) 作用域内调用")
+							}
+						} else if IsArrayType(recvT) && mname == "AsRawPtr" {
+							if !self.inUnsafe {
+								self.AddError("error[SEM040]: " + recvT + ".AsRawPtr 必须在 unsafe 块内调用")
+							}
+							if self.ExprBaseIsManagedHeap(base, locals) && !self.inPin {
+								self.AddError("error[SEM040]: 托管堆对象内的 Array.AsRawPtr 必须在 pin (...) 作用域内调用")
+							}
 						}
 						if IsDynType(recvT) {
 							if mname == "Is" || mname == "Downcast" {
@@ -10606,7 +10731,11 @@ def TypeEnv {
 						}
 						if IsSliceType(recvT) {
 							let elem = self.ResolveTypeStr(SliceElemType(recvT))
-							if mname == "Get" {
+							if mname == "AsRawPtr" {
+								self.AddError("error[SEM015]: 类型 \"" + recvT + "\" 中不存在方法 \"AsRawPtr\"（Slice[T] 为非持有视图，请 pin 宿主容器后再调用 .AsRawPtr()，或直接使用栈 Array.AsRawPtr()）")
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Get" {
 								if args.Len() != 1 { self.AddError("error[SEM026]: Slice.Get 期望 1 个下标参数") }
 								_ = self.WrapOption(elem)
 								self.RejectUnexpectedSpecialArgs(args)
@@ -10926,10 +11055,7 @@ def TypeEnv {
 				self.CheckExpr(sub, locals, mutLocals, curRet)
 			}
 			.Pin(targets, blk) => {
-				for tg in targets {
-					self.CheckExpr(tg, locals, mutLocals, curRet)
-				}
-				self.CheckBlock(blk, locals, mutLocals, curRet, false)
+				self.CheckPinExpr(targets, blk, locals, mutLocals, curRet, "")
 			}
 			.Panic(arg) => {
 				self.CheckExprExpected(arg, locals, mutLocals, curRet, "String")
@@ -10970,11 +11096,13 @@ def TypeEnv {
 				let prevLoopD = self.recoverLoopDepth
 				let prevDef = self.inDefer
 				let prevDld = self.deferLoopDepth
+				let prevPin = self.inPin
 				let prevLabels = self.loopLabels
 				self.inRecover = false
 				self.recoverLoopDepth = 0
 				self.inDefer = false
 				self.deferLoopDepth = 0
+				self.inPin = false
 				self.loopLabels = List[String].New()
 				let isBlk = match *blk {
 					.Block(_, _, _) => true
@@ -10989,6 +11117,7 @@ def TypeEnv {
 				self.recoverLoopDepth = prevLoopD
 				self.inDefer = prevDef
 				self.deferLoopDepth = prevDld
+				self.inPin = prevPin
 				self.loopLabels = prevLabels
 			}
 			.StrInterp(_, exprs) => {

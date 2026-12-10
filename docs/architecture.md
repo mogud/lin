@@ -39,3 +39,4 @@ Lin 编译器现已**完全自举**（约 5,000 行纯 Lin 代码），采用单
 - **分配头**：所有堆对象（`*T`、闭包环境、容器底层缓冲、`String` 数据、装箱 `dyn Trait`、`Channel[T]`、`Mutex[T]`、`Task`）带统一紧凑对象头（`next` 链表指针、`mark` 标记位、静态 `LinTypeDesc` 描述符）。
 - **精确根追踪**：采用 `_Thread_local` 轻量影子栈（`LinGcRootFrame` 帧链表）注册活跃指针根，配合多参数调用与表达式临时根自动落盘（`SpillGC`），零平台汇编依赖、严格符合标准 C17。
 - **并发协调**：全局分配锁保护堆链表（Windows `SRWLOCK` / POSIX `pthread_mutex_t`），后台 `Task` 活跃期间延迟自动 Sweep，避免多线程竞态与误回收。
+- **Native / M:N 阶段演进方向**：随原生交叉编译后端与 M:N 调度器同步升级为 **Go 式非移动并发三色标记-清除**（基于精确 Stack Map 与 Safepoint 抢占点淘汰影子栈帧链表，混合写屏障配合 Size-Class Span 位图回收；`pin` 保持为词法 Keep-Alive 根保活作用域）。

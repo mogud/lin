@@ -6925,9 +6925,6 @@ def CEmitter {
 					let et = self.env.ResolveTypeStr(SliceElemType(rt))
 					let ek = TypeKeyStr(et)
 					if mname == "Len" { return "(" + rv + ").len" }
-					if mname == "AsRawPtr" {
-						return "((" + CTypeOf(self.env, et) + " *)((" + rv + ").data))"
-					}
 					if mname == "Get" {
 						self.RegisterSliceGet(et)
 						return "lin_slice_get_" + ek + "(" + rv + ", " + self.EmitExprExpected(args[0], locals, "I64") + ")"

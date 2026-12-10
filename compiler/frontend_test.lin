@@ -1931,6 +1931,16 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 				_ = u
 				*pv = *pr + *q + (diff as I64) + q[-1] + scaled + ptSum
 				pa[1] = 99
+				_ = arr.AsRawPtr()
+			}
+			let txt = "hi"
+			let xs: List[I64] = [1, 2]
+			pin (txt, xs, harr) {
+				unsafe {
+					_ = txt.AsRawPtr()
+					_ = xs.AsRawPtr()
+					_ = (*harr).AsRawPtr()
+				}
 			}
 			hp.x + hp.y + vv + arr[1] + pt.x
 		}
@@ -1961,6 +1971,7 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 		struct Boxed {
 			pub x: I64
 			pub let id: I64 = 1
+			pub buf: Array[I64, 2] = Array.Zero()
 		}
 		fun TopHelper(v: I64) -> I64 { v + 1 }
 
@@ -2003,6 +2014,23 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 				pv.Write(1)
 				_ = pv.Add(1)
 				_ = RawPtr.Of(var vv)
+				let txtBad = "abc"
+				let xsBad: List[I64] = [1, 2]
+				let slBad = xsBad[..]
+				_ = txtBad.AsRawPtr()
+				_ = xsBad.AsRawPtr()
+				_ = gp.AsRawPtr()
+				_ = gp.buf.AsRawPtr()
+				_ = slBad.AsRawPtr()
+				pin (vv) { _ = vv }
+				pin (pv) { _ = pv }
+				let plainBox = Boxed{ x: 1 }
+				pin (plainBox) { _ = plainBox }
+				pin (slBad) { _ = slBad }
+				pin (txtBad) {
+					let fEsc = () => { _ = txtBad.AsRawPtr() }
+					_ = fEsc
+				}
 			}
 		}
 		"""
@@ -2027,6 +2055,13 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 	t.Assert(errs.Contains("不存在方法 \"Write\""), "expected removed Write error: " + errs)
 	t.Assert(errs.Contains("不存在方法 \"Add\""), "expected removed Add error: " + errs)
 	t.Assert(errs.Contains("不存在关联方法 \"Of\""), "expected removed RawPtr.Of error: " + errs)
+	t.Assert(errs.Contains("托管对象 String.AsRawPtr 必须在 pin (...) 作用域内调用"), "expected String AsRawPtr pin error: " + errs)
+	t.Assert(errs.Contains("托管对象 List[I64].AsRawPtr 必须在 pin (...) 作用域内调用"), "expected List AsRawPtr pin error: " + errs)
+	t.Assert(errs.Contains("托管对象 *Boxed.AsRawPtr 必须在 pin (...) 作用域内调用"), "expected Ptr AsRawPtr pin error: " + errs)
+	t.Assert(errs.Contains("托管堆对象内的 Array.AsRawPtr 必须在 pin (...) 作用域内调用"), "expected heap Array AsRawPtr pin error: " + errs)
+	t.Assert(errs.Contains("中不存在方法 \"AsRawPtr\""), "expected Slice AsRawPtr removed error: " + errs)
+	t.Assert(errs.Contains("不含 GC 托管存储，无需使用 pin"), "expected non-managed pin target error: " + errs)
+	t.Assert(errs.Contains("Slice[T] 是非持有视图，不能直接 pin"), "expected slice pin error: " + errs)
 }
 
 @Test

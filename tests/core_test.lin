@@ -286,11 +286,13 @@ fun TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 	t.Equal(backStr, "hello-lin")
 	let subStr = unsafe ffi.StringFromBytes(cstr, 5)
 	t.Equal(subStr, "hello")
-	let cmpEq = unsafe {
-		let a = "abc".AsRawPtr().Cast[ffi.CVoid]()
-		let b = "abc".AsRawPtr().Cast[ffi.CVoid]()
+	let sa = "abc"
+	let sb = "abc"
+	let cmpEq = pin (sa, sb) { unsafe {
+		let a = sa.AsRawPtr().Cast[ffi.CVoid]()
+		let b = sb.AsRawPtr().Cast[ffi.CVoid]()
 		c_memcmp(a, b, 3)
-	}
+	} }
 	t.Equal(cmpEq, 0)
 	unsafe cstr.Free()
 }
