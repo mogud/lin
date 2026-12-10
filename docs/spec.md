@@ -14,11 +14,15 @@
 ## 2. 数据模型与内存模型
 
 - **值类型 `struct`**：默认按值拷贝、栈分配友好，适合基础数据结构与小对象；支持具名结构（`struct Point { x: I64; y: I64 = 0 }`）、位置元组结构（`struct Pair(I64, String)`，按 `.0`/`.1` 访问）与匿名结构类型（`struct(I64, String)`、`struct{ a: I64; b: String }`）；**值构造字面量**统一使用 `.{ ... }` 与 `.( ... )`（禁用 `struct(...)`/`struct{...}` 作为值表达式）：在拥有局部期望类型（`let` 注解、函数实参、字段、`return`、`if`/`match` 分支、`==`/`!=`）时 O(1) 贴合目标具名/泛型/匿名 `struct` 或 `Unit`（支持默认值填充与字段校验），无期望类型时非空默认推导为匿名 `struct(...)`/`struct{...}`，空 `.()`/`.{}` 默认为 `Unit`；具名结构字段支持可选默认值、字段注解（`@Attr`）、`pub` 修饰与可选 `let` 不可变修饰（`let id: I64` / `pub let id: I64` / `struct Tag(pub let I64)`；字段默认随宿主可变，禁止写显式 `var`）；匿名结构采用结构等价（具名匿名结构按声明顺序匹配字段名与类型），字段恒为 `pub`、不可变标记为禁止（随宿主绑定可变性）且无默认值/注解；0 字段匿名结构 `struct()` 与 `struct{}` 统一归一化为 `Unit`（等价于 `Unit` 值 `.()` / `.{}`），具名空结构 `struct Empty {}` 仍为独立标称类型，且不支持 `struct Empty;` 无花括号声明；字段均支持等值比较的纯值 `struct`（含匿名结构）默认支持结构相等 `==` / `!=`（具名结构允许显式 `def T: Eq` 覆盖）。
-- **代数数据类型 `enum`**：与 `struct` 完全对称，支持无载荷变体（`Quit`）、位置载荷变体（`Resize(I64, I64)`）与具名载荷变体（`Click { x: I64; y: I64 = 0 }`，支持默认值）及穷尽 `match` 模式匹配；在存在局部期望类型的语境（`match`、`return`、带类型 `let`、赋值、函数实参、`==`/`!=`）中支持 `.Variant` / `.Variant(...)` / `.Variant{ ... }` 隐式枚举成员（O(1) 局部确定，无期望类型时报错，不做全局回溯）；同样在载荷均可比较时默认支持结构相等 `==` / `!=`。
-- **Go 风格托管引用 `*T`**：
+- **代数数据类型 `enum`**：与 `struct` 完全对称，支持无载荷变体（`Quit`）、位置载荷变体（`Resize(I64, I64)`）与具名载荷变体（`Click { x: I64; y: I64 = 0 }`，支持默认值）；无载荷 `enum` 支持显式声明底层整数宽度与变体判别值（如 `enum(U32) FileMode { Read = 1; Write = 2 }`，默认从 `0` 自增），显式用 `mode as U32` 读取底层整数，并由编译器生成安全校验构造 `FileMode.FromRaw(n: U32) -> ?FileMode`（禁止不检查的整数强转破坏穷尽性）。支持**穷尽 `match` 模式匹配**（含字面量、`_`、`|` 或模式、`if` 守卫、嵌套 `.Variant`/`.()`/`.{}`/`[a, b, ...rest]` 序列模式、`if let` / `for let` 与 `let` 不可失败解构：`.` 元组/结构体严格匹配或显式 `...`、`let [a, b]` 仅限 `Array[T, N]`）；在存在局部期望类型的语境（`match`、`return`、带类型 `let`、赋值、函数实参、`==`/`!=`）中支持 `.Variant` / `.Variant(...)` / `.Variant{ ... }` 隐式枚举成员（O(1) 局部确定，无期望类型时报错，不做全局回溯）；同样在载荷均可比较时默认支持结构相等 `==` / `!=`。
+- **`Option`、`Result` 与透明类型别名**：
+  - 类型层统一使用前缀 **`?T`**（⇔ `Option[T]`）与中缀 **`T ! E`**（⇔ `Result[T, E]`，`!` 优先级低于 `*` 与 `?`）；控制流采用 Kotlin 空安全链 **`?.` / `?[i]`**、惰性兜底 **`??`** 与 Zig 式同构早退 **`try expr`**（单目高优先级前缀，同 `unsafe expr`）。
+  - 支持上下文关键字 **`type Alias = Target`**（与 `type Alias[T] = Target`）定义纯透明类型别名（O(1) 展开、同 `TypeId`、禁止 `def Alias`，保留 `type` 作为字段名和局部变量名零冲突）；独立 ID 新类型使用单字段 `struct Path(String)`。
+- **Go 风格托管引用 `*T` 与 `new` 堆分配**：
   - 不引入 `class` 与类继承，多态统一通过 `trait` 表达。
-  - 需要引用语义、共享可变状态或递归结构（链表、树等）时，使用 GC 托管指针 `*T`（支持自动点号解引用 `node.Next`）。
-  - 标准库容器（`List[T]`、`Map[K, V]`、`Set[T]`）及并发原语（`Channel[T]`、`Mutex[T]`）内部持有 GC 托管引用句柄，对外天然呈现引用语义，无 CoW 陷阱。
+  - 需要引用语义、共享可变状态或递归结构（链表、树等）时，使用 GC 托管指针 `*T`（支持 1 层自动解引用 `StripPtr` 读写字段与调用方法、外层元方法优先与 `(*p).Method()` 显式内层调用，不允许用户写 `def *T` 或对 `*T` 做指针算术）。
+  - 托管堆分配统一使用 **`new Expr`**（如 `new Point{...}`、`new p`、`new [1, 2, 3]`、`new Array.Zero()`，期望类型 `*U` 穿透至子表达式），取代原一元 `&` 堆分配语义，彻底消除 `&p` 被误解为取栈地址的歧义；安全世界中不再保留一元 `&`。
+  - 标准库容器（`List[T]`、`Map[K, V]`、`Set[T]`）及并发原语（`Sender[T]`、`Receiver[T]`、`Channel[T]`、`Mutex[T]`）内部持有 GC 托管引用句柄，对外天然呈现引用语义，无 CoW 陷阱。
 - **Tracing GC**：
   - 内存安全由运行时 **自研极简 Mark-Sweep GC** 兜底，物理上消除悬垂指针与 UAF，无需 `weak` / 循环引用心智负担。
   - `var` 参数提供简单的原位修改能力（类似 C# `ref`）：形参默认不可变（禁止写显式 `let` 参数），只有需要原位修改时写 `var x: T` 或 `var self`；非 `self` 的 `var` 参数在调用点**必须显式写 `var <lvalue>`**（`SEM056`），禁止传入右值、`let` 绑定或 `struct` 的 `let` 字段（`SEM016`）；内存安全由 GC 保障，不需要跨函数借用来源证明。
@@ -37,14 +41,15 @@
 | `Char` | 整数（`<Int>`） | `c as U32` / `c as I64` | `Char` 为 32 位 Unicode 标量 | 已实现 |
 | `U8` | `Char` | `b as Char` | `0..255` 恒为合法 Unicode 标量 | 已实现 |
 | 其他整数（`I64` / `U32` 等） | `Char` | `Char.FromCode(n)`（`import std.strings`） | 禁止 `as`（`SEM050`）；校验 Unicode 标量返回 `Option[Char]`（底层 `unsafe Char.FromCodeUnchecked`） | 已实现 |
-| 无载荷 `enum` | 整数（`<Int>`） | `e as I64` | 读取枚举 `.tag` 序号 | 已实现 |
+| 无载荷 `enum` | 整数（`<Int>`） | `e as U32` / `e as I64` | 读取枚举 `.tag` 或显式底层整数判别值 | 已实现 |
+| 整数（`<Int>`） | `?enum(Int)` | `FileMode.FromRaw(n)` | 安全校验构造 `Option[E]`，禁止不校验 `as` 强转进枚举 | 待实现 |
 | 带载荷 `enum` / `struct` | 整数（`<Int>`） | 禁止 `as` | 用 `match` 解构或读字段（`SEM050` 拦截） | 已禁止 |
 | 具体类型 `T` | `dyn Trait` | `x as dyn Trait` 或期望类型隐式装箱 | `def T: Trait` 成立；触发 GC 堆分配，`@NoGC` 禁用（`SEM041`） | 已实现 |
 | `dyn Trait` | 具体类型 `*T` | `d.Downcast[T]() -> Option[*T]` / `d.Is[T]() -> Bool` | 基于 vtable `type_id` O(1) 比对（无字段元数据表），返回 `Option[*T]` 安全解构 | 已实现 |
 | `RawPtr[T]` | `RawPtr[U]` | `unsafe p.Cast[U]()` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
 | `RawPtr[T]` | `I64` / `USize` | `p.Addr()` | 禁止 `as`（`SEM050`）；满足 `@NoGC` | 已实现 |
 | `I64` | `RawPtr[T]` | `unsafe RawPtr[T].FromAddr(a)` | 禁止 `as`（`SEM050`）；强制 `unsafe`，满足 `@NoGC` | 已实现 |
-| `var x: T`（栈变量/字段） | `RawPtr[T]` | `unsafe RawPtr.Of(var x)` | 零分配取址，仅在调用栈帧有效，满足 `@NoGC` | 已实现 |
+| `let`/`var` 左值（栈变量/字段/定长数组元素） | `RawPtr[T]` | `unsafe &x`（及现行 `unsafe RawPtr.Of(var x)`） | 零分配取物理地址，仅在调用栈帧有效，满足 `@NoGC` | `RawPtr.Of` 已实现 / `unsafe &` 待实现 |
 | `*T` / `String` / `List[T]` / `Slice[T]` / `Array[T, N]` | `RawPtr[...]` | `pin (x) { unsafe x.AsRawPtr() }` | 托管对象须配合 `pin` 保活（兼容未来移动式 GC） | 已实现 |
 | `RawPtr[T]` / `I64` | `*T` | 禁止转换 | 隔离托管与非托管堆，杜绝悬垂 `*T` | 已禁止 |
 | `Array[T, N]` | `Slice[T]` | `arr.AsSlice()` | 零拷贝值视图，满足 `@NoGC` | 已实现 |
@@ -56,12 +61,14 @@
 ## 3. 泛型与 Trait
 
 - **声明式 `[T]` 泛型**：
-  - 类型、函数与方法均支持 `[T]` 泛型参数（例如 `struct Box[T]`、`fun Map[T, U](...)`、`list.Map[U](...)`）。
+  - 类型、函数与方法均支持 `[T]` 泛型参数（例如 `struct Box[T]`、`fun Map[T, U](...)`、`list.Map[U](...)`），其中 `struct`/`enum` 自身不支持 `where`，约束写在 `fun`/`def`/`trait` 上；支持显式函数值实例化（`Identity[I64]`）、跨模块显式泛参（`mod.Box[T]`）与顶层非泛型函数一等值传递。
+  - 支持有限制泛型 Trait（`trait Iter[T]`、`trait Handler[Req, Resp]`，配合 `where` 约束与 `dyn Handler[Req, Resp]`）及 `Trait` 方法默认实现体；`def Type: Trait {}` 在声明处强校验缺失方法与签名匹配。
   - 泛型定义在**声明处按 Trait 约束单次类型检查通过**，调用点只做签名实例化，不再每次实例化重跑函数体类型检查。
-- **Trait、扩展方法与孤儿规则**：
-  - 支持 `trait` 声明、`def Type {}`、`def Type: Trait {}`、`where T: Eq + Hash` 约束以及 `dyn Trait` 动态分派（同文件内 `def Type` 与全局 `(Type, Trait)` 实现各自唯一，禁止拆散或重复实现，`SEM062`）。
-  - **方法扩展与孤儿边界**：`def Type: Trait {}` 严格遵守孤儿规则（仅允许在定义 `Type` 或定义 `Trait` 的模块内实现，禁止跨模块污染全局连贯性，`SEM052`）；普通 `def Type { ... }` 允许为外部导入类型或内置基元类型（`String`、`Char`、`I64` 等）扩展实例方法与关联方法，且**仅在当前模块或显式 `import` 该扩展模块的调用作用域内生效**（固有方法优先，多模块同名扩展冲突直接报 `SEM051` 歧义错误）。
-  - 所有泛型参数默认 **100% 不变（Invariant）**，不引入 `in` / `out` 协变逆变。
+- **Trait、运算符、扩展方法与孤儿规则**：
+  - 支持 `trait` 声明、`def Type {}`（支持方法与 `pub const` 关联常量，及块级 `@When`）、`def Type: Trait {}`、`where T: Eq + Hash` 约束以及 `dyn Trait` 动态分派（同文件内 `def Type` 与全局 `(Type, Trait)` 实现各自唯一，即使泛型 Trait 也不允许同类型多实现，`SEM062`）。
+  - **自定义运算符边界**：仅开放同类型固定签名的内置 0 泛参运算符 Trait——`Eq`、`Ord`（`Cmp(self, other: Self) -> Ordering` 驱动 `< <= > >=`）、`Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg`、`BitAnd`/`BitOr`/`BitXor`/`BitNot`（复合赋值 `+=` 等直接降糖复用；`<<`/`>>` 仅限内置整数且区分算术/逻辑右移）；**不开放自定义 `Index` Trait，不为 `Map` 增加 `m[k]`**（含 `Self` 参数的 Trait 仅限静态泛型约束，禁止装箱为 `dyn`）。位标志类型通过 `struct Flags(U32)` + `def const` + 位运算 Trait 表达，不破坏普通 `enum` 的互斥穷尽语义。
+  - **方法扩展与孤儿边界**：`def Type: Trait {}` 严格遵守孤儿规则（仅允许在定义 `Type` 或定义 `Trait` 的模块内实现，禁止跨模块污染全局连贯性，且禁止 `def[T] T: MyTrait` 泛化覆盖，`SEM052`）；普通 `def Type { ... }` 允许为外部导入类型或内置基元类型（`String`、`Char`、`I64` 等）扩展实例方法与关联方法，且**仅在当前模块或显式 `import` 该扩展模块的调用作用域内生效**（固有方法优先，多模块同名扩展冲突直接报 `SEM051` 歧义错误）。
+  - 所有泛型参数默认 **100% 不变（Invariant）**，不引入 `in` / `out` 协变逆变，也不引入关联类型投影（`I::Item`）。
 - **减少 Derive 膨胀**：
   - 值类型和 `*T` 默认可直接按值传递，无需 `Copy` / `Clone` derive。
   - 类型身份由纯编译期常量 `TypeName[T]() -> String` 与 `TypeId[T]() -> U64` 提供（无字段级运行时反射元数据表），调试与格式化统一使用 `ToString`、`${...}` 与 Source Generator（`@Serialize`）。
@@ -69,37 +76,39 @@
 
 ## 4. 表达式、Lambda 与注解
 
-- **基础控制流与函数参数**：`if` / `else`、`for`、`match`、`return`、`break`、`continue`、`defer`、`Option[T]`、`Result[T, E]`、隐式/匿名结构字面量 `.{ ... }` / `.( ... )`；函数体与块表达式支持末尾表达式隐式返回（零开销，等价于 `return`）。
+- **基础控制流与函数参数**：`if` / `else`、`for`（支持 `label: for ... { break label; continue label }` 循环标签，迭代范围覆盖 `List`/`Slice`/`Array`/`Set`/`Map` 与 `Iter[T]`；不引入 list comprehension）、`match`（以及 `select` 均不截获 `break` / `continue`）、`return`、`break`、`continue`、`defer`、`Option[T]`、`Result[T, E]`、隐式/匿名结构字面量 `.{ ... }` / `.( ... )`（匿名元组类型保持显式 `struct(A, B)`，不做 `(A, B)` 简写）；函数体与块表达式支持末尾表达式隐式返回（零开销，等价于 `return`）；不做函数参数默认值与具名实参；**禁止隐式丢弃非 `Unit` 非发散表达式的返回值**，统一显式写 `_ = expr`（禁止 `let _ = expr`）。
   - **Lin 类型安全可变参数（`name: ...T`）**：仅允许作为普通函数、方法、泛型函数与 Trait 方法的最后一个形参（禁止与 `var` 同用），在签名与函数体内精确等价于 `Slice[T]`（2 字 `{data, len}` 只读连续视图）；调用点将实参栈上零拷贝打包为 `Slice[T]`（标量满足 `@NoGC`），或通过 `...expr` 作为唯一可变参数槽位实参将既有 `Slice[T]` O(1) 零拷贝展开转发。
 - **字符串、字符与数值字面量**：
   - 单行字符串 `"..."` 与多行三引号 `"""..."""`：普通 `"` 禁止未转义换行，触发精准行尾报错；`"""..."""` 首行紧跟换行、闭合 `"""` 独占一行并作为公共缩进基准自动去缩进，支持行尾 `\` 续行抑制换行，内部 `"` / `""` 免转义；常规转义支持 `\n`/`\r`/`\t`/`\\`/`\"`/`\'`/`\$`/`\0`、`\xNN`（两位十六进制字节）与 `\u{H...}`（1–6 位十六进制 Unicode 标量）。
   - 扩展分隔符 `#"..."#` 与 `#"""..."""#`（支持任意 `N >= 1` 个 `#` 以规避内部定界符冲突）：单独的 `\` 与 `${` 按字面保留；仅 **`\` + `N` 个 `#`** 触发转义/续行（如 `\#n`、`\#"`、`\#\`、`\#xNN`、`\#u{...}`）。
   - 字符串内插 `${expr}`（扩展串中为 `$` + `N` 个 `#` + `{expr}`，如 `$#{expr}`）：只识别 `${` 而不劫持裸 `$`（`"$100"` / `"$HOME"` 原样保留）；支持 `String`、`Bool`、`Char`、所有整数/浮点类型、`dyn ToString` 以及任何实现了 `ToString(self) -> String`（含 `def T: ToString` 与作用域扩展）的类型；因涉及堆分配构建，`@NoGC` 下禁止使用内插（`SEM041`），不可格式化类型报 `SEM057`。
-  - 字符字面量 `'...'`：表示 32 位 Unicode 标量 `Char`（无独立 8 位字节字符语法，字节使用 `U8`），原生支持完整 UTF-8 多字节字符以及 `\n`/`\r`/`\t`/`\\`/`\'`/`\"`/`\$`/`\0`/`\xNN`/`\u{H...}` 转义。
-  - 数值字面量：支持十进制、**严格小写前缀** `0b`（二进制）、`0o`（八进制，禁用 `0O` 防视觉误导）、`0x`（十六进制），支持 `_` 分隔符；浮点支持十进制科学计数法（`e`/`E`）与十六进制二进制幂浮点（`0x1.8p-1` / `p`/`P`）；支持显式类型后缀（`i8`/`i16`/`i32`/`i64`/`isize`、`u8`/`u16`/`u32`/`u64`/`usize`、`f32`/`f64`）校验与类型推导（无后缀整数默认 `I64`、浮点默认 `F64`）。
+  - 字符字面量 `'...'` 与字节字面量 `b'...'` / `b"..."`：`'...'` 表示 32 位 Unicode 标量 `Char`，原生支持完整 UTF-8 多字节字符以及 `\n`/`\r`/`\t`/`\\`/`\'`/`\"`/`\$`/`\0`/`\xNN`/`\u{H...}` 转义；`b'...'` 固定为 `U8`（仅允许单字节 ASCII 与单字节转义/`\xNN`，禁止多字节 UTF-8 与 `\u{...}`）；`b"..."`（及原始字节串 `b#"..."#`）默认为只读 `Slice[U8]`（静态区零拷贝、`@NoGC` 兼容，期望类型为 `Array[U8, N]` / `Array[U8, _]` 时贴合定长数组，禁止 `${expr}` 内插与 `\u{...}`）。
+  - 文档注释：`///` 为紧随声明/字段/变体/方法的条目文档，`//!` 为模块/文件顶部文档，挂载于 AST 供 `lin lsp` 悬停提示与文档工具提取（零类型检查开销）。
+  - 数值字面量：支持十进制、**严格小写前缀** `0b`（二进制）、`0o`（八进制，禁用 `0O` 防视觉误导）、`0x`（十六进制），支持 `_` 分隔符；浮点支持十进制科学计数法（`e`/`E`）与十六进制二进制幂浮点（`0x1.8p-1` / `p`/`P`）；支持显式类型后缀（`i8`/`i16`/`i32`/`i64`/`isize`、`u8`/`u16`/`u32`/`u64`/`usize`、`f32`/`f64`）校验与类型推导（无后缀整数默认 `I64`、浮点默认 `F64`）；嵌套位置元组下标 `.0.1` 自动拆分为连续索引。
 - **Lambda 与闭包**：
-  - 支持 `=> expr`、`x => expr`、`(x: I64, y: I64) => expr` 以及调用末尾的 trailing lambda（`items.Map { x => x + 1 }`）。
+  - 支持 `=> expr`、`x => expr`、`(x: I64, y: I64) => expr` 以及调用末尾的 trailing lambda（`items.Map { x => x + 1 }`）；函数类型 `(A, B) -> Ret` 与 Lambda 支持 **`var` 参数**（与非 `var` 签名严格区分，`var` 形参禁止被内层闭包捕获）。
   - 非 trailing 位置统一使用箭头形式（`x => { ... }`），不提供冗余块 lambda 双轨语法。
   - 闭包由 GC 托管环境并自动按词法作用域捕获外层变量，无需显式 `with(...)` 捕获列表，也不再区分 `once` / `share` / `move` / `escape` 捕获修饰。
-- **分隔符规则**：所有 `{ ... }` 块内（语句块、`struct`、`enum`、`trait`、`def`、`match`、结构体字面量）换行即分隔，同行使用 `;` 分隔，禁止使用 `,`；所有 `(...)` 与 `[...]` 内统一使用 `,` 分隔（允许尾逗号）。
-- **模块、包与测试组织**：
-  - **目录即模块（Module）**：同目录内的 `.lin` 文件共同构成一个模块，模块名由目录名自动决定（要求为合法标识符），文件头**不写 `package` 声明**，`import` 声明必须全部位于文件顶部；支持命名空间导入（`import std.os`、`import std.os as o`）与显式选择性导入（`import std.os { Args; Exit }`，不支持通配符 `*`）；`package` 保留给未来的发布产物/包管理单元。
+- **分隔符规则**：所有 `{ ... }` 块内（语句块、`struct`、`enum`、`trait`、`def`、`match`、`select`、结构体字面量）换行即分隔，同行使用 `;` 分隔，禁止使用 `,`；所有 `(...)` 与 `[...]` 内统一使用 `,` 分隔（允许尾逗号）。
+- **模块、包、可见性与测试组织**：
+  - **目录即模块（Module）**：同目录内的 `.lin` 文件共同构成一个模块，模块名由目录名自动决定（要求为合法标识符），文件头**不写 `package` 声明**，`import` 声明必须全部位于文件顶部；支持命名空间导入（`import std.os`、`import std.os as o`）与显式选择性导入（`import std.os { Args; Exit as OsExit }`，不支持通配符 `*` 及 `pub import` 重导出）；新增包内跨子目录上下文可见性修饰符 **`internal`**（同 `[package]` 内跨子目录可见、跨包不可见）；`package` 保留给未来的发布产物/包管理单元。
   - **字段封装与命名规范（按角色分层，不随 `pub` 改变大小写）**：
     - 类型、`trait`、`enum` 变体与函数/方法（无论是否 `pub`）统一使用 `PascalCase`（底层私有 `@Extern` C 符号桩除外）；
     - 结构体字段（无论是否 `pub`）、形参、局部变量与函数值绑定统一使用 `camelCase`；`const` 统一使用 `SCREAMING_SNAKE_CASE`。
     - 结构体字段默认模块私有（不引入 `property`，需要封装演进的类型通过私有字段 + `PascalCase` 方法暴露契约）；跨模块禁止读写非 `pub` 字段及直接字面量/位置构造包含非 `pub` 字段的结构体（`SEM031`）。
   - **测试与基准测试（`@Test` / `@Bench`）**：使用 `@Test`（`t: *testing.Test`）与 `@Bench`（`b: *testing.Bench`）注解标记测试与基准函数，推荐放在同目录 `*_test.lin` 文件中（非 `lin test` / `lin bench` 构建时自动剥离/跳过，零产物体积开销）。
-- **强类型注解（Attributes）**：统一使用 `@Attr` / `@Attr(args...)` / `@mod.Attr(args...)` 语法（支持位置参数与具名参数，参数须为编译期常量），通过 `@Attribute struct` 定义自定义注解（字段仅允许编译期常量标量、`String` 或无载荷 `enum`，支持默认值区分必填/可选）；内置注解（`@Attribute`、`@Test`、`@Bench`、`@NoGC`、`@Extern`、`@When`、`@ReprC`、`@Intrinsic`、`@Serialize`）与平台枚举（`TargetOS` / `TargetArch`）统一声明在 `std.prelude` 中，语义检查强制校验注解已声明且参数类型与必填项合法。
-- **平台条件编译（`@When`）**：统一使用显式声明级注解 `@When(os: .Windows, arch: .X86_64)`（不支持隐式文件名后缀魔法，避免新增平台时破坏已有文件名），在语义分析前 O(N) 线性剪枝，零 CTFE 与编译耗时负担。
+- **强类型注解（Attributes）**：统一使用 `@Attr` / `@Attr(args...)` / `@mod.Attr(args...)` 语法（支持位置参数与具名参数，参数须为编译期常量），通过 `@Attribute`（含 `pub targets: Slice[AttrTarget] = [.All]` 与 `pub allowMultiple: Bool = false` 校验作用域与重复次数）定义自定义注解（字段仅允许编译期常量标量、`String`、无载荷 `enum` 或常量切片 `[...]`，支持默认值区分必填/可选）；内置注解（`@Attribute`、`@Test`、`@Bench`、`@NoGC`、`@Extern`、`@Export`、`@When`、`@ReprC`、`@ThreadLocal`、`@Intrinsic`、`@Serialize`）与平台/目标枚举（`TargetOS` / `TargetArch` / `AttrTarget`）统一声明在 `std.prelude` 中，语义检查强制校验注解已声明、目标位置、参数类型与必填项合法。
+- **平台条件编译（`@When`）**：统一使用显式声明级注解 `@When(os: .Windows, arch: .X86_64)`（支持模块顶层声明及 `def` 块级标注，不支持隐式文件名后缀魔法，避免新增平台时破坏已有文件名），在语义分析前 O(N) 线性剪枝（并先于 `SEM062` 唯一性校验），零 CTFE 与编译耗时负担。
 - **绑定与常量性（`const` / `let` / `var`）**：
-  - `const`：编译期常量（纯值标量/`String`），允许位于模块顶层或局部。
+  - `const`：编译期常量（纯值标量/`String`），允许位于模块顶层、`def` 关联常量或局部；整数 `const` 字面量及简单四则折叠可直接用于定长 `Array[T, N]` 长度。
   - `let`：运行期不可变绑定，禁止重赋值（`x = ...`）以及对值类型结构体/定长数组的字段或元素写入（引用句柄 `*T`、`List`、`Map` 内部状态可变）；在 `struct` 字段声明上作为可选修饰符（`let id: I64`），表示构造后禁止单独写入或传给 `var` 参数（`var` 宿主整体重赋值仍允许）。
   - `var`：运行期可变绑定；**模块顶层禁止裸 `var`**，底层 Runtime/全局状态必须显式声明为 `unsafe var` 且读写必须在 `unsafe` 内（业务代码应使用显式传参或 `Mutex[T]`）；在函数参数声明与非 `self` 调用实参上作为显式可变引用修饰（禁止用于 `struct` 字段声明）。
 
 ## 5. 标准库核心命名
 
-- 文本：`String`、`StringBuilder`
-- 容器：`List[T]`（动态增长列表，引用语义）、`Array[T, N]`（字面量定长值数组，栈/内联分配、满足 `@NoGC`、可 `.AsSlice()` 零拷贝视图或 `unsafe` `.AsRawPtr()`，不做 const generics）、`Slice[T]`（2 字 `{data, len}` 零拷贝连续视图，无 `cap` 不可扩容）、`Map[K, V]`、`Set[T]`
+- 文本：`String`（提供 `.Bytes() -> Slice[U8]` 只读字节视图与 `.ByteAt(i) -> I64`）、`StringBuilder`
+- 容器与序列契约：`List[T]`（动态增长列表，引用语义）、`Array[T, N]`（字面量定长值数组，栈/内联分配、满足 `@NoGC`、支持 `[a..b]`/`.AsSlice()` 零拷贝视图或 `unsafe` `.AsRawPtr()`，不做 const generics）、`Slice[T]`（严格只读 2 字 `{data, len}` 连续视图，支持 `[a..b]` 二次切分，无 `cap` 不可扩容与原位改元素；不做 `MutSlice[T]`，栈源 `Slice` 保守禁止逃逸返回或存堆字段）、`Map[K, V]` / `Set[T]`（支持自定义实现 `Eq` + `Hash` 的键类型）、惰性序列 **`Seq[T]`**（具体泛型实现 `Iter[T]`）与通用原地修改接口 **`trait MutSeq[T]`**（覆盖 `List` / `Array` / `list.SubMut`）；资源句柄（`std.net`、通道与流式 I/O）统一接入 `Close`；非托管标准库 **`std.alloc`** 提供 `trait Allocator`（`System` / `Arena` / `FixedBuffer` / `Pool`，纯 `RawPtr` + `@NoGC` + `defer Close`）。
+- 并发原语模型：**`spawn expr`** / **`spawn { ... }`** 返回 **`Task[T]`**（`t.Join() -> T`，内部未捕获 `panic` 在 `Join` 重抛；崩溃转值使用 `spawn recover { ... }` 得 `Task[T ! String]`）；**`Sender[T]` / `Receiver[T]` / `Channel[T]`** 统一通过阻塞操作符 **`<-`**（`<-rx -> ?T`、`tx <- val -> Unit ! ChanSendError`，取消阻塞 `.Recv()`/`.Send()` 方法）、非阻塞三态 **`TryRecv` / `TrySend`** 与幂等 **`Close`** 协同；安全全局懒初始化使用 **`std.sync.Once[T]`**；远期 M:N 调度阶段开放 `select { <-rx [if cond] { ... }; tx <- val [if cond] { ... }; _ { ... } }`。
 - 统一集合字面量与关联构造：
   - 序列字面量 `[e1, e2, ...]`（及空 `[]`）：无上下文非空默认构造 `List[T]`；在拥有局部期望类型（`let` 注解、函数实参、结构体字段、`return`、`if`/`match` 分支）时按 O(1) 目标类型下推构造 `List[T]`、`Set[T]`、`Slice[T]`（栈上零拷贝，`@NoGC` 兼容）或 `Array[T, N]`（栈上值数组，编译期校验长度等于 `N`，`@NoGC` 兼容）；空 `[]` 必须有明确目标容器元素类型（否则报 `SEM059`）。
   - 映射字面量 `["k1": v1, ...]`（及空 `[:]`）：构造 `Map[K, V]`，无上下文非空由首对键值定型，空 `[:]` 须有 `Map[K, V]` 上下文（`SEM059`）。
@@ -118,11 +127,11 @@
 在保持日常 95% 业务代码「默认 GC + 值类型 `struct`」简洁心智的前提下，为关键热路径优化、FFI、内嵌汇编与纯 Lin Runtime 提供显式隔离的底层能力（不引入跨函数借用证明，保持 O(N) 局部快速编译）：
 
 - **`unsafe` 表达式与边界（Rust 2024 风格）**：支持 `unsafe { ... }` 块表达式（返回尾表达式值）与一元前缀 `unsafe expr`（同 `-`/`!`/`*`/`&` 优先级，紧密绑定后缀链与 `as`，不吞并二元运算符，如 `unsafe p.Read() + 1` 等价于 `(unsafe p.Read()) + 1`）。支持 `unsafe fun`（及 `pub unsafe fun`）声明带有前置契约的不安全函数，调用点必须在 `unsafe` 内；`unsafe fun` 函数体内部仍需显式使用 `unsafe` 包裹具体危险操作，保持最小化审计范围。
-- **非托管裸指针 `RawPtr[T]` 与布局原语**：复用现有 `[T]` 泛型语法（含 `RawPtr[ffi.CVoid]` / `RawPtr[Unit]` 对应 C `void*`，纯 Lin 世界只保留 `Unit`，不引入 `Void` 与 `^T`），零运行时封装开销；GC 绝对不扫描 `RawPtr[T]`。指针读写、算术、强转、分配与栈变量取址（`Read` / `Write` / `Add` / `Cast` / `Alloc` / `Free` / `FromAddr` / `RawPtr.Of`）仅允许在 `unsafe` 内执行；`SizeOf[T]()` 与 `AlignOf[T]()` 为安全 `@NoGC` 布局原语。`Array[T, N]` 在元素类型 `T` 为 FFI-safe 时同样为 FFI-safe，可直接嵌入 `@ReprC struct`。
+- **非托管裸指针 `RawPtr[T]` 与布局原语**：复用现有 `[T]` 泛型语法（含 `RawPtr[ffi.CVoid]` / `RawPtr[Unit]` 对应 C `void*`，纯 Lin 世界只保留 `Unit`，不引入 `Void` 与 `^T`），零运行时封装开销；GC 绝对不扫描 `RawPtr[T]`。仅在 `unsafe` 内允许通过 `&lvalue`（`let` 与 `var` 局部/字段/定长数组元素，禁止对顶层函数使用——C 函数指针统一使用 `CFn.Of(MyFn)`）与 `RawPtr.Of` 取物理栈/字段地址，并通过 `*raw` / `*raw = v` 以及按元素步长缩放的 `p + n`、`p - n`、`p1 - p2 -> ISize`、`p[i]`（禁止用于 `RawPtr[Unit]`/`RawPtr[CVoid]`）或 `.Read()` / `.Write()` / `.Add()` / `.Cast()` / `.Alloc()` / `.Free()` / `.FromAddr()` 操作裸指针；`SizeOf[T]()` 与 `AlignOf[T]()` 为安全 `@NoGC` 布局原语。`Array[T, N]` 与无载荷 `enum(Int)`（如 `@ReprC enum(U32)`）在元素/底层类型为 FFI-safe 时同样为 FFI-safe，可直接嵌入 `@ReprC struct`。
 - **托管与非托管严格隔离**：`*T`（GC 托管）与 `RawPtr[T]`（非托管）禁止隐式互转；`String` 是纯粹的 `{ ptr, len }` 视图，**不承诺 `\0` 结尾**（`(ptr, len)` 类 API 用 `AsRawPtr` + `Len` 零拷贝传递，`\0` 结尾 C API 显式用 `ToCString` / `StringFromC` / `StringFromBytes` 转换）。托管对象临时移交底层接口时通过作用域 `Pin` 保活（兼容未来移动式/分代 GC）。
 - **C FFI（`@Extern("symbol", lib: "...")` 与 `std.ffi` C ABI 类型）**：复用注解 + 无函数体 `fun` 声明外部 C 符号与可选系统链接库（`lib` 由编译器自动收集并传递给链接器，配合 `@When` 按平台条件生效）；支持仅用于无函数体 `@Extern` 末位参数的无类型 C 可变参数 `, ...`（`SEM058` 约束至少含一个固定参数、禁止 `...expr` 展开，所有变参实参须通过 `IsFfiSafeType` 检查 `SEM043`）；`std.ffi` 提供平台相关 C ABI 类型（`CVoid`、`CChar`、`CShort`/`CUShort`、`CInt`/`CUInt`、`CLong`/`CULong`、`CLongLong`/`CULongLong`、`CSize`/`CSSize`），在 C17 后端直接映射为原生 C 类型以自动适配 LLP64/LP64；调用 `@Extern` 函数必须在 `unsafe` 内，且 `@Extern` 默认满足 `@NoGC`（无需重复标注）。
-- **控制流发散、`panic` / `recover` 与 `@NoReturn`（替代底类型 `Never`）**：不引入一等底类型 `Never` / `!` 及全局子类型统一；提供成对关键字 `panic expr`（要求 `String`，发散控制流）与 `recover { ... }` / `recover expr`（同 `unsafe` 块/前缀优先级，返回 `Result[T, String]`，零 GC 闭包分配且支持 `@NoGC`），配合线程局部连续 Defer 栈（支持循环多次压栈、GC 追踪捕获快照及跨帧确定性 `defer` unwind；`defer` 内部发生 `panic` 时按弹出顺序由外层接管并继续清理余下 `defer`）；整数 `/` / `%` 除 0 与运行时越界统一进入 `lin_panic` 展开流程。`@NoReturn` 注解用于 `os.Exit`、FFI `@Extern` 及自定义永不返回函数（映射为 C17 `_Noreturn void`），结合 `return`/`break`/`continue` 局部发散识别让早退分支自动跳过值类型合并。
-- **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配（`&`、容器/列表字面量、闭包等）及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。
+- **控制流发散、`panic` / `recover` 与 `@NoReturn`（替代底类型 `Never`）**：不引入一等底类型 `Never` / `!` 及全局子类型统一；提供成对关键字 `panic expr`（要求 `String`，发散控制流）与 `recover { ... }` / `recover expr`（同 `unsafe` / `try` / `spawn` 块/前缀优先级，返回 `Result[T, String]`，零 GC 闭包分配且支持 `@NoGC`），配合线程局部连续 Defer 栈（支持循环多次压栈、GC 追踪捕获快照及跨帧确定性 `defer` unwind；`defer` 内部发生 `panic` 时按弹出顺序由外层接管并继续清理余下 `defer`）；整数 `/` / `%` 除 0 与运行时越界统一进入 `lin_panic` 展开流程。`@NoReturn` 注解用于 `os.Exit`、FFI `@Extern` 及自定义永不返回函数（映射为 C17 `_Noreturn void`），结合 `return`/`break`/`continue` 局部发散识别让早退分支自动跳过值类型合并。
+- **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配（`new`、容器/列表字面量、闭包等）及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。
 - **语言级 `pin` 作用域与内嵌 `asm`**：支持 `pin (a, b, ...) { ... }` 与 `pin (a, b, ...) expr`（同 `unsafe` 前缀优先级），在作用域内将托管对象钉在 GC 根上禁止回收/移动，**不改变变量类型**（职责正交、零堆分配、满足 `@NoGC`）；需要裸指针时在 `unsafe` 内显式调用 `.AsRawPtr()`（支持 `*T`、`String`、`List[T]`、`Slice[T]`）。内嵌汇编 `asm("...")` / `asm("...", "memory")` 强制在 `unsafe` 内调用且满足 `@NoGC`。
 
 ## 8. 硬红线（严禁引入核心编译器）

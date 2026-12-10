@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M6 进行中（已完成底层逃生舱与纯 Lin Runtime 重写，当前焦点为原生交叉编译与 LSP 增强）**
+当前阶段：**M6 进行中（已完成底层逃生舱与纯 Lin Runtime 重写，当前焦点为冻结并补齐前端语言表面与核心标准库，随后推进原生交叉编译与 LSP 增强）**
 
 ## M1：最小可运行闭环
 
@@ -63,4 +63,8 @@
 - [x] 高频标准库扩充（`std.strings`、`std.time`、`std.net` 等）
 - [x] 底层逃生舱：`RawPtr[T]`、`unsafe { ... }`、`Pin`、`@NoGC`、`@Extern`/`@ReprC` 与内嵌 `asm`
 - [x] 用纯 Lin 重写 Runtime（Mark-Sweep GC / 并发 / OS 适配）
-- [ ] 原生交叉编译后端（摆脱外部 C 工具链，实现开箱即用跨平台编译）与 LSP 持续增强
+- [ ] 语言表面补齐与语法闭环（`?T`/`T ! E`/`?.`/`?[i]`/`??`/`try`、`_ =`、上下文 `type`/`internal`、`import { A as B }`、`label: for`、`///`/`//!`、`b'...'`/`b"..."`、`.0.1` 拆分、`Array`/`Slice` `[a..b]`、`new` 托管分配与 `unsafe &`/`*`/`RawPtr` 运算）
+- [ ] 模式匹配、解构与安全边界闭环（`match` 穷尽性/`|`/`if` 守卫/序列模式、`if let`/`for let`、`let` 解构、`for` 扩充与栈源 `Slice` 不逃逸校验）
+- [ ] 泛型、`Trait` 与运算符闭合（有限制泛型 Trait、`def[T]` 闭环、方法完整性校验与默认方法、`Func(var T)`、同类型运算符 Trait、`enum(Int)`、`def const`、`@When def` 与 `@Attribute` `targets`）
+- [ ] 标准库与并发原语升级（`Hash`/`Close` 实装、`Seq[T]`、`MutSeq[T]`、`Once[T]`、`std.alloc`、`spawn -> Task[T]`、`Sender`/`Receiver`/`Channel` 与 `<-` / `TryRecv` / `TrySend`）
+- [ ] 原生交叉编译后端（摆脱外部 C 工具链，实现开箱即用跨平台编译、M:N 调度与 `select` 支持）与 LSP 持续增强
