@@ -20,7 +20,7 @@ pub fun LinPanic(msg: RtString) {
 		var savedDeferTop: CSize = 0 as CSize
 		var savedDeferUsed: CSize = 0 as CSize
 		var savedInhibit: CInt = 0 as CInt
-		let rf = lin_plat_try_recover_unwind(msg.data, msg.len, RawPtr.Of(var savedTop), RawPtr.Of(var savedDeferTop), RawPtr.Of(var savedDeferUsed), RawPtr.Of(var savedInhibit))
+		let rf = lin_plat_try_recover_unwind(msg.data, msg.len, &savedTop, &savedDeferTop, &savedDeferUsed, &savedInhibit)
 		if !rf.IsNull() {
 			LinDeferRunUntil(savedDeferTop)
 			LinRtDeferRestore(savedDeferTop, savedDeferUsed)

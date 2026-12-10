@@ -98,6 +98,7 @@ pub enum ExprNode {
 	Cast(*ExprNode, *TypeNode)
 	Field(*ExprNode, String)
 	OptField(*ExprNode, String)
+	ArrowField(*ExprNode, String)
 	GenericRef(*ExprNode, List[*TypeNode])
 	Index(*ExprNode, *ExprNode)
 	OptIndex(*ExprNode, *ExprNode)

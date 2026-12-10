@@ -6,9 +6,9 @@ fun TestFfiAllocAndCStrings(t: *testing.Test) {
 	t.Assert(!p.IsNull())
 	unsafe {
 		let ip = p.Cast[I64]()
-		ip.Write(1234)
-		ip.Add(1).Write(5678)
-		t.Equal(ip.Read() + ip.Add(1).Read(), 6912)
+		ip[0] = 1234
+		ip[1] = 5678
+		t.Equal(ip[0] + ip[1], 6912)
 		Free(p)
 	}
 

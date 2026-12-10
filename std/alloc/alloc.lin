@@ -37,7 +37,7 @@ pub trait Allocator {
 			let dst = nextPtr.Cast[U8]()
 			var i = 0
 			for i < copyN {
-				dst.Add(i).Write(src.Add(i).Read())
+				dst[i] = src[i]
 				i += 1
 			}
 			self.FreeRaw(ptr, oldSize, align)
@@ -93,7 +93,7 @@ def SystemAllocator: Allocator {
 			if raw.IsNull() { return RawPtr[CVoid].Null() }
 			let rawAddr = raw.Addr()
 			let alignedAddr = AlignUp(rawAddr + 8, effAlign)
-			RawPtr[I64].FromAddr(alignedAddr - 8).Write(rawAddr)
+			*RawPtr[I64].FromAddr(alignedAddr - 8) = rawAddr
 			RawPtr[CVoid].FromAddr(alignedAddr)
 		}
 	}
@@ -104,7 +104,7 @@ def SystemAllocator: Allocator {
 		_ = align
 		if ptr.IsNull() { return }
 		unsafe {
-			let rawAddr = RawPtr[I64].FromAddr(ptr.Addr() - 8).Read()
+			let rawAddr = *RawPtr[I64].FromAddr(ptr.Addr() - 8)
 			RawPtr[U8].FromAddr(rawAddr).Free()
 		}
 	}
@@ -259,7 +259,7 @@ def PoolAllocator {
 			for i < blockCount {
 				let blkAddr = startAddr + i * stride
 				let nextAddr = if i + 1 < blockCount { startAddr + (i + 1) * stride } else { 0 }
-				RawPtr[I64].FromAddr(blkAddr).Write(nextAddr)
+				*RawPtr[I64].FromAddr(blkAddr) = nextAddr
 				i += 1
 			}
 		}
@@ -292,7 +292,7 @@ def PoolAllocator: Allocator {
 		}
 		unsafe {
 			let blk = self.freeHead
-			let nextAddr = blk.Cast[I64]().Read()
+			let nextAddr = *blk.Cast[I64]()
 			self.freeHead = RawPtr[CVoid].FromAddr(nextAddr)
 			self.usedBlocks += 1
 			blk
@@ -305,7 +305,7 @@ def PoolAllocator: Allocator {
 		_ = align
 		if ptr.IsNull() { return }
 		unsafe {
-			ptr.Cast[I64]().Write(self.freeHead.Addr())
+			*ptr.Cast[I64]() = self.freeHead.Addr()
 			self.freeHead = ptr
 			self.usedBlocks -= 1
 		}

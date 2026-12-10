@@ -234,6 +234,7 @@ fun HasDeferInExpr(e: *ExprNode) -> Bool {
 		.VarArg(sub) => HasDeferInExpr(sub)
 		.Spread(sub) => HasDeferInExpr(sub)
 		.OptField(sub, _) => HasDeferInExpr(sub)
+		.ArrowField(sub, _) => HasDeferInExpr(sub)
 		.OptIndex(sub, idx) => HasDeferInExpr(sub) || HasDeferInExpr(idx)
 		.OptSlice(sub, hs, s, he, en, _) => HasDeferInExpr(sub) || (hs && HasDeferInExpr(s)) || (he && HasDeferInExpr(en))
 		.NullCoalesce(l, r) => HasDeferInExpr(l) || HasDeferInExpr(r)
@@ -387,6 +388,7 @@ def CEmitter {
 			.Unsafe(sub) => self.ExprMayAllocate(sub, locals)
 			.Spawn(_) => true
 			.OptField(sub, _) => self.ExprMayAllocate(sub, locals)
+			.ArrowField(sub, _) => self.ExprMayAllocate(sub, locals)
 			.OptIndex(sub, idx) => self.ExprMayAllocate(sub, locals) || self.ExprMayAllocate(idx, locals)
 			.OptSlice(sub, hs, s, he, en, _) => self.ExprMayAllocate(sub, locals) || (hs && self.ExprMayAllocate(s, locals)) || (he && self.ExprMayAllocate(en, locals))
 			.NullCoalesce(l, r) => self.ExprMayAllocate(l, locals) || self.ExprMayAllocate(r, locals)
@@ -1109,6 +1111,10 @@ def CEmitter {
 			}
 			.ByteStrLit(_, _) => self.RegisterType("Slice[U8]")
 			.OptField(base, _) => {
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
+				self.ScanExpr(base, locals)
+			}
+			.ArrowField(base, _) => {
 				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(e, locals), self.curTypeSubst)))
 				self.ScanExpr(base, locals)
 			}
@@ -4856,6 +4862,7 @@ def CEmitter {
 					let isLval = match *base {
 						.Ident(_) => true
 						.Field(_, _) => true
+						.ArrowField(_, _) => true
 						.Index(_, _) => true
 						_ => false
 					}
@@ -5005,6 +5012,9 @@ def CEmitter {
 			.OptField(base, fld) => {
 				let synName = self.NextRes()
 				self.EmitOptInner(e, base, synName, new ExprNode.Field(new ExprNode.Ident(synName), fld), locals)
+			}
+			.ArrowField(base, fld) => {
+				"(" + self.EmitExpr(base, locals) + ")->f_" + fld
 			}
 			.OptIndex(base, idx) => {
 				let synName = self.NextRes()
@@ -5491,6 +5501,7 @@ def CEmitter {
 					let isUnitValExpr = match *e {
 						.Ident(_) => true
 						.Field(_, _) => true
+						.ArrowField(_, _) => true
 						.Index(_, _) => true
 						.StructLit(_, _, _) => true
 						.AnonStructLit(_, _, _) => true
@@ -5544,6 +5555,7 @@ def CEmitter {
 				}
 			}
 			.OptField(base, _) => self.CollectFreeExpr(base, bound, outer, out, seen)
+			.ArrowField(base, _) => self.CollectFreeExpr(base, bound, outer, out, seen)
 			.OptIndex(base, idx) => {
 				self.CollectFreeExpr(base, bound, outer, out, seen)
 				self.CollectFreeExpr(idx, bound, outer, out, seen)
@@ -6130,9 +6142,6 @@ def CEmitter {
 				let freeFn = if self.noRuntime { "free" } else { "lin_raw_free" }
 				return freeFn + "((void *)(" + self.EmitExpr(args[0], locals) + "))"
 			}
-			if mname == "Of" {
-				return "((" + ptrCT + ")&(" + self.EmitExpr(args[0], locals) + "))"
-			}
 		}
 		if IsCFuncType(genTypeRef) {
 			self.RegisterType(genTypeRef)
@@ -6270,6 +6279,10 @@ def CEmitter {
 				let synName = self.NextRes()
 				let synExpr = new ExprNode.Call(new ExprNode.Field(new ExprNode.Ident(synName), mname), targs, args)
 				return self.EmitOptInner(new ExprNode.Call(callee, targs, args), optBase, synName, synExpr, locals)
+			}
+			.ArrowField(aBase, mname) => {
+				let derefCallee = new ExprNode.Field(new ExprNode.Unary("*", aBase), mname)
+				return self.EmitCall(derefCallee, targs, args, locals)
 			}
 			.Ident(name) => {
 				if self.env.IsCStrCallee(callee) && args.Len() == 1 {
@@ -6501,9 +6514,6 @@ def CEmitter {
 						return "((char *)" + QuoteCString(sv) + ")"
 					}
 					if baseIdent == "StringBuilder" && mname == "New" { return "lin_sb_new()" }
-					if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
-						return "(&(" + self.EmitExpr(args[0], locals) + "))"
-					}
 					if baseIdent == "AtomicI64" && mname == "New" && args.Len() == 1 {
 						self.usesAtomics = true
 						return "((lin_atomic_i64_t){ .v = (" + self.EmitExpr(args[0], locals) + ") })"
@@ -6732,14 +6742,6 @@ def CEmitter {
 					}
 				}
 				if IsRawPtrType(rt) {
-					let rawElemT = RawPtrElemType(rt)
-					if mname == "Read" { return "(*(" + rv + "))" }
-					if mname == "Write" {
-						return "((*(" + rv + ")) = (" + self.EmitExprExpected(args[0], locals, rawElemT) + "))"
-					}
-					if mname == "Add" {
-						return "((" + rv + ") + (" + self.EmitExpr(args[0], locals) + "))"
-					}
 					if mname == "Cast" && targs.Len() == 1 {
 						let targetElem = self.env.ResolveTypeStr(SubstTypeStr(TypeNodeToStr(targs[0]), self.curTypeSubst))
 						self.RegisterType(targetElem)

@@ -1757,7 +1757,8 @@ def LinFormatter {
 			.Ident(name) => name
 			.Unary(op, sub) => {
 				let pfx = if op == "new" { "new " } else { op }
-				let res = pfx + self.FormatExprWithPrec(sub, 105)
+				let subPrec = if op == "new" { 105 } else { 110 }
+				let res = pfx + self.FormatExprWithPrec(sub, subPrec)
 				if minPrec >= 110 { return "(" + res + ")" }
 				res
 			}
@@ -1777,6 +1778,7 @@ def LinFormatter {
 			}
 			.Field(base, fld) => self.FormatExprWithPrec(base, 110) + "." + fld
 			.OptField(base, fld) => self.FormatExprWithPrec(base, 110) + "?." + fld
+			.ArrowField(base, fld) => self.FormatExprWithPrec(base, 110) + "->" + fld
 			.GenericRef(base, targs) => {
 				let sb = StringBuilder.New()
 				sb.Append(self.FormatExprWithPrec(base, 110) + "[")

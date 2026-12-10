@@ -6,19 +6,19 @@ pub fun LinMutexNewTraced(valSizeIn: CSize, initVal: RawPtr[CVoid], valKind: CIn
 	unsafe {
 		let vsz = if valSizeIn as I64 > 0 { valSizeIn } else { 1 as CSize }
 		gGcInhibit += 1 as CInt
-		let mPtr = GcAllocRaw(RawPtr.Of(var gMutexDesc), SizeOf[RtMutex]() as CSize).Cast[RtMutex]()
-		let valBuf = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), vsz)
+		let mPtr = GcAllocRaw(&gMutexDesc, SizeOf[RtMutex]() as CSize).Cast[RtMutex]()
+		let valBuf = GcAllocRaw(&gRawBytesDesc, vsz)
 		if !initVal.IsNull() {
 			c_memcpy(valBuf, initVal, vsz)
 		}
 		let osLock = lin_plat_mutex_create()
-		mPtr.Write(RtMutex{
+		*mPtr = RtMutex{
 			val: valBuf
 			valSize: vsz
 			valKind: valKind
 			valDesc: valDesc
 			osLock: osLock
-		})
+		}
 		gGcInhibit -= 1 as CInt
 		mPtr
 	}
@@ -33,19 +33,19 @@ pub fun LinMutexNew() -> RawPtr[RtMutex] {
 @NoGC
 @Export("lin_mutex_val_ptr")
 pub fun LinMutexValPtr(mPtr: RawPtr[RtMutex]) -> RawPtr[CVoid] {
-	unsafe mPtr.Read().val
+	unsafe mPtr->val
 }
 
 @NoGC
 @Export("lin_mutex_lock")
 pub fun LinMutexLock(mPtr: RawPtr[RtMutex]) {
-	unsafe lin_plat_mutex_lock(mPtr.Read().osLock)
+	unsafe lin_plat_mutex_lock(mPtr->osLock)
 }
 
 @NoGC
 @Export("lin_mutex_unlock")
 pub fun LinMutexUnlock(mPtr: RawPtr[RtMutex]) {
-	unsafe lin_plat_mutex_unlock(mPtr.Read().osLock)
+	unsafe lin_plat_mutex_unlock(mPtr->osLock)
 }
 
 // --- Channel[T] ---
@@ -57,10 +57,10 @@ pub fun LinChanNewTraced(elemSizeIn: CSize, capIn: I64, elemKind: CInt, elemDesc
 	let esz = if elemSizeIn as I64 <= 0 { 1 as CSize } else { elemSizeIn }
 	unsafe {
 		gGcInhibit += 1 as CInt
-		let chPtr = GcAllocRaw(RawPtr.Of(var gChanDesc), SizeOf[RtChannel]() as CSize).Cast[RtChannel]()
-		let buf = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), (esz as I64 * cap) as CSize).Cast[U8]()
+		let chPtr = GcAllocRaw(&gChanDesc, SizeOf[RtChannel]() as CSize).Cast[RtChannel]()
+		let buf = GcAllocRaw(&gRawBytesDesc, (esz as I64 * cap) as CSize).Cast[U8]()
 		let osSync = lin_plat_chan_create()
-		chPtr.Write(RtChannel{
+		*chPtr = RtChannel{
 			buf: buf
 			cap: cap
 			head: 0
@@ -70,7 +70,7 @@ pub fun LinChanNewTraced(elemSizeIn: CSize, capIn: I64, elemKind: CInt, elemDesc
 			elemDesc: elemDesc
 			closed: false
 			osSync: osSync
-		})
+		}
 		gGcInhibit -= 1 as CInt
 		chPtr
 	}
@@ -80,21 +80,21 @@ pub fun LinChanNewTraced(elemSizeIn: CSize, capIn: I64, elemKind: CInt, elemDesc
 @Export("lin_chan_send_res")
 pub fun LinChanSendRes(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) -> Bool {
 	unsafe {
-		let osSync = chPtr.Read().osSync
+		let osSync = chPtr->osSync
 		lin_plat_chan_lock(osSync)
-		for !chPtr.Read().closed && chPtr.Read().count >= chPtr.Read().cap {
+		for !chPtr->closed && chPtr->count >= chPtr->cap {
 			lin_plat_chan_wait_not_full(osSync)
 		}
-		var ch = chPtr.Read()
+		var ch = *chPtr
 		if ch.closed {
 			lin_plat_chan_unlock(osSync)
 			return false
 		}
 		let esz = ch.elemSize as I64
 		let tail = (ch.head + ch.count) % ch.cap
-		_ = c_memcpy(ch.buf.Add(esz * tail).Cast[CVoid](), val, ch.elemSize)
+		_ = c_memcpy((ch.buf + esz * tail).Cast[CVoid](), val, ch.elemSize)
 		ch.count += 1
-		chPtr.Write(ch)
+		*chPtr = ch
 		lin_plat_chan_signal_not_empty(osSync)
 		lin_plat_chan_unlock(osSync)
 		true
@@ -105,9 +105,9 @@ pub fun LinChanSendRes(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) -> Bool {
 @Export("lin_chan_try_send")
 pub fun LinChanTrySend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) -> CInt {
 	unsafe {
-		let osSync = chPtr.Read().osSync
+		let osSync = chPtr->osSync
 		lin_plat_chan_lock(osSync)
-		var ch = chPtr.Read()
+		var ch = *chPtr
 		if ch.closed {
 			lin_plat_chan_unlock(osSync)
 			return 2 as CInt
@@ -118,9 +118,9 @@ pub fun LinChanTrySend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) -> CInt {
 		}
 		let esz = ch.elemSize as I64
 		let tail = (ch.head + ch.count) % ch.cap
-		_ = c_memcpy(ch.buf.Add(esz * tail).Cast[CVoid](), val, ch.elemSize)
+		_ = c_memcpy((ch.buf + esz * tail).Cast[CVoid](), val, ch.elemSize)
 		ch.count += 1
-		chPtr.Write(ch)
+		*chPtr = ch
 		lin_plat_chan_signal_not_empty(osSync)
 		lin_plat_chan_unlock(osSync)
 		0 as CInt
@@ -131,22 +131,22 @@ pub fun LinChanTrySend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) -> CInt {
 @Export("lin_chan_recv")
 pub fun LinChanRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> Bool {
 	unsafe {
-		let osSync = chPtr.Read().osSync
+		let osSync = chPtr->osSync
 		lin_plat_chan_lock(osSync)
-		for chPtr.Read().count == 0 && !chPtr.Read().closed {
+		for chPtr->count == 0 && !chPtr->closed {
 			lin_plat_chan_wait_not_empty(osSync)
 		}
-		var ch = chPtr.Read()
+		var ch = *chPtr
 		if ch.count == 0 {
 			_ = c_memset(outVal, 0 as CInt, ch.elemSize)
 			lin_plat_chan_unlock(osSync)
 			return false
 		}
 		let esz = ch.elemSize as I64
-		_ = c_memcpy(outVal, ch.buf.Add(esz * ch.head).Cast[CVoid](), ch.elemSize)
+		_ = c_memcpy(outVal, (ch.buf + esz * ch.head).Cast[CVoid](), ch.elemSize)
 		ch.head = (ch.head + 1) % ch.cap
 		ch.count -= 1
-		chPtr.Write(ch)
+		*chPtr = ch
 		lin_plat_chan_signal_not_full(osSync)
 		lin_plat_chan_unlock(osSync)
 		true
@@ -157,9 +157,9 @@ pub fun LinChanRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> Bool {
 @Export("lin_chan_try_recv")
 pub fun LinChanTryRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> CInt {
 	unsafe {
-		let osSync = chPtr.Read().osSync
+		let osSync = chPtr->osSync
 		lin_plat_chan_lock(osSync)
-		var ch = chPtr.Read()
+		var ch = *chPtr
 		if ch.count == 0 {
 			_ = c_memset(outVal, 0 as CInt, ch.elemSize)
 			let isCl = ch.closed
@@ -167,10 +167,10 @@ pub fun LinChanTryRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> CInt 
 			return if isCl { 2 as CInt } else { 1 as CInt }
 		}
 		let esz = ch.elemSize as I64
-		_ = c_memcpy(outVal, ch.buf.Add(esz * ch.head).Cast[CVoid](), ch.elemSize)
+		_ = c_memcpy(outVal, (ch.buf + esz * ch.head).Cast[CVoid](), ch.elemSize)
 		ch.head = (ch.head + 1) % ch.cap
 		ch.count -= 1
-		chPtr.Write(ch)
+		*chPtr = ch
 		lin_plat_chan_signal_not_full(osSync)
 		lin_plat_chan_unlock(osSync)
 		0 as CInt
@@ -181,15 +181,13 @@ pub fun LinChanTryRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> CInt 
 @Export("lin_chan_close")
 pub fun LinChanClose(chPtr: RawPtr[RtChannel]) {
 	unsafe {
-		var ch = chPtr.Read()
-		lin_plat_chan_lock(ch.osSync)
-		ch = chPtr.Read()
-		if !ch.closed {
-			ch.closed = true
-			chPtr.Write(ch)
-			lin_plat_chan_broadcast_all(ch.osSync)
+		let osSync = chPtr->osSync
+		lin_plat_chan_lock(osSync)
+		if !chPtr->closed {
+			chPtr->closed = true
+			lin_plat_chan_broadcast_all(osSync)
 		}
-		lin_plat_chan_unlock(ch.osSync)
+		lin_plat_chan_unlock(osSync)
 	}
 }
 
@@ -197,9 +195,9 @@ pub fun LinChanClose(chPtr: RawPtr[RtChannel]) {
 @Export("lin_chan_len")
 pub fun LinChanLen(chPtr: RawPtr[RtChannel]) -> I64 {
 	unsafe {
-		let osSync = chPtr.Read().osSync
+		let osSync = chPtr->osSync
 		lin_plat_chan_lock(osSync)
-		let n = chPtr.Read().count
+		let n = chPtr->count
 		lin_plat_chan_unlock(osSync)
 		n
 	}
@@ -209,7 +207,7 @@ pub fun LinChanLen(chPtr: RawPtr[RtChannel]) -> I64 {
 @Export("lin_chan_cap")
 pub fun LinChanCap(chPtr: RawPtr[RtChannel]) -> I64 {
 	unsafe {
-		chPtr.Read().cap
+		chPtr->cap
 	}
 }
 
@@ -217,9 +215,9 @@ pub fun LinChanCap(chPtr: RawPtr[RtChannel]) -> I64 {
 @Export("lin_chan_is_closed")
 pub fun LinChanIsClosed(chPtr: RawPtr[RtChannel]) -> Bool {
 	unsafe {
-		let osSync = chPtr.Read().osSync
+		let osSync = chPtr->osSync
 		lin_plat_chan_lock(osSync)
-		let c = chPtr.Read().closed
+		let c = chPtr->closed
 		lin_plat_chan_unlock(osSync)
 		c
 	}
@@ -230,7 +228,7 @@ pub fun LinChanIsClosed(chPtr: RawPtr[RtChannel]) -> Bool {
 @NoGC
 fun LinTaskRecoverTramp(rawTask: RawPtr[CVoid]) {
 	unsafe {
-		let t = rawTask.Cast[RtTask]().Read()
+		let t = *rawTask.Cast[RtTask]()
 		t.fn.Call(t.env, t.res)
 	}
 }
@@ -244,12 +242,10 @@ pub fun LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
 		DeferResetThread()
 		gGcInhibit = 0 as CInt
 		var errMsg = RtStrLit(RawPtr.Null(), 0)
-		let ok = lin_plat_recover_run(CFunc.Of(LinTaskRecoverTramp), rawTask, RawPtr.Of(var errMsg))
+		let ok = lin_plat_recover_run(CFunc.Of(LinTaskRecoverTramp), rawTask, &errMsg)
 		if !ok {
-			var t = tPtr.Read()
-			t.panicked = true
-			t.panicMsg = errMsg
-			tPtr.Write(t)
+			tPtr->panicked = true
+			tPtr->panicMsg = errMsg
 		}
 		DeferCleanupThread()
 		lin_plat_gc_lock()
@@ -263,12 +259,12 @@ pub fun LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
 pub fun LinTaskSpawnTraced(fn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], resSizeIn: CSize, resKind: CInt, resDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtTask] {
 	unsafe {
 		gGcInhibit += 1 as CInt
-		let tPtr = GcAllocRaw(RawPtr.Of(var gTaskDesc), SizeOf[RtTask]() as CSize).Cast[RtTask]()
+		let tPtr = GcAllocRaw(&gTaskDesc, SizeOf[RtTask]() as CSize).Cast[RtTask]()
 		var resPtr: RawPtr[CVoid] = RawPtr.Null()
 		if (resSizeIn as I64) > 0 {
-			resPtr = GcAllocRaw(RawPtr.Of(var gRawBytesDesc), resSizeIn)
+			resPtr = GcAllocRaw(&gRawBytesDesc, resSizeIn)
 		}
-		tPtr.Write(RtTask{
+		*tPtr = RtTask{
 			fn: fn
 			env: env
 			res: resPtr
@@ -279,7 +275,7 @@ pub fun LinTaskSpawnTraced(fn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit], en
 			panicMsg: RtStrLit(RawPtr.Null(), 0)
 			joined: false
 			osThread: RawPtr.Null()
-		})
+		}
 		gGcInhibit -= 1 as CInt
 		lin_plat_gc_lock()
 		gActiveThreads += 1 as CInt
@@ -293,9 +289,7 @@ pub fun LinTaskSpawnTraced(fn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit], en
 			lin_plat_write_stderr(msg, c_strlen(msg) as I64, false)
 			c_exit(1 as CInt)
 		}
-		var t = tPtr.Read()
-		t.osThread = handle
-		tPtr.Write(t)
+		tPtr->osThread = handle
 		tPtr
 	}
 }
@@ -305,15 +299,13 @@ pub fun LinTaskSpawnTraced(fn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit], en
 pub fun LinTaskJoinVal(tPtr: RawPtr[RtTask], outRes: RawPtr[CVoid]) {
 	if tPtr.IsNull() { return }
 	unsafe {
-		var t = tPtr.Read()
-		if !t.joined {
-			let handle = t.osThread
-			t.joined = true
-			t.osThread = RawPtr.Null()
-			tPtr.Write(t)
+		if !tPtr->joined {
+			let handle = tPtr->osThread
+			tPtr->joined = true
+			tPtr->osThread = RawPtr.Null()
 			lin_plat_thread_join(handle)
-			t = tPtr.Read()
 		}
+		let t = *tPtr
 		if t.panicked {
 			LinPanic(t.panicMsg)
 		}

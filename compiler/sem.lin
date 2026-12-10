@@ -4416,6 +4416,13 @@ def TypeEnv {
 				if self.TryUnwrapOption(fldT) != "" { return fldT }
 				self.WrapOption(fldT)
 			}
+			.ArrowField(base, fld) => {
+				let bt = self.ResolveTypeStr(self.InferExpr(base, locals))
+				if !IsRawPtrType(bt) { return "Unit" }
+				let elemT = RawPtrElemType(bt)
+				if elemT == "Unit" || elemT == "CVoid" { return "Unit" }
+				self.LookupField(elemT, fld)
+			}
 			.Index(base, idx) => {
 				let gfm = self.TryResolveGenericFuncValue(e, locals)
 				if gfm.name != "" { return FuncMetaTypeStr(gfm) }
@@ -5039,9 +5046,6 @@ def TypeEnv {
 				if baseIdent == "StringBuilder" && mname == "New" {
 					return "StringBuilder"
 				}
-				if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
-					return "RawPtr[" + self.ResolveTypeStr(self.InferExpr(args[0], locals)) + "]"
-				}
 				if self.ResolveCFuncBaseExpr(base) == "CFunc" && mname == "Of" && args.Len() == 1 {
 					let fm = self.ResolveCFuncTargetFunc(args[0])
 					if fm.name != "" {
@@ -5091,7 +5095,7 @@ def TypeEnv {
 				if rawGenRef != "" {
 					let genTypeRef = self.ResolveTypeStr(rawGenRef)
 					if IsRawPtrType(genTypeRef) {
-						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" || mname == "Of" { return genTypeRef }
+						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" { return genTypeRef }
 						if mname == "Free" { return "Unit" }
 					} else if IsCFuncType(genTypeRef) {
 						if mname == "Null" || mname == "FromAddr" || mname == "Of" { return genTypeRef }
@@ -5167,9 +5171,6 @@ def TypeEnv {
 					}
 				}
 				if IsRawPtrType(rt) {
-					if mname == "Read" { return RawPtrElemType(rt) }
-					if mname == "Write" { return "Unit" }
-					if mname == "Add" { return rt }
 					if mname == "Cast" && targs.Len() == 1 {
 						return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
 					}
@@ -5327,6 +5328,14 @@ def TypeEnv {
 				if hadOpt { locals.Set("__opt_recv", prevOpt) } else { _ = locals.Delete("__opt_recv") }
 				if self.TryUnwrapOption(retT) != "" { return retT }
 				self.WrapOption(retT)
+			}
+			.ArrowField(aBase, mname) => {
+				let bt = self.ResolveTypeStr(self.InferExpr(aBase, locals))
+				if !IsRawPtrType(bt) { return "Unit" }
+				let elemT = RawPtrElemType(bt)
+				if elemT == "Unit" || elemT == "CVoid" { return "Unit" }
+				let synCallee = new ExprNode.Field(new ExprNode.Unary("*", aBase), mname)
+				self.ResolveTypeStr(self.InferCall(synCallee, targs, args, locals))
 			}
 			.GenericRef(_, _) => {
 				let gfm = self.TryResolveGenericFuncValue(callee, locals)
@@ -5944,6 +5953,7 @@ def TypeEnv {
 			.Cast(sub, _) => self.CheckClosureVarCapExpr(sub, bound)
 			.Field(sub, _) => self.CheckClosureVarCapExpr(sub, bound)
 			.OptField(sub, _) => self.CheckClosureVarCapExpr(sub, bound)
+			.ArrowField(sub, _) => self.CheckClosureVarCapExpr(sub, bound)
 			.GenericRef(sub, _) => self.CheckClosureVarCapExpr(sub, bound)
 			.Index(b, idx) => {
 				self.CheckClosureVarCapExpr(b, bound)
@@ -6159,6 +6169,7 @@ def TypeEnv {
 			.Cast(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
 			.Field(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
 			.OptField(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.ArrowField(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
 			.GenericRef(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
 			.Index(b, idx) => {
 				self.CheckStackSliceClosureCaptureExpr(b, bound)
@@ -6519,6 +6530,7 @@ def TypeEnv {
 	fun CheckMutableLvalue(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], isVarArg: Bool) {
 		let isChain = match *e {
 			.Field(_, _) => true
+			.ArrowField(_, _) => true
 			.Index(_, _) => true
 			_ => false
 		}
@@ -6540,6 +6552,18 @@ def TypeEnv {
 						if IsPtrType(pt) { hasRefHop = true }
 						cur = b
 						stepped = true
+					}
+					.ArrowField(b, fldName) => {
+						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+						if IsRawPtrType(pt) {
+							let st = RawPtrElemType(pt)
+							if self.IsStructFieldLet(st, fldName) {
+								self.AddError("error[SEM016]: 不能修改或以 var 传递 struct 的 let 字段 \"" + st + "." + fldName + "\"")
+							}
+							hasRefHop = true
+						} else {
+							nonLvalueRoot = true
+						}
 					}
 					.Index(b, _) => {
 						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
@@ -6882,6 +6906,7 @@ def TypeEnv {
 			.Continue(_) => true
 			.Try(sub) => self.ExprDiverges(sub)
 			.OptField(sub, _) => self.ExprDiverges(sub)
+			.ArrowField(sub, _) => self.ExprDiverges(sub)
 			.OptIndex(sub, _) => self.ExprDiverges(sub)
 			.OptSlice(sub, _, _, _, _, _) => self.ExprDiverges(sub)
 			.NullCoalesce(l, _) => self.ExprDiverges(l)
@@ -7860,6 +7885,7 @@ def TypeEnv {
 				if op == "=" {
 					let lEscapes = match *l {
 						.Field(_, _) => true
+						.ArrowField(_, _) => true
 						.Index(_, _) => true
 						.Unary(uop, _) => uop == "*"
 						.Ident(gn) => self.globalVars.Has(gn) || (self.curModAlias != "" && self.moduleGlobalVars.Has(self.curModAlias + "." + gn))
@@ -8652,6 +8678,12 @@ def TypeEnv {
 						nonLvalueRoot = true
 					}
 				}
+				.ArrowField(b, _) => {
+					let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+					if IsRawPtrType(pt) { return }
+					self.AddError("error[SEM010]: 成员运算符 '->' 仅支持 unsafe 下的 RawPtr[T]")
+					return
+				}
 				.Ident(nm) => {
 					rootName = nm
 					hasIdentRoot = true
@@ -8683,6 +8715,48 @@ def TypeEnv {
 		if nonLvalueRoot {
 			self.AddError("error[SEM010]: 目标不是可取物理地址的左值")
 		}
+	}
+
+	fun CheckStructFieldOrMethodAccess(var self, stName: String, fld: String) {
+		if !self.structs.Has(stName) { return }
+		let sm = self.structs.GetOr(stName, DummyStructMeta())
+		var fieldFound = false
+		var fieldVis = VIS_PRIVATE
+		for fl in sm.fields {
+			if fl.name == fld {
+				fieldFound = true
+				fieldVis = fl.vis
+				break
+			}
+		}
+		if fieldFound {
+			if !self.CanAccessVis(sm.modAlias, fieldVis) {
+				self.AddError("error[SEM031]: 无法访问非公开字段 \"" + stName + "." + fld + "\"")
+			}
+		} else {
+			let fm = self.LookupMethod(stName, fld)
+			if fm.name == "" {
+				self.AddError("error[SEM019]: struct \"" + stName + "\" 没有字段 \"" + fld + "\"")
+			}
+		}
+	}
+
+	fun CheckArrowRawPtrBase(var self, base: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, opDesc: String) -> String {
+		self.CheckExpr(base, locals, mutLocals, curRet)
+		let bt = self.ResolveTypeStr(self.InferExpr(base, locals))
+		if !self.inUnsafe {
+			self.AddError("error[SEM040]: 裸指针" + opDesc + " '->' 必须在 unsafe 块内进行")
+		}
+		if !IsRawPtrType(bt) {
+			self.AddError("error[SEM010]: 成员运算符 '->' 仅支持 unsafe 下的 RawPtr[T]（托管指针请直接使用 '.'），实际为 " + bt)
+			return ""
+		}
+		let stName = RawPtrElemType(bt)
+		if stName == "Unit" || stName == "CVoid" {
+			self.AddError("error[SEM010]: 禁止解引用无类型裸指针 " + bt)
+			return ""
+		}
+		bt
 	}
 
 	fun CheckUnaryOpType(var self, op: String, st: String) {
@@ -9530,28 +9604,7 @@ def TypeEnv {
 				if self.TryResolveGenericEnumRef(base) != "" { return }
 				self.CheckExpr(base, locals, mutLocals, curRet)
 				let bt = StripPtr(self.ResolveTypeStr(self.InferExpr(base, locals)))
-				if self.structs.Has(bt) {
-					let sm = self.structs.GetOr(bt, DummyStructMeta())
-					var fieldFound = false
-					var fieldVis = VIS_PRIVATE
-					for fl in sm.fields {
-						if fl.name == fld {
-							fieldFound = true
-							fieldVis = fl.vis
-							break
-						}
-					}
-					if fieldFound {
-						if !self.CanAccessVis(sm.modAlias, fieldVis) {
-							self.AddError("error[SEM031]: 无法访问非公开字段 \"" + bt + "." + fld + "\"")
-						}
-					} else {
-						let fm = self.LookupMethod(bt, fld)
-						if fm.name == "" {
-							self.AddError("error[SEM019]: struct \"" + bt + "\" 没有字段 \"" + fld + "\"")
-						}
-					}
-				}
+				self.CheckStructFieldOrMethodAccess(bt, fld)
 			}
 			.Index(base, idx) => {
 				let gfm = self.TryResolveGenericFuncValue(e, locals)
@@ -9603,28 +9656,13 @@ def TypeEnv {
 					return
 				}
 				let stName = StripPtr(innerT)
-				if self.structs.Has(stName) {
-					let sm = self.structs.GetOr(stName, DummyStructMeta())
-					var fieldFound = false
-					var fieldVis = VIS_PRIVATE
-					for fl in sm.fields {
-						if fl.name == fld {
-							fieldFound = true
-							fieldVis = fl.vis
-							break
-						}
-					}
-					if fieldFound {
-						if !self.CanAccessVis(sm.modAlias, fieldVis) {
-							self.AddError("error[SEM031]: 无法访问非公开字段 \"" + stName + "." + fld + "\"")
-						}
-					} else {
-						let fm = self.LookupMethod(stName, fld)
-						if fm.name == "" {
-							self.AddError("error[SEM019]: struct \"" + stName + "\" 没有字段 \"" + fld + "\"")
-						}
-					}
-				}
+				self.CheckStructFieldOrMethodAccess(stName, fld)
+				_ = self.InferExpr(e, locals)
+			}
+			.ArrowField(base, fld) => {
+				let bt = self.CheckArrowRawPtrBase(base, locals, mutLocals, curRet, "成员访问")
+				if bt == "" { return }
+				self.CheckStructFieldOrMethodAccess(RawPtrElemType(bt), fld)
 				_ = self.InferExpr(e, locals)
 			}
 			.OptIndex(base, idx) => {
@@ -9824,6 +9862,21 @@ def TypeEnv {
 						let synCall = new ExprNode.Call(new ExprNode.Field(new ExprNode.Ident("__opt_recv"), mname), targs, args)
 						self.CheckExpr(synCall, locals, mutLocals, curRet)
 						if hadOpt { locals.Set("__opt_recv", prevOpt) } else { _ = locals.Delete("__opt_recv") }
+						_ = self.InferExpr(e, locals)
+						return
+					}
+					.ArrowField(aBase, mname) => {
+						let bt = self.CheckArrowRawPtrBase(aBase, locals, mutLocals, curRet, "成员调用")
+						if bt == "" {
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
+						let hadArrow = locals.Has("__arrow_recv")
+						let prevArrow = locals.GetOr("__arrow_recv", "")
+						locals.Set("__arrow_recv", bt)
+						let synCall = new ExprNode.Call(new ExprNode.Field(new ExprNode.Unary("*", new ExprNode.Ident("__arrow_recv")), mname), targs, args)
+						self.CheckExpr(synCall, locals, mutLocals, curRet)
+						if hadArrow { locals.Set("__arrow_recv", prevArrow) } else { _ = locals.Delete("__arrow_recv") }
 						_ = self.InferExpr(e, locals)
 						return
 					}
@@ -10148,28 +10201,6 @@ def TypeEnv {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
-							if baseIdent == "RawPtr" && mname == "Of" {
-								if !self.inUnsafe {
-									self.AddError("error[SEM040]: RawPtr.Of 必须在 unsafe 块内调用")
-								}
-								if args.Len() != 1 {
-									self.AddError("error[SEM026]: RawPtr.Of 期望 1 个参数")
-								} else {
-									let argIsVar = match *(args[0]) {
-										.VarArg(_) => true
-										_ => false
-									}
-									if !argIsVar {
-										self.AddError("error[SEM056]: RawPtr.Of 的 var 参数必须显式使用 var 实参传递")
-									}
-									let innerArg = match *(args[0]) {
-										.VarArg(sub) => sub
-										_ => args[0]
-									}
-									self.CheckMutableLvalue(innerArg, locals, mutLocals, true)
-								}
-								return
-							}
 							if baseIdent == "Char" && mname == "FromCodeUnchecked" {
 								if !self.inUnsafe {
 									self.AddError("error[SEM040]: Char.FromCodeUnchecked 必须在 unsafe 块内调用")
@@ -10209,6 +10240,11 @@ def TypeEnv {
 										self.AddError("error[SEM010]: AtomicPtr.New 期望 RawPtr[T] 类型实参，实际为 " + at)
 									}
 								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
+							if baseIdent == "RawPtr" && mname != "Alloc" && mname != "Null" && mname != "FromAddr" && mname != "Free" {
+								self.AddError("error[SEM015]: 类型 \"RawPtr\" 中不存在关联方法 \"" + mname + "\"")
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
@@ -10299,7 +10335,9 @@ def TypeEnv {
 							}
 							let genTypeRef = self.ResolveTypeStr(rawGenRef)
 							if IsRawPtrType(genTypeRef) {
-								if (mname == "Alloc" || mname == "FromAddr" || mname == "Free" || mname == "Of") && !self.inUnsafe {
+								if mname != "Alloc" && mname != "Null" && mname != "FromAddr" && mname != "Free" {
+									self.AddError("error[SEM015]: 类型 \"" + genTypeRef + "\" 中不存在关联方法 \"" + mname + "\"")
+								} else if (mname == "Alloc" || mname == "FromAddr" || mname == "Free") && !self.inUnsafe {
 									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 								}
 							} else if IsCFuncType(genTypeRef) {
@@ -10382,8 +10420,21 @@ def TypeEnv {
 							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
-						if IsRawPtrType(recvT) && (mname == "Read" || mname == "Write" || mname == "Add" || mname == "Cast" || mname == "Free") && !self.inUnsafe {
-							self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
+						if IsRawPtrType(recvT) {
+							if mname == "Cast" || mname == "Free" {
+								if !self.inUnsafe {
+									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
+								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Addr" || mname == "IsNull" {
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if self.LookupMethodOrExt(recvT, mname, true).name == "" {
+								self.AddError("error[SEM015]: 类型 \"" + recvT + "\" 中不存在方法 \"" + mname + "\"")
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
 						}
 						if IsCFuncType(recvT) {
 							if mname == "Call" {

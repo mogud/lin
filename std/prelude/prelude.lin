@@ -622,15 +622,6 @@ def[T] RawPtr[T] {
 	pub fun Free(ptr: RawPtr[T])
 
 	@Intrinsic
-	pub fun Read(self) -> T
-
-	@Intrinsic
-	pub fun Write(self, val: T)
-
-	@Intrinsic
-	pub fun Add(self, offset: I64) -> RawPtr[T]
-
-	@Intrinsic
 	pub fun Cast[U](self) -> RawPtr[U]
 
 	@Intrinsic
@@ -641,10 +632,6 @@ def[T] RawPtr[T] {
 
 	@Intrinsic
 	pub fun Free(self)
-
-	@Intrinsic
-	@NoGC
-	pub unsafe fun Of(var target: T) -> RawPtr[T]
 }
 
 // --- Atomics (C17 stdatomic / NoGC) ---

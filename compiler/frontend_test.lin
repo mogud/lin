@@ -132,7 +132,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e8.errors[1].Contains("SEM040"))
 	t.Assert(e8.errors[2].Contains("SEM044"))
 
-	let badUnsafeFn = "unsafe fun Danger(p: RawPtr[I64]) -> I64 {\n\tp.Read()\n}\nfun Caller(p: RawPtr[I64]) -> I64 {\n\tDanger(p)\n}\n"
+	let badUnsafeFn = "unsafe fun Danger(p: RawPtr[I64]) -> I64 {\n\t*p\n}\nfun Caller(p: RawPtr[I64]) -> I64 {\n\tDanger(p)\n}\n"
 	let r9 = ParseSource(badUnsafeFn)
 	t.Equal(r9.errors.Len(), 0)
 	let f9 = List[FileNode].New()
@@ -145,7 +145,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e9.errors[1].Contains("line 5:"))
 	t.Assert(e9.errors[1].Contains("SEM040"))
 
-	let badUnsafePrec = "fun Prec(p: RawPtr[I64]) -> I64 {\n\tunsafe p.Read() + p.Add(1).Read()\n}\n"
+	let badUnsafePrec = "fun Prec(p: RawPtr[I64]) -> I64 {\n\tunsafe *p + p[1]\n}\n"
 	let r10 = ParseSource(badUnsafePrec)
 	t.Equal(r10.errors.Len(), 0)
 	let f10 = List[FileNode].New()
@@ -201,7 +201,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(hasSem048)
 	t.Assert(hasSem049)
 
-	let badRawOf = "fun BadOf() -> I64 {\n\tvar x = 1\n\tlet p = RawPtr.Of(var x)\n\tx\n}\n"
+	let badRawOf = "fun BadOf() -> I64 {\n\tvar x = 1\n\tlet p = &x\n\t*p\n}\n"
 	let r13 = ParseSource(badRawOf)
 	t.Equal(r13.errors.Len(), 0)
 	let f13 = List[FileNode].New()
@@ -458,7 +458,6 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 			let c = 5
 			Inc(var c)
 			Inc(var 9)
-			_ = unsafe RawPtr.Of(z)
 		}
 		"""
 	let r28 = ParseSource(letFieldAndVarSrc)
@@ -478,7 +477,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 		}
 	}
 	t.Equal(sem016Count, 5)
-	t.Equal(sem056Count, 3)
+	t.Equal(sem056Count, 2)
 }
 
 @Test
@@ -1162,8 +1161,8 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		fun RawCalc(a: I64, b: I64) -> I64 {
 			unsafe {
 				let p: RawPtr[I64] = RawPtr.Alloc(1)
-				p.Write(a / b + tlsTicks + gSlots[0] + (c_strlen(ffi.CStr("ok")) as I64))
-				let r = p.Read()
+				*p = a / b + tlsTicks + gSlots[0] + (c_strlen(ffi.CStr("ok")) as I64)
+				let r = *p
 				p.Free()
 				r
 			}
@@ -1902,6 +1901,11 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 		struct Pt3A {
 			pub x: I64
 			pub y: I64
+			pub let id: I64 = 1
+		}
+		def Pt3A {
+			pub fun Sum(self) -> I64 { self.x + self.y }
+			pub fun Bump(var self, dx: I64) { self.x += dx }
 		}
 
 		fun UseNewAndUnsafe() -> I64 {
@@ -1910,17 +1914,25 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 			_ = (*harr)[1]
 			let lv = 10
 			var vv = 20
+			var pt = Pt3A{ x: 1; y: 2 }
 			var arr: Array[I64, 3] = [5, 6, 7]
 			unsafe {
 				let pr: RawPtr[I64] = &lv
 				let pv: RawPtr[I64] = &vv
+				let pPt: RawPtr[Pt3A] = &pt
+				pPt->x = 8
+				pPt->Bump(3)
+				let ptSum = pPt->Sum() + pPt->x + pPt->y
 				let pa: RawPtr[I64] = &arr[0]
 				let q = pa + 2
 				let diff: ISize = q - pa
-				*pv = *pr + *q + (diff as I64) + q[-1]
+				let u: U64 = *pr as U64
+				let scaled = *pr * 2
+				_ = u
+				*pv = *pr + *q + (diff as I64) + q[-1] + scaled + ptSum
 				pa[1] = 99
 			}
-			hp.x + hp.y + vv + arr[1]
+			hp.x + hp.y + vv + arr[1] + pt.x
 		}
 		"""
 	let okPr = ParseSource(okSrc)
@@ -1934,15 +1946,22 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 	let okSb = StringBuilder.New()
 	for er in okEnv.errors { okSb.Append(er + "\n") }
 	t.Assert(okEnv.errors.Len() == 0, okSb.Build())
+	let okC = EmitCProgram(okFiles)
+	t.Assert(okC.Contains("->f_x"), "expected C arrow field access: " + okC)
 
 	let formatted = FormatSource(okSrc)
 	t.Assert(formatted.Contains("new Pt3A{"))
 	t.Assert(formatted.Contains("new [1, 2, 3]"))
 	t.Assert(formatted.Contains("&lv"))
+	t.Assert(formatted.Contains("pPt->x = 8"))
+	t.Assert(formatted.Contains("pPt->Bump(3)"))
 	t.Equal(FormatSource(formatted), formatted)
 
 	let badSrc = """
-		struct Boxed { pub x: I64 }
+		struct Boxed {
+			pub x: I64
+			pub let id: I64 = 1
+		}
 		fun TopHelper(v: I64) -> I64 { v + 1 }
 
 		@NoGC
@@ -1957,6 +1976,12 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 			let gp = new Boxed{ x: 5 }
 			_ = gp + 1
 			_ = gp[0]
+			_ = gp->x
+			let rpBox = unsafe {
+				let p: RawPtr[Boxed] = RawPtr.Alloc(1)
+				p
+			}
+			_ = rpBox->x
 			unsafe {
 				let badFn = &TopHelper
 				_ = badFn
@@ -1968,6 +1993,16 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 				_ = *vptr
 				_ = vptr + 1
 				_ = vptr[0]
+				_ = vptr->x
+				rpBox->id = 2
+				_ = rpBox->missing
+				rpBox.Free()
+				var vv = 1
+				let pv = &vv
+				_ = pv.Read()
+				pv.Write(1)
+				_ = pv.Add(1)
+				_ = RawPtr.Of(var vv)
 			}
 		}
 		"""
@@ -1984,6 +2019,14 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 	t.Assert(errs.Contains("error[SEM040]"), "expected SEM040: " + errs)
 	t.Assert(errs.Contains("CFunc.Of"), "expected CFunc.Of hint: " + errs)
 	t.Assert(errs.Contains("error[SEM010]"), "expected SEM010: " + errs)
+	t.Assert(errs.Contains("托管指针请直接使用 '.'"), "expected managed arrow error: " + errs)
+	t.Assert(errs.Contains("裸指针成员访问 '->' 必须在 unsafe"), "expected safe arrow error: " + errs)
+	t.Assert(errs.Contains("error[SEM016]"), "expected let field assign via arrow error: " + errs)
+	t.Assert(errs.Contains("error[SEM019]"), "expected missing field via arrow error: " + errs)
+	t.Assert(errs.Contains("不存在方法 \"Read\""), "expected removed Read error: " + errs)
+	t.Assert(errs.Contains("不存在方法 \"Write\""), "expected removed Write error: " + errs)
+	t.Assert(errs.Contains("不存在方法 \"Add\""), "expected removed Add error: " + errs)
+	t.Assert(errs.Contains("不存在关联方法 \"Of\""), "expected removed RawPtr.Of error: " + errs)
 }
 
 @Test

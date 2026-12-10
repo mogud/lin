@@ -72,7 +72,7 @@ unsafe var gTaskDesc: RtTypeDesc = RtTypeDesc{
 @NoGC
 fun TraceStringBuilder(raw: RawPtr[CVoid]) {
 	unsafe {
-		let sb = raw.Cast[RtStringBuilder]().Read()
+		let sb = *raw.Cast[RtStringBuilder]()
 		GcMarkPtr(sb.data.Cast[CVoid]())
 	}
 }
@@ -80,14 +80,14 @@ fun TraceStringBuilder(raw: RawPtr[CVoid]) {
 @NoGC
 fun TraceList(raw: RawPtr[CVoid]) {
 	unsafe {
-		let l = raw.Cast[RtList]().Read()
+		let l = *raw.Cast[RtList]()
 		GcMarkPtr(l.data)
 		if !l.data.IsNull() && l.elemKind != ELEM_RAW {
 			let arr = l.data.Cast[U8]()
 			let esz = l.elemSize as I64
 			var i = 0
 			for i < l.len {
-				GcMarkElem(arr.Add(esz * i), l.elemKind, l.elemDesc)
+				GcMarkElem(arr + esz * i, l.elemKind, l.elemDesc)
 				i += 1
 			}
 		}
@@ -97,7 +97,7 @@ fun TraceList(raw: RawPtr[CVoid]) {
 @NoGC
 fun TraceMap(raw: RawPtr[CVoid]) {
 	unsafe {
-		let m = raw.Cast[RtMap]().Read()
+		let m = *raw.Cast[RtMap]()
 		GcMarkPtr(m.states.Cast[CVoid]())
 		GcMarkPtr(m.keys.Cast[CVoid]())
 		GcMarkPtr(m.vals.Cast[CVoid]())
@@ -106,12 +106,12 @@ fun TraceMap(raw: RawPtr[CVoid]) {
 			let vsz = m.valSize as I64
 			var i = 0
 			for i < m.cap {
-				if m.states.Add(i).Read() == 1 as U8 {
+				if m.states[i] == 1 as U8 {
 					if !m.keys.IsNull() && m.keyKind != ELEM_RAW {
-						GcMarkElem(m.keys.Add(ksz * i), m.keyKind, m.keyDesc)
+						GcMarkElem(m.keys + ksz * i, m.keyKind, m.keyDesc)
 					}
 					if !m.vals.IsNull() && m.valKind != ELEM_RAW {
-						GcMarkElem(m.vals.Add(vsz * i), m.valKind, m.valDesc)
+						GcMarkElem(m.vals + vsz * i, m.valKind, m.valDesc)
 					}
 				}
 				i += 1
@@ -123,14 +123,14 @@ fun TraceMap(raw: RawPtr[CVoid]) {
 @NoGC
 fun TraceChannel(raw: RawPtr[CVoid]) {
 	unsafe {
-		let ch = raw.Cast[RtChannel]().Read()
+		let ch = *raw.Cast[RtChannel]()
 		GcMarkPtr(ch.buf.Cast[CVoid]())
 		if !ch.buf.IsNull() && ch.elemKind != ELEM_RAW {
 			let esz = ch.elemSize as I64
 			var i = 0
 			for i < ch.count {
 				let idx = (ch.head + i) % ch.cap
-				GcMarkElem(ch.buf.Add(esz * idx), ch.elemKind, ch.elemDesc)
+				GcMarkElem(ch.buf + esz * idx, ch.elemKind, ch.elemDesc)
 				i += 1
 			}
 		}
@@ -140,7 +140,7 @@ fun TraceChannel(raw: RawPtr[CVoid]) {
 @NoGC
 fun TraceMutex(raw: RawPtr[CVoid]) {
 	unsafe {
-		let m = raw.Cast[RtMutex]().Read()
+		let m = *raw.Cast[RtMutex]()
 		GcMarkPtr(m.val)
 		if !m.val.IsNull() && m.valKind != ELEM_RAW {
 			GcMarkElem(m.val.Cast[U8](), m.valKind, m.valDesc)
@@ -151,7 +151,7 @@ fun TraceMutex(raw: RawPtr[CVoid]) {
 @NoGC
 fun TraceTask(raw: RawPtr[CVoid]) {
 	unsafe {
-		let t = raw.Cast[RtTask]().Read()
+		let t = *raw.Cast[RtTask]()
 		GcMarkPtr(t.env)
 		GcMarkPtr(t.res)
 		if !t.res.IsNull() && t.resKind != ELEM_RAW {
@@ -168,14 +168,14 @@ fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
 	unsafe {
 		if kind == ELEM_PTR {
 			var child: RawPtr[CVoid] = RawPtr.Null()
-			_ = c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+			_ = c_memcpy((&child).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
 			GcMarkPtr(child)
 		} else if kind == ELEM_STR {
 			var s = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
-			_ = c_memcpy(RawPtr.Of(var s).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RtString]() as CSize)
+			_ = c_memcpy((&s).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RtString]() as CSize)
 			LinGcMarkStr(s)
 		} else if kind == ELEM_STRUCT && !desc.IsNull() {
-			let d = desc.Read()
+			let d = *desc
 			if !d.trace.IsNull() {
 				d.trace.Call(elem.Cast[CVoid]())
 				return
@@ -183,9 +183,9 @@ fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
 			var i = 0
 			let pcnt = d.ptrCount as I64
 			for i < pcnt {
-				let off = d.ptrOffsets.Add(i).Read() as I64
+				let off = d.ptrOffsets[i] as I64
 				var child: RawPtr[CVoid] = RawPtr.Null()
-				_ = c_memcpy(RawPtr.Of(var child).Cast[CVoid](), elem.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+				_ = c_memcpy((&child).Cast[CVoid](), (elem + off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
 				GcMarkPtr(child)
 				i += 1
 			}
@@ -197,13 +197,13 @@ fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
 fun GcMarkPtr(payload: RawPtr[CVoid]) {
 	unsafe {
 		if payload.IsNull() { return }
-		let hdrPtr = payload.Cast[RtGcHeader]().Add(-1)
-		var hdr = hdrPtr.Read()
+		let hdrPtr = payload.Cast[RtGcHeader]() - 1
+		var hdr = *hdrPtr
 		if hdr.marked != 0 as U8 { return }
 		hdr.marked = 1 as U8
-		hdrPtr.Write(hdr)
+		*hdrPtr = hdr
 		if hdr.desc.IsNull() { return }
-		let d = hdr.desc.Read()
+		let d = *hdr.desc
 		if !d.trace.IsNull() {
 			d.trace.Call(payload)
 		}
@@ -211,9 +211,9 @@ fun GcMarkPtr(payload: RawPtr[CVoid]) {
 		var i = 0
 		let pcnt = d.ptrCount as I64
 		for i < pcnt {
-			let off = d.ptrOffsets.Add(i).Read() as I64
+			let off = d.ptrOffsets[i] as I64
 			var child: RawPtr[CVoid] = RawPtr.Null()
-			_ = c_memcpy(RawPtr.Of(var child).Cast[CVoid](), base.Add(off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+			_ = c_memcpy((&child).Cast[CVoid](), (base + off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
 			GcMarkPtr(child)
 			i += 1
 		}
@@ -240,7 +240,7 @@ pub fun LinGcMarkStr(s: RtString) {
 @Export("lin_gc_trace_str")
 pub fun LinGcTraceStr(raw: RawPtr[CVoid]) {
 	unsafe {
-		LinGcMarkStr(raw.Cast[RtString]().Read())
+		LinGcMarkStr(*raw.Cast[RtString]())
 	}
 }
 
@@ -249,16 +249,16 @@ fun GcCollectLocked() {
 	unsafe {
 		var fPtr = gGcTopFrame
 		for !fPtr.IsNull() {
-			let f = fPtr.Read()
+			let f = *fPtr
 			if !f.tracedFn.IsNull() && !f.tracedAddr.IsNull() {
 				f.tracedFn.Call(f.tracedAddr)
 			}
 			var i = 0
 			let cnt = f.count as I64
 			for i < cnt {
-				let slotPtr = f.slots.Add(i).Read()
+				let slotPtr = f.slots[i]
 				if !slotPtr.IsNull() {
-					GcMarkPtr(slotPtr.Read())
+					GcMarkPtr(*slotPtr)
 				}
 				i += 1
 			}
@@ -271,22 +271,19 @@ fun GcCollectLocked() {
 		var keptBytes = 0
 		var keptCount = 0
 		for !cur.IsNull() {
-			var hdr = cur.Read()
+			var hdr = *cur
 			let nxt = hdr.next
 			if hdr.marked == 0 as U8 {
 				if prev.IsNull() {
 					gGcHead = nxt
 				} else {
-					var ph = prev.Read()
-					ph.next = nxt
-					prev.Write(ph)
+					prev->next = nxt
 				}
 				c_free(cur.Cast[CVoid]())
 			} else {
-				hdr.marked = 0 as U8
-				cur.Write(hdr)
+				cur->marked = 0 as U8
 				if !hdr.desc.IsNull() {
-					keptBytes += hdr.desc.Read().size as I64
+					keptBytes += hdr.desc->size as I64
 				}
 				keptCount += 1
 				prev = cur
@@ -331,12 +328,12 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 			lin_plat_write_stderr(msg, c_strlen(msg) as I64, false)
 			c_abort()
 		}
-		hdrPtr.Write(RtGcHeader{ next: gGcHead; desc: desc; marked: 0 as U8 })
+		*hdrPtr = RtGcHeader{ next: gGcHead; desc: desc; marked: 0 as U8 }
 		gGcHead = hdrPtr
 		gGcLiveBytes = (gGcLiveBytes as I64 + psz) as CSize
 		gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
 		lin_plat_gc_unlock()
-		hdrPtr.Add(1).Cast[CVoid]()
+		(hdrPtr + 1).Cast[CVoid]()
 	}
 }
 
@@ -344,7 +341,7 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 @Export("lin_gc_alloc")
 pub fun LinGcAlloc(desc: RawPtr[RtTypeDesc]) -> RawPtr[CVoid] {
 	unsafe {
-		var sz = if !desc.IsNull() { desc.Read().size as I64 } else { 0 }
+		var sz = if !desc.IsNull() { desc->size as I64 } else { 0 }
 		if sz == 0 {
 			sz = 1
 		}
@@ -358,7 +355,7 @@ pub fun LinGcShutdown() {
 	unsafe {
 		var cur = gGcHead
 		for !cur.IsNull() {
-			let next = cur.Read().next
+			let next = cur->next
 			c_free(cur.Cast[CVoid]())
 			cur = next
 		}
@@ -392,5 +389,5 @@ pub fun LinRtGcInhibitSet(v: CInt) {
 @NoGC
 @Export("lin_rt_gc_alloc_bytes")
 pub fun LinRtGcAllocBytes(sz: CSize) -> RawPtr[CVoid] {
-	GcAllocRaw(unsafe RawPtr.Of(var gRawBytesDesc), sz)
+	GcAllocRaw(unsafe &gRawBytesDesc, sz)
 }

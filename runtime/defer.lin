@@ -66,17 +66,17 @@ pub fun LinDeferPush(fn: CFunc[(RawPtr[CVoid]) -> Unit], trace: CFunc[(RawPtr[CV
 			gDeferCap = ncap as CSize
 		}
 		let off = gDeferUsed
-		let entryPtr = gDeferBuf.Add(off as I64).Cast[RtDeferEntry]()
-		entryPtr.Write(RtDeferEntry{
+		let entryPtr = (gDeferBuf + off as I64).Cast[RtDeferEntry]()
+		*entryPtr = RtDeferEntry{
 			fn: fn
 			trace: trace
 			prevTopOff: gDeferTopOff
 			prevUsed: off
 			envSize: envSize
 			pad: 0 as CSize
-		})
+		}
 		if !env.IsNull() && esz > 0 {
-			let dstEnv = entryPtr.Add(1).Cast[CVoid]()
+			let dstEnv = (entryPtr + 1).Cast[CVoid]()
 			c_memcpy(dstEnv, env, envSize)
 		}
 		gDeferTopOff = off
@@ -90,8 +90,8 @@ pub fun LinDeferRunUntil(mark: CSize) {
 	unsafe {
 		for gDeferTopOff as I64 != mark as I64 && gDeferTopOff as I64 != 0 {
 			let off = gDeferTopOff
-			let cur = gDeferBuf.Add(off as I64).Cast[RtDeferEntry]().Read()
-			let envPtr: RawPtr[CVoid] = if cur.envSize as I64 > 0 { gDeferBuf.Add(off as I64 + SizeOf[RtDeferEntry]()).Cast[CVoid]() } else { RawPtr.Null() }
+			let cur = *(gDeferBuf + off as I64).Cast[RtDeferEntry]()
+			let envPtr: RawPtr[CVoid] = if cur.envSize as I64 > 0 { (gDeferBuf + off as I64 + SizeOf[RtDeferEntry]()).Cast[CVoid]() } else { RawPtr.Null() }
 			gDeferTopOff = cur.prevTopOff
 			if !cur.fn.IsNull() {
 				cur.fn.Call(envPtr)
@@ -109,9 +109,9 @@ fun DeferMarkGcEntries() {
 		if gDeferBuf.IsNull() { return }
 		var off = gDeferTopOff as I64
 		for off != 0 {
-			let de = gDeferBuf.Add(off).Cast[RtDeferEntry]().Read()
+			let de = *(gDeferBuf + off).Cast[RtDeferEntry]()
 			if !de.trace.IsNull() && de.envSize as I64 > 0 {
-				de.trace.Call(gDeferBuf.Add(off + SizeOf[RtDeferEntry]()).Cast[CVoid]())
+				de.trace.Call((gDeferBuf + off + SizeOf[RtDeferEntry]()).Cast[CVoid]())
 			}
 			off = de.prevTopOff as I64
 		}

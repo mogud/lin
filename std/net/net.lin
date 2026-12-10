@@ -1,5 +1,5 @@
 // std.net: cross-platform TCP networking built directly in Lin using
-// @When, @Extern(lib), @ReprC, Array[T, N], RawPtr.Of, and std.ffi.
+// @When, @Extern(lib), @ReprC, Array[T, N], unsafe &, and std.ffi.
 
 import std.ffi
 
@@ -121,7 +121,7 @@ fun EnsureNetInit() -> Bool {
 	unsafe {
 		if gWsaReady { return true }
 		var wsa = WSAData{ raw: Array[U64, 64].Zero() }
-		let rc = win_wsa_startup(514 as U16, RawPtr.Of(var wsa).Cast[ffi.CVoid]())
+		let rc = win_wsa_startup(514 as U16, (&wsa).Cast[ffi.CVoid]())
 		if (rc as I64) == 0 {
 			gWsaReady = true
 			return true
@@ -178,7 +178,7 @@ fun RawClose(h: I64) {
 fun RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: ffi.CInt = SizeOf[SockAddrIn]() as ffi.CInt
-	let rc = unsafe win_getsockname(h as USize, RawPtr.Of(var sa).Cast[ffi.CVoid](), RawPtr.Of(var slen))
+	let rc = unsafe win_getsockname(h as USize, (&sa).Cast[ffi.CVoid](), &slen)
 	if (rc as I64) != 0 { return 0 }
 	Ntohs16(sa.port)
 }
@@ -272,7 +272,7 @@ fun RawClose(h: I64) {
 fun RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: U32 = SizeOf[SockAddrIn]() as U32
-	let rc = unsafe unix_getsockname(h as ffi.CInt, RawPtr.Of(var sa).Cast[ffi.CVoid](), RawPtr.Of(var slen))
+	let rc = unsafe unix_getsockname(h as ffi.CInt, (&sa).Cast[ffi.CVoid](), &slen)
 	if (rc as I64) != 0 { return 0 }
 	Ntohs16(sa.port)
 }
@@ -333,7 +333,7 @@ def TcpStream {
 			return .Err("failed to create tcp socket")
 		}
 		var sa = MakeSockAddrIn(ipHost, port)
-		if RawConnect(fd, unsafe RawPtr.Of(var sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
+		if RawConnect(fd, unsafe (&sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
 			RawClose(fd)
 			return .Err("tcp connect failed")
 		}
@@ -403,7 +403,7 @@ def TcpListener {
 			return .Err("failed to create tcp socket")
 		}
 		var sa = MakeSockAddrIn(ipHost, port)
-		if RawBind(fd, unsafe RawPtr.Of(var sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
+		if RawBind(fd, unsafe (&sa).Cast[ffi.CVoid](), SizeOf[SockAddrIn]()) != 0 {
 			RawClose(fd)
 			return .Err("tcp bind failed")
 		}

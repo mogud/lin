@@ -246,7 +246,7 @@ unsafe fun SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
 	unsafe {
 		var i = 0
 		for i < n {
-			sum += ptr.Add(i).Read()
+			sum += ptr[i]
 			i += 1
 		}
 	}
@@ -268,7 +268,7 @@ fun TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 	let total = unsafe {
 		let buf = RawPtr[I64].Alloc(8)
 		for i in 0..8 {
-			buf.Add(i).Write((i + 1) * 10)
+			buf[i] = (i + 1) * 10
 		}
 		let opaque = buf.Cast[ffi.CVoid]()
 		let back = opaque.Cast[I64]()
@@ -301,7 +301,7 @@ fun BenchNoGCRawSum(b: *testing.Bench) {
 	let buf = unsafe RawPtr[I64].Alloc(n)
 	unsafe {
 		for i in 0..n {
-			buf.Add(i).Write(i)
+			buf[i] = i
 		}
 	}
 	b.SetBytes(n * 8)
@@ -362,9 +362,9 @@ fun TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
 	t.Assert(np.IsNull())
 	let rp = unsafe { RawPtr[I64].Alloc(2) }
 	unsafe {
-		rp.Write(100)
-		rp.Add(1).Write(200)
-		t.Equal(rp.Read() + rp.Add(1).Read(), 300)
+		*rp = 100
+		rp[1] = 200
+		t.Equal(*rp + rp[1], 300)
 		RawPtr[I64].Free(rp)
 	}
 }
@@ -375,8 +375,8 @@ fun PinAndBarrierNoGC(s: String, p: *Vec2) -> I64 {
 		unsafe {
 			asm("nop")
 			asm("", "memory")
-			let b0 = s.AsRawPtr().Read()
-			let vx = p.AsRawPtr().Read().x
+			let b0 = *s.AsRawPtr()
+			let vx = p.AsRawPtr()->x
 			b0 as I64 + vx as I64
 		}
 	}
@@ -394,7 +394,7 @@ fun TestPinAndInlineAsm(t: *testing.Test) {
 	xs.Push(33)
 	let listSum = pin (xs) { unsafe {
 		let p = xs.AsRawPtr()
-		p.Read() + p.Add(1).Read() + p.Add(2).Read()
+		p[0] + p[1] + p[2]
 	} }
 	t.Equal(listSum, 66)
 }
@@ -501,7 +501,7 @@ fun SumSliceNoGC(s: Slice[I64]) -> I64 {
 
 @NoGC
 fun WriteOutNoGC(out: RawPtr[I64], v: I64) {
-	unsafe out.Write(v)
+	unsafe { *out = v }
 }
 
 @Test
@@ -512,7 +512,7 @@ fun TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 	t.Equal(arr[3], 40)
 	arr[1] = 25
 	t.Equal(SumSliceNoGC(arr.AsSlice()), 105)
-	let firstViaRaw = unsafe arr.AsRawPtr().Add(1).Read()
+	let firstViaRaw = unsafe arr.AsRawPtr()[1]
 	t.Equal(firstViaRaw, 25)
 
 	var zeroArr: Array[U8, 8] = Array.Zero()
@@ -520,7 +520,7 @@ fun TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 	t.Equal(zeroArr[0] as I64, 0)
 
 	var outVal = 0
-	WriteOutNoGC(unsafe RawPtr.Of(var outVal), 777)
+	WriteOutNoGC(unsafe &outVal, 777)
 	t.Equal(outVal, 777)
 
 	t.Equal(SizeOf[I64](), 8)
@@ -793,7 +793,7 @@ fun TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	}
 
 	let text = "lin-pin"
-	let firstByte = pin (text) unsafe text.AsRawPtr().Read()
+	let firstByte = pin (text) unsafe *text.AsRawPtr()
 	t.Equal(firstByte as I64, 108)
 
 	// Loop defer must push an independent snapshot per iteration (LIFO)
@@ -1365,8 +1365,8 @@ fun TestCollectionLiteralsAndContainerMethodsE2E(t: *testing.Test) {
 		let np: RawPtr[U8] = RawPtr.Null()
 		t.Assert(np.IsNull())
 		let p: RawPtr[I64] = RawPtr.Alloc(2)
-		p.Write(123)
-		t.Equal(p.Read(), 123)
+		*p = 123
+		t.Equal(*p, 123)
 		p.Free()
 	}
 }
@@ -1436,10 +1436,10 @@ fun TestRuntimePrerequisitesE2E(t: *testing.Test) {
 		gAtomicCounter.Store(0)
 		gAtomicFlag.Store(false)
 		var targetVal: I64 = 42
-		let pTarget = RawPtr.Of(var targetVal)
+		let pTarget = &targetVal
 		gAtomicPtr.Store(pTarget)
 		t.Assert(!gAtomicPtr.Load().IsNull())
-		t.Equal(gAtomicPtr.Load().Read(), 42)
+		t.Equal(*gAtomicPtr.Load(), 42)
 		t.Assert(gAtomicPtr.CompareExchange(pTarget, RawPtr.Null()))
 		t.Assert(gAtomicPtr.Load().IsNull())
 
@@ -2173,6 +2173,7 @@ struct Pt3AE2E {
 
 def Pt3AE2E {
 	fun Sum(self) -> I64 { self.x + self.y }
+	fun Bump(var self, dx: I64) { self.x += dx }
 }
 
 @Test
@@ -2202,9 +2203,17 @@ fun TestBatch3ANewAndUnsafeRawPtrE2E(t: *testing.Test) {
 		*pFld = 50
 		t.Equal(st.y, 50)
 
+		let pSt: RawPtr[Pt3AE2E] = &st
+		pSt->x += 4
+		pSt->Bump(1)
+		t.Equal(pSt->x, 10)
+		t.Equal(pSt->Sum(), 60)
+
 		let p0: RawPtr[I64] = &arr[0]
 		let p2 = p0 + 2
 		t.Equal(*p2, 30)
+		t.Equal(*p2 as U64, 30 as U64)
+		t.Equal(*p2 * 2, 60)
 		t.Equal(*(p2 - 1), 20)
 		t.Equal(p2 - p0, 2 as ISize)
 		t.Equal(p0[3], 40)
@@ -2624,8 +2633,8 @@ fun TestBatch4BStdAllocAndSyncCrossModuleE2E(t: *testing.Test) {
 	unsafe {
 		let p = alloc.AllocOne[alloc.ArenaAllocator, I64](var arena)
 		t.Assert(!p.IsNull())
-		p.Write(777)
-		t.Equal(p.Read(), 777)
+		*p = 777
+		t.Equal(*p, 777)
 	}
 	arena.Close()
 
