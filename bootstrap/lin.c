@@ -3484,6 +3484,7 @@ static void lin_m_TypeEnv_CheckNoBadArrayLen(lin_T_TypeEnv * v_self, LinString v
 static void lin_m_TypeEnv_CheckAttrsForTarget(lin_T_TypeEnv * v_self, LinList * v_attrs, LinString v_targetKind);
 static void lin_m_TypeEnv_CheckAll(lin_T_TypeEnv * v_self);
 static void lin_m_TypeEnv_CheckBlock(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_blk, LinMap * v_locals, LinMap * v_mutLocals, LinString v_curRet, bool v_checkTailRet);
+static void lin_m_TypeEnv_CheckNoGCImplicitDynBox(lin_T_TypeEnv v_self, LinString v_expected, LinString v_actual);
 static void lin_m_TypeEnv_CheckStmt(lin_T_TypeEnv * v_self, lin_E_StmtNode * v_s, LinMap * v_locals, LinMap * v_mutLocals, LinString v_curRet);
 static void lin_m_TypeEnv_CheckUnitBlockTail(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_blk, LinMap * v_locals, bool v_isUnitTarget);
 static void lin_m_TypeEnv_CheckReturnCtrl(lin_T_TypeEnv * v_self, bool v_hasVal, lin_E_ExprNode * v_val, LinMap * v_locals, LinMap * v_mutLocals, LinString v_curRet);
@@ -25258,90 +25259,105 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         LinString v_elem = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_fn_ListElemType(v_recvT));
                         LIN_GC_TRACE(1, &v_elem, lin_gc_trace_str);
-                        if (lin_str_eq(v_mname, lin_str_lit("Get", 3))) {
-                            if ((lin_list_len(v_args) != ((int64_t)1))) {
-                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Get 期望 1 个下标参数", 48));
+                        if (lin_str_eq(v_mname, lin_str_lit("Push", 4))) {
+                            if ((v_self)->f_inNoGC) {
+                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 List.Push", 71));
                             }
-                            lin_m_TypeEnv_WrapOption((*(v_self)), v_elem);
                             lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                             lin_gc_top_frame = _lin_entry_frame;
                             return;
                         } else {
-                            if (lin_str_eq(v_mname, lin_str_lit("Set", 3))) {
-                                if ((lin_list_len(v_args) != ((int64_t)2))) {
-                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Set 期望 2 个参数 (idx, val)", 53));
+                            if (lin_str_eq(v_mname, lin_str_lit("Get", 3))) {
+                                if ((lin_list_len(v_args) != ((int64_t)1))) {
+                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Get 期望 1 个下标参数", 48));
                                 }
+                                lin_m_TypeEnv_WrapOption((*(v_self)), v_elem);
                                 lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                 lin_gc_top_frame = _lin_entry_frame;
                                 return;
                             } else {
-                                if (lin_str_eq(v_mname, lin_str_lit("Swap", 4))) {
+                                if (lin_str_eq(v_mname, lin_str_lit("Set", 3))) {
                                     if ((lin_list_len(v_args) != ((int64_t)2))) {
-                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Swap 期望 2 个参数 (i, j)", 50));
+                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Set 期望 2 个参数 (idx, val)", 53));
                                     }
                                     lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                     lin_gc_top_frame = _lin_entry_frame;
                                     return;
                                 } else {
-                                    if (lin_str_eq(v_mname, lin_str_lit("UpdateAt", 8))) {
+                                    if (lin_str_eq(v_mname, lin_str_lit("Swap", 4))) {
                                         if ((lin_list_len(v_args) != ((int64_t)2))) {
-                                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.UpdateAt 期望 2 个参数 (idx, cb)", 57));
-                                        } else {
-                                            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                            lin_E_ExprNode * _lin_t1 = (*lin_list_at_P_ExprNode(v_args, ((int64_t)1)));
-                                            LIN_GC_ROOT(1, &_lin_t1);
-                                            LinString v_cbt = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExprExpected((*(v_self)), _lin_t1, v_locals, lin_str_concat(lin_str_concat(lin_str_lit("Func(var ", 9), v_elem), lin_str_lit(")->Unit", 7))));
-                                            LIN_GC_TRACE(2, &v_cbt, lin_gc_trace_str);
-                                            if ((!(lin_m_TypeEnv_TypesCompatible((*(v_self)), lin_str_concat(lin_str_concat(lin_str_lit("Func(var ", 9), v_elem), lin_str_lit(")->Unit", 7)), v_cbt)))) {
-                                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_concat(lin_str_concat(lin_str_lit("error[SEM010]: List.UpdateAt 回调类型不匹配：期望 (var ", 65), v_elem), lin_str_lit(") -> Unit，实际为 ", 22)), v_cbt));
-                                            }
-                                            lin_gc_top_frame = _lin_blk_frame;
+                                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Swap 期望 2 个参数 (i, j)", 50));
                                         }
                                         lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                         lin_gc_top_frame = _lin_entry_frame;
                                         return;
                                     } else {
-                                        if (lin_str_eq(v_mname, lin_str_lit("Sort", 4))) {
-                                            if ((lin_list_len(v_args) != ((int64_t)0))) {
-                                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Sort 不接受参数", 40));
-                                            }
-                                            if ((!(lin_m_TypeEnv_SatisfiesTrait((*(v_self)), v_elem, lin_str_lit("Ord", 3))))) {
-                                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_concat(lin_str_lit("error[SEM010]: List[", 20), v_elem), lin_str_lit("].Sort 要求元素类型实现 Ord", 35)));
+                                        if (lin_str_eq(v_mname, lin_str_lit("UpdateAt", 8))) {
+                                            if ((lin_list_len(v_args) != ((int64_t)2))) {
+                                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.UpdateAt 期望 2 个参数 (idx, cb)", 57));
+                                            } else {
+                                                LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                                lin_E_ExprNode * _lin_t1 = (*lin_list_at_P_ExprNode(v_args, ((int64_t)1)));
+                                                LIN_GC_ROOT(1, &_lin_t1);
+                                                LinString v_cbt = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExprExpected((*(v_self)), _lin_t1, v_locals, lin_str_concat(lin_str_concat(lin_str_lit("Func(var ", 9), v_elem), lin_str_lit(")->Unit", 7))));
+                                                LIN_GC_TRACE(2, &v_cbt, lin_gc_trace_str);
+                                                if ((!(lin_m_TypeEnv_TypesCompatible((*(v_self)), lin_str_concat(lin_str_concat(lin_str_lit("Func(var ", 9), v_elem), lin_str_lit(")->Unit", 7)), v_cbt)))) {
+                                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_concat(lin_str_concat(lin_str_lit("error[SEM010]: List.UpdateAt 回调类型不匹配：期望 (var ", 65), v_elem), lin_str_lit(") -> Unit，实际为 ", 22)), v_cbt));
+                                                }
+                                                lin_gc_top_frame = _lin_blk_frame;
                                             }
                                             lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                             lin_gc_top_frame = _lin_entry_frame;
                                             return;
                                         } else {
-                                            if (lin_str_eq(v_mname, lin_str_lit("Seq", 3))) {
+                                            if (lin_str_eq(v_mname, lin_str_lit("Sort", 4))) {
                                                 if ((lin_list_len(v_args) != ((int64_t)0))) {
-                                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Seq 不接受参数", 39));
+                                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Sort 不接受参数", 40));
                                                 }
-                                                lin_m_TypeEnv_EnsureStructInst((*(v_self)), lin_str_lit("Seq", 3), lin_list_from_String((LinString[]){ v_elem }, 1));
-                                                lin_m_TypeEnv_EnsureFuncInst((*(v_self)), lin_str_lit("__LinListSeq", 12), lin_list_from_String((LinString[]){ v_elem }, 1));
+                                                if ((!(lin_m_TypeEnv_SatisfiesTrait((*(v_self)), v_elem, lin_str_lit("Ord", 3))))) {
+                                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_concat(lin_str_lit("error[SEM010]: List[", 20), v_elem), lin_str_lit("].Sort 要求元素类型实现 Ord", 35)));
+                                                }
                                                 lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                                 lin_gc_top_frame = _lin_entry_frame;
                                                 return;
                                             } else {
-                                                if (lin_str_eq(v_mname, lin_str_lit("Enumerate", 9))) {
-                                                    if ((lin_list_len(v_args) != ((int64_t)0))) {
-                                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Enumerate 不接受参数", 45));
+                                                if (lin_str_eq(v_mname, lin_str_lit("Seq", 3))) {
+                                                    if ((v_self)->f_inNoGC) {
+                                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 List.Seq", 70));
                                                     }
-                                                    lin_m_TypeEnv_EnsureStructInst((*(v_self)), lin_str_lit("Seq", 3), lin_list_from_String((LinString[]){ lin_str_concat(lin_str_concat(lin_str_lit("AnonPos(I64,", 12), v_elem), lin_str_lit(")", 1)) }, 1));
+                                                    if ((lin_list_len(v_args) != ((int64_t)0))) {
+                                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Seq 不接受参数", 39));
+                                                    }
+                                                    lin_m_TypeEnv_EnsureStructInst((*(v_self)), lin_str_lit("Seq", 3), lin_list_from_String((LinString[]){ v_elem }, 1));
                                                     lin_m_TypeEnv_EnsureFuncInst((*(v_self)), lin_str_lit("__LinListSeq", 12), lin_list_from_String((LinString[]){ v_elem }, 1));
-                                                    lin_m_TypeEnv_EnsureFuncInst((*(v_self)), lin_str_lit("__LinSeqEnumerate", 17), lin_list_from_String((LinString[]){ v_elem }, 1));
                                                     lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                                     lin_gc_top_frame = _lin_entry_frame;
                                                     return;
                                                 } else {
-                                                    if (lin_str_eq(v_mname, lin_str_lit("SubMut", 6))) {
-                                                        if ((lin_list_len(v_args) != ((int64_t)2))) {
-                                                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.SubMut 期望 2 个参数 (from, to)", 56));
+                                                    if (lin_str_eq(v_mname, lin_str_lit("Enumerate", 9))) {
+                                                        if ((v_self)->f_inNoGC) {
+                                                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 List.Enumerate", 76));
                                                         }
-                                                        lin_m_TypeEnv_EnsureStructInst((*(v_self)), lin_str_lit("MutListView", 11), lin_list_from_String((LinString[]){ v_elem }, 1));
-                                                        lin_m_TypeEnv_EnsureFuncInst((*(v_self)), lin_str_lit("__LinListSubMut", 15), lin_list_from_String((LinString[]){ v_elem }, 1));
+                                                        if ((lin_list_len(v_args) != ((int64_t)0))) {
+                                                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.Enumerate 不接受参数", 45));
+                                                        }
+                                                        lin_m_TypeEnv_EnsureStructInst((*(v_self)), lin_str_lit("Seq", 3), lin_list_from_String((LinString[]){ lin_str_concat(lin_str_concat(lin_str_lit("AnonPos(I64,", 12), v_elem), lin_str_lit(")", 1)) }, 1));
+                                                        lin_m_TypeEnv_EnsureFuncInst((*(v_self)), lin_str_lit("__LinListSeq", 12), lin_list_from_String((LinString[]){ v_elem }, 1));
+                                                        lin_m_TypeEnv_EnsureFuncInst((*(v_self)), lin_str_lit("__LinSeqEnumerate", 17), lin_list_from_String((LinString[]){ v_elem }, 1));
                                                         lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                                         lin_gc_top_frame = _lin_entry_frame;
                                                         return;
+                                                    } else {
+                                                        if (lin_str_eq(v_mname, lin_str_lit("SubMut", 6))) {
+                                                            if ((lin_list_len(v_args) != ((int64_t)2))) {
+                                                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: List.SubMut 期望 2 个参数 (from, to)", 56));
+                                                            }
+                                                            lin_m_TypeEnv_EnsureStructInst((*(v_self)), lin_str_lit("MutListView", 11), lin_list_from_String((LinString[]){ v_elem }, 1));
+                                                            lin_m_TypeEnv_EnsureFuncInst((*(v_self)), lin_str_lit("__LinListSubMut", 15), lin_list_from_String((LinString[]){ v_elem }, 1));
+                                                            lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
+                                                            lin_gc_top_frame = _lin_entry_frame;
+                                                            return;
+                                                        }
                                                     }
                                                 }
                                             }
@@ -25366,6 +25382,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                             return;
                         } else {
                             if (lin_str_eq(v_mname, lin_str_lit("Seq", 3))) {
+                                if ((v_self)->f_inNoGC) {
+                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Slice.Seq", 71));
+                                }
                                 if ((lin_list_len(v_args) != ((int64_t)0))) {
                                     lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Slice.Seq 不接受参数", 40));
                                 }
@@ -25376,6 +25395,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                 return;
                             } else {
                                 if (lin_str_eq(v_mname, lin_str_lit("Enumerate", 9))) {
+                                    if ((v_self)->f_inNoGC) {
+                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Slice.Enumerate", 77));
+                                    }
                                     if ((lin_list_len(v_args) != ((int64_t)0))) {
                                         lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Slice.Enumerate 不接受参数", 46));
                                     }
@@ -25441,6 +25463,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                         return;
                                     } else {
                                         if (lin_str_eq(v_mname, lin_str_lit("Seq", 3))) {
+                                            if ((v_self)->f_inNoGC) {
+                                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Array.Seq", 71));
+                                            }
                                             if ((lin_list_len(v_args) != ((int64_t)0))) {
                                                 lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Array.Seq 不接受参数", 40));
                                             }
@@ -25451,6 +25476,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                             return;
                                         } else {
                                             if (lin_str_eq(v_mname, lin_str_lit("Enumerate", 9))) {
+                                                if ((v_self)->f_inNoGC) {
+                                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Array.Enumerate", 77));
+                                                }
                                                 if ((lin_list_len(v_args) != ((int64_t)0))) {
                                                     lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Array.Enumerate 不接受参数", 46));
                                                 }
@@ -25469,33 +25497,64 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                         lin_gc_top_frame = _lin_blk_frame;
                     }
                     if (lin_fn_IsMapType(v_recvT)) {
-                        if (lin_str_eq(v_mname, lin_str_lit("Get", 3))) {
-                            if ((lin_list_len(v_args) != ((int64_t)1))) {
-                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Map.Get 期望 1 个键参数", 44));
+                        if (lin_str_eq(v_mname, lin_str_lit("Set", 3))) {
+                            if ((v_self)->f_inNoGC) {
+                                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Map.Set", 69));
                             }
-                            lin_m_TypeEnv_WrapOption((*(v_self)), lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_fn_MapValType(v_recvT)));
                             lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                             lin_gc_top_frame = _lin_entry_frame;
                             return;
                         } else {
-                            if (lin_str_eq(v_mname, lin_str_lit("Keys", 4))) {
-                                if ((lin_list_len(v_args) != ((int64_t)0))) {
-                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Map.Keys 不接受参数", 39));
+                            if (lin_str_eq(v_mname, lin_str_lit("Get", 3))) {
+                                if ((lin_list_len(v_args) != ((int64_t)1))) {
+                                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Map.Get 期望 1 个键参数", 44));
                                 }
+                                lin_m_TypeEnv_WrapOption((*(v_self)), lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_fn_MapValType(v_recvT)));
                                 lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                 lin_gc_top_frame = _lin_entry_frame;
                                 return;
                             } else {
-                                if (lin_str_eq(v_mname, lin_str_lit("Values", 6))) {
+                                if (lin_str_eq(v_mname, lin_str_lit("Keys", 4))) {
+                                    if ((v_self)->f_inNoGC) {
+                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Map.Keys", 70));
+                                    }
                                     if ((lin_list_len(v_args) != ((int64_t)0))) {
-                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Map.Values 不接受参数", 41));
+                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Map.Keys 不接受参数", 39));
                                     }
                                     lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
                                     lin_gc_top_frame = _lin_entry_frame;
                                     return;
+                                } else {
+                                    if (lin_str_eq(v_mname, lin_str_lit("Values", 6))) {
+                                        if ((v_self)->f_inNoGC) {
+                                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Map.Values", 72));
+                                        }
+                                        if ((lin_list_len(v_args) != ((int64_t)0))) {
+                                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Map.Values 不接受参数", 41));
+                                        }
+                                        lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
+                                        lin_gc_top_frame = _lin_entry_frame;
+                                        return;
+                                    }
                                 }
                             }
                         }
+                    }
+                    if ((lin_fn_IsSetType(v_recvT) && lin_str_eq(v_mname, lin_str_lit("Add", 3)))) {
+                        if ((v_self)->f_inNoGC) {
+                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Set.Add", 69));
+                        }
+                        lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
+                        lin_gc_top_frame = _lin_entry_frame;
+                        return;
+                    }
+                    if ((lin_str_eq(v_recvT, lin_str_lit("StringBuilder", 13)) && (lin_str_eq(v_mname, lin_str_lit("Build", 5)) || lin_str_starts_with(v_mname, lin_str_lit("Append", 6))))) {
+                        if ((v_self)->f_inNoGC) {
+                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 StringBuilder.", 76), v_mname));
+                        }
+                        lin_m_TypeEnv_RejectUnexpectedSpecialArgs(v_self, v_args);
+                        lin_gc_top_frame = _lin_entry_frame;
+                        return;
                     }
                     if ((lin_str_eq(v_recvT, lin_str_lit("String", 6)) && lin_str_eq(v_mname, lin_str_lit("GetByte", 7)))) {
                         if ((lin_list_len(v_args) != ((int64_t)1))) {
@@ -25507,6 +25566,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                         return;
                     }
                     if ((lin_str_eq(v_recvT, lin_str_lit("String", 6)) && lin_str_eq(v_mname, lin_str_lit("Chars", 5)))) {
+                        if ((v_self)->f_inNoGC) {
+                            lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 String.Chars", 74));
+                        }
                         if ((lin_list_len(v_args) != ((int64_t)0))) {
                             lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: String.Chars 不接受参数", 43));
                         }
@@ -25525,6 +25587,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                             LIN_GC_TRACE(1, &v_seqElem, lin_gc_trace_str);
                             if ((!lin_str_eq(v_seqElem, lin_str_lit("", 0)))) {
                                 if (lin_str_eq(v_mname, lin_str_lit("Enumerate", 9))) {
+                                    if ((v_self)->f_inNoGC) {
+                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Seq.Enumerate", 75));
+                                    }
                                     if ((lin_list_len(v_args) != ((int64_t)0))) {
                                         lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Seq.Enumerate 不接受参数", 44));
                                     }
@@ -25535,6 +25600,9 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
                                     return;
                                 }
                                 if (lin_str_eq(v_mname, lin_str_lit("ToSet", 5))) {
+                                    if ((v_self)->f_inNoGC) {
+                                        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Seq.ToSet", 71));
+                                    }
                                     if ((lin_list_len(v_args) != ((int64_t)0))) {
                                         lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM026]: Seq.ToSet 不接受参数", 40));
                                     }
@@ -26280,6 +26348,7 @@ static void lin_m_TypeEnv_CheckStmt(lin_T_TypeEnv * v_self, lin_E_StmtNode * v_s
                 (v_self)->f_sliceLitAllowed = v_prevSA;
                 LinString v_vt = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExprExpected((*(v_self)), v_val, v_locals, v_bt));
                 LIN_GC_TRACE(3, &v_vt, lin_gc_trace_str);
+                lin_m_TypeEnv_CheckNoGCImplicitDynBox((*(v_self)), v_bt, v_vt);
                 bool _lin_b2 = {0};
                 {
                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
@@ -26420,6 +26489,7 @@ static void lin_m_TypeEnv_CheckStmt(lin_T_TypeEnv * v_self, lin_E_StmtNode * v_s
             }
             if ((((!(lin_m_TypeEnv_ExprDiverges((*(v_self)), v_r))) && (!lin_str_eq(v_lt, lin_str_lit("", 0)))) && (!lin_str_eq(v_rt, lin_str_lit("", 0))))) {
                 if (lin_str_eq(v_op, lin_str_lit("=", 1))) {
+                    lin_m_TypeEnv_CheckNoGCImplicitDynBox((*(v_self)), v_lt, v_rt);
                     if ((!(lin_m_TypeEnv_TypesCompatible((*(v_self)), v_lt, v_rt)))) {
                         lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_concat(lin_str_concat(lin_str_lit("error[SEM010]: 赋值类型不匹配：期望 ", 46), v_lt), lin_str_lit("，实际 ", 10)), v_rt));
                     }
@@ -34673,6 +34743,9 @@ static void lin_m_TypeEnv_CheckBinaryOpTypes(lin_T_TypeEnv * v_self, LinString v
     }
     if (lin_str_eq(v_op, lin_str_lit("+", 1))) {
         if ((lin_str_eq(v_lt, lin_str_lit("String", 6)) && lin_str_eq(v_rt, lin_str_lit("String", 6)))) {
+            if ((v_self)->f_inNoGC) {
+                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配的字符串拼接", 73));
+            }
             lin_gc_top_frame = _lin_entry_frame;
             return;
         }
@@ -34871,6 +34944,7 @@ static void lin_m_TypeEnv_CheckReturnCtrl(lin_T_TypeEnv * v_self, bool v_hasVal,
                 (v_self)->f_sliceLitAllowed = v_prevSA;
                 LinString v_vt = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExprExpected((*(v_self)), v_val, v_locals, v_curRet));
                 LIN_GC_TRACE(1, &v_vt, lin_gc_trace_str);
+                lin_m_TypeEnv_CheckNoGCImplicitDynBox((*(v_self)), v_curRet, v_vt);
                 if (((!(v_recDivCompat)) && (!(lin_m_TypeEnv_TypesCompatible((*(v_self)), v_curRet, v_vt))))) {
                     lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_concat(lin_str_concat(lin_str_lit("error[SEM011]: 返回值类型不匹配：期望 ", 49), v_curRet), lin_str_lit("，实际 ", 10)), v_vt));
                 }
@@ -35476,6 +35550,7 @@ static void lin_m_TypeEnv_CheckCallSignatureAndArgs(lin_T_TypeEnv * v_self, lin_
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                     LinString v_at = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExprExpected((*(v_self)), (*lin_list_at_P_ExprNode(v_args, v_ai)), v_locals, v_elemT));
                     LIN_GC_TRACE(1, &v_at, lin_gc_trace_str);
+                    lin_m_TypeEnv_CheckNoGCImplicitDynBox((*(v_self)), v_elemT, v_at);
                     if (((!(lin_m_TypeEnv_ExprDiverges((*(v_self)), (*lin_list_at_P_ExprNode(v_args, v_ai))))) && (!(lin_m_TypeEnv_TypesCompatible((*(v_self)), v_elemT, v_at))))) {
                         lin_m_TypeEnv_AddError((*(v_self)), lin_str_concat(lin_str_concat(lin_str_concat(lin_str_lit("error[SEM010]: 可变参数实参类型不匹配：期望 ", 58), v_elemT), lin_str_lit("，实际 ", 10)), v_at));
                     }
@@ -35503,6 +35578,15 @@ static void lin_m_TypeEnv_CheckCallSignatureAndArgs(lin_T_TypeEnv * v_self, lin_
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         int64_t v_pidx = (v_ai + v_paramOffset);
+        if ((v_pidx < lin_list_len((v_fm)->f_paramTypes))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            LinString v_pt = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), (*lin_list_at_String((v_fm)->f_paramTypes, v_pidx)));
+            LIN_GC_TRACE(1, &v_pt, lin_gc_trace_str);
+            LinString v_at = lin_m_TypeEnv_ResolveTypeStr((*(v_self)), lin_m_TypeEnv_InferExprExpected((*(v_self)), (*lin_list_at_P_ExprNode(v_args, v_ai)), v_locals, v_pt));
+            LIN_GC_TRACE(2, &v_at, lin_gc_trace_str);
+            lin_m_TypeEnv_CheckNoGCImplicitDynBox((*(v_self)), v_pt, v_at);
+            lin_gc_top_frame = _lin_blk_frame;
+        }
         bool v_expectsVar = ((v_pidx < lin_list_len((v_fm)->f_paramIsVar)) && (*lin_list_at_Bool((v_fm)->f_paramIsVar, v_pidx)));
         lin_m_TypeEnv_CheckSingleCallVarArg(v_self, (*lin_list_at_P_ExprNode(v_args, v_ai)), v_expectsVar, v_locals, v_mutLocals);
         bool _lin_b12 = {0};
@@ -38086,6 +38170,17 @@ static LinString lin_m_TypeEnv_FindMissingMatchWitness(lin_T_TypeEnv v_self, Lin
     LinString _lin_ret = lin_str_lit("_", 1);
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
+}
+
+static void lin_m_TypeEnv_CheckNoGCImplicitDynBox(lin_T_TypeEnv v_self, LinString v_expected, LinString v_actual) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_expected, lin_gc_trace_str);
+    LIN_GC_TRACE(2, &v_actual, lin_gc_trace_str);
+    if (((((v_self).f_inNoGC && lin_fn_IsDynType(v_expected)) && (!lin_str_eq(v_actual, lin_str_lit("", 0)))) && (!(lin_fn_IsDynType(v_actual))))) {
+        lin_m_TypeEnv_AddError(v_self, lin_str_concat(lin_str_lit("error[SEM041]: @NoGC 函数内禁止隐式装箱为 ", 52), v_expected));
+    }
+    lin_gc_top_frame = _lin_entry_frame;
 }
 
 static void lin_m_TypeEnv_CheckLetDestructPattern(lin_T_TypeEnv * v_self, lin_E_PatternNode * v_pat, LinString v_expected) {

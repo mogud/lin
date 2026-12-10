@@ -2691,6 +2691,54 @@ fun MultiTraitDefSupertraitsAndWhereAmpersandSemFmt(t: *testing.Test) {
 	t.Assert(badErrs.Contains("error[SEM050]"), "expected SEM050 for dyn SuperEq inheriting Self-taking Eq: " + badErrs)
 }
 
+@Test
+fun NoGCAllocBypassGuardsSem(t: *testing.Test) {
+	let badNoGcSrc = """
+		@NoGC
+		fun BadAllocOps(var xs: List[I64], var mp: Map[String, I64], var st: Set[I64], sb: StringBuilder, sl: Slice[I64], s: String, dIn: I64) {
+			let _c = s + "!"
+			var ms = s
+			ms += "?"
+			_ = ms
+			xs.Push(1)
+			let _q1 = xs.Seq()
+			let _q2 = sl.Seq()
+			let _q3 = s.Chars()
+			let _q4 = _q1.Enumerate()
+			let _q5 = _q1.ToSet()
+			mp.Set("a", 1)
+			let _ks = mp.Keys()
+			let _vs = mp.Values()
+			st.Add(1)
+			let _built = sb.Build()
+			let d: dyn Any = dIn
+			_ = d
+		}
+		"""
+	let pr = ParseSource(badNoGcSrc)
+	t.Equal(pr.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	let sb = StringBuilder.New()
+	for er in env.errors { sb.Append(er + "\n") }
+	let errs = sb.Build()
+	t.Assert(errs.Contains("字符串拼接"), "expected SEM041 for String + / += in @NoGC: " + errs)
+	t.Assert(errs.Contains("List.Push"), "expected SEM041 for List.Push in @NoGC: " + errs)
+	t.Assert(errs.Contains("List.Seq"), "expected SEM041 for List.Seq in @NoGC: " + errs)
+	t.Assert(errs.Contains("Slice.Seq"), "expected SEM041 for Slice.Seq in @NoGC: " + errs)
+	t.Assert(errs.Contains("String.Chars"), "expected SEM041 for String.Chars in @NoGC: " + errs)
+	t.Assert(errs.Contains("Seq.Enumerate"), "expected SEM041 for Seq.Enumerate in @NoGC: " + errs)
+	t.Assert(errs.Contains("Seq.ToSet"), "expected SEM041 for Seq.ToSet in @NoGC: " + errs)
+	t.Assert(errs.Contains("Map.Set"), "expected SEM041 for Map.Set in @NoGC: " + errs)
+	t.Assert(errs.Contains("Map.Keys"), "expected SEM041 for Map.Keys in @NoGC: " + errs)
+	t.Assert(errs.Contains("Map.Values"), "expected SEM041 for Map.Values in @NoGC: " + errs)
+	t.Assert(errs.Contains("Set.Add"), "expected SEM041 for Set.Add in @NoGC: " + errs)
+	t.Assert(errs.Contains("StringBuilder.Build"), "expected SEM041 for StringBuilder.Build in @NoGC: " + errs)
+	t.Assert(errs.Contains("隐式装箱"), "expected SEM041 for implicit dyn Any boxing in @NoGC: " + errs)
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"

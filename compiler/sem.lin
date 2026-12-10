@@ -6795,6 +6795,7 @@ def TypeEnv {
 						}
 					} else {
 						let at = self.ResolveTypeStr(self.InferExprExpected(args[ai], locals, elemT))
+						self.CheckNoGCImplicitDynBox(elemT, at)
 						if !self.ExprDiverges(args[ai]) && !self.TypesCompatible(elemT, at) {
 							self.AddError("error[SEM010]: 可变参数实参类型不匹配：期望 " + elemT + "，实际 " + at)
 						}
@@ -6810,6 +6811,11 @@ def TypeEnv {
 		var ai = 0
 		for ai < args.Len() {
 			let pidx = ai + paramOffset
+			if pidx < fm.paramTypes.Len() {
+				let pt = self.ResolveTypeStr(fm.paramTypes[pidx])
+				let at = self.ResolveTypeStr(self.InferExprExpected(args[ai], locals, pt))
+				self.CheckNoGCImplicitDynBox(pt, at)
+			}
 			let expectsVar = pidx < fm.paramIsVar.Len() && fm.paramIsVar[pidx]
 			self.CheckSingleCallVarArg(args[ai], expectsVar, locals, mutLocals)
 			let isSp = match *(args[ai]) {
@@ -7778,6 +7784,12 @@ def TypeEnv {
 		}
 	}
 
+	fun CheckNoGCImplicitDynBox(self, expected: String, actual: String) {
+		if self.inNoGC && IsDynType(expected) && actual != "" && !IsDynType(actual) {
+			self.AddError("error[SEM041]: @NoGC 函数内禁止隐式装箱为 " + expected)
+		}
+	}
+
 	fun CheckStmt(var self, s: *StmtNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
 		match *s {
 			.LineMark(ln) => {
@@ -7800,6 +7812,7 @@ def TypeEnv {
 					self.CheckExprExpected(val, locals, mutLocals, curRet, bt)
 					self.sliceLitAllowed = prevSA
 					let vt = self.ResolveTypeStr(self.InferExprExpected(val, locals, bt))
+					self.CheckNoGCImplicitDynBox(bt, vt)
 					let recDivCompat = match *val {
 						.Recover(rblk) => bt.StartsWith("Result__") && bt.EndsWith("__String") && self.ExprDiverges(rblk)
 						_ => false
@@ -7867,6 +7880,7 @@ def TypeEnv {
 				}
 				if !self.ExprDiverges(r) && lt != "" && rt != "" {
 					if op == "=" {
+						self.CheckNoGCImplicitDynBox(lt, rt)
 						if !self.TypesCompatible(lt, rt) {
 							self.AddError("error[SEM010]: 赋值类型不匹配：期望 " + lt + "，实际 " + rt)
 						}
@@ -7969,6 +7983,7 @@ def TypeEnv {
 					self.CheckExprExpected(val, locals, mutLocals, curRet, curRet)
 					self.sliceLitAllowed = prevSA
 					let vt = self.ResolveTypeStr(self.InferExprExpected(val, locals, curRet))
+					self.CheckNoGCImplicitDynBox(curRet, vt)
 					if !recDivCompat && !self.TypesCompatible(curRet, vt) {
 						self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
 					}
@@ -8524,7 +8539,12 @@ def TypeEnv {
 			return
 		}
 		if op == "+" {
-			if lt == "String" && rt == "String" { return }
+			if lt == "String" && rt == "String" {
+				if self.inNoGC {
+					self.AddError("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配的字符串拼接")
+				}
+				return
+			}
 			if IsRawPtrType(lt) {
 				if !self.inUnsafe {
 					self.AddError("error[SEM040]: 裸指针指针运算必须在 unsafe 块内进行")
@@ -10469,7 +10489,13 @@ def TypeEnv {
 						}
 						if IsListType(recvT) {
 							let elem = self.ResolveTypeStr(ListElemType(recvT))
-							if mname == "Get" {
+							if mname == "Push" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 List.Push")
+								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Get" {
 								if args.Len() != 1 { self.AddError("error[SEM026]: List.Get 期望 1 个下标参数") }
 								_ = self.WrapOption(elem)
 								self.RejectUnexpectedSpecialArgs(args)
@@ -10501,12 +10527,18 @@ def TypeEnv {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Seq" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 List.Seq")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: List.Seq 不接受参数") }
 								_ = self.EnsureStructInst("Seq", [elem])
 								_ = self.EnsureFuncInst("__LinListSeq", [elem])
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Enumerate" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 List.Enumerate")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: List.Enumerate 不接受参数") }
 								_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"])
 								_ = self.EnsureFuncInst("__LinListSeq", [elem])
@@ -10529,12 +10561,18 @@ def TypeEnv {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Seq" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Slice.Seq")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: Slice.Seq 不接受参数") }
 								_ = self.EnsureStructInst("Seq", [elem])
 								_ = self.EnsureFuncInst("__LinSliceSeq", [elem])
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Enumerate" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Slice.Enumerate")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: Slice.Enumerate 不接受参数") }
 								_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"])
 								_ = self.EnsureFuncInst("__LinSliceSeq", [elem])
@@ -10573,12 +10611,18 @@ def TypeEnv {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Seq" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Array.Seq")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: Array.Seq 不接受参数") }
 								_ = self.EnsureStructInst("Seq", [elem])
 								_ = self.EnsureFuncInst("__LinListSeq", [elem])
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Enumerate" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Array.Enumerate")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: Array.Enumerate 不接受参数") }
 								_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + elem + ")"])
 								_ = self.EnsureFuncInst("__LinListSeq", [elem])
@@ -10588,20 +10632,46 @@ def TypeEnv {
 							}
 						}
 						if IsMapType(recvT) {
-							if mname == "Get" {
+							if mname == "Set" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Map.Set")
+								}
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							} else if mname == "Get" {
 								if args.Len() != 1 { self.AddError("error[SEM026]: Map.Get 期望 1 个键参数") }
 								_ = self.WrapOption(self.ResolveTypeStr(MapValType(recvT)))
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Keys" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Map.Keys")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: Map.Keys 不接受参数") }
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							} else if mname == "Values" {
+								if self.inNoGC {
+									self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Map.Values")
+								}
 								if args.Len() != 0 { self.AddError("error[SEM026]: Map.Values 不接受参数") }
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
+						}
+						if IsSetType(recvT) && mname == "Add" {
+							if self.inNoGC {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Set.Add")
+							}
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
+						if recvT == "StringBuilder" && (mname == "Build" || mname.StartsWith("Append")) {
+							if self.inNoGC {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 StringBuilder." + mname)
+							}
+							self.RejectUnexpectedSpecialArgs(args)
+							return
 						}
 						if recvT == "String" && mname == "GetByte" {
 							if args.Len() != 1 { self.AddError("error[SEM026]: String.GetByte 期望 1 个下标参数") }
@@ -10610,6 +10680,9 @@ def TypeEnv {
 							return
 						}
 						if recvT == "String" && mname == "Chars" {
+							if self.inNoGC {
+								self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 String.Chars")
+							}
 							if args.Len() != 0 { self.AddError("error[SEM026]: String.Chars 不接受参数") }
 							_ = self.EnsureStructInst("Seq", ["Char"])
 							self.RejectUnexpectedSpecialArgs(args)
@@ -10621,6 +10694,9 @@ def TypeEnv {
 								let seqElem = self.ResolveTypeStr(self.TryUnwrapOption(FuncRetType(seqSm.fieldTypes[0])))
 								if seqElem != "" {
 									if mname == "Enumerate" {
+										if self.inNoGC {
+											self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Seq.Enumerate")
+										}
 										if args.Len() != 0 { self.AddError("error[SEM026]: Seq.Enumerate 不接受参数") }
 										_ = self.EnsureStructInst("Seq", ["AnonPos(I64," + seqElem + ")"])
 										_ = self.EnsureFuncInst("__LinSeqEnumerate", [seqElem])
@@ -10628,6 +10704,9 @@ def TypeEnv {
 										return
 									}
 									if mname == "ToSet" {
+										if self.inNoGC {
+											self.AddError("error[SEM041]: @NoGC 函数内禁止调用触发 GC 分配的 Seq.ToSet")
+										}
 										if args.Len() != 0 { self.AddError("error[SEM026]: Seq.ToSet 不接受参数") }
 										if !self.SatisfiesTrait(seqElem, "Hash") || !self.SatisfiesTrait(seqElem, "Eq") {
 											self.AddError("error[SEM061]: 类型 \"" + seqElem + "\" 未满足 Seq.ToSet 泛型约束 where T: Eq & Hash")
