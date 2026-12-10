@@ -1224,6 +1224,57 @@ func TestPureLinRuntimeSync(t: *testing.Test) {
 	t.Assert(committed == emitted, "runtime/c/lin_core.c must stay in sync with `just update-runtime`")
 }
 
+@Test
+func TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
+	let src = """
+		trait DeadShow {
+			func Show(self) -> String
+		}
+
+		struct LiveItem {
+			pub v: I64
+		}
+
+		struct DeadItem {
+			pub v: I64
+		}
+
+		impl DeadShow for DeadItem {
+			func Show(self) -> String { "dead" }
+		}
+
+		func DeadGeneric[T](x: T) -> T { x }
+
+		func DeadHelper(x: I64) -> I64 { DeadGeneric(x) + 1 }
+
+		func LiveHelper(item: LiveItem) -> I64 { item.v * 2 }
+
+		func DeadBoxer() -> String {
+			let d: dyn DeadShow = DeadItem{ v: 1 } as dyn DeadShow
+			d.Show()
+		}
+
+		@Export("kept_export_fn")
+		func KeptExport(x: I64) -> I64 { x + 3 }
+
+		func Main() {
+			let item = LiveItem{ v: 21 }
+			Println(I64ToString(LiveHelper(item)))
+		}
+		"""
+	let parseRes = ParseSource(src)
+	t.Equal(parseRes.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(parseRes.file)
+	let csrc = EmitCProgram(files)
+	t.Assert(csrc.Contains("lin_fn_Main("), "Main must remain")
+	t.Assert(csrc.Contains("lin_fn_LiveHelper("), "LiveHelper must remain")
+	t.Assert(csrc.Contains("kept_export_fn("), "@Export root must remain")
+	t.Assert(!csrc.Contains("lin_fn_DeadHelper("), "DeadHelper must be pruned")
+	t.Assert(!csrc.Contains("lin_fn_DeadBoxer("), "DeadBoxer must be pruned")
+	t.Assert(!csrc.Contains("lin_box_DeadShow_DeadItem("), "unused dyn Trait box must be pruned")
+}
+
 @Bench
 func BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"

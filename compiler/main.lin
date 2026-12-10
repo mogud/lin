@@ -110,7 +110,47 @@ func FindRuntimeDir(explicitDir: String) -> String {
 	""
 }
 
-func RuntimeSourcesArg(rtDir: String) -> String {
+func Fnv1a64Hex(s: String) -> String {
+	var h: U64 = 14695981039346656037
+	var i = 0
+	for i < s.Len() {
+		h = h ^ (s.ByteAt(i) as U64)
+		h = h * 1099511628211
+		i += 1
+	}
+	let hex = "0123456789abcdef"
+	let sb = StringBuilder.New()
+	var sh = 60
+	for sh >= 0 {
+		let nib = ((h >> (sh as U64)) & 15) as I64
+		sb.Append(hex.Slice(nib, nib + 1))
+		sh -= 4
+	}
+	sb.Build()
+}
+
+func CachedRuntimeObj(rtDir: String, srcName: String, tag: String, headerText: String, optFlags: String, keyPrefix: String) -> String {
+	let srcPath = rtDir + "/" + srcName
+	let srcText = fs.ReadText(srcPath)
+	if srcText.Len() == 0 { return srcPath }
+	let cacheDir = ".lin/cache"
+	if !fs.EnsureDir(cacheDir) { return srcPath }
+	let key = Fnv1a64Hex(keyPrefix + "\n" + headerText + "\n" + srcText)
+	let objName = "rt_" + tag + "_" + key + ".o"
+	let objPath = cacheDir + "/" + objName
+	for ent in fs.ListEntries(cacheDir) {
+		if ent == objName {
+			return objPath
+		}
+	}
+	let ccObjCmd = "gcc " + optFlags + " -c " + srcPath + " -I " + rtDir + " -o " + objPath
+	if os.RunCmd(ccObjCmd) == 0 {
+		return objPath
+	}
+	srcPath
+}
+
+func RuntimeSourcesArg(rtDir: String, optFlags: String) -> String {
 	var hasCore = false
 	var hasShim = false
 	var hasLegacy = false
@@ -119,11 +159,15 @@ func RuntimeSourcesArg(rtDir: String) -> String {
 		if ent == "lin_shim.c" { hasShim = true }
 		if ent == "lin_runtime.c" { hasLegacy = true }
 	}
-	let shimFile = if hasShim || !hasLegacy { rtDir + "/lin_shim.c" } else { rtDir + "/lin_runtime.c" }
+	let headerText = fs.ReadText(rtDir + "/lin_runtime.h")
+	let keyPrefix = os.HostOS() + "_" + os.HostArch() + "_" + optFlags
+	let shimName = if hasShim || !hasLegacy { "lin_shim.c" } else { "lin_runtime.c" }
+	let shimArg = CachedRuntimeObj(rtDir, shimName, "shim", headerText, optFlags, keyPrefix)
 	if hasCore {
-		return rtDir + "/lin_core.c " + shimFile
+		let coreArg = CachedRuntimeObj(rtDir, "lin_core.c", "core", headerText, optFlags, keyPrefix)
+		return coreArg + " " + shimArg
 	}
-	shimFile
+	shimArg
 }
 
 func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
@@ -262,7 +306,7 @@ func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtD
 	} else {
 		CcFlags()
 	}
-	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
+	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir, optFlags) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 	let rc = os.RunCmd(ccCmd)
 	fs.Remove(tmpC)
 	if rc != 0 { return rc }
@@ -601,7 +645,8 @@ pub func Main() -> I64 {
 			Println("error: failed to write " + tmpC)
 			return 1
 		}
-		let ccCmd = "gcc " + CcFlags() + " " + tmpC + " " + RuntimeSourcesArg(rtDir) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
+		let ccFlags = CcFlags()
+		let ccCmd = "gcc " + ccFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir, ccFlags) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
 		let rc = os.RunCmd(ccCmd)
 		fs.Remove(tmpC)
 		if rc != 0 { return rc }

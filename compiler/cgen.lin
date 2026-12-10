@@ -48,6 +48,11 @@ struct CEmitter {
 	testMode: Bool
 	benchMode: Bool
 	testFilter: String
+	useDce: Bool
+	reachableFuncs: Set[String]
+	funcQueue: List[String]
+	funcByMangled: Map[String, *FuncMeta]
+	usedBoxes: Set[String]
 }
 
 func CTypeOf(env: *TypeEnv, t: String) -> String {
@@ -482,6 +487,51 @@ impl CEmitter {
 		}
 	}
 
+	func MarkFuncReachable(var self, fm: *FuncMeta) {
+		if fm.mangled == "" { return }
+		if !self.reachableFuncs.Has(fm.mangled) {
+			self.reachableFuncs.Add(fm.mangled)
+			self.funcByMangled.Set(fm.mangled, fm)
+			if fm.decl.hasBody {
+				self.funcQueue.Push(fm.mangled)
+			}
+		}
+	}
+
+	func MarkBoxReachable(var self, traitName: String, targetName: String) {
+		let key = traitName + "_" + targetName
+		if self.usedBoxes.Has(key) { return }
+		self.usedBoxes.Add(key)
+		self.RegisterType("*" + targetName)
+		let tm = self.env.traits.GetOr(traitName, DummyTraitMeta())
+		for m in tm.methods {
+			let fm = self.env.LookupMethod(targetName, m.name)
+			self.MarkFuncReachable(fm)
+		}
+	}
+
+	func ScanFuncTypes(var self, fm: *FuncMeta) {
+		let prevSubst = self.curTypeSubst
+		let prevMod = self.env.curModAlias
+		self.curTypeSubst = fm.typeSubst
+		self.env.curModAlias = fm.modAlias
+		self.RegisterType(fm.retType)
+		for pt in fm.paramTypes {
+			self.RegisterType(pt)
+		}
+		if fm.decl.hasBody {
+			let locals = Map[String, String].New()
+			var i = 0
+			for i < fm.decl.params.Len() {
+				locals.Set(fm.decl.params[i].name, fm.paramTypes[i])
+				i += 1
+			}
+			self.ScanExpr(fm.decl.body, locals)
+		}
+		self.curTypeSubst = prevSubst
+		self.env.curModAlias = prevMod
+	}
+
 	func ScanAllTypes(var self) {
 		if !self.noRuntime {
 			self.RegisterType("List[String]")
@@ -492,9 +542,11 @@ impl CEmitter {
 			for ft in sm.fieldTypes {
 				self.RegisterType(ft)
 			}
-			for fl in sm.fields {
-				if fl.hasDefault {
-					self.ScanExpr(fl.defaultVal, Map[String, String].New())
+			if !self.useDce {
+				for fl in sm.fields {
+					if fl.hasDefault {
+						self.ScanExpr(fl.defaultVal, Map[String, String].New())
+					}
 				}
 			}
 		}
@@ -506,39 +558,31 @@ impl CEmitter {
 					self.RegisterType(ft)
 				}
 			}
-			for v in em.variants {
-				for fl in v.namedFields {
-					if fl.hasDefault {
-						self.ScanExpr(fl.defaultVal, Map[String, String].New())
+			if !self.useDce {
+				for v in em.variants {
+					for fl in v.namedFields {
+						if fl.hasDefault {
+							self.ScanExpr(fl.defaultVal, Map[String, String].New())
+						}
 					}
 				}
 			}
 		}
 		for cm in self.env.constOrder {
 			self.RegisterType(cm.typ)
-			self.ScanExpr(cm.value, Map[String, String].New())
+			if !self.useDce {
+				self.ScanExpr(cm.value, Map[String, String].New())
+			}
 		}
 		for gv in self.env.globalVarOrder {
 			self.RegisterType(gv.typ)
-			if !HasExternAttr(gv.attrs) {
+			if !self.useDce && !HasExternAttr(gv.attrs) {
 				self.ScanExpr(gv.value, Map[String, String].New())
 			}
 		}
-		for fm in self.env.funcOrder {
-			self.curTypeSubst = fm.typeSubst
-			self.env.curModAlias = fm.modAlias
-			self.RegisterType(fm.retType)
-			for pt in fm.paramTypes {
-				self.RegisterType(pt)
-			}
-			if fm.decl.hasBody {
-				let locals = Map[String, String].New()
-				var i = 0
-				for i < fm.decl.params.Len() {
-					locals.Set(fm.decl.params[i].name, fm.paramTypes[i])
-					i += 1
-				}
-				self.ScanExpr(fm.decl.body, locals)
+		if !self.useDce {
+			for fm in self.env.funcOrder {
+				self.ScanFuncTypes(fm)
 			}
 		}
 		self.curTypeSubst = Map[String, String].New()
@@ -878,18 +922,92 @@ impl CEmitter {
 	func EmitProgram(var self) -> String {
 		self.ScanAllTypes()
 
-		// 0. Emit function bodies into a staging buffer first (fixed-point loop so instantiated generic funcs/structs/enums/closures are all discovered)
+		// 0. Emit globals + reachable function bodies into staging buffers (worklist DCE + generic fixed-point)
 		let headSb = self.sb
+		let globalsSb = StringBuilder.New()
+		self.sb = globalsSb
+		for cm in self.env.constOrder {
+			let locals = Map[String, String].New()
+			let initExpr = match *cm.value {
+				.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
+				_ => self.EmitExprExpected(cm.value, locals, cm.typ)
+			}
+			self.Line("static const " + CTypeOf(self.env, cm.typ) + " lin_c_" + cm.name + " = " + initExpr + ";")
+		}
+		for gv in self.env.globalVarOrder {
+			let cName = self.env.globalVarCNames.GetOr(gv.name, "lin_g_" + gv.name)
+			let tl = if HasThreadLocalAttr(gv.attrs) { "_Thread_local " } else { "" }
+			if HasExternAttr(gv.attrs) {
+				self.Line("extern " + tl + CTypeOf(self.env, gv.typ) + " " + cName + ";")
+			} else {
+				let locals = Map[String, String].New()
+				let initExpr = match *gv.value {
+					.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
+					_ => self.EmitExprExpected(gv.value, locals, gv.typ)
+				}
+				let vis = if HasExportAttr(gv.attrs) { "" } else { "static " }
+				self.Line(vis + tl + CTypeOf(self.env, gv.typ) + " " + cName + " = " + initExpr + ";")
+			}
+		}
+		let globalsCode = self.sb.Build()
+
 		let funcsSb = StringBuilder.New()
 		self.sb = funcsSb
-		var fi = 0
-		for fi < self.env.funcOrder.Len() {
-			let fm = self.env.funcOrder[fi]
-			fi += 1
-			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
-			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
-			if fm.decl.hasBody {
-				self.EmitFunc(fm)
+		if self.useDce {
+			for fm in self.env.funcOrder {
+				if HasExportAttr(fm.decl.attrs) {
+					self.MarkFuncReachable(fm)
+				}
+			}
+			if self.benchMode {
+				for fm in self.env.funcOrder {
+					if HasAttrName(fm.decl.attrs, "Bench") && fm.receiver == "" {
+						if self.testFilter == "" || fm.name.Contains(self.testFilter) {
+							if fm.decl.params.Len() == 1 && fm.paramTypes[0] == "*mod_testing_Bench" {
+								self.RegisterType("*mod_testing_Bench")
+								self.MarkFuncReachable(fm)
+							} else if fm.decl.params.Len() == 0 {
+								self.MarkFuncReachable(fm)
+							}
+						}
+					}
+				}
+			} else if self.testMode {
+				for fm in self.env.funcOrder {
+					if HasAttrName(fm.decl.attrs, "Test") && fm.receiver == "" {
+						if self.testFilter == "" || fm.name.Contains(self.testFilter) {
+							if fm.decl.params.Len() == 1 && fm.paramTypes[0] == "*mod_testing_Test" {
+								self.RegisterType("*mod_testing_Test")
+								self.MarkFuncReachable(fm)
+							} else if fm.decl.params.Len() == 0 {
+								self.MarkFuncReachable(fm)
+							}
+						}
+					}
+				}
+			} else if !self.noRuntime && self.env.funcs.Has("Main") {
+				self.MarkFuncReachable(self.env.funcs.GetOr("Main", self.env.LookupMethod("", "")))
+			}
+			var qi = 0
+			for qi < self.funcQueue.Len() {
+				let mangled = self.funcQueue[qi]
+				qi += 1
+				let fm = self.funcByMangled.GetOr(mangled, self.env.LookupMethod("", ""))
+				self.ScanFuncTypes(fm)
+				if fm.decl.hasBody {
+					self.EmitFunc(fm)
+				}
+			}
+		} else {
+			var fi = 0
+			for fi < self.env.funcOrder.Len() {
+				let fm = self.env.funcOrder[fi]
+				fi += 1
+				if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
+				if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
+				if fm.decl.hasBody {
+					self.EmitFunc(fm)
+				}
 			}
 		}
 		let funcsCode = self.sb.Build()
@@ -901,9 +1019,11 @@ impl CEmitter {
 			for ft in sm.fieldTypes {
 				self.RegisterType(ft)
 			}
-			for fl in sm.fields {
-				if fl.hasDefault {
-					self.ScanExpr(fl.defaultVal, Map[String, String].New())
+			if !self.useDce {
+				for fl in sm.fields {
+					if fl.hasDefault {
+						self.ScanExpr(fl.defaultVal, Map[String, String].New())
+					}
 				}
 			}
 		}
@@ -914,16 +1034,20 @@ impl CEmitter {
 					self.RegisterType(ft)
 				}
 			}
-			for v in em.variants {
-				for fl in v.namedFields {
-					if fl.hasDefault {
-						self.ScanExpr(fl.defaultVal, Map[String, String].New())
+			if !self.useDce {
+				for v in em.variants {
+					for fl in v.namedFields {
+						if fl.hasDefault {
+							self.ScanExpr(fl.defaultVal, Map[String, String].New())
+						}
 					}
 				}
 			}
 		}
 		for ti in self.env.traitImpls {
-			self.RegisterType("*" + ti.targetName)
+			if !self.useDce || self.usedBoxes.Has(ti.traitName + "_" + ti.targetName) {
+				self.RegisterType("*" + ti.targetName)
+			}
 		}
 
 		if self.noRuntime {
@@ -1273,29 +1397,7 @@ impl CEmitter {
 		}
 
 		// 8. Emit constants and module-level unsafe vars
-		for cm in self.env.constOrder {
-			let locals = Map[String, String].New()
-			let initExpr = match *cm.value {
-				.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
-				_ => self.EmitExprExpected(cm.value, locals, cm.typ)
-			}
-			self.Line("static const " + CTypeOf(self.env, cm.typ) + " lin_c_" + cm.name + " = " + initExpr + ";")
-		}
-		for gv in self.env.globalVarOrder {
-			let cName = self.env.globalVarCNames.GetOr(gv.name, "lin_g_" + gv.name)
-			let tl = if HasThreadLocalAttr(gv.attrs) { "_Thread_local " } else { "" }
-			if HasExternAttr(gv.attrs) {
-				self.Line("extern " + tl + CTypeOf(self.env, gv.typ) + " " + cName + ";")
-			} else {
-				let locals = Map[String, String].New()
-				let initExpr = match *gv.value {
-					.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
-					_ => self.EmitExprExpected(gv.value, locals, gv.typ)
-				}
-				let vis = if HasExportAttr(gv.attrs) { "" } else { "static " }
-				self.Line(vis + tl + CTypeOf(self.env, gv.typ) + " " + cName + " = " + initExpr + ";")
-			}
-		}
+		self.sb.Append(globalsCode)
 		self.Line("")
 
 		// 9. Forward declare functions
@@ -1306,6 +1408,7 @@ impl CEmitter {
 
 		// 9b. Emit dyn Trait vtable thunks, vtables & boxing helpers
 		for ti in self.env.traitImpls {
+			if self.useDce && !self.usedBoxes.Has(ti.traitName + "_" + ti.targetName) { continue }
 			let tm = self.env.traits.GetOr(ti.traitName, DummyTraitMeta())
 			let tgtCT = CTypeOf(self.env, ti.targetName)
 			for m in tm.methods {
@@ -1437,6 +1540,7 @@ impl CEmitter {
 		for fm in self.env.funcOrder {
 			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
 			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
+			if self.useDce && !self.reachableFuncs.Has(fm.mangled) { continue }
 			if HasExternAttr(fm.decl.attrs) {
 				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
 				if !self.noRuntime && sym.StartsWith("lin_") { continue }
@@ -2459,6 +2563,7 @@ impl CEmitter {
 							self.Line("lin_sb_append(" + sbVar + ", " + dtmp + ".vtable->m_ToString(" + dtmp + ".data));")
 						} else {
 							let fm = self.env.LookupMethodOrExt(StripPtr(rt), "ToString", false)
+							self.MarkFuncReachable(fm)
 							let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
 							let wantsPtr = fm.decl.params.Len() > 0 && fm.decl.params[0].isVar
 							let recvArg = if wantsPtr && !IsPtrType(rt) {
@@ -2560,6 +2665,7 @@ impl CEmitter {
 					return "((" + ls + ").tag " + op + " (" + rs + ").tag)"
 				}
 				if (op == "==" || op == "!=") && self.env.structs.Has(lt) {
+					self.RegisterEqStruct(lt)
 					if op == "==" { return "lin_eq_S_" + lt + "(" + ls + ", " + rs + ")" }
 					return "(!lin_eq_S_" + lt + "(" + ls + ", " + rs + "))"
 				}
@@ -2594,6 +2700,7 @@ impl CEmitter {
 				}
 				if IsDynType(dt) {
 					if st == dt { return sv }
+					self.MarkBoxReachable(DynTraitName(dt), st)
 					return "lin_box_" + DynTraitName(dt) + "_" + st + "(" + sv + ")"
 				}
 				"((" + CTypeOf(self.env, dt) + ")(" + sv + "))"
@@ -3165,6 +3272,7 @@ impl CEmitter {
 				if IsDynType(expected) {
 					let actual = self.env.InferExpr(e, locals)
 					if actual != expected && !IsDynType(actual) {
+						self.MarkBoxReachable(DynTraitName(expected), actual)
 						return "lin_box_" + DynTraitName(expected) + "_" + actual + "(" + ev + ")"
 					}
 				}
@@ -3758,6 +3866,7 @@ impl CEmitter {
 			}
 			if mname == "Of" && args.Len() == 1 {
 				let tfm = self.env.ResolveCFnTargetFunc(args[0])
+				self.MarkFuncReachable(tfm)
 				let csym = if HasExternAttr(tfm.decl.attrs) { ExternSymbolName(tfm.decl.attrs, tfm.name) } else { tfm.mangled }
 				return "((" + cft + ")" + csym + ")"
 			}
@@ -4007,6 +4116,7 @@ impl CEmitter {
 				} else if self.env.genericFuncs.Has(name) {
 					fm = self.env.ResolveGenericFuncCall(name, targs, args, locals)
 				}
+				self.MarkFuncReachable(fm)
 				let argVals = self.EmitCallArgList(fm, 0, args, locals)
 				let sb = StringBuilder.New()
 				let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
@@ -4083,6 +4193,7 @@ impl CEmitter {
 					}
 					if baseIdent == "CFn" && mname == "Of" && args.Len() == 1 {
 						let tfm = self.env.ResolveCFnTargetFunc(args[0])
+						self.MarkFuncReachable(tfm)
 						let cfnT = "CFn[" + FuncMetaTypeStr(tfm) + "]"
 						self.RegisterType(cfnT)
 						let csym = if HasExternAttr(tfm.decl.attrs) { ExternSymbolName(tfm.decl.attrs, tfm.name) } else { tfm.mangled }
@@ -4110,6 +4221,7 @@ impl CEmitter {
 					let qkey = baseIdent + "." + mname
 					if self.env.importedFuncs.Has(qkey) {
 						let fm = self.env.importedFuncs.GetOr(qkey, self.env.LookupMethod("", ""))
+						self.MarkFuncReachable(fm)
 						let argVals = self.EmitCallArgList(fm, 0, args, locals)
 						let sb = StringBuilder.New()
 						let callName = if HasExternAttr(fm.decl.attrs) { ExternSymbolName(fm.decl.attrs, fm.name) } else { fm.mangled }
@@ -4138,6 +4250,7 @@ impl CEmitter {
 				if staticBase != "" && (!self.env.enums.Has(staticBase) || self.env.VariantIndex(staticBase, mname) < 0) {
 					let fm = self.env.LookupMethodOrExt(staticBase, mname, false)
 					if fm.name != "" {
+						self.MarkFuncReachable(fm)
 						let argVals = self.EmitCallArgList(fm, 0, args, locals)
 						let sb = StringBuilder.New()
 						sb.Append(fm.mangled + "(")
@@ -4453,6 +4566,7 @@ impl CEmitter {
 					}
 				}
 				let fm = self.env.LookupMethodOrExt(target, mname, false)
+				self.MarkFuncReachable(fm)
 				if args.Len() > 0 && rt == "String" && !self.IsStaticOrRootedExpr(base, locals) && self.TailMayAllocate(args, 0, locals) {
 					rv = self.SpillGC(rv, "String")
 				}
@@ -4528,6 +4642,7 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		}
 		os.Exit(1)
 	}
+	let dceActive = noRuntime || testMode || benchMode || env.funcs.Has("Main")
 	var em = CEmitter{
 		env: env
 		sb: StringBuilder.New()
@@ -4576,6 +4691,11 @@ func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool
 		testMode: testMode
 		benchMode: benchMode
 		testFilter: filter
+		useDce: dceActive
+		reachableFuncs: Set[String].New()
+		funcQueue: List[String].New()
+		funcByMangled: Map[String, *FuncMeta].New()
+		usedBoxes: Set[String].New()
 	}
 	let out = em.EmitProgram()
 	if env.errors.Len() > 0 {
