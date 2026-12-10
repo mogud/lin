@@ -2786,7 +2786,6 @@ static void lin_fn_GcMarkElem(uint8_t * v_elem, int v_kind, lin_T_RtTypeDesc * v
                     lin_T_RtTypeDesc v_d = (*(v_desc));
                     if ((!((((v_d).f_trace) == NULL)))) {
                         ((v_d).f_trace)(((void *)(v_elem)));
-                        return;
                     }
                     int64_t v_i = ((int64_t)0);
                     int64_t v_pcnt = ((int64_t)((v_d).f_ptrCount));

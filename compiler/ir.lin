@@ -622,14 +622,38 @@ def IrLowerer {
 			size = 8
 			align = 8
 		} else if IrIsManagedType(self.env, t) {
-			kind = .Ptr
-			size = 8
-			align = 8
-			isManaged = true
 			gcOffsets.Push(0)
+			let id = self.prog.layouts.Len()
+			let descSym = self.EnsureTypeDescGlobal(t, id, 8, gcOffsets)
+			self.prog.layouts.Push(new IrTypeLayout{
+				id: id
+				linType: t
+				key: TypeKeyStr(t)
+				kind: .Ptr
+				size: 8
+				align: 8
+				isManagedPtr: true
+				isAggregate: false
+				isEnum: false
+				hasBaseEnum: false
+				isArray: false
+				elemType: ""
+				arrayLen: 0
+				elemStride: 0
+				fields: fields
+				variants: variants
+				gcPtrOffsets: gcOffsets
+				strOffsets: strOffsets
+				payloadOffset: 0
+				descSym: descSym
+				traceSym: ""
+			})
+			self.prog.layoutByType.Set(t, id)
+			_ = self.visitingLayouts.Delete(t)
 			if IsPtrType(t) {
 				_ = self.EnsureLayout(StripPtr(t))
 			}
+			return id
 		} else if IsRawPtrType(t) || IsCFuncType(t) {
 			kind = .RawPtr
 			size = 8
@@ -3731,7 +3755,7 @@ def IrLowerer {
 			return .(kReg, dReg)
 		}
 		let lay = self.prog.layouts[self.EnsureLayout(rt)]
-		if (self.env.structs.Has(rt) || (lay.isEnum && !lay.hasBaseEnum)) && lay.descSym != "" {
+		if (lay.gcPtrOffsets.Len() > 0 || lay.strOffsets.Len() > 0 || lay.traceSym != "" || lay.isAggregate) && lay.descSym != "" {
 			self.Emit(IrInst.ConstInt(kReg, 3, .I32)) // ELEM_STRUCT
 			self.Emit(IrInst.GlobalAddr(dReg, lay.descSym))
 			return .(kReg, dReg)

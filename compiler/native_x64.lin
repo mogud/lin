@@ -1610,6 +1610,17 @@ def NatLinker {
 		// Prologue
 		self.asm.PushR(REG_RBP)
 		self.asm.MovRR(REG_RBP, REG_RSP)
+		if plan.frameSize >= 4096 {
+			self.asm.MovRR(REG_R10, REG_RSP)
+			self.asm.MovRI64(REG_R11, plan.frameSize)
+			let chkOff = self.asm.code.Len()
+			self.asm.SubRI32(REG_R10, 4096)
+			self.asm.LoadMem(REG_RAX, REG_R10, 0, 1, false)
+			self.asm.SubRI32(REG_R11, 4096)
+			self.asm.CmpRI32(REG_R11, 0)
+			let pCont = self.asm.JccRel32Placeholder(15) // JG
+			self.asm.code.Patch32LE(pCont, chkOff - (pCont + 4))
+		}
 		self.asm.SubRI32(REG_RSP, plan.frameSize)
 		var si = 0
 		for si < saveRegs.Len() {
@@ -3104,7 +3115,7 @@ def NatLinker {
 		pe.Emit32LE(0)
 		pe.Emit16LE(3)      // Windows CUI
 		pe.Emit16LE(0x8160) // HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT | TERMINAL_SERVER_AWARE
-		pe.Emit64LE(0x800000)
+		pe.Emit64LE(0x4000000) // SizeOfStackReserve (64MB for deep compiler AST recursion)
 		pe.Emit64LE(0x10000)
 		pe.Emit64LE(0x100000)
 		pe.Emit64LE(0x1000)

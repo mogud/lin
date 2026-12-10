@@ -178,7 +178,6 @@ fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
 			let d = *desc
 			if !d.trace.IsNull() {
 				d.trace.Call(elem.Cast[CVoid]())
-				return
 			}
 			var i = 0
 			let pcnt = d.ptrCount as I64

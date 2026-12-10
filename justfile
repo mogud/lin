@@ -6,6 +6,14 @@ default:
 # 日常必跑门禁：构建 + 全套原生测试 + C-seed 自举不动点验证
 check: test bootstrap
 
+# Windows x86_64 原生 PE64 门禁：全套原生后端测试 + 无外部 gcc/linker 真自举不动点
+[windows]
+check-native: test-native bootstrap-native
+
+# 全量双重门禁（C17 基线 + Windows x86_64 Native 真自举）
+[windows]
+check-all: check check-native
+
 # 从 C17 种子构建 .lin/bin/lin-seed
 [windows]
 seed:
@@ -25,6 +33,11 @@ build: seed
 build: seed
     ./.lin/bin/lin-seed build compiler -o .lin/bin/lin
 
+# 使用当前编译器零外部 gcc/linker 直接生成原生 Windows x86_64 PE64 编译器
+[windows]
+build-native: build
+    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe build --native compiler -o .lin/bin/lin-native.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # 运行全套原生 Lin 测试（由根目录 lin.toml [workspace] 驱动）
 [windows]
 test: build
@@ -33,6 +46,11 @@ test: build
 [unix]
 test: build
     ./.lin/bin/lin test
+
+# 使用纯 Native x86_64 后端（零 gcc/linker）运行全工作区测试
+[windows]
+test-native: build
+    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe test --native; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # 运行基准测试（@Bench，使用 -O2，由根目录 lin.toml [workspace] 驱动）
 [windows]
@@ -74,6 +92,11 @@ bootstrap: build
     ./.lin/bin/lin emit-c compiler -o .lin/bin/stage2.c
     cmp -s .lin/bin/stage1.c .lin/bin/stage2.c || (echo 'bootstrap fixed-point mismatch (stage1.c != stage2.c)!' >&2 && exit 1)
     echo 'Bootstrap fixed-point OK (stage1.c == stage2.c)'
+
+# 纯 Native Windows x86_64 真自举不动点校验（零外部 gcc/linker）：lin-native-stage1.exe == lin-native-stage2.exe 且通过 lin test
+[windows]
+bootstrap-native: build
+    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe build --native compiler -o .lin/bin/lin-native-stage1.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & .\.lin\bin\lin-native-stage1.exe build --native compiler -o .lin/bin/lin-native-stage2.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $h1 = (Get-FileHash .lin/bin/lin-native-stage1.exe).Hash; $h2 = (Get-FileHash .lin/bin/lin-native-stage2.exe).Hash; Write-Output "stage1 SHA256: $h1"; Write-Output "stage2 SHA256: $h2"; if ($h1 -ne $h2) { throw 'native bootstrap fixed-point mismatch (lin-native-stage1.exe != lin-native-stage2.exe)!' }; & .\.lin\bin\lin-native-stage2.exe test --native; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Write-Output 'Native bootstrap fixed-point OK (lin-native-stage1.exe == lin-native-stage2.exe)'
 
 # 刷新受版本控制的 C17 引导种子 bootstrap/lin.c（仅在引入新语法/发版里程碑时执行）
 [windows]
