@@ -65,8 +65,8 @@
   - 支持有限制泛型 Trait（`trait Iter[T]`、`trait Handler[Req, Resp]`，配合 `where` 约束与 `dyn Handler[Req, Resp]`）及 `Trait` 方法默认实现体；`def Type: Trait {}` 在声明处强校验缺失方法与签名匹配。
   - 泛型定义在**声明处按 Trait 约束单次类型检查通过**，调用点只做签名实例化，不再每次实例化重跑函数体类型检查。
 - **Trait、运算符、扩展方法与孤儿规则**：
-  - 支持 `trait` 声明、`def Type {}`（支持方法与 `pub const` 关联常量，及块级 `@When`）、`def Type: Trait {}`、`where T: Eq + Hash` 约束以及 `dyn Trait` 动态分派（同文件内 `def Type` 与全局 `(Type, Trait)` 实现各自唯一，即使泛型 Trait 也不允许同类型多实现，`SEM062`）。
-  - **自定义运算符边界**：仅开放同类型固定签名的内置 0 泛参运算符 Trait——`Eq`、`Ord`（`Cmp(self, other: Self) -> Ordering` 驱动 `< <= > >=`）、`Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg`、`BitAnd`/`BitOr`/`BitXor`/`BitNot`（复合赋值 `+=` 等直接降糖复用；`<<`/`>>` 仅限内置整数且区分算术/逻辑右移）；**不开放自定义 `Index` Trait，不为 `Map` 增加 `m[k]`**（含 `Self` 参数的 Trait 仅限静态泛型约束，禁止装箱为 `dyn`）。位标志类型通过 `struct Flags(U32)` + `def const` + 位运算 Trait 表达，不破坏普通 `enum` 的互斥穷尽语义。
+  - 支持 `trait` 声明（支持 `trait Sub: Super1, Super2 {}` 前置约束蕴含与 `where` 传递展开，禁止循环继承；`dyn Sub` 平铺父 Trait 方法，不做多继承 `dyn` 向上转型）、`def Type {}`（支持方法与 `pub const` 关联常量，及块级 `@When`）、`def Type: Trait1, Trait2 {}`（支持同目标同条件的多 Trait 合并实现，每对 `(Type, Trait)` 仍全局唯一，`SEM062`）、`where T: Eq & Hash` 交集约束（支持 `T: A & B, U: C`）以及 `dyn Trait` 动态分派（同文件内 `def Type` 唯一、`SEM062`）。
+  - **自定义运算符边界**：仅开放同类型固定签名的内置 0 泛参运算符 Trait——`Eq`、`Ord: Eq`（`Cmp(self, other: Self) -> Ordering` 驱动 `< <= > >=` 并在泛型约束中自动蕴含 `Eq`）、`Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg`、`BitAnd`/`BitOr`/`BitXor`/`BitNot`（复合赋值 `+=` 等直接降糖复用；`<<`/`>>` 仅限内置整数且区分算术/逻辑右移）；**不开放自定义 `Index` Trait，不为 `Map` 增加 `m[k]`**（含 `Self` 参数的 Trait 仅限静态泛型约束，禁止装箱为 `dyn`）。位标志类型通过 `struct Flags(U32)` + `def const` + 位运算 Trait 表达，不破坏普通 `enum` 的互斥穷尽语义。
   - **方法扩展与孤儿边界**：`def Type: Trait {}` 严格遵守孤儿规则（仅允许在定义 `Type` 或定义 `Trait` 的模块内实现，禁止跨模块污染全局连贯性，且禁止 `def[T] T: MyTrait` 泛化覆盖，`SEM052`）；普通 `def Type { ... }` 允许为外部导入类型或内置基元类型（`String`、`Char`、`I64` 等）扩展实例方法与关联方法，且**仅在当前模块或显式 `import` 该扩展模块的调用作用域内生效**（固有方法优先，多模块同名扩展冲突直接报 `SEM051` 歧义错误）。
   - 所有泛型参数默认 **100% 不变（Invariant）**，不引入 `in` / `out` 协变逆变，也不引入关联类型投影（`I::Item`）。
 - **减少 Derive 膨胀**：

@@ -466,7 +466,7 @@ def Parser {
 				}
 				let targs = self.ParseTypeArgsBracket()
 				traits.Push(self.FormatTraitBoundKey(tr, targs))
-				moreTraits = self.MatchOp("+")
+				moreTraits = self.MatchOp("&")
 			}
 			bounds.Push(WhereBoundNode{ typeParam: tp; traits: traits })
 			if !self.MatchPunct(",") {
@@ -636,10 +636,27 @@ def Parser {
 		new DeclNode.Enum(attrs, vis, name, tps, hasBase, baseType, variants)
 	}
 
+	fun ParseTraitRefList(var self) -> List[TraitRefNode] {
+		let out = List[TraitRefNode].New()
+		if !self.MatchPunct(":") { return out }
+		var more = true
+		for more && !self.AtEOF() {
+			var tr = self.ExpectIdent("expected trait name")
+			for self.MatchOp(".") {
+				tr = tr + "." + self.ExpectIdent("expected trait name")
+			}
+			let targs = self.ParseTypeArgsBracket()
+			out.Push(TraitRefNode{ name: tr; typeArgs: targs })
+			more = self.MatchPunct(",")
+		}
+		out
+	}
+
 	fun ParseTrait(var self, attrs: List[AttrNode], vis: I64) -> *DeclNode {
 		_ = self.Next() // trait
 		let name = self.ExpectIdent("expected trait name")
 		let tps = self.ParseTypeParams()
+		let superTraits = self.ParseTraitRefList()
 		let wbs = self.ParseWhereClause()
 		self.ExpectPunct("{", "expected '{'")
 		let methods = List[FuncDeclNode].New()
@@ -660,7 +677,7 @@ def Parser {
 			self.SkipSeps()
 		}
 		self.ExpectPunct("}", "expected '}'")
-		new DeclNode.Trait(attrs, vis, name, tps, wbs, methods)
+		new DeclNode.Trait(attrs, vis, name, tps, superTraits, wbs, methods)
 	}
 
 	fun ParseDef(var self, attrs: List[AttrNode]) -> *DeclNode {
@@ -671,17 +688,7 @@ def Parser {
 			targetName = targetName + "." + self.ExpectIdent("expected type name")
 		}
 		let targetTargs = self.ParseTypeArgsBracket()
-		var hasTrait = false
-		var traitName = ""
-		var traitTargs = List[*TypeNode].New()
-		if self.MatchPunct(":") {
-			hasTrait = true
-			traitName = self.ExpectIdent("expected trait name")
-			for self.MatchOp(".") {
-				traitName = traitName + "." + self.ExpectIdent("expected trait name")
-			}
-			traitTargs = self.ParseTypeArgsBracket()
-		}
+		let traits = self.ParseTraitRefList()
 		let whereBounds = self.ParseWhereClause()
 		self.ExpectPunct("{", "expected '{'")
 		let methods = List[FuncDeclNode].New()
@@ -728,7 +735,7 @@ def Parser {
 			self.SkipSeps()
 		}
 		self.ExpectPunct("}", "expected '}'")
-		new DeclNode.Def(attrs, tps, whereBounds, hasTrait, traitName, traitTargs, targetName, targetTargs, methods, consts)
+		new DeclNode.Def(attrs, tps, whereBounds, traits, targetName, targetTargs, methods, consts)
 	}
 
 	fun ParseFunc(var self, attrs: List[AttrNode], vis: I64, isUnsafe: Bool, requireBody: Bool) -> FuncDeclNode {

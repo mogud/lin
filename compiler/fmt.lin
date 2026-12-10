@@ -908,17 +908,18 @@ def LinFormatter {
 				self.indent -= 1
 				self.LineAt("}", endLine)
 			}
-			.Trait(attrs, vis, name, tps, whereBounds, methods) => {
+			.Trait(attrs, vis, name, tps, superTraits, whereBounds, methods) => {
 				self.FormatAttrs(attrs)
 				let pfx = VisPrefix(vis) + "trait "
 				let tpStr = self.FormatTypeParams(tps)
+				let supStr = self.FormatTraitRefs(superTraits)
 				let wbStr = self.FormatWhereClause(whereBounds)
 				let hdrLine = if openLine > 0 { openLine } else { startLine }
 				if methods.Len() == 0 && !self.HasCommentsBefore(endLine) {
-					self.LineAt(pfx + name + tpStr + wbStr + " {}", endLine)
+					self.LineAt(pfx + name + tpStr + supStr + wbStr + " {}", endLine)
 					return
 				}
-				self.LineAt(pfx + name + tpStr + wbStr + " {", hdrLine)
+				self.LineAt(pfx + name + tpStr + supStr + wbStr + " {", hdrLine)
 				self.lastSrcLine = hdrLine
 				self.indent += 1
 				for m in methods {
@@ -930,7 +931,7 @@ def LinFormatter {
 				self.indent -= 1
 				self.LineAt("}", endLine)
 			}
-			.Def(attrs, tps, whereBounds, hasTrait, traitName, traitTargs, targetName, targetTargs, methods, consts) => {
+			.Def(attrs, tps, whereBounds, traits, targetName, targetTargs, methods, consts) => {
 				self.FormatAttrs(attrs)
 				let dispTarget = if targetTargs.Len() > 0 {
 					let sb = StringBuilder.New()
@@ -948,24 +949,11 @@ def LinFormatter {
 				} else {
 					targetName
 				}
-				let dispTrait = if traitTargs.Len() > 0 {
-					let sb = StringBuilder.New()
-					sb.Append(traitName + "[")
-					var ti = 0
-					for ti < traitTargs.Len() {
-						if ti > 0 { sb.Append(", ") }
-						sb.Append(self.FormatType(traitTargs[ti]))
-						ti += 1
-					}
-					sb.Append("]")
-					sb.Build()
-				} else {
-					traitName
-				}
+				let traitsStr = self.FormatTraitRefs(traits)
 				let wbStr = self.FormatWhereClause(whereBounds)
-				let head = if hasTrait { "def" + self.FormatTypeParams(tps) + " " + dispTarget + ": " + dispTrait + wbStr + " {" } else { "def" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {" }
+				let head = "def" + self.FormatTypeParams(tps) + " " + dispTarget + traitsStr + wbStr + " {"
 				let hdrLine = if openLine > 0 { openLine } else { startLine }
-				let emptyHead = if hasTrait { "def" + self.FormatTypeParams(tps) + " " + dispTarget + ": " + dispTrait + wbStr + " {}" } else { "def" + self.FormatTypeParams(tps) + " " + dispTarget + wbStr + " {}" }
+				let emptyHead = "def" + self.FormatTypeParams(tps) + " " + dispTarget + traitsStr + wbStr + " {}"
 				if methods.Len() == 0 && consts.Len() == 0 && !self.HasCommentsBefore(endLine) {
 					self.LineAt(emptyHead, endLine)
 					return
@@ -1052,6 +1040,30 @@ def LinFormatter {
 		sb.Build()
 	}
 
+	fun FormatTraitRefs(self, refs: List[TraitRefNode]) -> String {
+		if refs.Len() == 0 { return "" }
+		let sb = StringBuilder.New()
+		sb.Append(": ")
+		var i = 0
+		for i < refs.Len() {
+			if i > 0 { sb.Append(", ") }
+			let r = refs[i]
+			sb.Append(r.name)
+			if r.typeArgs.Len() > 0 {
+				sb.Append("[")
+				var j = 0
+				for j < r.typeArgs.Len() {
+					if j > 0 { sb.Append(", ") }
+					sb.Append(self.FormatType(r.typeArgs[j]))
+					j += 1
+				}
+				sb.Append("]")
+			}
+			i += 1
+		}
+		sb.Build()
+	}
+
 	fun FormatWhereClause(self, bounds: List[WhereBoundNode]) -> String {
 		if bounds.Len() == 0 { return "" }
 		let sb = StringBuilder.New()
@@ -1063,7 +1075,7 @@ def LinFormatter {
 			sb.Append(wb.typeParam + ": ")
 			var j = 0
 			for j < wb.traits.Len() {
-				if j > 0 { sb.Append(" + ") }
+				if j > 0 { sb.Append(" & ") }
 				sb.Append(wb.traits[j])
 				j += 1
 			}

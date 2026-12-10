@@ -29,8 +29,20 @@ pub struct TraitMeta {
 	pub vis: I64
 	pub attrs: List[AttrNode]
 	pub typeParams: List[String]
+	pub superTraits: List[TraitRefNode]
+	pub resolvedSupers: List[String]
 	pub whereBounds: List[WhereBoundNode]
 	pub methods: List[FuncDeclNode]
+}
+
+pub struct TraitMethodEntry {
+	pub decl: FuncDeclNode
+	pub modAlias: String
+}
+
+pub struct GenericTraitRefMeta {
+	pub traitName: String
+	pub traitTypeArgs: List[String]
 }
 
 pub struct TypeAliasMeta {
@@ -73,9 +85,7 @@ pub struct GenericImplMeta {
 	pub targetName: String
 	pub typeParams: List[String]
 	pub targetTypeArgs: List[String]
-	pub hasTrait: Bool
-	pub traitName: String
-	pub traitTypeArgs: List[String]
+	pub traits: List[GenericTraitRefMeta]
 	pub ownerMod: String
 	pub whereBounds: List[WhereBoundNode]
 	pub methods: List[FuncDeclNode]
@@ -117,6 +127,7 @@ pub struct TypeEnv {
 	pub genericEnums: Map[String, *EnumMeta]
 	pub traits: Map[String, *TraitMeta]
 	pub genericTraits: Map[String, *TraitMeta]
+	pub genericTraitOrder: List[String]
 	pub traitInstBase: Map[String, String]
 	pub traitInstArgs: Map[String, List[String]]
 	pub importedTraits: Map[String, String]
@@ -216,6 +227,8 @@ pub fun DummyTraitMeta() -> *TraitMeta {
 		vis: VIS_PRIVATE
 		attrs: List[AttrNode].New()
 		typeParams: List[String].New()
+		superTraits: List[TraitRefNode].New()
+		resolvedSupers: List[String].New()
 		whereBounds: List[WhereBoundNode].New()
 		methods: List[FuncDeclNode].New()
 	}
@@ -731,6 +744,8 @@ fun MakeBuiltinTraitMeta(name: String, methods: List[FuncDeclNode]) -> *TraitMet
 		vis: VIS_PUB
 		attrs: List[AttrNode].New()
 		typeParams: List[String].New()
+		superTraits: List[TraitRefNode].New()
+		resolvedSupers: List[String].New()
 		whereBounds: List[WhereBoundNode].New()
 		methods: methods
 	}
@@ -1079,6 +1094,9 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	})
 
 	RegisterBuiltinBinOpTrait(env, "Ord", "Cmp", "Ordering")
+	let ordTm = env.traits.GetOr("Ord", DummyTraitMeta())
+	ordTm.superTraits.Push(TraitRefNode{ name: "Eq"; typeArgs: List[*TypeNode].New() })
+	ordTm.resolvedSupers.Push("Eq")
 	RegisterBuiltinBinOpTrait(env, "Add", "Add", "Self")
 	RegisterBuiltinBinOpTrait(env, "Sub", "Sub", "Self")
 	RegisterBuiltinBinOpTrait(env, "Mul", "Mul", "Self")
@@ -1118,9 +1136,12 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		vis: VIS_PUB
 		attrs: List[AttrNode].New()
 		typeParams: iterTps
+		superTraits: List[TraitRefNode].New()
+		resolvedSupers: List[String].New()
 		whereBounds: List[WhereBoundNode].New()
 		methods: iterMethods
 	})
+	env.genericTraitOrder.Push("Iter")
 
 	let msMethods = List[FuncDeclNode].New()
 	let msTNode = new TypeNode.Named("T", List[*TypeNode].New())
@@ -1183,9 +1204,12 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		vis: VIS_PUB
 		attrs: List[AttrNode].New()
 		typeParams: msTps
+		superTraits: List[TraitRefNode].New()
+		resolvedSupers: List[String].New()
 		whereBounds: List[WhereBoundNode].New()
 		methods: msMethods
 	})
+	env.genericTraitOrder.Push("MutSeq")
 }
 
 fun BuiltinPreludeSource() -> String {
@@ -1205,7 +1229,7 @@ fun BuiltinPreludeSource() -> String {
 	sb.Append("\tpub fun ToList(self) -> List[T] {\n\t\tlet out = List[T].New()\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => { out.Push(v) }\n\t\t\t\t.None => { return out }\n\t\t\t}\n\t\t}\n\t\tout\n\t}\n")
 	sb.Append("}\n")
 	sb.Append("pub fun __LinSeqEnumerate[T](s: Seq[T]) -> Seq[struct(I64, T)] {\n\tlet src = s.nextFn\n\tlet idx = new 0\n\tSeq[struct(I64, T)]{\n\t\tnextFn: () => {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tlet cur = *idx\n\t\t\t\t\t*idx = cur + 1\n\t\t\t\t\tOption[struct(I64, T)].Some(.(cur, v))\n\t\t\t\t}\n\t\t\t\t.None => Option[struct(I64, T)].None\n\t\t\t}\n\t\t}\n\t}\n}\n")
-	sb.Append("pub fun __LinSeqToSet[T](s: Seq[T]) -> Set[T] where T: Eq, T: Hash {\n\tlet out = Set[T].New()\n\tlet src = s.nextFn\n\tfor {\n\t\tmatch src() {\n\t\t\t.Some(v) => { out.Add(v) }\n\t\t\t.None => { return out }\n\t\t}\n\t}\n\tout\n}\n")
+	sb.Append("pub fun __LinSeqToSet[T](s: Seq[T]) -> Set[T] where T: Eq & Hash {\n\tlet out = Set[T].New()\n\tlet src = s.nextFn\n\tfor {\n\t\tmatch src() {\n\t\t\t.Some(v) => { out.Add(v) }\n\t\t\t.None => { return out }\n\t\t}\n\t}\n\tout\n}\n")
 	sb.Append("pub struct MutListView[T] {\n\tlist: List[T]\n\toffset: I64\n\tlength: I64\n}\n")
 	sb.Append("def[T] MutListView[T]: MutSeq[T] {\n")
 	sb.Append("\tpub fun Len(self) -> I64 { self.length }\n")
@@ -1729,6 +1753,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		genericEnums: Map[String, *EnumMeta].New()
 		traits: Map[String, *TraitMeta].New()
 		genericTraits: Map[String, *TraitMeta].New()
+		genericTraitOrder: List[String].New()
 		traitInstBase: Map[String, String].New()
 		traitInstArgs: Map[String, List[String]].New()
 		importedTraits: Map[String, String].New()
@@ -1979,7 +2004,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.enumOrder.Push(name)
 					}
 				}
-				.Trait(attrs, vis, name, tps, wbs, methods) => {
+				.Trait(attrs, vis, name, tps, superTraits, wbs, methods) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					for m in methods {
 						env.curLine = m.line
@@ -1994,6 +2019,8 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						vis: vis
 						attrs: attrs
 						typeParams: tps
+						superTraits: superTraits
+						resolvedSupers: List[String].New()
 						whereBounds: wbs
 						methods: methods
 					}
@@ -2009,7 +2036,11 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						}
 					}
 					if tps.Len() > 0 {
+						let alreadyG = env.genericTraits.Has(actualTrait)
 						env.genericTraits.Set(actualTrait, tm)
+						if !alreadyG {
+							env.genericTraitOrder.Push(actualTrait)
+						}
 					} else {
 						let already = env.traits.Has(actualTrait)
 						env.traits.Set(actualTrait, tm)
@@ -2181,7 +2212,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.funcOrder.Push(fm)
 					}
 				}
-				.Def(attrs, tps, whereBounds, hasTrait, traitName, traitTargs, targetName, targetTargs, methods, consts) => {
+				.Def(attrs, tps, whereBounds, traits, targetName, targetTargs, methods, consts) => {
 					if !MatchesWhenAttrs(attrs, hostOS, hostArch) { continue }
 					if attrs.Len() > 0 { env.defAttrsToCheck.Push(attrs) }
 					for m in methods {
@@ -2265,28 +2296,99 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						env.defConstOrder.Push(dc)
 					}
 
-					var actualTrait = traitName
-					var traitOwner = "__prelude__"
+					let hasTrait = traits.Len() > 0
 					if hasTrait {
-						if env.importedTraits.Has(traitName) {
-							actualTrait = env.importedTraits.GetOr(traitName, traitName)
-						} else if f.modAlias != "" && (env.traits.Has("mod_" + f.modAlias + "_" + traitName) || env.genericTraits.Has("mod_" + f.modAlias + "_" + traitName)) {
-							actualTrait = "mod_" + f.modAlias + "_" + traitName
+						let genericTraitRefs = List[GenericTraitRefMeta].New()
+						for trRef in traits {
+							let traitName = trRef.name
+							let traitTargs = trRef.typeArgs
+							var actualTrait = traitName
+							var traitOwner = "__prelude__"
+							if env.importedTraits.Has(traitName) {
+								actualTrait = env.importedTraits.GetOr(traitName, traitName)
+							} else if f.modAlias != "" && (env.traits.Has("mod_" + f.modAlias + "_" + traitName) || env.genericTraits.Has("mod_" + f.modAlias + "_" + traitName)) {
+								actualTrait = "mod_" + f.modAlias + "_" + traitName
+							}
+							if env.traits.Has(actualTrait) {
+								traitOwner = env.traits.GetOr(actualTrait, DummyTraitMeta()).modAlias
+							} else if env.genericTraits.Has(actualTrait) {
+								traitOwner = env.genericTraits.GetOr(actualTrait, DummyTraitMeta()).modAlias
+							}
+							let rawTraitTargs = List[String].New()
+							for ta in traitTargs { rawTraitTargs.Push(TypeNodeToStr(ta)) }
+							if targetOwner != ownerMod && traitOwner != ownerMod {
+								env.AddError("error[SEM052]: 孤儿规则禁止模块 \"" + ownerMod + "\" 为外部类型 \"" + actualTarget + "\" 实现外部 Trait \"" + traitName + "\"")
+							}
+							if tps.Len() > 0 {
+								let tkSb = StringBuilder.New()
+								tkSb.Append(actualTarget + ":" + traitOwner + ":" + actualTrait)
+								if rawTraitTargs.Len() > 0 {
+									tkSb.Append("[")
+									var ti = 0
+									for ti < rawTraitTargs.Len() {
+										if ti > 0 { tkSb.Append(",") }
+										tkSb.Append(rawTraitTargs[ti])
+										ti += 1
+									}
+									tkSb.Append("]")
+								}
+								let traitKey = tkSb.Build()
+								if fileSeenDef.Has("trait:" + traitKey) || seenTraitImpls.Has(traitKey) {
+									env.AddError("error[SEM062]: 重复实现 Trait \"def " + targetName + ": " + traitName + "\"（同一类型与 Trait 的实现只允许定义一次）")
+								} else {
+									fileSeenDef.Add("trait:" + traitKey)
+									seenTraitImpls.Add(traitKey)
+								}
+								genericTraitRefs.Push(GenericTraitRefMeta{ traitName: actualTrait; traitTypeArgs: rawTraitTargs })
+							} else {
+								var instTrait = actualTrait
+								if rawTraitTargs.Len() > 0 {
+									let resTraitArgs = List[String].New()
+									for rtArg in rawTraitTargs {
+										resTraitArgs.Push(env.ResolveTypeStrCtx(rtArg, f.modAlias, 0))
+									}
+									instTrait = env.EnsureTraitInst(actualTrait, resTraitArgs)
+								}
+								let traitKey = actualTarget + ":" + traitOwner + ":" + instTrait
+								if fileSeenDef.Has("trait:" + traitKey) || seenTraitImpls.Has(traitKey) {
+									env.AddError("error[SEM062]: 重复实现 Trait \"def " + targetName + ": " + traitName + "\"（同一类型与 Trait 的实现只允许定义一次）")
+								} else {
+									fileSeenDef.Add("trait:" + traitKey)
+									seenTraitImpls.Add(traitKey)
+								}
+								env.traitImpls.Push(TraitImplMeta{
+									traitName: instTrait
+									targetName: actualTarget
+								})
+							}
 						}
-						if env.traits.Has(actualTrait) {
-							traitOwner = env.traits.GetOr(actualTrait, DummyTraitMeta()).modAlias
-						} else if env.genericTraits.Has(actualTrait) {
-							traitOwner = env.genericTraits.GetOr(actualTrait, DummyTraitMeta()).modAlias
-						}
-						let traitKey = actualTarget + ":" + traitOwner + ":" + actualTrait
-						if fileSeenDef.Has("trait:" + traitKey) || seenTraitImpls.Has(traitKey) {
-							env.AddError("error[SEM062]: 重复实现 Trait \"def " + targetName + ": " + traitName + "\"（同一类型与 Trait 的实现只允许定义一次）")
+						if tps.Len() > 0 {
+							env.genericImpls.Push(GenericImplMeta{
+								targetName: actualTarget
+								typeParams: tps
+								targetTypeArgs: rawTargetTargs
+								traits: genericTraitRefs
+								ownerMod: ownerMod
+								whereBounds: whereBounds
+								methods: methods
+							})
 						} else {
-							fileSeenDef.Add("trait:" + traitKey)
-							seenTraitImpls.Add(traitKey)
-						}
-						if targetOwner != ownerMod && traitOwner != ownerMod {
-							env.AddError("error[SEM052]: 孤儿规则禁止模块 \"" + ownerMod + "\" 为外部类型 \"" + actualTarget + "\" 实现外部 Trait \"" + traitName + "\"")
+							for m in methods {
+								let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), "")
+								fm.modAlias = f.modAlias
+								if env.structs.Has(actualTarget) {
+									let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
+									sm.methods.Set(m.name, fm)
+								} else if env.enums.Has(actualTarget) {
+									let em = env.enums.GetOr(actualTarget, DummyEnumMeta())
+									em.methods.Set(m.name, fm)
+								}
+								if m.typeParams.Len() > 0 {
+									env.genericMethodOrder.Push(fm)
+								} else {
+									env.funcOrder.Push(fm)
+								}
+							}
 						}
 					} else {
 						let typeKey = "type:" + actualTarget
@@ -2295,84 +2397,50 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						} else {
 							fileSeenDef.Add(typeKey)
 						}
-					}
-					let rawTraitTargs = List[String].New()
-					for ta in traitTargs { rawTraitTargs.Push(TypeNodeToStr(ta)) }
-
-					if tps.Len() > 0 {
-						env.genericImpls.Push(GenericImplMeta{
-							targetName: actualTarget
-							typeParams: tps
-							targetTypeArgs: rawTargetTargs
-							hasTrait: hasTrait
-							traitName: actualTrait
-							traitTypeArgs: rawTraitTargs
-							ownerMod: ownerMod
-							whereBounds: whereBounds
-							methods: methods
-						})
-					} else if hasTrait {
-						var instTrait = actualTrait
-						if rawTraitTargs.Len() > 0 {
-							let resTraitArgs = List[String].New()
-							for rtArg in rawTraitTargs {
-								resTraitArgs.Push(env.ResolveTypeStrCtx(rtArg, f.modAlias, 0))
+						if tps.Len() > 0 {
+							env.genericImpls.Push(GenericImplMeta{
+								targetName: actualTarget
+								typeParams: tps
+								targetTypeArgs: rawTargetTargs
+								traits: List[GenericTraitRefMeta].New()
+								ownerMod: ownerMod
+								whereBounds: whereBounds
+								methods: methods
+							})
+						} else if targetOwner == ownerMod {
+							for m in methods {
+								let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), "")
+								fm.modAlias = f.modAlias
+								if env.structs.Has(actualTarget) {
+									let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
+									sm.methods.Set(m.name, fm)
+								} else if env.enums.Has(actualTarget) {
+									let em = env.enums.GetOr(actualTarget, DummyEnumMeta())
+									em.methods.Set(m.name, fm)
+								}
+								if m.typeParams.Len() > 0 {
+									env.genericMethodOrder.Push(fm)
+								} else {
+									env.funcOrder.Push(fm)
+								}
 							}
-							instTrait = env.EnsureTraitInst(actualTrait, resTraitArgs)
-						}
-						env.traitImpls.Push(TraitImplMeta{
-							traitName: instTrait
-							targetName: actualTarget
-						})
-						for m in methods {
-							let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), "")
-							fm.modAlias = f.modAlias
-							if env.structs.Has(actualTarget) {
-								let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
-								sm.methods.Set(m.name, fm)
-							} else if env.enums.Has(actualTarget) {
-								let em = env.enums.GetOr(actualTarget, DummyEnumMeta())
-								em.methods.Set(m.name, fm)
-							}
-							if m.typeParams.Len() > 0 {
-								env.genericMethodOrder.Push(fm)
-							} else {
-								env.funcOrder.Push(fm)
-							}
-						}
-					} else if targetOwner == ownerMod {
-						for m in methods {
-							let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), "")
-							fm.modAlias = f.modAlias
-							if env.structs.Has(actualTarget) {
-								let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
-								sm.methods.Set(m.name, fm)
-							} else if env.enums.Has(actualTarget) {
-								let em = env.enums.GetOr(actualTarget, DummyEnumMeta())
-								em.methods.Set(m.name, fm)
-							}
-							if m.typeParams.Len() > 0 {
-								env.genericMethodOrder.Push(fm)
-							} else {
-								env.funcOrder.Push(fm)
-							}
-						}
-					} else {
-						for m in methods {
-							let pfx = if ownerMod == "_root_" { "lin_ext_" } else { "lin_ext_mod_" + ownerMod + "_" }
-							let mangled = pfx + SafeCIdent(actualTarget) + "_" + m.name
-							let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), mangled)
-							fm.modAlias = f.modAlias
-							let ekey = actualTarget + "." + m.name
-							if !env.extMethods.Has(ekey) {
-								env.extMethods.Set(ekey, List[ExtMethodMeta].New())
-							}
-							let lst = env.extMethods.GetOr(ekey, List[ExtMethodMeta].New())
-							lst.Push(ExtMethodMeta{ ownerMod: ownerMod; fm: fm })
-							if m.typeParams.Len() > 0 {
-								env.genericMethodOrder.Push(fm)
-							} else {
-								env.funcOrder.Push(fm)
+						} else {
+							for m in methods {
+								let pfx = if ownerMod == "_root_" { "lin_ext_" } else { "lin_ext_mod_" + ownerMod + "_" }
+								let mangled = pfx + SafeCIdent(actualTarget) + "_" + m.name
+								let fm = env.MakeFuncMetaSubst(actualTarget, m, Map[String, String].New(), mangled)
+								fm.modAlias = f.modAlias
+								let ekey = actualTarget + "." + m.name
+								if !env.extMethods.Has(ekey) {
+									env.extMethods.Set(ekey, List[ExtMethodMeta].New())
+								}
+								let lst = env.extMethods.GetOr(ekey, List[ExtMethodMeta].New())
+								lst.Push(ExtMethodMeta{ ownerMod: ownerMod; fm: fm })
+								if m.typeParams.Len() > 0 {
+									env.genericMethodOrder.Push(fm)
+								} else {
+									env.funcOrder.Push(fm)
+								}
 							}
 						}
 					}
@@ -2441,13 +2509,14 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		}
 	}
 
-	// Pass 3: validate type aliases (cycle check) and resolve concrete types
+	// Pass 3: validate type aliases (cycle check), resolve supertraits, and resolve concrete types
 	for tam in env.typeAliasOrder {
 		env.curModAlias = tam.modAlias
 		if env.HasTypeAliasCycle(tam.name, tam.modAlias, Set[String].New()) {
 			env.AddError("error[SEM065]: 检测到循环类型别名 \"" + tam.name + "\"")
 		}
 	}
+	env.ResolveAndCheckAllSuperTraits()
 	var dci = 0
 	for dci < env.defConstOrder.Len() {
 		var dc = env.defConstOrder[dci]
@@ -3291,12 +3360,53 @@ def TypeEnv {
 				body: m.body
 			})
 		}
+		let resolvedSupers = List[String].New()
+		let seenSupers = Set[String].New()
+		let tmMod = if tmpl.modAlias == "_root_" || tmpl.modAlias == "__prelude__" { "" } else { tmpl.modAlias }
+		for sr in tmpl.superTraits {
+			var sbase = self.ResolveTraitKeyCtx(sr.name, tmMod)
+			if sr.typeArgs.Len() > 0 {
+				let sargs = List[String].New()
+				for sta in sr.typeArgs {
+					let stn = self.SubstTypeNode(sta, subst)
+					sargs.Push(self.ResolveTypeStrCtx(TypeNodeToStr(stn), tmMod, 0))
+				}
+				if self.genericTraits.Has(sbase) {
+					let sInst = self.EnsureTraitInst(sbase, sargs)
+					if !seenSupers.Has(sInst) {
+						seenSupers.Add(sInst)
+						resolvedSupers.Push(sInst)
+					}
+					let stm = self.traits.GetOr(sInst, DummyTraitMeta())
+					for subS in stm.resolvedSupers {
+						if !seenSupers.Has(subS) {
+							seenSupers.Add(subS)
+							resolvedSupers.Push(subS)
+						}
+					}
+				}
+			} else if self.traits.Has(sbase) {
+				if !seenSupers.Has(sbase) {
+					seenSupers.Add(sbase)
+					resolvedSupers.Push(sbase)
+				}
+				let stm = self.traits.GetOr(sbase, DummyTraitMeta())
+				for subS in stm.resolvedSupers {
+					if !seenSupers.Has(subS) {
+						seenSupers.Add(subS)
+						resolvedSupers.Push(subS)
+					}
+				}
+			}
+		}
 		let inst = new TraitMeta{
 			name: mname
 			modAlias: tmpl.modAlias
 			vis: tmpl.vis
 			attrs: tmpl.attrs
 			typeParams: List[String].New()
+			superTraits: tmpl.superTraits
+			resolvedSupers: resolvedSupers
 			whereBounds: List[WhereBoundNode].New()
 			methods: instMethods
 		}
@@ -3305,6 +3415,156 @@ def TypeEnv {
 		self.traitInstArgs.Set(mname, args)
 		self.traitOrder.Push(mname)
 		mname
+	}
+
+	fun ResolveAndCheckAllSuperTraits(var self) {
+		let done = Set[String].New()
+		var oi = 0
+		for oi < self.traitOrder.Len() {
+			let trName = self.traitOrder[oi]
+			oi += 1
+			self.ResolveConcreteSuperTraits(trName, Set[String].New(), done)
+		}
+		let gDone = Set[String].New()
+		for gName in self.genericTraitOrder {
+			self.CheckGenericSuperTraitCycles(gName, Set[String].New(), gDone)
+		}
+	}
+
+	fun ResolveConcreteSuperTraits(var self, trName: String, visiting: Set[String], done: Set[String]) {
+		if done.Has(trName) { return }
+		if visiting.Has(trName) {
+			self.AddError("error[SEM073]: Trait \"" + trName + "\" 存在循环继承")
+			return
+		}
+		if !self.traits.Has(trName) { return }
+		let tm = self.traits.GetOr(trName, DummyTraitMeta())
+		if tm.superTraits.Len() == 0 {
+			done.Add(trName)
+			return
+		}
+		visiting.Add(trName)
+		let prevMod = self.curModAlias
+		let tmMod = if tm.modAlias == "_root_" || tm.modAlias == "__prelude__" { "" } else { tm.modAlias }
+		self.curModAlias = tmMod
+		let seen = Set[String].New()
+		let flat = List[String].New()
+		for sup in tm.resolvedSupers {
+			if !seen.Has(sup) {
+				seen.Add(sup)
+				flat.Push(sup)
+			}
+		}
+		for sr in tm.superTraits {
+			let sbase = self.ResolveTraitKeyCtx(sr.name, tmMod)
+			if sr.typeArgs.Len() > 0 {
+				if !self.genericTraits.Has(sbase) {
+					self.AddError("error[SEM073]: Trait \"" + trName + "\" 继承了未定义的泛型 Trait \"" + sr.name + "\"")
+					continue
+				}
+				let stm = self.genericTraits.GetOr(sbase, DummyTraitMeta())
+				if sr.typeArgs.Len() != stm.typeParams.Len() {
+					self.AddError("error[SEM073]: Trait \"" + trName + "\" 继承 Trait \"" + sr.name + "\" 泛型参数数量不匹配")
+					continue
+				}
+				let resArgs = List[String].New()
+				for ta in sr.typeArgs {
+					resArgs.Push(self.ResolveTypeStrCtx(TypeNodeToStr(ta), tmMod, 0))
+				}
+				let sInst = self.EnsureTraitInst(sbase, resArgs)
+				if !seen.Has(sInst) {
+					seen.Add(sInst)
+					flat.Push(sInst)
+				}
+				let instMeta = self.traits.GetOr(sInst, DummyTraitMeta())
+				for subS in instMeta.resolvedSupers {
+					if !seen.Has(subS) {
+						seen.Add(subS)
+						flat.Push(subS)
+					}
+				}
+			} else if self.traits.Has(sbase) {
+				self.ResolveConcreteSuperTraits(sbase, visiting, done)
+				if !seen.Has(sbase) {
+					seen.Add(sbase)
+					flat.Push(sbase)
+				}
+				let stm = self.traits.GetOr(sbase, DummyTraitMeta())
+				for subS in stm.resolvedSupers {
+					if !seen.Has(subS) {
+						seen.Add(subS)
+						flat.Push(subS)
+					}
+				}
+			} else if self.genericTraits.Has(sbase) {
+				self.AddError("error[SEM073]: Trait \"" + trName + "\" 继承泛型 Trait \"" + sr.name + "\" 时缺少泛型参数")
+			} else {
+				self.AddError("error[SEM073]: Trait \"" + trName + "\" 继承了未定义的 Trait \"" + sr.name + "\"")
+			}
+		}
+		tm.resolvedSupers = flat
+		self.curModAlias = prevMod
+		_ = visiting.Delete(trName)
+		done.Add(trName)
+	}
+
+	fun CheckGenericSuperTraitCycles(var self, gName: String, visiting: Set[String], done: Set[String]) {
+		if done.Has(gName) { return }
+		if visiting.Has(gName) {
+			self.AddError("error[SEM073]: 泛型 Trait \"" + gName + "\" 存在循环继承")
+			return
+		}
+		if !self.genericTraits.Has(gName) { return }
+		let tm = self.genericTraits.GetOr(gName, DummyTraitMeta())
+		visiting.Add(gName)
+		let tmMod = if tm.modAlias == "_root_" || tm.modAlias == "__prelude__" { "" } else { tm.modAlias }
+		for sr in tm.superTraits {
+			let sbase = self.ResolveTraitKeyCtx(sr.name, tmMod)
+			if sr.typeArgs.Len() > 0 {
+				if !self.genericTraits.Has(sbase) {
+					self.AddError("error[SEM073]: 泛型 Trait \"" + gName + "\" 继承了未定义的泛型 Trait \"" + sr.name + "\"")
+					continue
+				}
+				let stm = self.genericTraits.GetOr(sbase, DummyTraitMeta())
+				if sr.typeArgs.Len() != stm.typeParams.Len() {
+					self.AddError("error[SEM073]: 泛型 Trait \"" + gName + "\" 继承 Trait \"" + sr.name + "\" 泛型参数数量不匹配")
+					continue
+				}
+				self.CheckGenericSuperTraitCycles(sbase, visiting, done)
+			} else if self.traits.Has(sbase) {
+			} else if self.genericTraits.Has(sbase) {
+				self.AddError("error[SEM073]: 泛型 Trait \"" + gName + "\" 继承泛型 Trait \"" + sr.name + "\" 时缺少泛型参数")
+			} else {
+				self.AddError("error[SEM073]: 泛型 Trait \"" + gName + "\" 继承了未定义的 Trait \"" + sr.name + "\"")
+			}
+		}
+		_ = visiting.Delete(gName)
+		done.Add(gName)
+	}
+
+	pub fun AllTraitMethodEntries(self, traitName: String) -> List[TraitMethodEntry] {
+		let out = List[TraitMethodEntry].New()
+		if !self.traits.Has(traitName) { return out }
+		let seenNames = Set[String].New()
+		let tm = self.traits.GetOr(traitName, DummyTraitMeta())
+		for m in tm.methods {
+			if !seenNames.Has(m.name) {
+				seenNames.Add(m.name)
+				out.Push(TraitMethodEntry{ decl: m; modAlias: tm.modAlias })
+			}
+		}
+		for sTr in tm.resolvedSupers {
+			if self.traits.Has(sTr) {
+				let stm = self.traits.GetOr(sTr, DummyTraitMeta())
+				for sm in stm.methods {
+					if !seenNames.Has(sm.name) {
+						seenNames.Add(sm.name)
+						out.Push(TraitMethodEntry{ decl: sm; modAlias: stm.modAlias })
+					}
+				}
+			}
+		}
+		out
 	}
 
 	fun VerifyAndSynthesizeTraitImpl(self, instTrait: String, actualTarget: String, targetMethods: Map[String, *FuncMeta]) {
@@ -3384,9 +3644,15 @@ def TypeEnv {
 				}
 			}
 		}
+		for sTr in tm.resolvedSupers {
+			if !self.SatisfiesTrait(actualTarget, sTr) {
+				self.errors.Push("error[SEM073]: 类型 \"" + actualTarget + "\" 实现 Trait \"" + instTrait + "\" 时必须同时满足前置 Trait \"" + sTr + "\"")
+			}
+		}
 	}
 
 	fun InstantiateGenericImplForType(self, base: String, mname: String, args: List[String], targetMethods: Map[String, *FuncMeta]) {
+		let pendingTraits = List[TraitImplMeta].New()
 		for gi in self.genericImpls {
 			if gi.targetName != base { continue }
 			let giMod = if gi.ownerMod == "_root_" || gi.ownerMod == "__prelude__" { "" } else { gi.ownerMod }
@@ -3418,19 +3684,20 @@ def TypeEnv {
 			}
 			if !matchOk { continue }
 			self.CheckWhereBoundsCtx(gi.whereBounds, isubst, "def " + base, giMod)
-			if gi.hasTrait {
-				var instTrait = self.ResolveTraitKeyCtx(gi.traitName, giMod)
-				if gi.traitTypeArgs.Len() > 0 {
-					let rargs = List[String].New()
-					for ta in gi.traitTypeArgs {
-						rargs.Push(self.ResolveTypeStrCtx(SubstTypeStr(ta, isubst), giMod, 0))
+			if gi.traits.Len() > 0 {
+				for trRef in gi.traits {
+					var instTrait = self.ResolveTraitKeyCtx(trRef.traitName, giMod)
+					if trRef.traitTypeArgs.Len() > 0 {
+						let rargs = List[String].New()
+						for ta in trRef.traitTypeArgs {
+							rargs.Push(self.ResolveTypeStrCtx(SubstTypeStr(ta, isubst), giMod, 0))
+						}
+						instTrait = self.EnsureTraitInst(instTrait, rargs)
 					}
-					instTrait = self.EnsureTraitInst(instTrait, rargs)
+					let ti = TraitImplMeta{ traitName: instTrait; targetName: mname }
+					self.traitImpls.Push(ti)
+					pendingTraits.Push(ti)
 				}
-				self.traitImpls.Push(TraitImplMeta{
-					traitName: instTrait
-					targetName: mname
-				})
 				for m in gi.methods {
 					let fm = self.MakeFuncMetaSubst(mname, m, isubst, "")
 					fm.modAlias = giMod
@@ -3451,7 +3718,6 @@ def TypeEnv {
 						self.funcOrder.Push(fm)
 					}
 				}
-				self.VerifyAndSynthesizeTraitImpl(instTrait, mname, targetMethods)
 			} else {
 				for m in gi.methods {
 					let fm = self.MakeFuncMetaSubst(mname, m, isubst, "")
@@ -3474,6 +3740,9 @@ def TypeEnv {
 					}
 				}
 			}
+		}
+		for pt in pendingTraits {
+			self.VerifyAndSynthesizeTraitImpl(pt.traitName, pt.targetName, targetMethods)
 		}
 	}
 
@@ -3634,12 +3903,11 @@ def TypeEnv {
 	}
 
 	pub fun LookupTraitMethodRet(self, traitName: String, methodName: String) -> String {
-		if !self.traits.Has(traitName) { return "Unit" }
-		let tm = self.traits.GetOr(traitName, DummyTraitMeta())
-		for m in tm.methods {
-			if m.name == methodName {
-				if m.hasRet {
-					return self.ResolveTypeStr(TypeNodeToStr(m.retType))
+		for entry in self.AllTraitMethodEntries(traitName) {
+			if entry.decl.name == methodName {
+				if entry.decl.hasRet {
+					let mMod = if entry.modAlias == "_root_" || entry.modAlias == "__prelude__" { "" } else { entry.modAlias }
+					return self.ResolveTypeStrCtx(TypeNodeToStr(entry.decl.retType), mMod, 0)
 				}
 				return "Unit"
 			}
@@ -3890,15 +4158,63 @@ def TypeEnv {
 		}
 	}
 
+	fun ExpandTraitBoundList(self, tr: String, seen: Set[String], out: List[String]) {
+		if seen.Has(tr) { return }
+		seen.Add(tr)
+		out.Push(tr)
+		if IsGenericNamedType(tr) {
+			var base = GenericBaseName(tr)
+			if self.importedTraits.Has(base) { base = self.importedTraits.GetOr(base, base) }
+			if self.genericTraits.Has(base) {
+				let tm = self.genericTraits.GetOr(base, DummyTraitMeta())
+				let targs = GenericTypeArgs(tr)
+				let ssubst = Map[String, String].New()
+				var ti = 0
+				for ti < tm.typeParams.Len() && ti < targs.Len() {
+					ssubst.Set(tm.typeParams[ti], targs[ti])
+					ti += 1
+				}
+				for sr in tm.superTraits {
+					if sr.typeArgs.Len() > 0 {
+						let sb = StringBuilder.New()
+						sb.Append(sr.name + "[")
+						var ai = 0
+						for ai < sr.typeArgs.Len() {
+							if ai > 0 { sb.Append(",") }
+							sb.Append(SubstTypeStr(TypeNodeToStr(sr.typeArgs[ai]), ssubst))
+							ai += 1
+						}
+						sb.Append("]")
+						self.ExpandTraitBoundList(sb.Build(), seen, out)
+					} else {
+						self.ExpandTraitBoundList(sr.name, seen, out)
+					}
+				}
+			}
+		} else {
+			let res = self.ResolveTraitKeyCtx(tr, self.curModAlias)
+			if self.traits.Has(res) {
+				let tm = self.traits.GetOr(res, DummyTraitMeta())
+				for sTr in tm.resolvedSupers {
+					self.ExpandTraitBoundList(sTr, seen, out)
+				}
+			}
+		}
+	}
+
 	pub fun MergeActiveWhereBounds(var self, tp: String, traits: List[String]) {
 		let merged = List[String].New()
+		let seen = Set[String].New()
 		if self.activeWhereBounds.Has(tp) {
 			for prev in self.activeWhereBounds.GetOr(tp, List[String].New()) {
-				merged.Push(prev)
+				if !seen.Has(prev) {
+					seen.Add(prev)
+					merged.Push(prev)
+				}
 			}
 		}
 		for tr in traits {
-			merged.Push(tr)
+			self.ExpandTraitBoundList(tr, seen, merged)
 		}
 		self.activeWhereBounds.Set(tp, merged)
 	}
@@ -6290,11 +6606,17 @@ def TypeEnv {
 	}
 
 	pub fun LookupDynTraitMethodMeta(self, traitName: String, methodName: String) -> *FuncMeta {
-		if !self.traits.Has(traitName) { return self.LookupMethod("", "") }
-		let tm = self.traits.GetOr(traitName, DummyTraitMeta())
-		for m in tm.methods {
-			if m.name == methodName {
-				return self.MakeFuncMetaSubst("", m, Map[String, String].New(), "")
+		for entry in self.AllTraitMethodEntries(traitName) {
+			if entry.decl.name == methodName {
+				let fm = self.MakeFuncMetaSubst("", entry.decl, Map[String, String].New(), "")
+				let mMod = if entry.modAlias == "_root_" || entry.modAlias == "__prelude__" { "" } else { entry.modAlias }
+				var pi = 0
+				for pi < fm.paramTypes.Len() {
+					fm.paramTypes[pi] = self.ResolveTypeStrCtx(fm.paramTypes[pi], mMod, 0)
+					pi += 1
+				}
+				fm.retType = self.ResolveTypeStrCtx(fm.retType, mMod, 0)
+				return fm
 			}
 		}
 		self.LookupMethod("", "")
@@ -7722,9 +8044,8 @@ def TypeEnv {
 	}
 
 	fun TraitHasSelfParam(self, trName: String) -> Bool {
-		if !self.traits.Has(trName) { return false }
-		let tm = self.traits.GetOr(trName, DummyTraitMeta())
-		for m in tm.methods {
+		for entry in self.AllTraitMethodEntries(trName) {
+			let m = entry.decl
 			if m.hasRet && ContainsWordIdent(TypeNodeToStr(m.retType), "Self") { return true }
 			for p in m.params {
 				if !p.isSelf && p.hasType && ContainsWordIdent(TypeNodeToStr(p.typ), "Self") { return true }
@@ -10309,7 +10630,7 @@ def TypeEnv {
 									if mname == "ToSet" {
 										if args.Len() != 0 { self.AddError("error[SEM026]: Seq.ToSet 不接受参数") }
 										if !self.SatisfiesTrait(seqElem, "Hash") || !self.SatisfiesTrait(seqElem, "Eq") {
-											self.AddError("error[SEM061]: 类型 \"" + seqElem + "\" 未满足 Seq.ToSet 泛型约束 where T: Eq, T: Hash")
+											self.AddError("error[SEM061]: 类型 \"" + seqElem + "\" 未满足 Seq.ToSet 泛型约束 where T: Eq & Hash")
 										} else {
 											_ = self.EnsureFuncInst("__LinSeqToSet", [seqElem])
 										}

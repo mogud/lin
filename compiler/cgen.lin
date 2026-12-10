@@ -934,9 +934,8 @@ def CEmitter {
 		self.usedBoxList.Push(key)
 		self.RegisterType("*" + targetName)
 		if traitName != "Any" {
-			let tm = self.env.traits.GetOr(traitName, DummyTraitMeta())
-			for m in tm.methods {
-				let fm = self.env.LookupMethod(targetName, m.name)
+			for entry in self.env.AllTraitMethodEntries(traitName) {
+				let fm = self.env.LookupMethod(targetName, entry.decl.name)
 				self.MarkFuncReachable(fm)
 			}
 		}
@@ -1020,17 +1019,18 @@ def CEmitter {
 			}
 		}
 		for tName in self.env.traitOrder {
-			let tm = self.env.traits.GetOr(tName, DummyTraitMeta())
-			for m in tm.methods {
+			for entry in self.env.AllTraitMethodEntries(tName) {
+				let m = entry.decl
+				let mMod = if entry.modAlias == "_root_" || entry.modAlias == "__prelude__" { "" } else { entry.modAlias }
 				for p in m.params {
 					if !p.isSelf && p.hasType {
-						var pt = self.env.ResolveTypeStr(TypeNodeToStr(p.typ))
+						var pt = self.env.ResolveTypeStrCtx(TypeNodeToStr(p.typ), mMod, 0)
 						if p.isVar { pt = "var " + pt }
 						self.RegisterType(StripVarParam(pt))
 					}
 				}
 				if m.hasRet {
-					self.RegisterType(self.env.ResolveTypeStr(TypeNodeToStr(m.retType)))
+					self.RegisterType(self.env.ResolveTypeStrCtx(TypeNodeToStr(m.retType), mMod, 0))
 				}
 			}
 		}
@@ -1859,18 +1859,19 @@ def CEmitter {
 		}
 		if !self.noRuntime {
 			for tName in self.env.traitOrder {
-				let tm = self.env.traits.GetOr(tName, DummyTraitMeta())
 				self.Line("struct lin_V_" + tName + " {")
 				self.indent += 1
 				self.Line("uint64_t type_id;")
-				for m in tm.methods {
-					let rct = if m.hasRet { CTypeOf(self.env, self.env.ResolveTypeStr(TypeNodeToStr(m.retType))) } else { "void" }
+				for entry in self.env.AllTraitMethodEntries(tName) {
+					let m = entry.decl
+					let mMod = if entry.modAlias == "_root_" || entry.modAlias == "__prelude__" { "" } else { entry.modAlias }
+					let rct = if m.hasRet { CTypeOf(self.env, self.env.ResolveTypeStrCtx(TypeNodeToStr(m.retType), mMod, 0)) } else { "void" }
 					let psb = StringBuilder.New()
 					psb.Append("void *")
 					for p in m.params {
 						if !p.isSelf {
 							psb.Append(", ")
-							let pCT = CTypeOf(self.env, self.env.ResolveTypeStr(TypeNodeToStr(p.typ)))
+							let pCT = CTypeOf(self.env, self.env.ResolveTypeStrCtx(TypeNodeToStr(p.typ), mMod, 0))
 							psb.Append(if p.isVar { pCT + " *" } else { pCT })
 						}
 					}
@@ -2198,8 +2199,9 @@ def CEmitter {
 				self.Line("static lin_D_Any lin_box_Any_" + bKey + "(" + tgtCT + " v) { lin_D_Any d = { lin_alloc_" + bKey + "(v), &lin_vtable_Any_" + bKey + " }; return d; }")
 				continue
 			}
-			let tm = self.env.traits.GetOr(bTrait, DummyTraitMeta())
-			for m in tm.methods {
+			let entries = self.env.AllTraitMethodEntries(bTrait)
+			for entry in entries {
+				let m = entry.decl
 				let fm = self.env.LookupMethod(bTarget, m.name)
 				let rct = CTypeOf(self.env, fm.retType)
 				let psb = StringBuilder.New()
@@ -2233,8 +2235,8 @@ def CEmitter {
 			let vsb = StringBuilder.New()
 			vsb.Append("static const lin_V_" + bTrait + " lin_vtable_" + bTrait + "_" + bKey + " = { .type_id = " + tidHex)
 			var mi = 0
-			for mi < tm.methods.Len() {
-				vsb.Append(", .m_" + tm.methods[mi].name + " = lin_vt_" + bTrait + "_" + bKey + "_" + tm.methods[mi].name)
+			for mi < entries.Len() {
+				vsb.Append(", .m_" + entries[mi].decl.name + " = lin_vt_" + bTrait + "_" + bKey + "_" + entries[mi].decl.name)
 				mi += 1
 			}
 			vsb.Append(" };")

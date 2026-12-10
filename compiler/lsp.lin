@@ -1137,7 +1137,7 @@ fun LspMatchTopDeclInEntry(entry: LspDocEntry, word: String, requirePub: Bool) -
 					}
 				}
 			}
-			.Trait(_, vis, tName, _, _, _) => {
+			.Trait(_, vis, tName, _, _, _, _) => {
 				if tName == word && (!requirePub || vis >= VIS_INTERNAL) {
 					let pfx = VisPrefix(vis) + "trait "
 					let ln = LspLineForDeclText(entry.text, "trait", word)
@@ -1244,7 +1244,7 @@ fun LspMatchMemberInEntry(entry: LspDocEntry, typeName: String, member: String) 
 					}
 				}
 			}
-			.Def(_, _, _, _, _, _, targetName, _, methods, consts) => {
+			.Def(_, _, _, _, targetName, _, methods, consts) => {
 				if targetName == typeName {
 					for c in consts {
 						if c.name == member {
@@ -1417,7 +1417,7 @@ fun LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> L
 					bestFn = fn
 				}
 			}
-			.Def(_, _, _, _, _, _, _, _, methods, _) => {
+			.Def(_, _, _, _, _, _, methods, _) => {
 				for m in methods {
 					if m.hasBody && m.line > 0 && m.line <= targetLine1 && m.line >= bestFn.line {
 						bestFn = m
@@ -1805,7 +1805,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
-			.Trait(_, _, tName, _, _, methods) => {
+			.Trait(_, _, tName, _, _, _, methods) => {
 				let ln = LspLineForDeclText(text, "trait", tName)
 				let kids = List[LspDocSymbol].New()
 				for m in methods {
@@ -1826,7 +1826,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
-			.Def(_, _, _, hasTrait, traitName, _, targetName, _, methods, consts) => {
+			.Def(_, _, _, traits, targetName, _, methods, consts) => {
 				let ln = LspLineForDeclText(text, "def", targetName)
 				let kids = List[LspDocSymbol].New()
 				for c in consts {
@@ -1850,7 +1850,18 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 						children: List[LspDocSymbol].New()
 					})
 				}
-				let title = if hasTrait { "def " + targetName + ": " + traitName } else { "def " + targetName }
+				let title = if traits.Len() > 0 {
+					let tsb = StringBuilder.New()
+					var ti = 0
+					for ti < traits.Len() {
+						if ti > 0 { tsb.Append(", ") }
+						tsb.Append(traits[ti].name)
+						ti += 1
+					}
+					"def " + targetName + ": " + tsb.Build()
+				} else {
+					"def " + targetName
+				}
 				out.Push(LspDocSymbol{
 					name: title
 					detail: ""
@@ -1943,7 +1954,7 @@ fun LspAddMemberCompletionsFromEntry(entry: LspDocEntry, baseType: String, items
 					}
 				}
 			}
-			.Def(_, _, _, _, _, _, targetName, _, methods, consts) => {
+			.Def(_, _, _, _, targetName, _, methods, consts) => {
 				if targetName == baseType {
 					for c in consts {
 						LspAddCompletion(items, seen, c.name, 21, "const")
@@ -1976,7 +1987,7 @@ fun LspAddTopDeclCompletionsFromEntry(entry: LspDocEntry, requirePub: Bool, item
 					LspAddCompletion(items, seen, eName, 13, "enum")
 				}
 			}
-			.Trait(_, vis, tName, _, _, _) => {
+			.Trait(_, vis, tName, _, _, _, _) => {
 				if !requirePub || vis >= VIS_INTERNAL {
 					LspAddCompletion(items, seen, tName, 8, "trait")
 				}

@@ -1311,9 +1311,9 @@ fun TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
 @Test
 fun TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
 	// 1. Format preserves where clauses cleanly
-	let rawFmt = "fun Same[T](a: T, b: T) -> Bool where T: Eq + Hash {\n\ta == b\n}\n"
+	let rawFmt = "fun Same[T](a: T, b: T) -> Bool where T: Eq & Hash {\n\ta == b\n}\n"
 	let formatted = FormatSource(rawFmt)
-	t.Assert(formatted.Contains("fun Same[T](a: T, b: T) -> Bool where T: Eq + Hash"), "fmt where: " + formatted)
+	t.Assert(formatted.Contains("fun Same[T](a: T, b: T) -> Bool where T: Eq & Hash"), "fmt where: " + formatted)
 
 	// 2. Operator & where bound diagnostics caught at semantic check
 	let badOpsSrc = """
@@ -2536,6 +2536,159 @@ fun BinaryUntypedIntLiteralsAndStringByteApi(t: *testing.Test) {
 	t.Assert(badErrs.Contains("300") && badErrs.Contains("U8"), "expected U8 overflow error for 300: " + badErrs)
 	t.Assert(badErrs.Contains("-1") && badErrs.Contains("U8"), "expected negative literal error for U8: " + badErrs)
 	t.Assert(badErrs.Contains("error[SEM010]"), "expected type mismatch for ByteAt + 1i64: " + badErrs)
+}
+
+@Test
+fun MultiTraitDefSupertraitsAndWhereAmpersandSemFmt(t: *testing.Test) {
+	// 1. Format preserves trait inheritance, multi-trait def, and `where T: A & B`
+	let fmtSrc = """
+		trait Base {
+			fun Id(self) -> I64
+		}
+		trait Mid: Base {
+			fun Tag(self) -> String
+		}
+		trait Sub[T]: Mid, Iter[T] where T: Eq & Hash {
+			fun Extra(self) -> T
+		}
+		struct Node { id: I64 }
+		def Node: Base, Mid {
+			fun Id(self) -> I64 { self.id }
+			fun Tag(self) -> String { "node" }
+		}
+		"""
+	let fmted = FormatSource(fmtSrc)
+	t.Assert(fmted.Contains("trait Mid: Base {"), "fmt supertrait: " + fmted)
+	t.Assert(fmted.Contains("trait Sub[T]: Mid, Iter[T] where T: Eq & Hash {"), "fmt generic supertrait + where &: " + fmted)
+	t.Assert(fmted.Contains("def Node: Base, Mid {"), "fmt multi-trait def: " + fmted)
+
+	// Old `+` separator in where clause is rejected cleanly
+	let oldPlus = ParseSource("fun Old[T](a: T) -> Bool where T: Eq + Hash { true }\n")
+	t.Assert(oldPlus.errors.Len() > 0, "expected parse error for deprecated '+' in where clause")
+
+	// 2. Semantic check: transitive bounds (`Ord: Eq`, `Sub: Mid: Base`), `dyn Sub` inherited call & vtable C
+	let goodSrc = """
+		trait Named {
+			fun Name(self) -> String
+		}
+		trait Tagged {
+			fun Tag(self) -> String
+		}
+		trait Card: Named, Tagged {
+			fun Title(self) -> String {
+				"[" + self.Tag() + "] " + self.Name()
+			}
+		}
+		trait PrintableOrd: Ord {
+			fun Label(self) -> String
+		}
+		struct User {
+			pub name: String
+			pub rank: I64
+		}
+		def User: Named, Tagged, Card {
+			pub fun Name(self) -> String { self.name }
+			pub fun Tag(self) -> String { "user" }
+		}
+		struct Box[T] {
+			val: T
+		}
+		def[T] Box[T]: Named, Tagged {
+			fun Name(self) -> String { "box" }
+			fun Tag(self) -> String { "gen" }
+		}
+		fun UseOrdEq[T](a: T, b: T) -> Bool where T: Ord {
+			a == b || a < b
+		}
+		fun UseWhereAmp[T](a: T, b: T) -> Bool where T: Named & Eq {
+			a == b && a.Name().Len() > 0
+		}
+		fun UseCardBound[T](x: T) -> String where T: Card {
+			x.Name() + ":" + x.Tag() + ":" + x.Title()
+		}
+		fun UseDynCard(u: User) -> String {
+			let d = u as dyn Card
+			d.Name() + "|" + d.Title()
+		}
+		fun Main() {
+			let u = User{ name: "lin"; rank: 1 }
+			let b = Box[I64]{ val: 7 }
+			_ = UseOrdEq(1, 2)
+			_ = UseWhereAmp(u, u)
+			_ = UseCardBound(u)
+			_ = UseDynCard(u)
+			_ = b.Name()
+		}
+		"""
+	let goodPr = ParseSource(goodSrc)
+	t.Equal(goodPr.errors.Len(), 0)
+	let goodFiles = List[FileNode].New()
+	goodFiles.Push(goodPr.file)
+	let goodEnv = BuildTypeEnv(goodFiles)
+	goodEnv.CheckAll()
+	t.Equal(goodEnv.errors.Len(), 0)
+	let cOut = EmitCProgram(goodFiles)
+	t.Assert(cOut.Contains("lin_vt_Card_User_Name") && cOut.Contains("lin_vt_Card_User_Title"), "expected flattened dyn Card vtable thunks in C")
+
+	// 3. Diagnostics: cycle, missing supertrait impl, duplicate trait in def, dyn Self via supertrait
+	let badSrc = """
+		trait CycA: CycB {
+			fun A(self) -> I64
+		}
+		trait CycB: CycA {
+			fun B(self) -> I64
+		}
+		trait GenCycA[T]: GenCycB[T] {
+			fun Ga(self) -> T
+		}
+		trait GenCycB[T]: GenCycA[T] {
+			fun Gb(self) -> T
+		}
+		trait NeedNamed {
+			fun Name(self) -> String
+		}
+		trait SubCard: NeedNamed {
+			fun Sub(self) -> I64
+		}
+		struct MissingSuper { v: I64 }
+		def MissingSuper: SubCard {
+			fun Sub(self) -> I64 { self.v }
+		}
+		trait DupA { fun Fa(self) -> I64 }
+		trait DupB { fun Fb(self) -> I64 }
+		struct DupTarget { x: I64 }
+		def DupTarget: DupA, DupA {
+			fun Fa(self) -> I64 { self.x }
+		}
+		def DupTarget: DupB {}
+		def DupTarget: DupB {
+			fun Fb(self) -> I64 { self.x }
+		}
+		trait SuperEq: Eq {
+			fun Mark(self) -> I64
+		}
+		struct FooEq { v: I64 }
+		def FooEq: SuperEq {
+			fun Mark(self) -> I64 { self.v }
+		}
+		fun BadDyn(f: FooEq) {
+			let d = f as dyn SuperEq
+			_ = d
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	t.Equal(badPr.errors.Len(), 0)
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let badSb = StringBuilder.New()
+	for er in badEnv.errors { badSb.Append(er + "\n") }
+	let badErrs = badSb.Build()
+	t.Assert(badErrs.Contains("循环继承"), "expected supertrait cycle error: " + badErrs)
+	t.Assert(badErrs.Contains("必须同时满足前置 Trait"), "expected missing supertrait error: " + badErrs)
+	t.Assert(badErrs.Contains("error[SEM062]"), "expected SEM062 duplicate trait in multi/split def: " + badErrs)
+	t.Assert(badErrs.Contains("error[SEM050]"), "expected SEM050 for dyn SuperEq inheriting Self-taking Eq: " + badErrs)
 }
 
 @Bench

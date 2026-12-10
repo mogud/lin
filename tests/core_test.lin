@@ -2824,3 +2824,80 @@ fun StringByteApiAndBinaryUntypedIntLiterals(t: *testing.Test) {
 	t.Equal(badChars.Len(), 1)
 	t.Equal(badChars[0], '\u{FFFD}')
 }
+
+trait NamedItem4D {
+	fun Name(self) -> String
+}
+
+trait TaggedItem4D {
+	fun Tag(self) -> String
+}
+
+trait Card4D: NamedItem4D, TaggedItem4D {
+	fun Badge(self) -> String {
+		"[" + self.Tag() + "] " + self.Name()
+	}
+}
+
+struct Person4D {
+	pub name: String
+	pub score: I64
+}
+
+def Person4D: NamedItem4D, TaggedItem4D, Card4D {
+	pub fun Name(self) -> String { self.name }
+	pub fun Tag(self) -> String { "dev" }
+}
+
+def Person4D: Ord {
+	pub fun Cmp(self, other: Self) -> Ordering {
+		if self.score < other.score { return .Less }
+		if self.score > other.score { return .Greater }
+		.Equal
+	}
+}
+
+struct PairBox4D[T] {
+	pub val: T
+}
+
+def[T] PairBox4D[T]: NamedItem4D, TaggedItem4D {
+	pub fun Name(self) -> String { "pair" }
+	pub fun Tag(self) -> String { "box" }
+}
+
+fun OrdImpliesEq4D[T](a: T, b: T) -> Bool where T: Ord {
+	a == b || a < b
+}
+
+fun WhereAndBounds4D[K](mp: Map[K, I64], k: K) -> I64 where K: Eq & Hash {
+	mp.GetOr(k, -1)
+}
+
+fun CardViaBound4D[C](c: C) -> String where C: Card4D {
+	c.Name() + ":" + c.Tag() + ":" + c.Badge()
+}
+
+@Test
+fun MultiTraitDefSupertraitsAndWhereAmpersandE2E(t: *testing.Test) {
+	let p1 = Person4D{ name: "Alice"; score: 10 }
+	let p2 = Person4D{ name: "Bob"; score: 20 }
+	t.Assert(OrdImpliesEq4D(p1, p2))
+	t.Assert(OrdImpliesEq4D(p1, p1))
+	t.Assert(!OrdImpliesEq4D(p2, p1))
+
+	let mp = ["lin": 77]
+	t.Equal(WhereAndBounds4D(mp, "lin"), 77)
+	t.Equal(WhereAndBounds4D(mp, "none"), -1)
+
+	t.Equal(CardViaBound4D(p1), "Alice:dev:[dev] Alice")
+
+	let d = p1 as dyn Card4D
+	t.Equal(d.Name(), "Alice")
+	t.Equal(d.Tag(), "dev")
+	t.Equal(d.Badge(), "[dev] Alice")
+	t.Assert(d.Is[Person4D]())
+
+	let bx = PairBox4D[I64]{ val: 42 }
+	t.Equal(bx.Name() + "-" + bx.Tag(), "pair-box")
+}
