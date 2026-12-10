@@ -3,22 +3,22 @@ import std.fs
 
 const LIN_VERSION: String = "0.1.0-selfhosted"
 
-func PathSep() -> String {
+fun PathSep() -> String {
 	if os.Env("OS") == "Windows_NT" { return "\\" }
 	"/"
 }
 
-func ExeSuffix() -> String {
+fun ExeSuffix() -> String {
 	if os.Env("OS") == "Windows_NT" { return ".exe" }
 	""
 }
 
-func CcFlags() -> String {
+fun CcFlags() -> String {
 	if os.Env("OS") == "Windows_NT" { return "-std=c17 -O1" }
 	"-std=c17 -O1 -pthread"
 }
 
-func ToExecPath(p: String) -> String {
+fun ToExecPath(p: String) -> String {
 	if os.Env("OS") != "Windows_NT" { return p }
 	let sb = StringBuilder.New()
 	var i = 0
@@ -33,12 +33,12 @@ func ToExecPath(p: String) -> String {
 	sb.Build()
 }
 
-func EndsWith(s: String, suf: String) -> Bool {
+fun EndsWith(s: String, suf: String) -> Bool {
 	if suf.Len() > s.Len() { return false }
 	s.Slice(s.Len() - suf.Len(), s.Len()) == suf
 }
 
-func DirOfPath(p: String) -> String {
+fun DirOfPath(p: String) -> String {
 	var lastSep = -1
 	var i = 0
 	for i < p.Len() {
@@ -52,14 +52,14 @@ func DirOfPath(p: String) -> String {
 	p.Slice(0, lastSep)
 }
 
-func StripExt(p: String) -> String {
+fun StripExt(p: String) -> String {
 	if EndsWith(p, ".lin") {
 		return p.Slice(0, p.Len() - 4)
 	}
 	p
 }
 
-func ImportRelDir(impPath: String) -> String {
+fun ImportRelDir(impPath: String) -> String {
 	let sb = StringBuilder.New()
 	var i = 0
 	for i < impPath.Len() {
@@ -74,7 +74,7 @@ func ImportRelDir(impPath: String) -> String {
 	sb.Build()
 }
 
-func DefaultImportAlias(impPath: String) -> String {
+fun DefaultImportAlias(impPath: String) -> String {
 	var lastDot = -1
 	var i = 0
 	for i < impPath.Len() {
@@ -87,7 +87,7 @@ func DefaultImportAlias(impPath: String) -> String {
 	impPath.Slice(lastDot + 1, impPath.Len())
 }
 
-func FindRuntimeDir(explicitDir: String) -> String {
+fun FindRuntimeDir(explicitDir: String) -> String {
 	if explicitDir != "" { return explicitDir }
 	let envDir = os.Env("LIN_RUNTIME_DIR")
 	if envDir != "" && fs.IsDirectory(envDir) { return envDir }
@@ -110,7 +110,7 @@ func FindRuntimeDir(explicitDir: String) -> String {
 	""
 }
 
-func Fnv1a64Hex(s: String) -> String {
+fun Fnv1a64Hex(s: String) -> String {
 	var h: U64 = 14695981039346656037
 	var i = 0
 	for i < s.Len() {
@@ -129,7 +129,7 @@ func Fnv1a64Hex(s: String) -> String {
 	sb.Build()
 }
 
-func CachedRuntimeObj(rtDir: String, srcName: String, tag: String, headerText: String, optFlags: String, keyPrefix: String) -> String {
+fun CachedRuntimeObj(rtDir: String, srcName: String, tag: String, headerText: String, optFlags: String, keyPrefix: String) -> String {
 	let srcPath = rtDir + "/" + srcName
 	let srcText = fs.ReadText(srcPath)
 	if srcText.Len() == 0 { return srcPath }
@@ -150,7 +150,7 @@ func CachedRuntimeObj(rtDir: String, srcName: String, tag: String, headerText: S
 	srcPath
 }
 
-func RuntimeSourcesArg(rtDir: String, optFlags: String) -> String {
+fun RuntimeSourcesArg(rtDir: String, optFlags: String) -> String {
 	var hasCore = false
 	var hasShim = false
 	var hasLegacy = false
@@ -170,7 +170,7 @@ func RuntimeSourcesArg(rtDir: String, optFlags: String) -> String {
 	shimArg
 }
 
-func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
+fun ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 	let out = List[String].New()
 	if fs.IsDirectory(entry) {
 		let entries = fs.ListEntries(entry)
@@ -188,12 +188,12 @@ func ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 	out
 }
 
-func JoinRel(base: String, rel: String) -> String {
+fun JoinRel(base: String, rel: String) -> String {
 	if base == "" || base == "." { return rel }
 	base + "/" + rel
 }
 
-func ResolveTargetContext(target: String) -> TargetContext {
+fun ResolveTargetContext(target: String) -> TargetContext {
 	if target == "" {
 		let m = LoadManifest(".")
 		if m.found {
@@ -214,7 +214,7 @@ func ResolveTargetContext(target: String) -> TargetContext {
 	TargetContext{ entry: target; projectDir: d; manifest: m }
 }
 
-func HasMatchingAttrFunc(files: List[FileNode], attrName: String, filter: String) -> Bool {
+fun HasMatchingAttrFunc(files: List[FileNode], attrName: String, filter: String) -> Bool {
 	for f in files {
 		if f.modAlias != "" { continue }
 		for d in f.decls {
@@ -233,7 +233,7 @@ func HasMatchingAttrFunc(files: List[FileNode], attrName: String, filter: String
 	false
 }
 
-func TempWorkDir(entry: String) -> String {
+fun TempWorkDir(entry: String) -> String {
 	let baseDir = if fs.IsDirectory(entry) { entry } else { DirOfPath(entry) }
 	let sb = StringBuilder.New()
 	var i = 0
@@ -263,7 +263,7 @@ func TempWorkDir(entry: String) -> String {
 	tmpDir
 }
 
-func CollectExternLinkFlags(files: List[FileNode]) -> String {
+fun CollectExternLinkFlags(files: List[FileNode]) -> String {
 	let hostOS = os.HostOS()
 	let hostArch = os.HostArch()
 	let seen = Set[String].New()
@@ -287,7 +287,7 @@ func CollectExternLinkFlags(files: List[FileNode]) -> String {
 	sb.Build()
 }
 
-func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, skipIfEmpty: Bool) -> I64 {
+fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, skipIfEmpty: Bool) -> I64 {
 	let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
 	let attrName = if isBench { "Bench" } else { "Test" }
 	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
@@ -315,12 +315,12 @@ func RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtD
 	runRc
 }
 
-func LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
+fun LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
 	let emptyDeps = Map[String, String].New()
 	LoadAndParseEntryWithDeps(entry, ".", emptyDeps, includeTests)
 }
 
-func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[String, String], includeTests: Bool) -> List[FileNode] {
+fun LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[String, String], includeTests: Bool) -> List[FileNode] {
 	let paths = ResolveInputFiles(entry, includeTests)
 	if paths.Len() == 0 {
 		Println("error: no .lin files found in " + entry)
@@ -407,7 +407,7 @@ func LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Stri
 	ApplySourceGenerators(out)
 }
 
-func PrintUsage() {
+fun PrintUsage() {
 	Println("用法: lin <command> [args]")
 	Println("")
 	Println("命令:")
@@ -424,7 +424,7 @@ func PrintUsage() {
 	Println("  version  显示版本信息")
 }
 
-pub func Main() -> I64 {
+pub fun Main() -> I64 {
 	let args = os.Args()
 	if args.Len() < 2 {
 		PrintUsage()

@@ -20,23 +20,23 @@ pub struct Token {
 	pub line: I64
 }
 
-pub func IsKeyword(s: String) -> Bool {
+pub fun IsKeyword(s: String) -> Bool {
 	if s == "if" || s == "else" || s == "for" || s == "in" || s == "match" {
 		return true
 	}
-	if s == "func" || s == "return" || s == "break" || s == "continue" || s == "defer" {
+	if s == "fun" || s == "return" || s == "break" || s == "continue" || s == "defer" {
 		return true
 	}
 	if s == "let" || s == "var" || s == "const" || s == "struct" || s == "enum" {
 		return true
 	}
-	if s == "trait" || s == "impl" || s == "import" || s == "pub" || s == "self" || s == "unsafe" || s == "pin" || s == "panic" || s == "recover" {
+	if s == "trait" || s == "def" || s == "import" || s == "pub" || s == "self" || s == "unsafe" || s == "pin" || s == "panic" || s == "recover" {
 		return true
 	}
 	false
 }
 
-pub func SuffixToLinType(sfx: String, isFloat: Bool) -> String {
+pub fun SuffixToLinType(sfx: String, isFloat: Bool) -> String {
 	if sfx == "" { return "" }
 	if sfx == "f32" { return if isFloat { "F32" } else { "" } }
 	if sfx == "f64" { return if isFloat { "F64" } else { "" } }
@@ -54,14 +54,14 @@ pub func SuffixToLinType(sfx: String, isFloat: Bool) -> String {
 	""
 }
 
-func EndsWithStr(s: String, suf: String) -> Bool {
+fun EndsWithStr(s: String, suf: String) -> Bool {
 	let sl = s.Len()
 	let tl = suf.Len()
 	if sl < tl { return false }
 	s.Slice(sl - tl, sl) == suf
 }
 
-pub func ExtractNumLitType(raw: String, isFloat: Bool) -> String {
+pub fun ExtractNumLitType(raw: String, isFloat: Bool) -> String {
 	let n = raw.Len()
 	if n < 2 { return "" }
 	let last = raw.ByteAt(n - 1)

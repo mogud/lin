@@ -17,13 +17,13 @@ unsafe var gDeferTopOff: CSize = 0
 
 @NoGC
 @Export("lin_defer_mark")
-pub func LinDeferMark() -> CSize {
+pub fun LinDeferMark() -> CSize {
 	unsafe gDeferTopOff
 }
 
 @NoGC
 @Export("lin_defer_push")
-pub func LinDeferPush(fn: CFn[(RawPtr[CVoid]) -> Unit], trace: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], envSize: CSize) {
+pub fun LinDeferPush(fn: CFn[(RawPtr[CVoid]) -> Unit], trace: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], envSize: CSize) {
 	unsafe {
 		if gDeferBuf.IsNull() {
 			gDeferBuf = gDeferInline.AsRawPtr()
@@ -86,7 +86,7 @@ pub func LinDeferPush(fn: CFn[(RawPtr[CVoid]) -> Unit], trace: CFn[(RawPtr[CVoid
 
 @NoGC
 @Export("lin_defer_run_until")
-pub func LinDeferRunUntil(mark: CSize) {
+pub fun LinDeferRunUntil(mark: CSize) {
 	unsafe {
 		for gDeferTopOff as I64 != mark as I64 && gDeferTopOff as I64 != 0 {
 			let off = gDeferTopOff
@@ -104,7 +104,7 @@ pub func LinDeferRunUntil(mark: CSize) {
 }
 
 @NoGC
-func DeferMarkGcEntries() {
+fun DeferMarkGcEntries() {
 	unsafe {
 		if gDeferBuf.IsNull() { return }
 		var off = gDeferTopOff as I64
@@ -120,13 +120,13 @@ func DeferMarkGcEntries() {
 
 @NoGC
 @Export("lin_rt_defer_used")
-pub func LinRtDeferUsed() -> CSize {
+pub fun LinRtDeferUsed() -> CSize {
 	unsafe gDeferUsed
 }
 
 @NoGC
 @Export("lin_rt_defer_restore")
-pub func LinRtDeferRestore(topOff: CSize, used: CSize) {
+pub fun LinRtDeferRestore(topOff: CSize, used: CSize) {
 	unsafe {
 		gDeferTopOff = topOff
 		if !gDeferBuf.IsNull() {
@@ -136,7 +136,7 @@ pub func LinRtDeferRestore(topOff: CSize, used: CSize) {
 }
 
 @NoGC
-func DeferResetThread() {
+fun DeferResetThread() {
 	unsafe {
 		gDeferBuf = RawPtr.Null()
 		gDeferCap = 0 as CSize
@@ -146,7 +146,7 @@ func DeferResetThread() {
 }
 
 @NoGC
-func DeferCleanupThread() {
+fun DeferCleanupThread() {
 	unsafe {
 		let inlinePtr = gDeferInline.AsRawPtr()
 		if !gDeferBuf.IsNull() && gDeferBuf.Addr() != inlinePtr.Addr() {

@@ -19,8 +19,8 @@ struct JsonParser {
 	pos: I64
 }
 
-impl JsonParser {
-	func SkipWS(var self) {
+def JsonParser {
+	fun SkipWS(var self) {
 		for self.pos < self.src.Len() {
 			let b = self.src.ByteAt(self.pos)
 			if b == (' ' as I64) || b == ('\t' as I64) || b == ('\n' as I64) || b == ('\r' as I64) {
@@ -31,12 +31,12 @@ impl JsonParser {
 		}
 	}
 
-	func Peek(self) -> I64 {
+	fun Peek(self) -> I64 {
 		if self.pos >= self.src.Len() { return -1 }
 		self.src.ByteAt(self.pos)
 	}
 
-	func ParseValue(var self) -> *JsonValue {
+	fun ParseValue(var self) -> *JsonValue {
 		self.SkipWS()
 		let b = self.Peek()
 		if b == ('n' as I64) { return self.ParseNull() }
@@ -48,14 +48,14 @@ impl JsonParser {
 		&JsonValue.Null
 	}
 
-	func ParseNull(var self) -> *JsonValue {
+	fun ParseNull(var self) -> *JsonValue {
 		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "null" {
 			self.pos += 4
 		}
 		&JsonValue.Null
 	}
 
-	func ParseBool(var self) -> *JsonValue {
+	fun ParseBool(var self) -> *JsonValue {
 		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "true" {
 			self.pos += 4
 			return &JsonValue.Bool(true)
@@ -67,7 +67,7 @@ impl JsonParser {
 		&JsonValue.Bool(false)
 	}
 
-	func ParseInt(var self) -> *JsonValue {
+	fun ParseInt(var self) -> *JsonValue {
 		var neg = false
 		if self.Peek() == ('-' as I64) {
 			neg = true
@@ -87,7 +87,7 @@ impl JsonParser {
 		&JsonValue.Int(n)
 	}
 
-	func ParseString(var self) -> String {
+	fun ParseString(var self) -> String {
 		if self.Peek() == ('"' as I64) { self.pos += 1 }
 		let sb = StringBuilder.New()
 		for self.pos < self.src.Len() {
@@ -121,7 +121,7 @@ impl JsonParser {
 		sb.Build()
 	}
 
-	func ParseArray(var self) -> *JsonValue {
+	fun ParseArray(var self) -> *JsonValue {
 		self.pos += 1 // '['
 		let items = List[*JsonValue].New()
 		self.SkipWS()
@@ -142,7 +142,7 @@ impl JsonParser {
 		&JsonValue.Arr(items)
 	}
 
-	func ParseObject(var self) -> *JsonValue {
+	fun ParseObject(var self) -> *JsonValue {
 		self.pos += 1 // '{'
 		let entries = List[JsonEntry].New()
 		self.SkipWS()
@@ -169,7 +169,7 @@ impl JsonParser {
 	}
 }
 
-func EscapeJsonString(s: String) -> String {
+fun EscapeJsonString(s: String) -> String {
 	let sb = StringBuilder.New()
 	var i = 0
 	for i < s.Len() {
@@ -192,7 +192,7 @@ func EscapeJsonString(s: String) -> String {
 	sb.Build()
 }
 
-func WriteJsonVal(sb: StringBuilder, v: JsonValue) {
+fun WriteJsonVal(sb: StringBuilder, v: JsonValue) {
 	match v {
 		.Null => sb.Append("null")
 		.Bool(b) => {
@@ -230,19 +230,19 @@ func WriteJsonVal(sb: StringBuilder, v: JsonValue) {
 	}
 }
 
-impl JsonValue {
-	pub func Parse(src: String) -> *JsonValue {
+def JsonValue {
+	pub fun Parse(src: String) -> *JsonValue {
 		var p = JsonParser{ src: src; pos: 0 }
 		p.ParseValue()
 	}
 
-	pub func Stringify(self) -> String {
+	pub fun Stringify(self) -> String {
 		let sb = StringBuilder.New()
 		WriteJsonVal(sb, self)
 		sb.Build()
 	}
 
-	pub func Get(self, key: String) -> *JsonValue {
+	pub fun Get(self, key: String) -> *JsonValue {
 		match self {
 			.Obj(entries) => {
 				for e in entries {

@@ -70,19 +70,19 @@ pub struct Serialize {}
 pub trait Any {}
 
 pub trait Eq {
-	func Eq(self, other: Self) -> Bool
+	fun Eq(self, other: Self) -> Bool
 }
 
 pub trait Hash {
-	func Hash(self) -> U64
+	fun Hash(self) -> U64
 }
 
 pub trait Close {
-	func Close(var self)
+	fun Close(var self)
 }
 
 pub trait ToString {
-	func ToString(self) -> String
+	fun ToString(self) -> String
 }
 
 // --- Built-in Primitive Scalar Types ---
@@ -148,68 +148,68 @@ pub enum Result[T, E] {
 @Intrinsic
 pub struct Char {}
 
-impl Char {
+def Char {
 	@Intrinsic
 	@NoGC
-	pub unsafe func FromCodeUnchecked(code: U32) -> Char
+	pub unsafe fun FromCodeUnchecked(code: U32) -> Char
 }
 
 @Intrinsic
 pub struct String {}
 
-impl String {
+def String {
 	@Intrinsic
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 
 	@Intrinsic
-	pub func ByteAt(self, idx: I64) -> I64
+	pub fun ByteAt(self, idx: I64) -> I64
 
 	@Intrinsic
-	pub func Slice(self, start: I64, end: I64) -> String
+	pub fun Slice(self, start: I64, end: I64) -> String
 
 	@Intrinsic
-	pub func Contains(self, sub: String) -> Bool
+	pub fun Contains(self, sub: String) -> Bool
 
 	@Intrinsic
-	pub func StartsWith(self, prefix: String) -> Bool
+	pub fun StartsWith(self, prefix: String) -> Bool
 
 	@Intrinsic
-	pub func AsRawPtr(self) -> RawPtr[U8]
+	pub fun AsRawPtr(self) -> RawPtr[U8]
 }
 
 @Intrinsic
 pub struct StringBuilder {}
 
-impl StringBuilder {
+def StringBuilder {
 	@Intrinsic
-	pub func New() -> StringBuilder
+	pub fun New() -> StringBuilder
 
 	@Intrinsic
-	pub func Append(var self, s: String)
+	pub fun Append(var self, s: String)
 
 	@Intrinsic
-	pub func AppendI64(var self, n: I64)
+	pub fun AppendI64(var self, n: I64)
 
 	@Intrinsic
-	pub func AppendU64(var self, n: U64)
+	pub fun AppendU64(var self, n: U64)
 
 	@Intrinsic
-	pub func AppendF64(var self, v: F64)
+	pub fun AppendF64(var self, v: F64)
 
 	@Intrinsic
-	pub func AppendBool(var self, b: Bool)
+	pub fun AppendBool(var self, b: Bool)
 
 	@Intrinsic
-	pub func AppendChar(var self, c: I64)
+	pub fun AppendChar(var self, c: I64)
 
 	@Intrinsic
-	pub func AppendRune(var self, c: Char)
+	pub fun AppendRune(var self, c: Char)
 
 	@Intrinsic
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 
 	@Intrinsic
-	pub func Build(self) -> String
+	pub fun Build(self) -> String
 }
 
 // --- Built-in Containers ---
@@ -217,78 +217,78 @@ impl StringBuilder {
 @Intrinsic
 pub struct List[T] {}
 
-impl[T] List[T] {
+def[T] List[T] {
 	@Intrinsic
-	pub func New() -> List[T]
+	pub fun New() -> List[T]
 
 	@Intrinsic
-	pub func Push(var self, val: T)
+	pub fun Push(var self, val: T)
 
 	@Intrinsic
-	pub func Pop(var self) -> T
+	pub fun Pop(var self) -> T
 
 	@Intrinsic
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 
 	@Intrinsic
-	pub func Clear(var self)
+	pub fun Clear(var self)
 
 	@Intrinsic
-	pub func AsRawPtr(self) -> RawPtr[T]
+	pub fun AsRawPtr(self) -> RawPtr[T]
 }
 
 @Intrinsic
 pub struct Slice[T] {}
 
-impl[T] Slice[T] {
+def[T] Slice[T] {
 	@Intrinsic
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 
 	@Intrinsic
-	pub func AsRawPtr(self) -> RawPtr[T]
+	pub fun AsRawPtr(self) -> RawPtr[T]
 }
 
 @Intrinsic
 pub struct Map[K, V] {}
 
-impl[K, V] Map[K, V] {
+def[K, V] Map[K, V] {
 	@Intrinsic
-	pub func New() -> Map[K, V]
+	pub fun New() -> Map[K, V]
 
 	@Intrinsic
-	pub func Set(var self, key: K, val: V)
+	pub fun Set(var self, key: K, val: V)
 
 	@Intrinsic
-	pub func GetOr(self, key: K, fallback: V) -> V
+	pub fun GetOr(self, key: K, fallback: V) -> V
 
 	@Intrinsic
-	pub func Has(self, key: K) -> Bool
+	pub fun Has(self, key: K) -> Bool
 
 	@Intrinsic
-	pub func Delete(var self, key: K) -> Bool
+	pub fun Delete(var self, key: K) -> Bool
 
 	@Intrinsic
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 }
 
 @Intrinsic
 pub struct Set[T] {}
 
-impl[T] Set[T] {
+def[T] Set[T] {
 	@Intrinsic
-	pub func New() -> Set[T]
+	pub fun New() -> Set[T]
 
 	@Intrinsic
-	pub func Add(var self, val: T)
+	pub fun Add(var self, val: T)
 
 	@Intrinsic
-	pub func Has(self, val: T) -> Bool
+	pub fun Has(self, val: T) -> Bool
 
 	@Intrinsic
-	pub func Delete(var self, val: T) -> Bool
+	pub fun Delete(var self, val: T) -> Bool
 
 	@Intrinsic
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 }
 
 // --- Built-in Concurrency Types ---
@@ -296,49 +296,49 @@ impl[T] Set[T] {
 @Intrinsic
 pub struct Task {}
 
-impl Task {
+def Task {
 	@Intrinsic
-	pub func Join(self)
+	pub fun Join(self)
 }
 
 @Intrinsic
 pub struct Channel[T] {}
 
-impl[T] Channel[T] {
+def[T] Channel[T] {
 	@Intrinsic
-	pub func New(cap: I64) -> Channel[T]
+	pub fun New(cap: I64) -> Channel[T]
 
 	@Intrinsic
-	pub func Send(self, val: T)
+	pub fun Send(self, val: T)
 
 	@Intrinsic
-	pub func Recv(self) -> Option[T]
+	pub fun Recv(self) -> Option[T]
 
 	@Intrinsic
-	pub func Close(self)
+	pub fun Close(self)
 
 	@Intrinsic
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 
 	@Intrinsic
-	pub func IsClosed(self) -> Bool
+	pub fun IsClosed(self) -> Bool
 }
 
 @Intrinsic
 pub struct Mutex[T] {}
 
-impl[T] Mutex[T] {
+def[T] Mutex[T] {
 	@Intrinsic
-	pub func New(init: T) -> Mutex[T]
+	pub fun New(init: T) -> Mutex[T]
 
 	@Intrinsic
-	pub func Get(self) -> T
+	pub fun Get(self) -> T
 
 	@Intrinsic
-	pub func Set(self, val: T)
+	pub fun Set(self, val: T)
 
 	@Intrinsic
-	pub func With(self, f: (T) -> Unit)
+	pub fun With(self, f: (T) -> Unit)
 }
 
 // --- Unmanaged Raw Pointer (NoGC / FFI) ---
@@ -346,43 +346,43 @@ impl[T] Mutex[T] {
 @Intrinsic
 pub struct RawPtr[T] {}
 
-impl[T] RawPtr[T] {
+def[T] RawPtr[T] {
 	@Intrinsic
-	pub func Alloc(count: I64) -> RawPtr[T]
+	pub fun Alloc(count: I64) -> RawPtr[T]
 
 	@Intrinsic
-	pub func Null() -> RawPtr[T]
+	pub fun Null() -> RawPtr[T]
 
 	@Intrinsic
-	pub func FromAddr(addr: I64) -> RawPtr[T]
+	pub fun FromAddr(addr: I64) -> RawPtr[T]
 
 	@Intrinsic
-	pub func Free(ptr: RawPtr[T])
+	pub fun Free(ptr: RawPtr[T])
 
 	@Intrinsic
-	pub func Read(self) -> T
+	pub fun Read(self) -> T
 
 	@Intrinsic
-	pub func Write(self, val: T)
+	pub fun Write(self, val: T)
 
 	@Intrinsic
-	pub func Add(self, offset: I64) -> RawPtr[T]
+	pub fun Add(self, offset: I64) -> RawPtr[T]
 
 	@Intrinsic
-	pub func Cast[U](self) -> RawPtr[U]
+	pub fun Cast[U](self) -> RawPtr[U]
 
 	@Intrinsic
-	pub func Addr(self) -> I64
+	pub fun Addr(self) -> I64
 
 	@Intrinsic
-	pub func IsNull(self) -> Bool
+	pub fun IsNull(self) -> Bool
 
 	@Intrinsic
-	pub func Free(self)
+	pub fun Free(self)
 
 	@Intrinsic
 	@NoGC
-	pub unsafe func Of(var target: T) -> RawPtr[T]
+	pub unsafe fun Of(var target: T) -> RawPtr[T]
 }
 
 // --- Bare C Function Pointer (NoGC / FFI) ---
@@ -390,22 +390,22 @@ impl[T] RawPtr[T] {
 @Intrinsic
 pub struct CFn[F] {}
 
-impl[F] CFn[F] {
+def[F] CFn[F] {
 	@Intrinsic
 	@NoGC
-	pub func Null() -> CFn[F]
+	pub fun Null() -> CFn[F]
 
 	@Intrinsic
 	@NoGC
-	pub unsafe func FromAddr(addr: I64) -> CFn[F]
+	pub unsafe fun FromAddr(addr: I64) -> CFn[F]
 
 	@Intrinsic
 	@NoGC
-	pub func Addr(self) -> I64
+	pub fun Addr(self) -> I64
 
 	@Intrinsic
 	@NoGC
-	pub func IsNull(self) -> Bool
+	pub fun IsNull(self) -> Bool
 }
 
 // --- Atomics (C17 stdatomic / NoGC) ---
@@ -413,146 +413,146 @@ impl[F] CFn[F] {
 @Intrinsic
 pub struct AtomicI64 {}
 
-impl AtomicI64 {
+def AtomicI64 {
 	@Intrinsic
 	@NoGC
-	pub func New(val: I64) -> AtomicI64
+	pub fun New(val: I64) -> AtomicI64
 
 	@Intrinsic
 	@NoGC
-	pub func Load(var self) -> I64
+	pub fun Load(var self) -> I64
 
 	@Intrinsic
 	@NoGC
-	pub func Store(var self, val: I64)
+	pub fun Store(var self, val: I64)
 
 	@Intrinsic
 	@NoGC
-	pub func FetchAdd(var self, delta: I64) -> I64
+	pub fun FetchAdd(var self, delta: I64) -> I64
 
 	@Intrinsic
 	@NoGC
-	pub func Swap(var self, val: I64) -> I64
+	pub fun Swap(var self, val: I64) -> I64
 
 	@Intrinsic
 	@NoGC
-	pub func CompareExchange(var self, expected: I64, desired: I64) -> Bool
+	pub fun CompareExchange(var self, expected: I64, desired: I64) -> Bool
 }
 
 @Intrinsic
 pub struct AtomicBool {}
 
-impl AtomicBool {
+def AtomicBool {
 	@Intrinsic
 	@NoGC
-	pub func New(val: Bool) -> AtomicBool
+	pub fun New(val: Bool) -> AtomicBool
 
 	@Intrinsic
 	@NoGC
-	pub func Load(var self) -> Bool
+	pub fun Load(var self) -> Bool
 
 	@Intrinsic
 	@NoGC
-	pub func Store(var self, val: Bool)
+	pub fun Store(var self, val: Bool)
 
 	@Intrinsic
 	@NoGC
-	pub func Swap(var self, val: Bool) -> Bool
+	pub fun Swap(var self, val: Bool) -> Bool
 
 	@Intrinsic
 	@NoGC
-	pub func CompareExchange(var self, expected: Bool, desired: Bool) -> Bool
+	pub fun CompareExchange(var self, expected: Bool, desired: Bool) -> Bool
 }
 
 @Intrinsic
 pub struct AtomicPtr[T] {}
 
-impl[T] AtomicPtr[T] {
+def[T] AtomicPtr[T] {
 	@Intrinsic
 	@NoGC
-	pub func Null() -> AtomicPtr[T]
+	pub fun Null() -> AtomicPtr[T]
 
 	@Intrinsic
 	@NoGC
-	pub func New(ptr: RawPtr[T]) -> AtomicPtr[T]
+	pub fun New(ptr: RawPtr[T]) -> AtomicPtr[T]
 
 	@Intrinsic
 	@NoGC
-	pub func Load(var self) -> RawPtr[T]
+	pub fun Load(var self) -> RawPtr[T]
 
 	@Intrinsic
 	@NoGC
-	pub func Store(var self, ptr: RawPtr[T])
+	pub fun Store(var self, ptr: RawPtr[T])
 
 	@Intrinsic
 	@NoGC
-	pub func Swap(var self, ptr: RawPtr[T]) -> RawPtr[T]
+	pub fun Swap(var self, ptr: RawPtr[T]) -> RawPtr[T]
 
 	@Intrinsic
 	@NoGC
-	pub func CompareExchange(var self, expected: RawPtr[T], desired: RawPtr[T]) -> Bool
+	pub fun CompareExchange(var self, expected: RawPtr[T], desired: RawPtr[T]) -> Bool
 }
 
 @Intrinsic
 pub struct Array[T, N] {}
 
-impl[T, N] Array[T, N] {
+def[T, N] Array[T, N] {
 	@Intrinsic
 	@NoGC
-	pub func Zero() -> Array[T, N]
+	pub fun Zero() -> Array[T, N]
 
 	@Intrinsic
 	@NoGC
-	pub func Len(self) -> I64
+	pub fun Len(self) -> I64
 
 	@Intrinsic
 	@NoGC
-	pub func AsSlice(self) -> Slice[T]
+	pub fun AsSlice(self) -> Slice[T]
 
 	@Intrinsic
 	@NoGC
-	pub unsafe func AsRawPtr(self) -> RawPtr[T]
+	pub unsafe fun AsRawPtr(self) -> RawPtr[T]
 }
 
 // --- Minimal Global Prelude Functions ---
 
 @Intrinsic
-pub func Print(val: String)
+pub fun Print(val: String)
 
 @Intrinsic
-pub func Println(val: String)
+pub fun Println(val: String)
 
 @Intrinsic
-pub func Assert(cond: Bool, msg: String)
+pub fun Assert(cond: Bool, msg: String)
 
 @Intrinsic
-pub func I64ToString(n: I64) -> String
+pub fun I64ToString(n: I64) -> String
 
 @Intrinsic
-pub func TypeName[T]() -> String
-
-@Intrinsic
-@NoGC
-pub func TypeId[T]() -> U64
-
-@Intrinsic
-pub func Spawn(f: () -> Unit) -> Task
+pub fun TypeName[T]() -> String
 
 @Intrinsic
 @NoGC
-pub func SizeOf[T]() -> I64
+pub fun TypeId[T]() -> U64
+
+@Intrinsic
+pub fun Spawn(f: () -> Unit) -> Task
 
 @Intrinsic
 @NoGC
-pub func AlignOf[T]() -> I64
+pub fun SizeOf[T]() -> I64
 
 @Intrinsic
 @NoGC
-pub func AtomicFence()
+pub fun AlignOf[T]() -> I64
 
 @Intrinsic
 @NoGC
-pub func CStr(s: String) -> RawPtr[CChar]
+pub fun AtomicFence()
 
 @Intrinsic
-pub func asm(template: String)
+@NoGC
+pub fun CStr(s: String) -> RawPtr[CChar]
+
+@Intrinsic
+pub fun asm(template: String)

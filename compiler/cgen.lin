@@ -62,7 +62,7 @@ struct CEmitter {
 	usedBoxList: List[String]
 }
 
-func CTypeOf(env: *TypeEnv, t: String) -> String {
+fun CTypeOf(env: *TypeEnv, t: String) -> String {
 	if t == "Unit" || t == "CVoid" { return "void" }
 	if t == "Bool" { return "bool" }
 	if IsRawPtrType(t) {
@@ -117,16 +117,16 @@ func CTypeOf(env: *TypeEnv, t: String) -> String {
 	"int64_t"
 }
 
-func CFieldTypeOf(env: *TypeEnv, t: String) -> String {
+fun CFieldTypeOf(env: *TypeEnv, t: String) -> String {
 	if t == "Unit" || t == "CVoid" { return "uint8_t" }
 	CTypeOf(env, t)
 }
 
-func IsUnsignedIntType(t: String) -> Bool {
+fun IsUnsignedIntType(t: String) -> Bool {
 	t == "U8" || t == "U16" || t == "U32" || t == "U64" || t == "USize" || t == "CUShort" || t == "CUInt" || t == "CULong" || t == "CULongLong" || t == "CSize"
 }
 
-func HasDeferInStmt(s: *StmtNode) -> Bool {
+fun HasDeferInStmt(s: *StmtNode) -> Bool {
 	match *s {
 		.Defer(_) => true
 		.Expr(e) => HasDeferInExpr(e)
@@ -134,7 +134,7 @@ func HasDeferInStmt(s: *StmtNode) -> Bool {
 	}
 }
 
-func HasDeferInExpr(e: *ExprNode) -> Bool {
+fun HasDeferInExpr(e: *ExprNode) -> Bool {
 	match *e {
 		.Block(stmts, hasTail, tail) => {
 			for st in stmts {
@@ -158,7 +158,7 @@ func HasDeferInExpr(e: *ExprNode) -> Bool {
 	}
 }
 
-func QuoteCString(s: String) -> String {
+fun QuoteCString(s: String) -> String {
 	let sb = StringBuilder.New()
 	sb.Append("\"")
 	var i = 0
@@ -185,8 +185,8 @@ func QuoteCString(s: String) -> String {
 	sb.Build()
 }
 
-impl CEmitter {
-	func Line(var self, s: String) {
+def CEmitter {
+	fun Line(var self, s: String) {
 		if s == "" {
 			self.sb.Append("\n")
 			return
@@ -200,17 +200,17 @@ impl CEmitter {
 		self.sb.Append("\n")
 	}
 
-	func NextTmp(var self) -> String {
+	fun NextTmp(var self) -> String {
 		self.tmpSeq += 1
 		"_lin_t" + I64ToString(self.tmpSeq)
 	}
 
-	func NextRes(var self) -> String {
+	fun NextRes(var self) -> String {
 		self.resSeq += 1
 		"_lin_b" + I64ToString(self.resSeq)
 	}
 
-	func IsStaticOrRootedExpr(self, e: *ExprNode, locals: Map[String, String]) -> Bool {
+	fun IsStaticOrRootedExpr(self, e: *ExprNode, locals: Map[String, String]) -> Bool {
 		match *e {
 			.IntLit(_, _, _) => true
 			.FloatLit(_, _, _) => true
@@ -227,12 +227,12 @@ impl CEmitter {
 		}
 	}
 
-	func IsBuiltinNoAllocMethodTarget(self, rt: String) -> Bool {
+	fun IsBuiltinNoAllocMethodTarget(self, rt: String) -> Bool {
 		if rt == "String" || rt == "StringBuilder" { return true }
 		IsListType(rt) || IsSliceType(rt) || IsArrayType(rt) || IsMapType(rt) || IsSetType(rt) || IsRawPtrType(rt) || IsChannelType(rt)
 	}
 
-	func TailMayAllocate(self, exprs: List[*ExprNode], startIdx: I64, locals: Map[String, String]) -> Bool {
+	fun TailMayAllocate(self, exprs: List[*ExprNode], startIdx: I64, locals: Map[String, String]) -> Bool {
 		var j = startIdx
 		for j < exprs.Len() {
 			if self.ExprMayAllocate(exprs[j], locals) { return true }
@@ -241,7 +241,7 @@ impl CEmitter {
 		false
 	}
 
-	func TailFieldInitsMayAllocate(self, fields: List[FieldInitNode], startIdx: I64, locals: Map[String, String]) -> Bool {
+	fun TailFieldInitsMayAllocate(self, fields: List[FieldInitNode], startIdx: I64, locals: Map[String, String]) -> Bool {
 		var j = startIdx
 		for j < fields.Len() {
 			if self.ExprMayAllocate(fields[j].value, locals) { return true }
@@ -250,7 +250,7 @@ impl CEmitter {
 		false
 	}
 
-	func ExprMayAllocate(self, e: *ExprNode, locals: Map[String, String]) -> Bool {
+	fun ExprMayAllocate(self, e: *ExprNode, locals: Map[String, String]) -> Bool {
 		match *e {
 			.IntLit(_, _, _) => false
 			.FloatLit(_, _, _) => false
@@ -329,13 +329,13 @@ impl CEmitter {
 		}
 	}
 
-	func SpillArgIfNeeded(var self, val: String, typ: String, expr: *ExprNode, tailExprs: List[*ExprNode], nextIdx: I64, locals: Map[String, String]) -> String {
+	fun SpillArgIfNeeded(var self, val: String, typ: String, expr: *ExprNode, tailExprs: List[*ExprNode], nextIdx: I64, locals: Map[String, String]) -> String {
 		if self.IsStaticOrRootedExpr(expr, locals) { return val }
 		if !self.TailMayAllocate(tailExprs, nextIdx, locals) { return val }
 		self.SpillGC(val, typ)
 	}
 
-	func EmitScopedBlock(var self, blk: *ExprNode, locals: Map[String, String], retTail: Bool, assignTarget: String) {
+	fun EmitScopedBlock(var self, blk: *ExprNode, locals: Map[String, String], retTail: Bool, assignTarget: String) {
 		let prevTmp = self.tmpSeq
 		let prevRoot = self.rootSeq
 		self.tmpSeq = 0
@@ -345,11 +345,11 @@ impl CEmitter {
 		self.rootSeq = prevRoot
 	}
 
-	func SkipGCFrames(self) -> Bool {
+	fun SkipGCFrames(self) -> Bool {
 		self.inNoGC || self.noRuntime
 	}
 
-	func PushGcFrame(var self, frameVar: String) {
+	fun PushGcFrame(var self, frameVar: String) {
 		if self.SkipGCFrames() { return }
 		self.Line("LinGcRootFrame *" + frameVar + " = lin_gc_top_frame;")
 		if frameVar == "_lin_entry_frame" || frameVar == "_lin_loop_frame" {
@@ -357,12 +357,12 @@ impl CEmitter {
 		}
 	}
 
-	func RestoreGcFrame(var self, frameVar: String) {
+	fun RestoreGcFrame(var self, frameVar: String) {
 		if self.SkipGCFrames() { return }
 		self.Line("lin_gc_top_frame = " + frameVar + ";")
 	}
 
-	func SpillGC(var self, expr: String, t: String) -> String {
+	fun SpillGC(var self, expr: String, t: String) -> String {
 		if self.SkipGCFrames() || t == "" || t == "I64" || t == "I32" || t == "I16" || t == "I8" || t == "U64" || t == "U32" || t == "U16" || t == "U8" || t == "ISize" || t == "USize" || t == "F64" || t == "F32" || t == "Bool" || t == "Char" || t == "Unit" || t == "CVoid" || IsCIntType(t) || IsRawPtrType(t) || IsCFnType(t) || IsAtomicType(t) {
 			return expr
 		}
@@ -372,7 +372,7 @@ impl CEmitter {
 		tmp
 	}
 
-	func TypeIdHexOf(self, rawT: String) -> String {
+	fun TypeIdHexOf(self, rawT: String) -> String {
 		let t = self.env.ResolveTypeStr(rawT)
 		var h: U64 = 14695981039346656037
 		var i = 0
@@ -394,7 +394,7 @@ impl CEmitter {
 		sb.Build()
 	}
 
-	func RegisterEqType(var self, rawT: String) {
+	fun RegisterEqType(var self, rawT: String) {
 		let t = self.env.ResolveTypeStr(rawT)
 		if t == "" { return }
 		if self.env.HasTraitImpl(t, "Eq") {
@@ -431,11 +431,11 @@ impl CEmitter {
 		}
 	}
 
-	func RegisterEqStruct(var self, t: String) {
+	fun RegisterEqStruct(var self, t: String) {
 		self.RegisterEqType(t)
 	}
 
-	func RegisterDowncast(var self, traitName: String, targetRaw: String) {
+	fun RegisterDowncast(var self, traitName: String, targetRaw: String) {
 		let targetT = self.env.ResolveTypeStr(targetRaw)
 		let _ = self.env.EnsureEnumInst("Option", ["*" + targetT])
 		let key = traitName + "|" + targetT
@@ -445,7 +445,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitEqFieldCheck(var self, rawFt: String, aExpr: String, bExpr: String) {
+	fun EmitEqFieldCheck(var self, rawFt: String, aExpr: String, bExpr: String) {
 		let ft = self.env.ResolveTypeStr(rawFt)
 		if self.env.HasTraitImpl(ft, "Eq") {
 			let fm = self.env.LookupMethod(ft, "Eq")
@@ -464,7 +464,7 @@ impl CEmitter {
 		}
 	}
 
-	func RegisterType(var self, t: String) {
+	fun RegisterType(var self, t: String) {
 		if IsPtrType(t) {
 			let elem = StripPtr(t)
 			if !self.allocSet.Has(elem) {
@@ -572,7 +572,7 @@ impl CEmitter {
 		}
 	}
 
-	func MarkFuncReachable(var self, fm: *FuncMeta) {
+	fun MarkFuncReachable(var self, fm: *FuncMeta) {
 		if fm.mangled == "" { return }
 		if !self.reachableFuncs.Has(fm.mangled) {
 			self.reachableFuncs.Add(fm.mangled)
@@ -583,7 +583,7 @@ impl CEmitter {
 		}
 	}
 
-	func MarkBoxReachable(var self, traitName: String, targetRaw: String) {
+	fun MarkBoxReachable(var self, traitName: String, targetRaw: String) {
 		let targetName = self.env.ResolveTypeStr(targetRaw)
 		let key = traitName + "|" + targetName
 		if self.usedBoxes.Has(key) { return }
@@ -599,7 +599,7 @@ impl CEmitter {
 		}
 	}
 
-	func ScanFuncTypes(var self, fm: *FuncMeta) {
+	fun ScanFuncTypes(var self, fm: *FuncMeta) {
 		let prevSubst = self.curTypeSubst
 		let prevMod = self.env.curModAlias
 		self.curTypeSubst = fm.typeSubst
@@ -621,7 +621,7 @@ impl CEmitter {
 		self.env.curModAlias = prevMod
 	}
 
-	func ScanAllTypes(var self) {
+	fun ScanAllTypes(var self) {
 		if !self.noRuntime {
 			self.RegisterType("List[String]")
 		}
@@ -678,7 +678,7 @@ impl CEmitter {
 		self.env.curModAlias = ""
 	}
 
-	func ScanExpr(var self, e: *ExprNode, locals: Map[String, String]) {
+	fun ScanExpr(var self, e: *ExprNode, locals: Map[String, String]) {
 		match *e {
 			.Unary(op, sub) => {
 				if op == "&" {
@@ -838,7 +838,7 @@ impl CEmitter {
 		}
 	}
 
-	func ScanStmt(var self, s: *StmtNode, locals: Map[String, String]) {
+	fun ScanStmt(var self, s: *StmtNode, locals: Map[String, String]) {
 		match *s {
 			.Binding(isVar, name, hasType, typ, val) => {
 				var bt = ""
@@ -867,7 +867,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitTraceField(var self, t: String, expr: String) {
+	fun EmitTraceField(var self, t: String, expr: String) {
 		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || t == "StringBuilder" || t == "Task" {
 			self.Line("lin_gc_mark((void *)(" + expr + "));")
 			return
@@ -926,7 +926,7 @@ impl CEmitter {
 		}
 	}
 
-	func ElemKindAndDesc(self, t: String) -> String {
+	fun ElemKindAndDesc(self, t: String) -> String {
 		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || t == "StringBuilder" || t == "Task" {
 			return "LIN_ELEM_PTR, NULL"
 		}
@@ -936,7 +936,7 @@ impl CEmitter {
 		"LIN_ELEM_RAW, NULL"
 	}
 
-	func EmitRootPush(var self, varExpr: String, t: String) {
+	fun EmitRootPush(var self, varExpr: String, t: String) {
 		if self.SkipGCFrames() { return }
 		if IsPtrType(t) || IsListType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsMutexType(t) || t == "StringBuilder" || t == "Task" {
 			self.rootSeq += 1
@@ -1006,7 +1006,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitProgram(var self) -> String {
+	fun EmitProgram(var self) -> String {
 		self.ScanAllTypes()
 
 		// 0. Emit globals + reachable function bodies into staging buffers (worklist DCE + generic fixed-point)
@@ -1713,7 +1713,7 @@ impl CEmitter {
 		self.sb.Build()
 	}
 
-	func EmitFuncForwardDecls(var self) {
+	fun EmitFuncForwardDecls(var self) {
 		for fm in self.env.funcOrder {
 			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
 			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
@@ -1763,7 +1763,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitStructDef(var self, sName: String, emitted: Set[String], visiting: Set[String]) {
+	fun EmitStructDef(var self, sName: String, emitted: Set[String], visiting: Set[String]) {
 		if emitted.Has(sName) || visiting.Has(sName) { return }
 		visiting.Add(sName)
 		let sm = self.env.structs.GetOr(sName, DummyStructMeta())
@@ -1788,7 +1788,7 @@ impl CEmitter {
 		emitted.Add(sName)
 	}
 
-	func FuncHeader(self, fm: *FuncMeta) -> String {
+	fun FuncHeader(self, fm: *FuncMeta) -> String {
 		let sb = StringBuilder.New()
 		if HasAttrName(fm.decl.attrs, "NoReturn") {
 			sb.Append("_Noreturn ")
@@ -1820,7 +1820,7 @@ impl CEmitter {
 		sb.Build()
 	}
 
-	func EmitDeferStmt(var self, e: *ExprNode, locals: Map[String, String]) {
+	fun EmitDeferStmt(var self, e: *ExprNode, locals: Map[String, String]) {
 		self.deferSeq += 1
 		let did = I64ToString(self.deferSeq)
 		let caps = List[String].New()
@@ -1964,7 +1964,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitRecoverExpr(var self, blk: *ExprNode, locals: Map[String, String], resType: String) -> String {
+	fun EmitRecoverExpr(var self, blk: *ExprNode, locals: Map[String, String], resType: String) -> String {
 		self.recoverSeq += 1
 		let rid = I64ToString(self.recoverSeq)
 		let okT = self.env.ResolveTypeStr(self.env.InferExpr(blk, locals))
@@ -2118,7 +2118,7 @@ impl CEmitter {
 		"_lin_res_" + rid
 	}
 
-	func EmitFunc(var self, fm: *FuncMeta) {
+	fun EmitFunc(var self, fm: *FuncMeta) {
 		self.curRet = fm.retType
 		self.curAssignType = ""
 		self.curVarParams = Set[String].New()
@@ -2175,7 +2175,7 @@ impl CEmitter {
 		self.Line("")
 	}
 
-	func EmitBlock(var self, blk: *ExprNode, locals: Map[String, String], retTail: Bool, assignTarget: String) {
+	fun EmitBlock(var self, blk: *ExprNode, locals: Map[String, String], retTail: Bool, assignTarget: String) {
 		match *blk {
 			.Unsafe(inner) => {
 				let isBlock = match *inner {
@@ -2255,7 +2255,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitStmt(var self, s: *StmtNode, locals: Map[String, String]) {
+	fun EmitStmt(var self, s: *StmtNode, locals: Map[String, String]) {
 		match *s {
 			.Binding(isVar, name, hasType, typ, val) => {
 				var bt = ""
@@ -2366,7 +2366,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitExprAsStmt(var self, e: *ExprNode, locals: Map[String, String]) {
+	fun EmitExprAsStmt(var self, e: *ExprNode, locals: Map[String, String]) {
 		match *e {
 			.If(cond, thenBlk, hasElse, elseBlk) => {
 				let cs = self.EmitExpr(cond, locals)
@@ -2555,7 +2555,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitMatchStmt(var self, scrut: *ExprNode, arms: List[MatchArmNode], locals: Map[String, String], targetVar: String) {
+	fun EmitMatchStmt(var self, scrut: *ExprNode, arms: List[MatchArmNode], locals: Map[String, String], targetVar: String) {
 		let st = self.env.ResolveTypeStr(self.env.InferExpr(scrut, locals))
 		let sv = self.EmitExpr(scrut, locals)
 		let scrutTmp = self.NextRes()
@@ -2670,7 +2670,7 @@ impl CEmitter {
 		self.Line("}")
 	}
 
-	func EmitMatchArmBody(var self, body: *ExprNode, locals: Map[String, String], targetVar: String) {
+	fun EmitMatchArmBody(var self, body: *ExprNode, locals: Map[String, String], targetVar: String) {
 		self.PushGcFrame("_lin_arm_frame")
 		let prevTmp = self.tmpSeq
 		let prevRoot = self.rootSeq
@@ -2693,7 +2693,7 @@ impl CEmitter {
 		self.RestoreGcFrame("_lin_arm_frame")
 	}
 
-	func EmitIntLitCExpr(self, v: String, litTyp: String, expectedTyp: String) -> String {
+	fun EmitIntLitCExpr(self, v: String, litTyp: String, expectedTyp: String) -> String {
 		let eff = if litTyp != "" { litTyp } else { expectedTyp }
 		if eff == "U64" || eff == "USize" || eff == "CULong" || eff == "CULongLong" || eff == "CSize" {
 			return "((uint64_t)" + v + "ULL)"
@@ -2702,7 +2702,7 @@ impl CEmitter {
 		"((int64_t)" + v + ")"
 	}
 
-	func EmitExpr(var self, e: *ExprNode, locals: Map[String, String]) -> String {
+	fun EmitExpr(var self, e: *ExprNode, locals: Map[String, String]) -> String {
 		match *e {
 			.IntLit(_, v, typ) => self.EmitIntLitCExpr(v, typ, "")
 			.FloatLit(_, v, typ) => if typ == "F32" { "((float)" + v + ")" } else { "((double)" + v + ")" }
@@ -3069,7 +3069,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitVariantStructLit(var self, targetEnum: String, vName: String, fields: List[FieldInitNode], locals: Map[String, String]) -> String {
+	fun EmitVariantStructLit(var self, targetEnum: String, vName: String, fields: List[FieldInitNode], locals: Map[String, String]) -> String {
 		let vi = self.env.VariantIndex(targetEnum, vName)
 		let em = self.env.enums.GetOr(targetEnum, DummyEnumMeta())
 		if vi < 0 || vi >= em.variants.Len() {
@@ -3124,7 +3124,7 @@ impl CEmitter {
 		sb.Build()
 	}
 
-	func EmitSeqLit(var self, elems: List[*ExprNode], targetType: String, locals: Map[String, String]) -> String {
+	fun EmitSeqLit(var self, elems: List[*ExprNode], targetType: String, locals: Map[String, String]) -> String {
 		self.RegisterType(targetType)
 		if IsListType(targetType) {
 			let elem = ListElemType(targetType)
@@ -3223,7 +3223,7 @@ impl CEmitter {
 		"0"
 	}
 
-	func EmitMapLit(var self, keys: List[*ExprNode], vals: List[*ExprNode], targetType: String, locals: Map[String, String]) -> String {
+	fun EmitMapLit(var self, keys: List[*ExprNode], vals: List[*ExprNode], targetType: String, locals: Map[String, String]) -> String {
 		self.RegisterType(targetType)
 		let mk = TypeKeyStr(targetType)
 		if keys.Len() == 0 { return "lin_map_new_" + mk + "()" }
@@ -3245,7 +3245,7 @@ impl CEmitter {
 		mtmp
 	}
 
-	func EmitUnsafeExprWithType(var self, blk: *ExprNode, locals: Map[String, String], expected: String) -> String {
+	fun EmitUnsafeExprWithType(var self, blk: *ExprNode, locals: Map[String, String], expected: String) -> String {
 		let isBlock = match *blk {
 			.Block(_, _, _) => true
 			_ => false
@@ -3280,7 +3280,7 @@ impl CEmitter {
 		tmp
 	}
 
-	func EmitIfExprWithType(var self, e: *ExprNode, cond: *ExprNode, thenBlk: *ExprNode, hasElse: Bool, elseBlk: *ExprNode, locals: Map[String, String], expected: String) -> String {
+	fun EmitIfExprWithType(var self, e: *ExprNode, cond: *ExprNode, thenBlk: *ExprNode, hasElse: Bool, elseBlk: *ExprNode, locals: Map[String, String], expected: String) -> String {
 		let rt = if expected != "" { expected } else { self.env.InferExpr(e, locals) }
 		if rt == "Unit" {
 			self.EmitExprAsStmt(e, locals)
@@ -3308,7 +3308,7 @@ impl CEmitter {
 		tmp
 	}
 
-	func EmitMatchExprWithType(var self, e: *ExprNode, scrut: *ExprNode, arms: List[MatchArmNode], locals: Map[String, String], expected: String) -> String {
+	fun EmitMatchExprWithType(var self, e: *ExprNode, scrut: *ExprNode, arms: List[MatchArmNode], locals: Map[String, String], expected: String) -> String {
 		let rt = if expected != "" { expected } else { self.env.InferExpr(e, locals) }
 		if rt == "Unit" {
 			self.EmitMatchStmt(scrut, arms, locals, "")
@@ -3323,7 +3323,7 @@ impl CEmitter {
 		tmp
 	}
 
-	func EmitExprExpected(var self, e: *ExprNode, locals: Map[String, String], expected: String) -> String {
+	fun EmitExprExpected(var self, e: *ExprNode, locals: Map[String, String], expected: String) -> String {
 		let resolvedExp = self.env.ResolveTypeStr(SubstTypeStr(expected, self.curTypeSubst))
 		match *e {
 			.IntLit(_, v, typ) => self.EmitIntLitCExpr(v, typ, expected)
@@ -3472,7 +3472,7 @@ impl CEmitter {
 		}
 	}
 
-	func CollectFreeExpr(self, e: *ExprNode, bound: Set[String], outer: Map[String, String], out: List[String], seen: Set[String]) {
+	fun CollectFreeExpr(self, e: *ExprNode, bound: Set[String], outer: Map[String, String], out: List[String], seen: Set[String]) {
 		match *e {
 			.Ident(name) => {
 				if !bound.Has(name) && outer.Has(name) && !seen.Has(name) {
@@ -3653,7 +3653,7 @@ impl CEmitter {
 		}
 	}
 
-	func EmitClosure(var self, params: List[ParamNode], body: *ExprNode, outerLocals: Map[String, String], expected: String) -> String {
+	fun EmitClosure(var self, params: List[ParamNode], body: *ExprNode, outerLocals: Map[String, String], expected: String) -> String {
 		self.closureSeq += 1
 		let cid = I64ToString(self.closureSeq)
 
@@ -3895,7 +3895,7 @@ impl CEmitter {
 		csb.Build()
 	}
 
-	func EmitNamedStructCtor(var self, resolvedName: String, fields: List[FieldInitNode], locals: Map[String, String]) -> String {
+	fun EmitNamedStructCtor(var self, resolvedName: String, fields: List[FieldInitNode], locals: Map[String, String]) -> String {
 		self.RegisterType(resolvedName)
 		let initNames = List[String].New()
 		let initExprs = List[*ExprNode].New()
@@ -3957,7 +3957,7 @@ impl CEmitter {
 		sb.Build()
 	}
 
-	func EmitStructPositionalCtor(var self, resolvedStruct: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
+	fun EmitStructPositionalCtor(var self, resolvedStruct: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
 		self.RegisterType(resolvedStruct)
 		let sm = self.env.structs.GetOr(resolvedStruct, DummyStructMeta())
 		let initNames = List[String].New()
@@ -4003,7 +4003,7 @@ impl CEmitter {
 		sb.Build()
 	}
 
-	func EmitContainerStaticCall(var self, genTypeRef: String, mname: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
+	fun EmitContainerStaticCall(var self, genTypeRef: String, mname: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
 		if IsListType(genTypeRef) && mname == "New" {
 			self.RegisterType(genTypeRef)
 			return "lin_list_new_" + TypeKeyStr(ListElemType(genTypeRef)) + "(4)"
@@ -4077,7 +4077,7 @@ impl CEmitter {
 		"0"
 	}
 
-	func EmitCallArgList(var self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode], locals: Map[String, String]) -> List[String] {
+	fun EmitCallArgList(var self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode], locals: Map[String, String]) -> List[String] {
 		let argVals = List[String].New()
 		if fm.decl.isCVarArgs {
 			let fixedCount = fm.paramTypes.Len() - paramOffset
@@ -4178,7 +4178,7 @@ impl CEmitter {
 		argVals
 	}
 
-	func EmitCall(var self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
+	fun EmitCall(var self, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], locals: Map[String, String]) -> String {
 		match *callee {
 			.Ident(name) => {
 				if name == "Println" || name == "Print" {
@@ -4829,7 +4829,7 @@ impl CEmitter {
 	}
 }
 
-func DecodeUTF8CharCodepoint(v: String) -> I64 {
+fun DecodeUTF8CharCodepoint(v: String) -> I64 {
 	if v.Len() == 0 { return 0 }
 	let b0 = v.ByteAt(0)
 	if b0 < 0x80 { return b0 }
@@ -4843,30 +4843,30 @@ func DecodeUTF8CharCodepoint(v: String) -> I64 {
 	b0
 }
 
-func HasAttrName(attrs: List[AttrNode], name: String) -> Bool {
+fun HasAttrName(attrs: List[AttrNode], name: String) -> Bool {
 	for a in attrs {
 		if a.modAlias == "" && a.name == name { return true }
 	}
 	false
 }
 
-pub func EmitCProgram(files: List[FileNode]) -> String {
+pub fun EmitCProgram(files: List[FileNode]) -> String {
 	EmitCProgramWithMode(files, false, false, "", false)
 }
 
-pub func EmitCProgramNoRuntime(files: List[FileNode]) -> String {
+pub fun EmitCProgramNoRuntime(files: List[FileNode]) -> String {
 	EmitCProgramWithMode(files, false, false, "", true)
 }
 
-pub func EmitCTestProgram(files: List[FileNode], filter: String) -> String {
+pub fun EmitCTestProgram(files: List[FileNode], filter: String) -> String {
 	EmitCProgramWithMode(files, true, false, filter, false)
 }
 
-pub func EmitCBenchProgram(files: List[FileNode], filter: String) -> String {
+pub fun EmitCBenchProgram(files: List[FileNode], filter: String) -> String {
 	EmitCProgramWithMode(files, false, true, filter, false)
 }
 
-func EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool) -> String {
+fun EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool) -> String {
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
 	if env.errors.Len() > 0 {

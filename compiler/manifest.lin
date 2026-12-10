@@ -15,7 +15,7 @@ pub struct TargetContext {
 	pub manifest: Manifest
 }
 
-func TrimSpaces(s: String) -> String {
+fun TrimSpaces(s: String) -> String {
 	var start = 0
 	for start < s.Len() {
 		let b = s.ByteAt(start)
@@ -37,7 +37,7 @@ func TrimSpaces(s: String) -> String {
 	s.Slice(start, end)
 }
 
-func StripComment(line: String) -> String {
+fun StripComment(line: String) -> String {
 	var inStr = false
 	var i = 0
 	for i < line.Len() {
@@ -52,7 +52,7 @@ func StripComment(line: String) -> String {
 	line
 }
 
-func UnquoteTomlString(raw: String) -> String {
+fun UnquoteTomlString(raw: String) -> String {
 	let s = TrimSpaces(raw)
 	if s.Len() >= 2 && s.ByteAt(0) == 34 && s.ByteAt(s.Len() - 1) == 34 {
 		return s.Slice(1, s.Len() - 1)
@@ -60,7 +60,7 @@ func UnquoteTomlString(raw: String) -> String {
 	s
 }
 
-func ExtractInlinePath(raw: String) -> String {
+fun ExtractInlinePath(raw: String) -> String {
 	let s = TrimSpaces(raw)
 	if s.Len() >= 2 && s.ByteAt(0) == 123 && s.ByteAt(s.Len() - 1) == 125 {
 		let inner = TrimSpaces(s.Slice(1, s.Len() - 1))
@@ -84,7 +84,7 @@ func ExtractInlinePath(raw: String) -> String {
 	UnquoteTomlString(s)
 }
 
-func ExtractArrayStrings(s: String, out: List[String]) -> Bool {
+fun ExtractArrayStrings(s: String, out: List[String]) -> Bool {
 	var i = 0
 	var closed = false
 	for i < s.Len() {
@@ -112,7 +112,7 @@ func ExtractArrayStrings(s: String, out: List[String]) -> Bool {
 	closed
 }
 
-pub func ParseManifest(src: String) -> Manifest {
+pub fun ParseManifest(src: String) -> Manifest {
 	let deps = Map[String, String].New()
 	let members = List[String].New()
 	var name = ""
@@ -201,7 +201,7 @@ pub func ParseManifest(src: String) -> Manifest {
 	}
 }
 
-pub func LoadManifest(dir: String) -> Manifest {
+pub fun LoadManifest(dir: String) -> Manifest {
 	let path = if dir == "." || dir == "" { "lin.toml" } else { dir + "/lin.toml" }
 	let src = fs.ReadText(path)
 	if src.Len() == 0 {
@@ -217,7 +217,7 @@ pub func LoadManifest(dir: String) -> Manifest {
 	ParseManifest(src)
 }
 
-pub func InitProject(dir: String, pkgName: String) -> Bool {
+pub fun InitProject(dir: String, pkgName: String) -> Bool {
 	let name = if pkgName != "" { pkgName } else { "app" }
 	let rootPrefix = if dir == "." || dir == "" { "" } else { dir + "/" }
 	if dir != "." && dir != "" {
@@ -228,10 +228,10 @@ pub func InitProject(dir: String, pkgName: String) -> Bool {
 	let toml = "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nentry = \"src\"\n\n[dependencies]\n"
 	if !fs.WriteText(rootPrefix + "lin.toml", toml) { return false }
 
-	let mainLin = "pub func Greet(who: String) -> String {\n\t\"hello, \" + who\n}\n\npub func Main() -> I64 {\n\tPrintln(Greet(\"" + name + "\"))\n\t0\n}\n"
+	let mainLin = "pub fun Greet(who: String) -> String {\n\t\"hello, \" + who\n}\n\npub fun Main() -> I64 {\n\tPrintln(Greet(\"" + name + "\"))\n\t0\n}\n"
 	if !fs.WriteText(rootPrefix + "src/main.lin", mainLin) { return false }
 
-	let testLin = "import std.testing\n\n@Test\nfunc TestGreet(t: *testing.Test) {\n\tt.Equal(Greet(\"lin\"), \"hello, lin\")\n}\n"
+	let testLin = "import std.testing\n\n@Test\nfun TestGreet(t: *testing.Test) {\n\tt.Equal(Greet(\"lin\"), \"hello, lin\")\n}\n"
 	if !fs.WriteText(rootPrefix + "src/main_test.lin", testLin) { return false }
 
 	true

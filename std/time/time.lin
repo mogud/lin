@@ -1,14 +1,14 @@
 // std.time: monotonic clock and duration helpers.
 
 @Extern("lin_os_now_nanos")
-func raw_now_nanos() -> I64
+fun raw_now_nanos() -> I64
 
 @NoGC
-pub func NowNanos() -> I64 {
+pub fun NowNanos() -> I64 {
 	unsafe { raw_now_nanos() }
 }
 
 @NoGC
-pub func ElapsedNanos(startNanos: I64) -> I64 {
+pub fun ElapsedNanos(startNanos: I64) -> I64 {
 	NowNanos() - startNanos
 }

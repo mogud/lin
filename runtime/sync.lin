@@ -2,7 +2,7 @@
 
 @NoGC
 @Export("lin_mutex_new_traced")
-pub func LinMutexNewTraced(valSizeIn: CSize, initVal: RawPtr[CVoid], valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMutex] {
+pub fun LinMutexNewTraced(valSizeIn: CSize, initVal: RawPtr[CVoid], valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMutex] {
 	unsafe {
 		let vsz = if valSizeIn as I64 > 0 { valSizeIn } else { 1 as CSize }
 		gGcInhibit += 1 as CInt
@@ -26,25 +26,25 @@ pub func LinMutexNewTraced(valSizeIn: CSize, initVal: RawPtr[CVoid], valKind: CI
 
 @NoGC
 @Export("lin_mutex_new")
-pub func LinMutexNew() -> RawPtr[RtMutex] {
+pub fun LinMutexNew() -> RawPtr[RtMutex] {
 	LinMutexNewTraced(1 as CSize, unsafe RawPtr.Null(), ELEM_RAW, unsafe RawPtr.Null())
 }
 
 @NoGC
 @Export("lin_mutex_val_ptr")
-pub func LinMutexValPtr(mPtr: RawPtr[RtMutex]) -> RawPtr[CVoid] {
+pub fun LinMutexValPtr(mPtr: RawPtr[RtMutex]) -> RawPtr[CVoid] {
 	unsafe mPtr.Read().val
 }
 
 @NoGC
 @Export("lin_mutex_lock")
-pub func LinMutexLock(mPtr: RawPtr[RtMutex]) {
+pub fun LinMutexLock(mPtr: RawPtr[RtMutex]) {
 	unsafe lin_plat_mutex_lock(mPtr.Read().osLock)
 }
 
 @NoGC
 @Export("lin_mutex_unlock")
-pub func LinMutexUnlock(mPtr: RawPtr[RtMutex]) {
+pub fun LinMutexUnlock(mPtr: RawPtr[RtMutex]) {
 	unsafe lin_plat_mutex_unlock(mPtr.Read().osLock)
 }
 
@@ -52,7 +52,7 @@ pub func LinMutexUnlock(mPtr: RawPtr[RtMutex]) {
 
 @NoGC
 @Export("lin_chan_new_traced")
-pub func LinChanNewTraced(elemSizeIn: CSize, capIn: I64, elemKind: CInt, elemDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtChannel] {
+pub fun LinChanNewTraced(elemSizeIn: CSize, capIn: I64, elemKind: CInt, elemDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtChannel] {
 	let cap = if capIn <= 0 { 1 } else { capIn }
 	let esz = if elemSizeIn as I64 <= 0 { 1 as CSize } else { elemSizeIn }
 	unsafe {
@@ -78,7 +78,7 @@ pub func LinChanNewTraced(elemSizeIn: CSize, capIn: I64, elemKind: CInt, elemDes
 
 @NoGC
 @Export("lin_chan_send")
-pub func LinChanSend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) {
+pub fun LinChanSend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) {
 	unsafe {
 		let osSync = chPtr.Read().osSync
 		lin_plat_chan_lock(osSync)
@@ -102,7 +102,7 @@ pub func LinChanSend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) {
 
 @NoGC
 @Export("lin_chan_recv")
-pub func LinChanRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> Bool {
+pub fun LinChanRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> Bool {
 	unsafe {
 		let osSync = chPtr.Read().osSync
 		lin_plat_chan_lock(osSync)
@@ -128,7 +128,7 @@ pub func LinChanRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> Bool {
 
 @NoGC
 @Export("lin_chan_close")
-pub func LinChanClose(chPtr: RawPtr[RtChannel]) {
+pub fun LinChanClose(chPtr: RawPtr[RtChannel]) {
 	unsafe {
 		var ch = chPtr.Read()
 		lin_plat_chan_lock(ch.osSync)
@@ -141,7 +141,7 @@ pub func LinChanClose(chPtr: RawPtr[RtChannel]) {
 
 @NoGC
 @Export("lin_chan_len")
-pub func LinChanLen(chPtr: RawPtr[RtChannel]) -> I64 {
+pub fun LinChanLen(chPtr: RawPtr[RtChannel]) -> I64 {
 	unsafe {
 		let osSync = chPtr.Read().osSync
 		lin_plat_chan_lock(osSync)
@@ -153,7 +153,7 @@ pub func LinChanLen(chPtr: RawPtr[RtChannel]) -> I64 {
 
 @NoGC
 @Export("lin_chan_is_closed")
-pub func LinChanIsClosed(chPtr: RawPtr[RtChannel]) -> Bool {
+pub fun LinChanIsClosed(chPtr: RawPtr[RtChannel]) -> Bool {
 	unsafe {
 		let osSync = chPtr.Read().osSync
 		lin_plat_chan_lock(osSync)
@@ -167,7 +167,7 @@ pub func LinChanIsClosed(chPtr: RawPtr[RtChannel]) -> Bool {
 
 @NoGC
 @Export("lin_rt_task_run_and_cleanup")
-pub func LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
+pub fun LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
 	unsafe {
 		let t = rawTask.Cast[RtTask]().Read()
 		gGcTopFrame = RawPtr.Null()
@@ -183,7 +183,7 @@ pub func LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
 
 @NoGC
 @Export("lin_task_spawn")
-pub func LinTaskSpawn(fn: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid]) -> RawPtr[RtTask] {
+pub fun LinTaskSpawn(fn: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid]) -> RawPtr[RtTask] {
 	unsafe {
 		let tPtr = GcAllocRaw(RawPtr.Of(var gTaskDesc), SizeOf[RtTask]() as CSize).Cast[RtTask]()
 		tPtr.Write(RtTask{
@@ -213,7 +213,7 @@ pub func LinTaskSpawn(fn: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid]) -> R
 
 @NoGC
 @Export("lin_task_join")
-pub func LinTaskJoin(tPtr: RawPtr[RtTask]) {
+pub fun LinTaskJoin(tPtr: RawPtr[RtTask]) {
 	if tPtr.IsNull() { return }
 	unsafe {
 		var t = tPtr.Read()

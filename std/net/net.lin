@@ -23,7 +23,7 @@ struct SockAddrIn {
 }
 
 @When(os: .NotMacOS)
-func MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
+fun MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 	SockAddrIn{
 		family: 2 as U16
 		port: Htons16(port)
@@ -33,7 +33,7 @@ func MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 }
 
 @When(os: .MacOS)
-func MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
+fun MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 	SockAddrIn{
 		len: 16 as U8
 		family: 2 as U8
@@ -43,20 +43,20 @@ func MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 	}
 }
 
-func Htons16(v: I64) -> U16 {
+fun Htons16(v: I64) -> U16 {
 	let lo = v & 255
 	let hi = (v >> 8) & 255
 	((lo << 8) | hi) as U16
 }
 
-func Ntohs16(v: U16) -> I64 {
+fun Ntohs16(v: U16) -> I64 {
 	let n = v as I64
 	let lo = n & 255
 	let hi = (n >> 8) & 255
 	(lo << 8) | hi
 }
 
-func Htonl32(v: U32) -> U32 {
+fun Htonl32(v: U32) -> U32 {
 	let n = v as U64
 	let b0 = n & (255 as U64)
 	let b1 = (n >> (8 as U64)) & (255 as U64)
@@ -78,46 +78,46 @@ unsafe var gWsaReady: Bool = false
 
 @When(os: .Windows)
 @Extern("WSAStartup", lib: "ws2_32")
-func win_wsa_startup(ver: U16, data: RawPtr[ffi.CVoid]) -> ffi.CInt
+fun win_wsa_startup(ver: U16, data: RawPtr[ffi.CVoid]) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("socket", lib: "ws2_32")
-func win_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> USize
+fun win_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> USize
 
 @When(os: .Windows)
 @Extern("bind", lib: "ws2_32")
-func win_bind(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
+fun win_bind(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("listen", lib: "ws2_32")
-func win_listen(s: USize, backlog: ffi.CInt) -> ffi.CInt
+fun win_listen(s: USize, backlog: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("accept", lib: "ws2_32")
-func win_accept(s: USize, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[ffi.CInt]) -> USize
+fun win_accept(s: USize, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[ffi.CInt]) -> USize
 
 @When(os: .Windows)
 @Extern("connect", lib: "ws2_32")
-func win_connect(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
+fun win_connect(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("send", lib: "ws2_32")
-func win_send(s: USize, buf: RawPtr[U8], len: ffi.CInt, flags: ffi.CInt) -> ffi.CInt
+fun win_send(s: USize, buf: RawPtr[U8], len: ffi.CInt, flags: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("recv", lib: "ws2_32")
-func win_recv(s: USize, buf: RawPtr[U8], len: ffi.CInt, flags: ffi.CInt) -> ffi.CInt
+fun win_recv(s: USize, buf: RawPtr[U8], len: ffi.CInt, flags: ffi.CInt) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("closesocket", lib: "ws2_32")
-func win_closesocket(s: USize) -> ffi.CInt
+fun win_closesocket(s: USize) -> ffi.CInt
 
 @When(os: .Windows)
 @Extern("getsockname", lib: "ws2_32")
-func win_getsockname(s: USize, addr: RawPtr[ffi.CVoid], namelen: RawPtr[ffi.CInt]) -> ffi.CInt
+fun win_getsockname(s: USize, addr: RawPtr[ffi.CVoid], namelen: RawPtr[ffi.CInt]) -> ffi.CInt
 
 @When(os: .Windows)
-func EnsureNetInit() -> Bool {
+fun EnsureNetInit() -> Bool {
 	unsafe {
 		if gWsaReady { return true }
 		var wsa = WSAData{ raw: Array[U64, 64].Zero() }
@@ -131,51 +131,51 @@ func EnsureNetInit() -> Bool {
 }
 
 @When(os: .Windows)
-func RawTcpSocket() -> I64 {
+fun RawTcpSocket() -> I64 {
 	let s = unsafe win_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt)
 	s as I64
 }
 
 @When(os: .Windows)
-func RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
+fun RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe win_bind(h as USize, addr, len as ffi.CInt)) as I64
 }
 
 @When(os: .Windows)
-func RawListen(h: I64, backlog: I64) -> I64 {
+fun RawListen(h: I64, backlog: I64) -> I64 {
 	(unsafe win_listen(h as USize, backlog as ffi.CInt)) as I64
 }
 
 @When(os: .Windows)
-func RawAccept(h: I64) -> I64 {
+fun RawAccept(h: I64) -> I64 {
 	let c = unsafe win_accept(h as USize, RawPtr[ffi.CVoid].Null(), RawPtr[ffi.CInt].Null())
 	c as I64
 }
 
 @When(os: .Windows)
-func RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
+fun RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe win_connect(h as USize, addr, len as ffi.CInt)) as I64
 }
 
 @When(os: .Windows)
-func RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
+fun RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe win_send(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
 }
 
 @When(os: .Windows)
-func RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
+fun RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe win_recv(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
 }
 
 @When(os: .Windows)
-func RawClose(h: I64) {
+fun RawClose(h: I64) {
 	if h != -1 {
 		unsafe win_closesocket(h as USize)
 	}
 }
 
 @When(os: .Windows)
-func RawLocalPort(h: I64) -> I64 {
+fun RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: ffi.CInt = SizeOf[SockAddrIn]() as ffi.CInt
 	let rc = unsafe win_getsockname(h as USize, RawPtr.Of(var sa).Cast[ffi.CVoid](), RawPtr.Of(var slen))
@@ -187,89 +187,89 @@ func RawLocalPort(h: I64) -> I64 {
 
 @When(os: .Unix)
 @Extern("socket")
-func unix_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> ffi.CInt
+fun unix_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("bind")
-func unix_bind(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
+fun unix_bind(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("listen")
-func unix_listen(fd: ffi.CInt, backlog: ffi.CInt) -> ffi.CInt
+fun unix_listen(fd: ffi.CInt, backlog: ffi.CInt) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("accept")
-func unix_accept(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
+fun unix_accept(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("connect")
-func unix_connect(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
+fun unix_connect(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("send")
-func unix_send(fd: ffi.CInt, buf: RawPtr[U8], len: ffi.CSize, flags: ffi.CInt) -> ffi.CSSize
+fun unix_send(fd: ffi.CInt, buf: RawPtr[U8], len: ffi.CSize, flags: ffi.CInt) -> ffi.CSSize
 
 @When(os: .Unix)
 @Extern("recv")
-func unix_recv(fd: ffi.CInt, buf: RawPtr[U8], len: ffi.CSize, flags: ffi.CInt) -> ffi.CSSize
+fun unix_recv(fd: ffi.CInt, buf: RawPtr[U8], len: ffi.CSize, flags: ffi.CInt) -> ffi.CSSize
 
 @When(os: .Unix)
 @Extern("close")
-func unix_close(fd: ffi.CInt) -> ffi.CInt
+fun unix_close(fd: ffi.CInt) -> ffi.CInt
 
 @When(os: .Unix)
 @Extern("getsockname")
-func unix_getsockname(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
+fun unix_getsockname(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
 
 @When(os: .Unix)
-func EnsureNetInit() -> Bool {
+fun EnsureNetInit() -> Bool {
 	true
 }
 
 @When(os: .Unix)
-func RawTcpSocket() -> I64 {
+fun RawTcpSocket() -> I64 {
 	(unsafe unix_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt)) as I64
 }
 
 @When(os: .Unix)
-func RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
+fun RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe unix_bind(h as ffi.CInt, addr, len as U32)) as I64
 }
 
 @When(os: .Unix)
-func RawListen(h: I64, backlog: I64) -> I64 {
+fun RawListen(h: I64, backlog: I64) -> I64 {
 	(unsafe unix_listen(h as ffi.CInt, backlog as ffi.CInt)) as I64
 }
 
 @When(os: .Unix)
-func RawAccept(h: I64) -> I64 {
+fun RawAccept(h: I64) -> I64 {
 	(unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
 }
 
 @When(os: .Unix)
-func RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
+fun RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe unix_connect(h as ffi.CInt, addr, len as U32)) as I64
 }
 
 @When(os: .Unix)
-func RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
+fun RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 }
 
 @When(os: .Unix)
-func RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
+fun RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 }
 
 @When(os: .Unix)
-func RawClose(h: I64) {
+fun RawClose(h: I64) {
 	if h >= 0 {
 		unsafe unix_close(h as ffi.CInt)
 	}
 }
 
 @When(os: .Unix)
-func RawLocalPort(h: I64) -> I64 {
+fun RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: U32 = SizeOf[SockAddrIn]() as U32
 	let rc = unsafe unix_getsockname(h as ffi.CInt, RawPtr.Of(var sa).Cast[ffi.CVoid](), RawPtr.Of(var slen))
@@ -279,7 +279,7 @@ func RawLocalPort(h: I64) -> I64 {
 
 // --- Pure Lin IPv4 Parsing & High-Level TCP API ---
 
-func ParseIPv4Host(host: String) -> Option[U32] {
+fun ParseIPv4Host(host: String) -> Option[U32] {
 	if host == "localhost" {
 		return .Some(((127 << 24) | 1) as U32)
 	}
@@ -319,8 +319,8 @@ pub struct TcpStream {
 	handle: I64
 }
 
-impl TcpStream {
-	pub func Connect(host: String, port: I64) -> Result[TcpStream, String] {
+def TcpStream {
+	pub fun Connect(host: String, port: I64) -> Result[TcpStream, String] {
 		if !EnsureNetInit() {
 			return .Err("network initialization failed")
 		}
@@ -340,7 +340,7 @@ impl TcpStream {
 		.Ok(TcpStream{ handle: fd })
 	}
 
-	pub func Send(self, data: String) -> Result[I64, String] {
+	pub fun Send(self, data: String) -> Result[I64, String] {
 		if self.handle < 0 && self.handle == -1 {
 			return .Err("socket is closed")
 		}
@@ -354,7 +354,7 @@ impl TcpStream {
 		.Ok(sent)
 	}
 
-	pub func Recv(self, maxBytes: I64) -> Result[String, String] {
+	pub fun Recv(self, maxBytes: I64) -> Result[String, String] {
 		if maxBytes <= 0 { return .Ok("") }
 		if maxBytes <= 4096 {
 			var buf = Array[U8, 4096].Zero()
@@ -374,7 +374,7 @@ impl TcpStream {
 		.Ok(out)
 	}
 
-	pub func Close(var self) {
+	pub fun Close(var self) {
 		if self.handle != -1 {
 			RawClose(self.handle)
 			self.handle = -1
@@ -387,8 +387,8 @@ pub struct TcpListener {
 	port: I64
 }
 
-impl TcpListener {
-	pub func Listen(host: String, port: I64) -> Result[TcpListener, String] {
+def TcpListener {
+	pub fun Listen(host: String, port: I64) -> Result[TcpListener, String] {
 		if !EnsureNetInit() {
 			return .Err("network initialization failed")
 		}
@@ -413,11 +413,11 @@ impl TcpListener {
 		.Ok(TcpListener{ handle: fd; port: actualPort })
 	}
 
-	pub func Port(self) -> I64 {
+	pub fun Port(self) -> I64 {
 		self.port
 	}
 
-	pub func Accept(self) -> Result[TcpStream, String] {
+	pub fun Accept(self) -> Result[TcpStream, String] {
 		let client = RawAccept(self.handle)
 		if client == -1 {
 			return .Err("tcp accept failed")
@@ -425,7 +425,7 @@ impl TcpListener {
 		.Ok(TcpStream{ handle: client })
 	}
 
-	pub func Close(var self) {
+	pub fun Close(var self) {
 		if self.handle != -1 {
 			RawClose(self.handle)
 			self.handle = -1

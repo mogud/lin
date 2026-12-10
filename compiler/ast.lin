@@ -137,7 +137,7 @@ pub enum DeclNode {
 	Struct(List[AttrNode], Bool, String, List[String], List[FieldDeclNode])
 	Enum(List[AttrNode], Bool, String, List[String], List[VariantDeclNode])
 	Trait(Bool, String, List[FuncDeclNode])
-	Impl(List[String], List[WhereBoundNode], Bool, String, String, List[FuncDeclNode])
+	Def(List[String], List[WhereBoundNode], Bool, String, String, List[FuncDeclNode])
 	Func(FuncDeclNode)
 }
 

@@ -6,7 +6,7 @@ unsafe var gBenchSink: RawPtr[CVoid] = RawPtr.Null()
 @NoGC
 @NoReturn
 @Export("lin_os_exit")
-pub func LinOsExit(code: I64) {
+pub fun LinOsExit(code: I64) {
 	LinGcShutdown()
 	unsafe c_exit(code as CInt)
 }
@@ -14,7 +14,7 @@ pub func LinOsExit(code: I64) {
 @NoGC
 @NoReturn
 @Export("lin_panic")
-pub func LinPanic(msg: RtString) {
+pub fun LinPanic(msg: RtString) {
 	unsafe {
 		var savedTop: RawPtr[RtGcRootFrame] = RawPtr.Null()
 		var savedDeferTop: CSize = 0 as CSize
@@ -39,13 +39,13 @@ pub func LinPanic(msg: RtString) {
 }
 
 @NoGC
-func TestFailCstr(msg: RawPtr[CChar]) {
+fun TestFailCstr(msg: RawPtr[CChar]) {
 	unsafe lin_plat_test_fail(RtStrLit(msg, c_strlen(msg) as I64))
 }
 
 @NoGC
 @Export("lin_assert")
-pub func LinAssert(cond: Bool, msg: RtString) {
+pub fun LinAssert(cond: Bool, msg: RtString) {
 	if !cond {
 		unsafe lin_plat_test_fail(msg)
 	}
@@ -53,7 +53,7 @@ pub func LinAssert(cond: Bool, msg: RtString) {
 
 @NoGC
 @Export("lin_assert_eq_i64")
-pub func LinAssertEqI64(actual: I64, expected: I64) {
+pub fun LinAssertEqI64(actual: I64, expected: I64) {
 	if actual != expected {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
@@ -66,7 +66,7 @@ pub func LinAssertEqI64(actual: I64, expected: I64) {
 
 @NoGC
 @Export("lin_assert_eq_f64")
-pub func LinAssertEqF64(actual: F64, expected: F64) {
+pub fun LinAssertEqF64(actual: F64, expected: F64) {
 	if actual != expected {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
@@ -79,7 +79,7 @@ pub func LinAssertEqF64(actual: F64, expected: F64) {
 
 @NoGC
 @Export("lin_assert_eq_bool")
-pub func LinAssertEqBool(actual: Bool, expected: Bool) {
+pub fun LinAssertEqBool(actual: Bool, expected: Bool) {
 	if actual != expected {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
@@ -94,7 +94,7 @@ pub func LinAssertEqBool(actual: Bool, expected: Bool) {
 
 @NoGC
 @Export("lin_assert_eq_str")
-pub func LinAssertEqStr(actual: RtString, expected: RtString) {
+pub fun LinAssertEqStr(actual: RtString, expected: RtString) {
 	if !RtStrEq(actual, expected) {
 		unsafe {
 			var buf: Array[CChar, 512] = Array.Zero()
@@ -111,7 +111,7 @@ pub func LinAssertEqStr(actual: RtString, expected: RtString) {
 
 @NoGC
 @Export("lin_assert_ne_i64")
-pub func LinAssertNeI64(actual: I64, expected: I64) {
+pub fun LinAssertNeI64(actual: I64, expected: I64) {
 	if actual == expected {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
@@ -124,7 +124,7 @@ pub func LinAssertNeI64(actual: I64, expected: I64) {
 
 @NoGC
 @Export("lin_assert_ne_f64")
-pub func LinAssertNeF64(actual: F64, expected: F64) {
+pub fun LinAssertNeF64(actual: F64, expected: F64) {
 	if actual == expected {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
@@ -137,7 +137,7 @@ pub func LinAssertNeF64(actual: F64, expected: F64) {
 
 @NoGC
 @Export("lin_assert_ne_bool")
-pub func LinAssertNeBool(actual: Bool, expected: Bool) {
+pub fun LinAssertNeBool(actual: Bool, expected: Bool) {
 	if actual == expected {
 		unsafe {
 			var buf: Array[CChar, 128] = Array.Zero()
@@ -151,7 +151,7 @@ pub func LinAssertNeBool(actual: Bool, expected: Bool) {
 
 @NoGC
 @Export("lin_assert_ne_str")
-pub func LinAssertNeStr(actual: RtString, expected: RtString) {
+pub fun LinAssertNeStr(actual: RtString, expected: RtString) {
 	if RtStrEq(actual, expected) {
 		unsafe {
 			var buf: Array[CChar, 512] = Array.Zero()
@@ -166,7 +166,7 @@ pub func LinAssertNeStr(actual: RtString, expected: RtString) {
 
 @NoGC
 @Export("lin_test_temp_dir")
-pub func LinTestTempDir(testName: RtString) -> RtString {
+pub fun LinTestTempDir(testName: RtString) -> RtString {
 	unsafe {
 		if testName.len < 0 { return RtStrLit(CStr(""), 0) }
 		gTestTmpSeq += 1
@@ -183,7 +183,7 @@ pub func LinTestTempDir(testName: RtString) -> RtString {
 
 @NoGC
 @Export("lin_bench_keep")
-pub func LinBenchKeep(p: RawPtr[CVoid]) {
+pub fun LinBenchKeep(p: RawPtr[CVoid]) {
 	unsafe {
 		gBenchSink = p
 		asm("", "memory")

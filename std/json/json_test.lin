@@ -1,7 +1,7 @@
 import std.testing
 
 @Test
-func TestJsonParseAndStringifyRoundTrip(t: *testing.Test) {
+fun TestJsonParseAndStringifyRoundTrip(t: *testing.Test) {
 	let raw = "{\"name\":\"lin\",\"ver\":2,\"ok\":true,\"nums\":[-1,0,42],\"meta\":{\"note\":\"a\\nb\"}}"
 	let v = JsonValue.Parse(raw)
 	t.Equal(v.Stringify(), raw)
@@ -30,13 +30,13 @@ func TestJsonParseAndStringifyRoundTrip(t: *testing.Test) {
 }
 
 @Test
-func TestJsonWhitespaceAndNull(t: *testing.Test) {
+fun TestJsonWhitespaceAndNull(t: *testing.Test) {
 	let v = JsonValue.Parse("  [ null , false , \"hi\" ] ")
 	t.Equal(v.Stringify(), "[null,false,\"hi\"]")
 }
 
 @Bench
-func BenchJsonParseAndStringify(b: *testing.Bench) {
+fun BenchJsonParseAndStringify(b: *testing.Bench) {
 	let raw = "{\"name\":\"lin\",\"ver\":2,\"ok\":true,\"nums\":[-1,0,42],\"meta\":{\"note\":\"a\\nb\"}}"
 	b.SetBytes(raw.Len())
 	b.Iter { =>

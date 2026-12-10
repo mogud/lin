@@ -1,11 +1,11 @@
 // std.strings: object-oriented UTF-8/ASCII string, Char, and I64 extensions (zero global functions).
 
-func IsAsciiSpace(b: I64) -> Bool {
+fun IsAsciiSpace(b: I64) -> Bool {
 	b == (' ' as I64) || b == ('\t' as I64) || b == ('\n' as I64) || b == ('\r' as I64)
 }
 
-impl String {
-	pub func TrimLeft(self) -> String {
+def String {
+	pub fun TrimLeft(self) -> String {
 		var i = 0
 		for i < self.Len() && IsAsciiSpace(self.ByteAt(i)) {
 			i += 1
@@ -13,7 +13,7 @@ impl String {
 		self.Slice(i, self.Len())
 	}
 
-	pub func TrimRight(self) -> String {
+	pub fun TrimRight(self) -> String {
 		var end = self.Len()
 		for end > 0 && IsAsciiSpace(self.ByteAt(end - 1)) {
 			end -= 1
@@ -21,17 +21,17 @@ impl String {
 		self.Slice(0, end)
 	}
 
-	pub func Trim(self) -> String {
+	pub fun Trim(self) -> String {
 		self.TrimLeft().TrimRight()
 	}
 
-	pub func EndsWith(self, suffix: String) -> Bool {
+	pub fun EndsWith(self, suffix: String) -> Bool {
 		if suffix.Len() > self.Len() { return false }
 		if suffix.Len() == 0 { return true }
 		self.Slice(self.Len() - suffix.Len(), self.Len()) == suffix
 	}
 
-	pub func IndexOf(self, sub: String) -> I64 {
+	pub fun IndexOf(self, sub: String) -> I64 {
 		if sub.Len() == 0 { return 0 }
 		if sub.Len() > self.Len() { return -1 }
 		let limit = self.Len() - sub.Len()
@@ -45,7 +45,7 @@ impl String {
 		-1
 	}
 
-	pub func Split(self, sep: String) -> List[String] {
+	pub fun Split(self, sep: String) -> List[String] {
 		let out = List[String].New()
 		if sep.Len() == 0 {
 			var i = 0
@@ -69,7 +69,7 @@ impl String {
 		out
 	}
 
-	pub func Join(parts: List[String], sep: String) -> String {
+	pub fun Join(parts: List[String], sep: String) -> String {
 		let sb = StringBuilder.New()
 		var i = 0
 		for i < parts.Len() {
@@ -80,7 +80,7 @@ impl String {
 		sb.Build()
 	}
 
-	pub func Replace(self, old: String, newStr: String) -> String {
+	pub fun Replace(self, old: String, newStr: String) -> String {
 		if old.Len() == 0 { return self }
 		let sb = StringBuilder.New()
 		var start = 0
@@ -98,7 +98,7 @@ impl String {
 		sb.Build()
 	}
 
-	pub func Repeat(self, count: I64) -> String {
+	pub fun Repeat(self, count: I64) -> String {
 		if count <= 0 || self.Len() == 0 { return "" }
 		let sb = StringBuilder.New()
 		var i = 0
@@ -109,7 +109,7 @@ impl String {
 		sb.Build()
 	}
 
-	pub func ToLower(self) -> String {
+	pub fun ToLower(self) -> String {
 		let sb = StringBuilder.New()
 		var i = 0
 		for i < self.Len() {
@@ -124,7 +124,7 @@ impl String {
 		sb.Build()
 	}
 
-	pub func ToUpper(self) -> String {
+	pub fun ToUpper(self) -> String {
 		let sb = StringBuilder.New()
 		var i = 0
 		for i < self.Len() {
@@ -140,17 +140,23 @@ impl String {
 	}
 }
 
-impl Char {
-	pub func FromCode(code: I64) -> Option[Char] {
+def Char {
+	pub fun FromCode(code: I64) -> Option[Char] {
 		if code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) {
 			return .None
 		}
 		.Some(unsafe Char.FromCodeUnchecked(code as U32))
 	}
+
+	pub fun ToString(self) -> String {
+		let sb = StringBuilder.New()
+		sb.AppendRune(self)
+		sb.Build()
+	}
 }
 
-impl I64 {
-	pub func Parse(s: String) -> Option[I64] {
+def I64 {
+	pub fun Parse(s: String) -> Option[I64] {
 		let t = s.Trim()
 		if t.Len() == 0 { return .None }
 		var i = 0
@@ -180,59 +186,51 @@ impl I64 {
 		.Some(acc)
 	}
 
-	pub func ToString(self) -> String {
+	pub fun ToString(self) -> String {
 		I64ToString(self)
 	}
 }
 
-impl Bool {
-	pub func ToString(self) -> String {
+def Bool {
+	pub fun ToString(self) -> String {
 		if self { "true" } else { "false" }
 	}
 }
 
-impl Char {
-	pub func ToString(self) -> String {
-		let sb = StringBuilder.New()
-		sb.AppendRune(self)
-		sb.Build()
-	}
+def I8 {
+	pub fun ToString(self) -> String { I64ToString(self as I64) }
 }
 
-impl I8 {
-	pub func ToString(self) -> String { I64ToString(self as I64) }
+def I16 {
+	pub fun ToString(self) -> String { I64ToString(self as I64) }
 }
 
-impl I16 {
-	pub func ToString(self) -> String { I64ToString(self as I64) }
+def I32 {
+	pub fun ToString(self) -> String { I64ToString(self as I64) }
 }
 
-impl I32 {
-	pub func ToString(self) -> String { I64ToString(self as I64) }
+def ISize {
+	pub fun ToString(self) -> String { I64ToString(self as I64) }
 }
 
-impl ISize {
-	pub func ToString(self) -> String { I64ToString(self as I64) }
+def U8 {
+	pub fun ToString(self) -> String { (self as U64).ToString() }
 }
 
-impl U8 {
-	pub func ToString(self) -> String { (self as U64).ToString() }
+def U16 {
+	pub fun ToString(self) -> String { (self as U64).ToString() }
 }
 
-impl U16 {
-	pub func ToString(self) -> String { (self as U64).ToString() }
+def U32 {
+	pub fun ToString(self) -> String { (self as U64).ToString() }
 }
 
-impl U32 {
-	pub func ToString(self) -> String { (self as U64).ToString() }
+def USize {
+	pub fun ToString(self) -> String { (self as U64).ToString() }
 }
 
-impl USize {
-	pub func ToString(self) -> String { (self as U64).ToString() }
-}
-
-impl U64 {
-	pub func Parse(s: String) -> Option[U64] {
+def U64 {
+	pub fun Parse(s: String) -> Option[U64] {
 		let t = s.Trim()
 		if t.Len() == 0 { return .None }
 		var i = 0
@@ -253,21 +251,21 @@ impl U64 {
 		.Some(acc)
 	}
 
-	pub func ToString(self) -> String {
+	pub fun ToString(self) -> String {
 		let sb = StringBuilder.New()
 		sb.AppendU64(self)
 		sb.Build()
 	}
 }
 
-impl F32 {
-	pub func ToString(self) -> String {
+def F32 {
+	pub fun ToString(self) -> String {
 		(self as F64).ToString()
 	}
 }
 
-impl F64 {
-	pub func Parse(s: String) -> Option[F64] {
+def F64 {
+	pub fun Parse(s: String) -> Option[F64] {
 		let t = s.Trim()
 		if t.Len() == 0 { return .None }
 		var i = 0
@@ -341,7 +339,7 @@ impl F64 {
 		.Some(res)
 	}
 
-	pub func ToString(self) -> String {
+	pub fun ToString(self) -> String {
 		let sb = StringBuilder.New()
 		sb.AppendF64(self)
 		sb.Build()

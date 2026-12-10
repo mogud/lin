@@ -20,7 +20,7 @@
 目标：完整支持应用级核心类型特性与多文件包组织，并保持声明处单次泛型检查。
 
 - [x] `enum`（ADT）与穷尽 `match` 模式匹配
-- [x] `trait`、`impl`、`where` 约束与 `dyn Trait` 动态分派
+- [x] `trait`、`def`、`where` 约束与 `dyn Trait` 动态分派
 - [x] 声明式 `[T]` 泛型（泛型类型、泛型函数、泛型方法；声明处单次检查）
 - [x] 闭包自动捕获与 trailing lambda
 - [x] 多文件包、`import`、`package` 可见性与模块成员

@@ -1,66 +1,66 @@
 // std.os: process arguments, environment, stdio, and subprocess helpers.
 
 @Extern("lin_os_args")
-func raw_args() -> List[String]
+fun raw_args() -> List[String]
 
 @Extern("lin_os_env")
-func raw_env(name: String) -> String
+fun raw_env(name: String) -> String
 
 @Extern("lin_os_run_cmd")
-func raw_run_cmd(cmd: String) -> I64
+fun raw_run_cmd(cmd: String) -> I64
 
 @Extern("lin_os_read_stdin_line")
-func raw_read_stdin_line() -> String
+fun raw_read_stdin_line() -> String
 
 @Extern("lin_os_read_stdin_bytes")
-func raw_read_stdin_bytes(n: I64) -> String
+fun raw_read_stdin_bytes(n: I64) -> String
 
 @Extern("lin_os_write_stdout")
-func raw_write_stdout(s: String)
+fun raw_write_stdout(s: String)
 
 @Extern("lin_os_exit")
 @NoReturn
-func raw_exit(code: I64)
+fun raw_exit(code: I64)
 
 @Extern("lin_os_host_os")
-func raw_host_os() -> String
+fun raw_host_os() -> String
 
 @Extern("lin_os_host_arch")
-func raw_host_arch() -> String
+fun raw_host_arch() -> String
 
-pub func Args() -> List[String] {
+pub fun Args() -> List[String] {
 	unsafe { raw_args() }
 }
 
-pub func Env(name: String) -> String {
+pub fun Env(name: String) -> String {
 	unsafe { raw_env(name) }
 }
 
-pub func RunCmd(cmd: String) -> I64 {
+pub fun RunCmd(cmd: String) -> I64 {
 	unsafe { raw_run_cmd(cmd) }
 }
 
-pub func ReadStdinLine() -> String {
+pub fun ReadStdinLine() -> String {
 	unsafe { raw_read_stdin_line() }
 }
 
-pub func ReadStdinBytes(n: I64) -> String {
+pub fun ReadStdinBytes(n: I64) -> String {
 	unsafe { raw_read_stdin_bytes(n) }
 }
 
-pub func WriteStdout(s: String) {
+pub fun WriteStdout(s: String) {
 	unsafe { raw_write_stdout(s) }
 }
 
 @NoReturn
-pub func Exit(code: I64) {
+pub fun Exit(code: I64) {
 	unsafe { raw_exit(code) }
 }
 
-pub func HostOS() -> String {
+pub fun HostOS() -> String {
 	unsafe raw_host_os()
 }
 
-pub func HostArch() -> String {
+pub fun HostArch() -> String {
 	unsafe raw_host_arch()
 }

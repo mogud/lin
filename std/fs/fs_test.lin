@@ -1,7 +1,7 @@
 import std.testing
 
 @Test
-func TestFsWriteReadAndRemove(t: *testing.Test) {
+fun TestFsWriteReadAndRemove(t: *testing.Test) {
 	let dir = t.TempDir()
 	t.Assert(IsDirectory(dir), "TempDir should create a directory")
 	let file = dir + "/hello.txt"

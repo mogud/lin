@@ -186,7 +186,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(func)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(fun)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "keyword.declaration.function.lin"
@@ -228,7 +228,7 @@
         },
         {
           "name": "keyword.other.lin",
-          "match": "\\b(import|impl|where|dyn|as|unsafe|pin|func|struct|enum|trait)\\b"
+          "match": "\\b(import|def|where|dyn|as|unsafe|pin|fun|struct|enum|trait)\\b"
         },
         {
           "name": "storage.modifier.lin",

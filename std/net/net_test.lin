@@ -1,7 +1,7 @@
 import std.testing
 
 @Test
-func TestTcpLoopbackEcho(t: *testing.Test) {
+fun TestTcpLoopbackEcho(t: *testing.Test) {
 	var listener = match TcpListener.Listen("127.0.0.1", 0) {
 		.Ok(l) => l
 		.Err(e) => {
@@ -62,7 +62,7 @@ func TestTcpLoopbackEcho(t: *testing.Test) {
 }
 
 @Test
-func TestInvalidHostRejected(t: *testing.Test) {
+fun TestInvalidHostRejected(t: *testing.Test) {
 	let isErr = match TcpListener.Listen("999.0.0.1", 0) {
 		.Ok(l) => {
 			var ll = l

@@ -6,22 +6,22 @@ struct Lexer {
 	errors: List[String]
 }
 
-func IsDigit(b: I64) -> Bool {
+fun IsDigit(b: I64) -> Bool {
 	b >= ('0' as I64) && b <= ('9' as I64)
 }
 
-func IsHexDigit(b: I64) -> Bool {
+fun IsHexDigit(b: I64) -> Bool {
 	(b >= ('0' as I64) && b <= ('9' as I64)) || (b >= ('A' as I64) && b <= ('F' as I64)) || (b >= ('a' as I64) && b <= ('f' as I64))
 }
 
-func HexDigitVal(b: I64) -> I64 {
+fun HexDigitVal(b: I64) -> I64 {
 	if b >= ('0' as I64) && b <= ('9' as I64) { return b - ('0' as I64) }
 	if b >= ('A' as I64) && b <= ('F' as I64) { return b - ('A' as I64) + 10 }
 	if b >= ('a' as I64) && b <= ('f' as I64) { return b - ('a' as I64) + 10 }
 	-1
 }
 
-func StripUnderscores(s: String) -> String {
+fun StripUnderscores(s: String) -> String {
 	var hasUs = false
 	var i = 0
 	for i < s.Len() {
@@ -44,7 +44,7 @@ func StripUnderscores(s: String) -> String {
 	sb.Build()
 }
 
-func U64ToDecStr(n: U64) -> String {
+fun U64ToDecStr(n: U64) -> String {
 	if n == (0 as U64) { return "0" }
 	var x = n
 	let digits = List[I64].New()
@@ -62,7 +62,7 @@ func U64ToDecStr(n: U64) -> String {
 	sb.Build()
 }
 
-func AppendUTF8Rune(sb: StringBuilder, cp: I64) {
+fun AppendUTF8Rune(sb: StringBuilder, cp: I64) {
 	if cp <= 0x7F {
 		sb.AppendChar(cp)
 	} else if cp <= 0x7FF {
@@ -80,23 +80,23 @@ func AppendUTF8Rune(sb: StringBuilder, cp: I64) {
 	}
 }
 
-func IsIdentStart(b: I64) -> Bool {
+fun IsIdentStart(b: I64) -> Bool {
 	b == ('_' as I64) || (b >= ('A' as I64) && b <= ('Z' as I64)) || (b >= ('a' as I64) && b <= ('z' as I64)) || b >= 0x80
 }
 
-func IsIdentCont(b: I64) -> Bool {
+fun IsIdentCont(b: I64) -> Bool {
 	IsIdentStart(b) || IsDigit(b)
 }
 
-func IsPunctByte(b: I64) -> Bool {
+fun IsPunctByte(b: I64) -> Bool {
 	b == ('(' as I64) || b == (')' as I64) || b == ('{' as I64) || b == ('}' as I64) || b == ('[' as I64) || b == (']' as I64) || b == (',' as I64) || b == (':' as I64) || b == ('@' as I64)
 }
 
-func IsSingleOpByte(b: I64) -> Bool {
+fun IsSingleOpByte(b: I64) -> Bool {
 	b == ('+' as I64) || b == ('-' as I64) || b == ('*' as I64) || b == ('/' as I64) || b == ('%' as I64) || b == ('=' as I64) || b == ('<' as I64) || b == ('>' as I64) || b == ('!' as I64) || b == ('&' as I64) || b == ('|' as I64) || b == ('^' as I64) || b == ('~' as I64) || b == ('.' as I64) || b == ('?' as I64)
 }
 
-func StaticByteStr(b: I64) -> String {
+fun StaticByteStr(b: I64) -> String {
 	if b == ('(' as I64) { return "(" }
 	if b == (')' as I64) { return ")" }
 	if b == ('{' as I64) { return "{" }
@@ -124,15 +124,15 @@ func StaticByteStr(b: I64) -> String {
 	""
 }
 
-impl Lexer {
-	func Peek(self) -> I64 {
+def Lexer {
+	fun Peek(self) -> I64 {
 		if self.pos >= self.src.Len() {
 			return -1
 		}
 		self.src.ByteAt(self.pos)
 	}
 
-	func PeekAt(self, delta: I64) -> I64 {
+	fun PeekAt(self, delta: I64) -> I64 {
 		let idx = self.pos + delta
 		if idx < 0 || idx >= self.src.Len() {
 			return -1
@@ -140,7 +140,7 @@ impl Lexer {
 		self.src.ByteAt(idx)
 	}
 
-	func Advance(var self) -> I64 {
+	fun Advance(var self) -> I64 {
 		let b = self.Peek()
 		if b >= 0 {
 			self.pos += 1
@@ -151,7 +151,7 @@ impl Lexer {
 		b
 	}
 
-	func CanEndStmt(self) -> Bool {
+	fun CanEndStmt(self) -> Bool {
 		let n = self.tokens.Len()
 		if n == 0 {
 			return false
@@ -171,7 +171,7 @@ impl Lexer {
 		false
 	}
 
-	func EmitSep(var self, text: String, line: I64) {
+	fun EmitSep(var self, text: String, line: I64) {
 		let n = self.tokens.Len()
 		if n > 0 && self.tokens[n - 1].kind == TOK_SEP {
 			return
@@ -179,7 +179,7 @@ impl Lexer {
 		self.tokens.Push(Token{ kind: TOK_SEP; text: text; val: text; line: line })
 	}
 
-	func SkipSpacesAndComments(var self) {
+	fun SkipSpacesAndComments(var self) {
 		let slen = self.src.Len()
 		for self.pos < slen {
 			let b = self.src.ByteAt(self.pos)
@@ -222,7 +222,7 @@ impl Lexer {
 		}
 	}
 
-	func LexIdent(var self) {
+	fun LexIdent(var self) {
 		let start = self.pos
 		let ln = self.line
 		let slen = self.src.Len()
@@ -241,7 +241,7 @@ impl Lexer {
 		self.tokens.Push(Token{ kind: TOK_IDENT; text: text; val: text; line: ln })
 	}
 
-	func LexNumber(var self) {
+	fun LexNumber(var self) {
 		let slen = self.src.Len()
 		let start = self.pos
 		let ln = self.line
@@ -390,7 +390,7 @@ impl Lexer {
 		self.tokens.Push(Token{ kind: kind; text: text; val: valStr; line: ln })
 	}
 
-	func MatchesHashesAt(self, pos: I64, n: I64) -> Bool {
+	fun MatchesHashesAt(self, pos: I64, n: I64) -> Bool {
 		if n == 0 { return true }
 		if pos + n > self.src.Len() { return false }
 		var i = 0
@@ -401,7 +401,7 @@ impl Lexer {
 		true
 	}
 
-	func MatchesCloseAt(self, pos: I64, isMultiline: Bool, hashCount: I64) -> Bool {
+	fun MatchesCloseAt(self, pos: I64, isMultiline: Bool, hashCount: I64) -> Bool {
 		let qLen = if isMultiline { 3 } else { 1 }
 		if pos + qLen + hashCount > self.src.Len() { return false }
 		var i = 0
@@ -412,7 +412,7 @@ impl Lexer {
 		self.MatchesHashesAt(pos + qLen, hashCount)
 	}
 
-	func AppendDecodedEscape(var self, sb: StringBuilder, isCharLit: Bool, ln: I64) {
+	fun AppendDecodedEscape(var self, sb: StringBuilder, isCharLit: Bool, ln: I64) {
 		let escPos = self.pos
 		let esc = self.Advance()
 		if esc == ('n' as I64) {
@@ -479,7 +479,7 @@ impl Lexer {
 		}
 	}
 
-	func SkipInnerStringForInterp(var self, innerHashes: I64) {
+	fun SkipInnerStringForInterp(var self, innerHashes: I64) {
 		let slen = self.src.Len()
 		let innerMulti = self.MatchesCloseAt(self.pos, true, 0)
 		self.pos += if innerMulti { 3 } else { 1 }
@@ -508,7 +508,7 @@ impl Lexer {
 		}
 	}
 
-	func ScanInterpExpr(var self) -> String {
+	fun ScanInterpExpr(var self) -> String {
 		let slen = self.src.Len()
 		let start = self.pos
 		let startLine = self.line
@@ -583,7 +583,7 @@ impl Lexer {
 		self.src.Slice(start, self.pos)
 	}
 
-	func EmitInterpOrLiteral(var self, startPos: I64, startLine: I64, parts: List[String], exprSrcs: List[String], exprLines: List[I64]) {
+	fun EmitInterpOrLiteral(var self, startPos: I64, startLine: I64, parts: List[String], exprSrcs: List[String], exprLines: List[I64]) {
 		let text = self.src.Slice(startPos, self.pos)
 		if exprSrcs.Len() == 0 {
 			self.tokens.Push(Token{ kind: TOK_STR; text: text; val: parts[0]; line: startLine })
@@ -614,7 +614,7 @@ impl Lexer {
 		}
 	}
 
-	func LexSingleLineString(var self, startPos: I64, ln: I64, hashCount: I64) {
+	fun LexSingleLineString(var self, startPos: I64, ln: I64, hashCount: I64) {
 		let slen = self.src.Len()
 		self.Advance() // opening '"'
 		var curSb = StringBuilder.New()
@@ -667,7 +667,7 @@ impl Lexer {
 		self.errors.Push("unterminated string at line " + I64ToString(ln))
 	}
 
-	func LexMultilineString(var self, startPos: I64, ln: I64, hashCount: I64) {
+	fun LexMultilineString(var self, startPos: I64, ln: I64, hashCount: I64) {
 		let slen = self.src.Len()
 		self.pos += 3 // opening '"""'
 		if self.Peek() == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64) {
@@ -864,7 +864,7 @@ impl Lexer {
 		self.EmitInterpOrLiteral(startPos, ln, parts, exprSrcs, exprLines)
 	}
 
-	func LexStringWithHashes(var self, startPos: I64, hashCount: I64) {
+	fun LexStringWithHashes(var self, startPos: I64, hashCount: I64) {
 		let ln = self.line
 		if self.MatchesCloseAt(self.pos, true, 0) {
 			self.LexMultilineString(startPos, ln, hashCount)
@@ -873,7 +873,7 @@ impl Lexer {
 		}
 	}
 
-	func LexChar(var self) {
+	fun LexChar(var self) {
 		let slen = self.src.Len()
 		let start = self.pos
 		let ln = self.line
@@ -931,7 +931,7 @@ impl Lexer {
 		self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: sb.Build(); line: ln })
 	}
 
-	func TryTwoOrThreeOp(var self) -> Bool {
+	fun TryTwoOrThreeOp(var self) -> Bool {
 		let ln = self.line
 		let rem = self.src.Len() - self.pos
 		if rem < 2 { return false }
@@ -978,7 +978,7 @@ impl Lexer {
 		false
 	}
 
-	func Run(var self) {
+	fun Run(var self) {
 		let slen = self.src.Len()
 		for self.pos < slen {
 			self.SkipSpacesAndComments()
@@ -1056,7 +1056,7 @@ pub struct LexResult {
 	pub errors: List[String]
 }
 
-pub func LexSubSource(src: String, startLine: I64) -> LexResult {
+pub fun LexSubSource(src: String, startLine: I64) -> LexResult {
 	var l = Lexer{
 		src: src
 		pos: 0
@@ -1068,6 +1068,6 @@ pub func LexSubSource(src: String, startLine: I64) -> LexResult {
 	LexResult{ tokens: l.tokens; errors: l.errors }
 }
 
-pub func LexSource(src: String) -> LexResult {
+pub fun LexSource(src: String) -> LexResult {
 	LexSubSource(src, 1)
 }

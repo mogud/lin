@@ -1,13 +1,13 @@
 // Pure Lin String, StringBuilder, raw memory, and Print runtime functions.
 
 @NoGC
-func GcAllocRawBytes(sz: I64) -> RawPtr[CChar] {
+fun GcAllocRawBytes(sz: I64) -> RawPtr[CChar] {
 	unsafe GcAllocRaw(RawPtr.Of(var gRawBytesDesc), sz as CSize).Cast[CChar]()
 }
 
 @NoGC
 @Export("lin_str_concat")
-pub func LinStrConcat(a: RtString, b: RtString) -> RtString {
+pub fun LinStrConcat(a: RtString, b: RtString) -> RtString {
 	unsafe {
 		gGcInhibit += 1 as CInt
 		let total = a.len + b.len
@@ -26,7 +26,7 @@ pub func LinStrConcat(a: RtString, b: RtString) -> RtString {
 
 @NoGC
 @Export("lin_str_byte_at")
-pub func LinStrByteAt(s: RtString, idx: I64) -> I64 {
+pub fun LinStrByteAt(s: RtString, idx: I64) -> I64 {
 	unsafe {
 		if idx < 0 || idx >= s.len {
 			var buf: Array[CChar, 128] = Array.Zero()
@@ -40,7 +40,7 @@ pub func LinStrByteAt(s: RtString, idx: I64) -> I64 {
 
 @NoGC
 @Export("lin_str_slice")
-pub func LinStrSlice(s: RtString, startIn: I64, endIn: I64) -> RtString {
+pub fun LinStrSlice(s: RtString, startIn: I64, endIn: I64) -> RtString {
 	var start = startIn
 	var end = endIn
 	if start < 0 {
@@ -65,7 +65,7 @@ pub func LinStrSlice(s: RtString, startIn: I64, endIn: I64) -> RtString {
 
 @NoGC
 @Export("lin_str_contains")
-pub func LinStrContains(s: RtString, sub: RtString) -> Bool {
+pub fun LinStrContains(s: RtString, sub: RtString) -> Bool {
 	if sub.len == 0 { return true }
 	if sub.len > s.len { return false }
 	unsafe {
@@ -82,7 +82,7 @@ pub func LinStrContains(s: RtString, sub: RtString) -> Bool {
 
 @NoGC
 @Export("lin_i64_to_str")
-pub func LinI64ToStr(n: I64) -> RtString {
+pub fun LinI64ToStr(n: I64) -> RtString {
 	unsafe {
 		var tmp: Array[CChar, 32] = Array.Zero()
 		let p = tmp.AsRawPtr()
@@ -95,26 +95,26 @@ pub func LinI64ToStr(n: I64) -> RtString {
 
 @NoGC
 @Export("lin_raw_alloc")
-pub func LinRawAlloc(bytes: I64) -> RawPtr[CVoid] {
+pub fun LinRawAlloc(bytes: I64) -> RawPtr[CVoid] {
 	let sz = if bytes <= 0 { 1 } else { bytes }
 	unsafe c_calloc(1 as CSize, sz as CSize)
 }
 
 @NoGC
 @Export("lin_raw_free")
-pub func LinRawFree(ptr: RawPtr[CVoid]) {
+pub fun LinRawFree(ptr: RawPtr[CVoid]) {
 	unsafe c_free(ptr)
 }
 
 @NoGC
 @Export("lin_str_as_raw_ptr")
-pub func LinStrAsRawPtr(s: RtString) -> RawPtr[U8] {
+pub fun LinStrAsRawPtr(s: RtString) -> RawPtr[U8] {
 	unsafe s.data.Cast[U8]()
 }
 
 @NoGC
 @Export("lin_str_to_cstr")
-pub func LinStrToCstr(s: RtString) -> RawPtr[U8] {
+pub fun LinStrToCstr(s: RtString) -> RawPtr[U8] {
 	let n = if s.len > 0 { s.len } else { 0 }
 	unsafe {
 		let buf = c_calloc(1 as CSize, (n + 1) as CSize).Cast[U8]()
@@ -133,7 +133,7 @@ pub func LinStrToCstr(s: RtString) -> RawPtr[U8] {
 
 @NoGC
 @Export("lin_str_from_cstr")
-pub func LinStrFromCstr(p: RawPtr[U8]) -> RtString {
+pub fun LinStrFromCstr(p: RawPtr[U8]) -> RtString {
 	if p.IsNull() { return RtStrLit(CStr(""), 0) }
 	unsafe {
 		let len = c_strlen(p.Cast[CChar]()) as I64
@@ -143,7 +143,7 @@ pub func LinStrFromCstr(p: RawPtr[U8]) -> RtString {
 
 @NoGC
 @Export("lin_str_from_bytes")
-pub func LinStrFromBytes(p: RawPtr[U8], len: I64) -> RtString {
+pub fun LinStrFromBytes(p: RawPtr[U8], len: I64) -> RtString {
 	if p.IsNull() || len <= 0 { return RtStrLit(CStr(""), 0) }
 	unsafe {
 		let buf = GcAllocRawBytes(len + 1)
@@ -155,7 +155,7 @@ pub func LinStrFromBytes(p: RawPtr[U8], len: I64) -> RtString {
 
 @NoGC
 @Export("lin_sb_new")
-pub func LinSbNew() -> RawPtr[RtStringBuilder] {
+pub fun LinSbNew() -> RawPtr[RtStringBuilder] {
 	unsafe {
 		gGcInhibit += 1 as CInt
 		let sb = GcAllocRaw(RawPtr.Of(var gSbDesc), SizeOf[RtStringBuilder]() as CSize).Cast[RtStringBuilder]()
@@ -168,7 +168,7 @@ pub func LinSbNew() -> RawPtr[RtStringBuilder] {
 }
 
 @NoGC
-func SbGrow(sbPtr: RawPtr[RtStringBuilder], extra: I64) {
+fun SbGrow(sbPtr: RawPtr[RtStringBuilder], extra: I64) {
 	unsafe {
 		var sb = sbPtr.Read()
 		if sb.len + extra + 1 <= sb.cap { return }
@@ -190,7 +190,7 @@ func SbGrow(sbPtr: RawPtr[RtStringBuilder], extra: I64) {
 
 @NoGC
 @Export("lin_sb_append")
-pub func LinSbAppend(sbPtr: RawPtr[RtStringBuilder], s: RtString) {
+pub fun LinSbAppend(sbPtr: RawPtr[RtStringBuilder], s: RtString) {
 	if s.len <= 0 { return }
 	unsafe {
 		SbGrow(sbPtr, s.len)
@@ -202,7 +202,7 @@ pub func LinSbAppend(sbPtr: RawPtr[RtStringBuilder], s: RtString) {
 }
 
 @NoGC
-func SbAppendCstrLen(sbPtr: RawPtr[RtStringBuilder], p: RawPtr[CChar], len: I64) {
+fun SbAppendCstrLen(sbPtr: RawPtr[RtStringBuilder], p: RawPtr[CChar], len: I64) {
 	if len <= 0 { return }
 	unsafe {
 		SbGrow(sbPtr, len)
@@ -215,7 +215,7 @@ func SbAppendCstrLen(sbPtr: RawPtr[RtStringBuilder], p: RawPtr[CChar], len: I64)
 
 @NoGC
 @Export("lin_sb_append_i64")
-pub func LinSbAppendI64(sbPtr: RawPtr[RtStringBuilder], n: I64) {
+pub fun LinSbAppendI64(sbPtr: RawPtr[RtStringBuilder], n: I64) {
 	unsafe {
 		var tmp: Array[CChar, 32] = Array.Zero()
 		let p = tmp.AsRawPtr()
@@ -226,7 +226,7 @@ pub func LinSbAppendI64(sbPtr: RawPtr[RtStringBuilder], n: I64) {
 
 @NoGC
 @Export("lin_sb_append_u64")
-pub func LinSbAppendU64(sbPtr: RawPtr[RtStringBuilder], n: U64) {
+pub fun LinSbAppendU64(sbPtr: RawPtr[RtStringBuilder], n: U64) {
 	unsafe {
 		var tmp: Array[CChar, 32] = Array.Zero()
 		let p = tmp.AsRawPtr()
@@ -237,7 +237,7 @@ pub func LinSbAppendU64(sbPtr: RawPtr[RtStringBuilder], n: U64) {
 
 @NoGC
 @Export("lin_sb_append_f64")
-pub func LinSbAppendF64(sbPtr: RawPtr[RtStringBuilder], v: F64) {
+pub fun LinSbAppendF64(sbPtr: RawPtr[RtStringBuilder], v: F64) {
 	unsafe {
 		var tmp: Array[CChar, 64] = Array.Zero()
 		let p = tmp.AsRawPtr()
@@ -248,7 +248,7 @@ pub func LinSbAppendF64(sbPtr: RawPtr[RtStringBuilder], v: F64) {
 
 @NoGC
 @Export("lin_sb_append_bool")
-pub func LinSbAppendBool(sbPtr: RawPtr[RtStringBuilder], b: Bool) {
+pub fun LinSbAppendBool(sbPtr: RawPtr[RtStringBuilder], b: Bool) {
 	if b {
 		SbAppendCstrLen(sbPtr, CStr("true"), 4)
 	} else {
@@ -258,7 +258,7 @@ pub func LinSbAppendBool(sbPtr: RawPtr[RtStringBuilder], b: Bool) {
 
 @NoGC
 @Export("lin_sb_append_char")
-pub func LinSbAppendChar(sbPtr: RawPtr[RtStringBuilder], c: U32) {
+pub fun LinSbAppendChar(sbPtr: RawPtr[RtStringBuilder], c: U32) {
 	unsafe {
 		SbGrow(sbPtr, 1)
 		var sb = sbPtr.Read()
@@ -270,7 +270,7 @@ pub func LinSbAppendChar(sbPtr: RawPtr[RtStringBuilder], c: U32) {
 
 @NoGC
 @Export("lin_sb_append_rune")
-pub func LinSbAppendRune(sbPtr: RawPtr[RtStringBuilder], cp: U32) {
+pub fun LinSbAppendRune(sbPtr: RawPtr[RtStringBuilder], cp: U32) {
 	unsafe {
 		var buf: Array[CChar, 4] = Array.Zero()
 		let p = buf.AsRawPtr()
@@ -304,13 +304,13 @@ pub func LinSbAppendRune(sbPtr: RawPtr[RtStringBuilder], cp: U32) {
 
 @NoGC
 @Export("lin_sb_len")
-pub func LinSbLen(sbPtr: RawPtr[RtStringBuilder]) -> I64 {
+pub fun LinSbLen(sbPtr: RawPtr[RtStringBuilder]) -> I64 {
 	unsafe sbPtr.Read().len
 }
 
 @NoGC
 @Export("lin_sb_build")
-pub func LinSbBuild(sbPtr: RawPtr[RtStringBuilder]) -> RtString {
+pub fun LinSbBuild(sbPtr: RawPtr[RtStringBuilder]) -> RtString {
 	unsafe {
 		let sb = sbPtr.Read()
 		let buf = GcAllocRawBytes(sb.len + 1)
@@ -324,7 +324,7 @@ pub func LinSbBuild(sbPtr: RawPtr[RtStringBuilder]) -> RtString {
 
 @NoGC
 @Export("lin_print_i64")
-pub func LinPrintI64(v: I64, nl: Bool) {
+pub fun LinPrintI64(v: I64, nl: Bool) {
 	unsafe {
 		if nl {
 			c_printf(CStr("%lld\n"), v as CLongLong)
@@ -336,7 +336,7 @@ pub func LinPrintI64(v: I64, nl: Bool) {
 
 @NoGC
 @Export("lin_print_u64")
-pub func LinPrintU64(v: U64, nl: Bool) {
+pub fun LinPrintU64(v: U64, nl: Bool) {
 	unsafe {
 		if nl {
 			c_printf(CStr("%llu\n"), v as CULongLong)
@@ -348,7 +348,7 @@ pub func LinPrintU64(v: U64, nl: Bool) {
 
 @NoGC
 @Export("lin_print_f64")
-pub func LinPrintF64(v: F64, nl: Bool) {
+pub fun LinPrintF64(v: F64, nl: Bool) {
 	unsafe {
 		if nl {
 			c_printf(CStr("%g\n"), v)
@@ -360,7 +360,7 @@ pub func LinPrintF64(v: F64, nl: Bool) {
 
 @NoGC
 @Export("lin_print_bool")
-pub func LinPrintBool(v: Bool, nl: Bool) {
+pub fun LinPrintBool(v: Bool, nl: Bool) {
 	unsafe {
 		if v {
 			lin_plat_write_stdout(CStr("true"), 4, nl)
@@ -372,7 +372,7 @@ pub func LinPrintBool(v: Bool, nl: Bool) {
 
 @NoGC
 @Export("lin_print_char")
-pub func LinPrintChar(v: U32, nl: Bool) {
+pub fun LinPrintChar(v: U32, nl: Bool) {
 	unsafe {
 		if v as I64 < 0x80 {
 			if nl {
@@ -392,6 +392,6 @@ pub func LinPrintChar(v: U32, nl: Bool) {
 
 @NoGC
 @Export("lin_print_str")
-pub func LinPrintStr(s: RtString, nl: Bool) {
+pub fun LinPrintStr(s: RtString, nl: Bool) {
 	unsafe lin_plat_write_stdout(s.data, s.len, nl)
 }

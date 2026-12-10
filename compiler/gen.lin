@@ -5,7 +5,7 @@ struct SerializeTarget {
 	fields: List[FieldDeclNode]
 }
 
-pub func GenerateSerializeSource(files: List[FileNode]) -> String {
+pub fun GenerateSerializeSource(files: List[FileNode]) -> String {
 	let targets = List[SerializeTarget].New()
 	let serializable = Set[String].New()
 	for f in files {
@@ -30,8 +30,8 @@ pub func GenerateSerializeSource(files: List[FileNode]) -> String {
 	for ti < targets.Len() {
 		if ti > 0 { sb.Append("\n") }
 		let st = targets[ti]
-		sb.Append("impl " + st.name + " {\n")
-		sb.Append("\tpub func ToJson(self) -> String {\n")
+		sb.Append("def " + st.name + " {\n")
+		sb.Append("\tpub fun ToJson(self) -> String {\n")
 		sb.Append("\t\tlet sb = StringBuilder.New()\n")
 		sb.Append("\t\tsb.Append(\"{\")\n")
 		var fi = 0
@@ -66,7 +66,7 @@ pub func GenerateSerializeSource(files: List[FileNode]) -> String {
 	sb.Build()
 }
 
-pub func ApplySourceGenerators(files: List[FileNode]) -> List[FileNode] {
+pub fun ApplySourceGenerators(files: List[FileNode]) -> List[FileNode] {
 	let genSrc = GenerateSerializeSource(files)
 	if genSrc == "" {
 		return files

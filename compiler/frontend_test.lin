@@ -2,7 +2,7 @@ import std.testing
 import std.fs
 
 @Test
-func TestLexerBasicTokens(t: *testing.Test) {
+fun TestLexerBasicTokens(t: *testing.Test) {
 	let lex = LexSource("let x = 42 + 1")
 	t.Equal(lex.errors.Len(), 0)
 	let toks = lex.tokens
@@ -19,16 +19,16 @@ func TestLexerBasicTokens(t: *testing.Test) {
 }
 
 @Test
-func TestParserFunctionAndStruct(t: *testing.Test) {
-	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
+fun TestParserFunctionAndStruct(t: *testing.Test) {
+	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"
 	let res = ParseSource(src)
 	t.Equal(res.errors.Len(), 0)
 	t.Equal(res.file.decls.Len(), 2)
 }
 
 @Test
-func TestSemAndCodegenSmoke(t: *testing.Test) {
-	let src = "pub func Main() -> I64 { let x = 40 + 2\n x }\n"
+fun TestSemAndCodegenSmoke(t: *testing.Test) {
+	let src = "pub fun Main() -> I64 { let x = 40 + 2\n x }\n"
 	let res = ParseSource(src)
 	t.Equal(res.errors.Len(), 0)
 	let files = List[FileNode].New()
@@ -40,7 +40,7 @@ func TestSemAndCodegenSmoke(t: *testing.Test) {
 }
 
 @Test
-func TestSelfParseFrontend(t: *testing.Test) {
+fun TestSelfParseFrontend(t: *testing.Test) {
 	let files = ["compiler/token.lin", "compiler/lexer.lin", "compiler/ast.lin", "compiler/parser.lin"]
 	var totalDecls = 0
 	for path in files {
@@ -57,8 +57,8 @@ func TestSelfParseFrontend(t: *testing.Test) {
 }
 
 @Test
-func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
-	let badUnsafe = "@Extern(\"strlen\")\nfunc c_strlen(s: RawPtr[U8]) -> I64\nfunc Bad() -> I64 {\n\tlet p = RawPtr[U8].Alloc(4)\n\tc_strlen(p)\n}\n"
+fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
+	let badUnsafe = "@Extern(\"strlen\")\nfun c_strlen(s: RawPtr[U8]) -> I64\nfun Bad() -> I64 {\n\tlet p = RawPtr[U8].Alloc(4)\n\tc_strlen(p)\n}\n"
 	let r1 = ParseSource(badUnsafe)
 	t.Equal(r1.errors.Len(), 0)
 	let f1 = List[FileNode].New()
@@ -69,7 +69,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e1.errors[0].Contains("SEM040"))
 	t.Assert(e1.errors[0].Contains("line 4:"))
 
-	let badNoGC = "func AllocHelper() -> I64 { 1 }\n@NoGC\nfunc Fast() -> I64 {\n\tlet xs = [1, 2]\n\tAllocHelper()\n}\n"
+	let badNoGC = "fun AllocHelper() -> I64 { 1 }\n@NoGC\nfun Fast() -> I64 {\n\tlet xs = [1, 2]\n\tAllocHelper()\n}\n"
 	let r2 = ParseSource(badNoGC)
 	t.Equal(r2.errors.Len(), 0)
 	let f2 = List[FileNode].New()
@@ -80,7 +80,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e2.errors[0].Contains("SEM041"))
 	t.Assert(e2.errors[0].Contains("line 4:"))
 
-	let goodNoGCExtern = "@Extern(\"strlen\")\nfunc c_strlen(s: RawPtr[U8]) -> I64\n@NoGC\nfunc Ok(p: RawPtr[U8]) -> I64 {\n\tunsafe { c_strlen(p) }\n}\n"
+	let goodNoGCExtern = "@Extern(\"strlen\")\nfun c_strlen(s: RawPtr[U8]) -> I64\n@NoGC\nfun Ok(p: RawPtr[U8]) -> I64 {\n\tunsafe { c_strlen(p) }\n}\n"
 	let r3 = ParseSource(goodNoGCExtern)
 	t.Equal(r3.errors.Len(), 0)
 	let f3 = List[FileNode].New()
@@ -95,7 +95,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(r4.errors[0].Contains("line 2:"))
 	t.Assert(r4.errors[0].Contains("import"))
 
-	let badReprC = "@ReprC\nstruct BadC { name: String }\n@Extern(\"c_foo\")\nfunc c_foo(s: String) -> I64\n"
+	let badReprC = "@ReprC\nstruct BadC { name: String }\n@Extern(\"c_foo\")\nfun c_foo(s: String) -> I64\n"
 	let r5 = ParseSource(badReprC)
 	t.Equal(r5.errors.Len(), 0)
 	let f5 = List[FileNode].New()
@@ -106,7 +106,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e5.errors[0].Contains("SEM042"))
 	t.Assert(e5.errors[1].Contains("SEM043"))
 
-	let goodFfi = "@ReprC\nstruct GoodC { x: ISize; y: USize; p: RawPtr[U8] }\n@Extern(\"c_bar\")\nfunc c_bar(v: GoodC) -> I32\n"
+	let goodFfi = "@ReprC\nstruct GoodC { x: ISize; y: USize; p: RawPtr[U8] }\n@Extern(\"c_bar\")\nfun c_bar(v: GoodC) -> I32\n"
 	let r6 = ParseSource(goodFfi)
 	t.Equal(r6.errors.Len(), 0)
 	let f6 = List[FileNode].New()
@@ -120,7 +120,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(r7.errors.Len() >= 1)
 	t.Assert(r7.errors[0].Contains("';'"))
 
-	let badPinAsm = "func Bad(s: String, xs: List[I64]) {\n\tasm(\"nop\")\n\tpin (s, xs) {\n\t\tlet _ = xs.AsRawPtr()\n\t\tunsafe { asm(s) }\n\t}\n}\n"
+	let badPinAsm = "fun Bad(s: String, xs: List[I64]) {\n\tasm(\"nop\")\n\tpin (s, xs) {\n\t\tlet _ = xs.AsRawPtr()\n\t\tunsafe { asm(s) }\n\t}\n}\n"
 	let r8 = ParseSource(badPinAsm)
 	t.Equal(r8.errors.Len(), 0)
 	let f8 = List[FileNode].New()
@@ -132,7 +132,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e8.errors[1].Contains("SEM040"))
 	t.Assert(e8.errors[2].Contains("SEM044"))
 
-	let badUnsafeFn = "unsafe func Danger(p: RawPtr[I64]) -> I64 {\n\tp.Read()\n}\nfunc Caller(p: RawPtr[I64]) -> I64 {\n\tDanger(p)\n}\n"
+	let badUnsafeFn = "unsafe fun Danger(p: RawPtr[I64]) -> I64 {\n\tp.Read()\n}\nfun Caller(p: RawPtr[I64]) -> I64 {\n\tDanger(p)\n}\n"
 	let r9 = ParseSource(badUnsafeFn)
 	t.Equal(r9.errors.Len(), 0)
 	let f9 = List[FileNode].New()
@@ -145,7 +145,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e9.errors[1].Contains("line 5:"))
 	t.Assert(e9.errors[1].Contains("SEM040"))
 
-	let badUnsafePrec = "func Prec(p: RawPtr[I64]) -> I64 {\n\tunsafe p.Read() + p.Add(1).Read()\n}\n"
+	let badUnsafePrec = "fun Prec(p: RawPtr[I64]) -> I64 {\n\tunsafe p.Read() + p.Add(1).Read()\n}\n"
 	let r10 = ParseSource(badUnsafePrec)
 	t.Equal(r10.errors.Len(), 0)
 	let f10 = List[FileNode].New()
@@ -181,7 +181,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(hasSem046)
 	t.Assert(sem047Count >= 3)
 
-	let badImplicit = "enum Color { Red; Blue }\nfunc F() -> Color {\n\tlet x = .Red\n\tlet y: Color = .Green\n\ty\n}\n"
+	let badImplicit = "enum Color { Red; Blue }\nfun F() -> Color {\n\tlet x = .Red\n\tlet y: Color = .Green\n\ty\n}\n"
 	let r12 = ParseSource(badImplicit)
 	t.Equal(r12.errors.Len(), 0)
 	let f12 = List[FileNode].New()
@@ -201,7 +201,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(hasSem048)
 	t.Assert(hasSem049)
 
-	let badRawOf = "func BadOf() -> I64 {\n\tvar x = 1\n\tlet p = RawPtr.Of(var x)\n\tx\n}\n"
+	let badRawOf = "fun BadOf() -> I64 {\n\tvar x = 1\n\tlet p = RawPtr.Of(var x)\n\tx\n}\n"
 	let r13 = ParseSource(badRawOf)
 	t.Equal(r13.errors.Len(), 0)
 	let f13 = List[FileNode].New()
@@ -211,7 +211,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e13.errors.Len() >= 1)
 	t.Assert(e13.errors[0].Contains("SEM040"))
 
-	let badGlobalAndLet = "unsafe var gX: I64 = 0\nstruct Pt { x: I64 }\nfunc Bad() -> I64 {\n\tlet a = gX\n\tlet p = Pt{ x: 1 }\n\tp.x = 2\n\ta\n}\n"
+	let badGlobalAndLet = "unsafe var gX: I64 = 0\nstruct Pt { x: I64 }\nfun Bad() -> I64 {\n\tlet a = gX\n\tlet p = Pt{ x: 1 }\n\tp.x = 2\n\ta\n}\n"
 	let r14 = ParseSource(badGlobalAndLet)
 	t.Equal(r14.errors.Len(), 0)
 	let f14 = List[FileNode].New()
@@ -235,7 +235,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let r15 = ParseSource(badBareGlobalVar)
 	t.Assert(r15.errors.Len() >= 1)
 
-	let badWhenEnum = "@When(os: .Window)\nfunc F() {}\n"
+	let badWhenEnum = "@When(os: .Window)\nfun F() {}\n"
 	let r16 = ParseSource(badWhenEnum)
 	t.Equal(r16.errors.Len(), 0)
 	let f16 = List[FileNode].New()
@@ -245,7 +245,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e16.errors.Len() >= 1)
 	t.Assert(e16.errors[0].Contains("SEM049"))
 
-	let badCasts = "enum E { A(I64) }\nfunc BadCast(p: RawPtr[I64], e: E) -> I64 {\n\tlet x = p as I64\n\tlet y = 1 as Bool\n\tlet z = 65 as Char\n\tlet w = e as I64\n\tlet q = Char.FromCodeUnchecked(65 as U32)\n\tx + (z as I64) + w + (q as I64) + (if y { 1 } else { 0 })\n}\n"
+	let badCasts = "enum E { A(I64) }\nfun BadCast(p: RawPtr[I64], e: E) -> I64 {\n\tlet x = p as I64\n\tlet y = 1 as Bool\n\tlet z = 65 as Char\n\tlet w = e as I64\n\tlet q = Char.FromCodeUnchecked(65 as U32)\n\tx + (z as I64) + w + (q as I64) + (if y { 1 } else { 0 })\n}\n"
 	let r17 = ParseSource(badCasts)
 	t.Equal(r17.errors.Len(), 0)
 	let f17 = List[FileNode].New()
@@ -265,7 +265,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Equal(sem050Count, 4)
 	t.Assert(hasUnsafeChar)
 
-	let badOrphan = "impl Eq for String {\n\tfunc Eq(self, other: String) -> Bool { true }\n}\n"
+	let badOrphan = "def String: Eq {\n\tfun Eq(self, other: String) -> Bool { true }\n}\n"
 	let r18 = ParseSource(badOrphan)
 	t.Equal(r18.errors.Len(), 0)
 	let f18 = List[FileNode].New()
@@ -275,9 +275,9 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e18.errors.Len() >= 1)
 	t.Assert(e18.errors[0].Contains("SEM052"))
 
-	let ambRoot = ParseSource("import a\nimport b\nfunc F() -> String { \"x\".ExtDup() }\n")
-	let extA = ParseSource("impl String { pub func ExtDup(self) -> String { self } }\n")
-	let extB = ParseSource("impl String { pub func ExtDup(self) -> String { self } }\n")
+	let ambRoot = ParseSource("import a\nimport b\nfun F() -> String { \"x\".ExtDup() }\n")
+	let extA = ParseSource("def String { pub fun ExtDup(self) -> String { self } }\n")
+	let extB = ParseSource("def String { pub fun ExtDup(self) -> String { self } }\n")
 	let f19 = List[FileNode].New()
 	f19.Push(ambRoot.file)
 	f19.Push(FileNode{ modAlias: "a"; decls: extA.file.decls })
@@ -287,7 +287,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e19.errors.Len() >= 1)
 	t.Assert(e19.errors[0].Contains("SEM051"))
 
-	let badNoRetType = "@NoReturn\nfunc BadRet() -> I64 { panic \"x\" }\n"
+	let badNoRetType = "@NoReturn\nfun BadRet() -> I64 { panic \"x\" }\n"
 	let r20 = ParseSource(badNoRetType)
 	t.Equal(r20.errors.Len(), 0)
 	let f20 = List[FileNode].New()
@@ -297,7 +297,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e20.errors.Len() >= 1)
 	t.Assert(e20.errors[0].Contains("SEM053"))
 
-	let badNoRetBody = "@NoReturn\nfunc BadBody(x: Bool) {\n\tif x { panic \"x\" }\n}\n"
+	let badNoRetBody = "@NoReturn\nfun BadBody(x: Bool) {\n\tif x { panic \"x\" }\n}\n"
 	let r21 = ParseSource(badNoRetBody)
 	t.Equal(r21.errors.Len(), 0)
 	let f21 = List[FileNode].New()
@@ -307,7 +307,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e21.errors.Len() >= 1)
 	t.Assert(e21.errors[0].Contains("SEM054"))
 
-	let goodNoRet = "@NoReturn\nfunc Die(m: String) { panic m }\nfunc Pick(c: Bool) -> I64 {\n\tif c { Die(\"bad\") } else { 7 }\n}\nfunc Main() { Println(I64ToString(Pick(false))) }\n"
+	let goodNoRet = "@NoReturn\nfun Die(m: String) { panic m }\nfun Pick(c: Bool) -> I64 {\n\tif c { Die(\"bad\") } else { 7 }\n}\nfun Main() { Println(I64ToString(Pick(false))) }\n"
 	let r22 = ParseSource(goodNoRet)
 	t.Equal(r22.errors.Len(), 0)
 	let f22 = List[FileNode].New()
@@ -315,7 +315,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let c22 = EmitCProgram(f22)
 	t.Assert(c22.Contains("_Noreturn void lin_fn_Die"))
 
-	let badPanicType = "func BadPanic() { panic 123 }\n"
+	let badPanicType = "fun BadPanic() { panic 123 }\n"
 	let r23 = ParseSource(badPanicType)
 	t.Equal(r23.errors.Len(), 0)
 	let f23 = List[FileNode].New()
@@ -325,7 +325,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e23.errors.Len() >= 1)
 	t.Assert(e23.errors[0].Contains("SEM011"))
 
-	let badRecoverEscape = "func BadEsc() -> I64 {\n\tlet _ = recover {\n\t\treturn 1\n\t}\n\t0\n}\n"
+	let badRecoverEscape = "fun BadEsc() -> I64 {\n\tlet _ = recover {\n\t\treturn 1\n\t}\n\t0\n}\n"
 	let r24 = ParseSource(badRecoverEscape)
 	t.Equal(r24.errors.Len(), 0)
 	let f24 = List[FileNode].New()
@@ -335,7 +335,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e24.errors.Len() >= 1)
 	t.Assert(e24.errors[0].Contains("SEM055"))
 
-	let badDeferReturn = "func BadDef() -> I64 {\n\tdefer { return 1 }\n\t0\n}\n"
+	let badDeferReturn = "fun BadDef() -> I64 {\n\tdefer { return 1 }\n\t0\n}\n"
 	let r25 = ParseSource(badDeferReturn)
 	t.Equal(r25.errors.Len(), 0)
 	let f25 = List[FileNode].New()
@@ -345,7 +345,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	t.Assert(e25.errors.Len() >= 1)
 	t.Assert(e25.errors[0].Contains("SEM055"))
 
-	let fmtDefer = FormatSource("func F() {\n\tdefer {\n\t\tPrintln(\"a\")\n\t}\n}\n")
+	let fmtDefer = FormatSource("fun F() {\n\tdefer {\n\t\tPrintln(\"a\")\n\t}\n}\n")
 	t.Assert(fmtDefer.Contains("""
 		defer {
 				Println("a")
@@ -364,7 +364,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	f26.Push(modPriv)
 	let r26Imp = ParseSource("""
 		import sec { SecretBox }
-		func UseBad(var b: SecretBox) -> I64 {
+		fun UseBad(var b: SecretBox) -> I64 {
 			let x = b.secret
 			b.secret = 1
 			let y = b.open
@@ -400,7 +400,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	modPub.modAlias = "pubm"
 	let r27 = ParseSource("""
 		import pubm { OpenBox }
-		func UseGood() -> I64 {
+		fun UseGood() -> I64 {
 			var o = OpenBox{ x: 42 }
 			o.x += 1
 			o.x
@@ -417,7 +417,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badVarField = ParseSource("struct BadF {\n\tvar x: I64\n}\n")
 	t.Assert(badVarField.errors.Len() >= 1)
 
-	let badLetParam = ParseSource("func BadP(let x: I64) {}\n")
+	let badLetParam = ParseSource("fun BadP(let x: I64) {}\n")
 	t.Assert(badLetParam.errors.Len() >= 1)
 
 	let fmtLetField = FormatSource("""
@@ -426,7 +426,7 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 			name: String
 		}
 		pub struct Tag(pub let I64, String)
-		func F() {
+		fun F() {
 			var x = 1
 			Swap(var x)
 		}
@@ -441,12 +441,12 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 			bal: I64
 			mut: Bool
 		}
-		impl Acc {
-			func Bump(var self) { self.bal += 1 }
+		def Acc {
+			fun Bump(var self) { self.bal += 1 }
 		}
-		func Inc(var x: I64) { x += 1 }
-		func ReadOnly(x: I64) -> I64 { x }
-		func BadUsage() {
+		fun Inc(var x: I64) { x += 1 }
+		fun ReadOnly(x: I64) -> I64 { x }
+		fun BadUsage() {
 			var a = Acc{ id: 7; bal: 10; mut: true }
 			a.id = 8
 			Inc(var a.id)
@@ -482,13 +482,13 @@ func TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 }
 
 @Test
-func TestAnonStructAndUnitUnification(t: *testing.Test) {
+fun TestAnonStructAndUnitUnification(t: *testing.Test) {
 	let fmtSrc = FormatSource("""
-		func Id(x: struct(I64, String)) -> struct(I64, String) { x }
-		func Make() -> struct{ a: I64; b: Bool } {
+		fun Id(x: struct(I64, String)) -> struct(I64, String) { x }
+		fun Make() -> struct{ a: I64; b: Bool } {
 			.{ a: 1; b: true }
 		}
-		func Empty(u: struct()) -> struct{} {
+		fun Empty(u: struct()) -> struct{} {
 			.()
 		}
 		""")
@@ -501,20 +501,20 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 
 	let okSrc = """
 		struct Point { x: I64; y: I64 = 0 }
-		func SwapPair(p: struct(I64, String)) -> struct(String, I64) {
+		fun SwapPair(p: struct(I64, String)) -> struct(String, I64) {
 			.(p.1, p.0)
 		}
-		func UsePos() -> struct(String, I64) {
+		fun UsePos() -> struct(String, I64) {
 			SwapPair(.(42, "ok"))
 		}
-		func TakeUnit(u: Unit) -> Unit { u }
-		func TakePoint(pt: Point) -> Point {
+		fun TakeUnit(u: Unit) -> Unit { u }
+		fun TakePoint(pt: Point) -> Point {
 			if pt == .{ x: 1; y: 2 } {
 				return .{ x: 9 }
 			}
 			.(pt.x, pt.y)
 		}
-		func UseUnit() -> Unit {
+		fun UseUnit() -> Unit {
 			let a: struct() = .{}
 			let b: struct{} = a
 			let r: struct{ a: I64; b: I64 } = .{ b: 1; a: 2 }
@@ -535,7 +535,7 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 		struct NewId(I64)
 		struct Empty {}
 		struct Req { a: I64; b: I64 = 1 }
-		func Mismatch() {
+		fun Mismatch() {
 			let a: struct(I64) = NewId(1)
 			let r: struct{ b: I64; a: I64 } = .{ b: 1; a: 2 }
 			let b: struct{ a: I64; b: I64 } = r
@@ -571,18 +571,18 @@ func TestAnonStructAndUnitUnification(t: *testing.Test) {
 
 	let badDecl = ParseSource("struct EmptyDecl;\n")
 	t.Assert(badDecl.errors.Len() >= 1, "bad decl errs")
-	let badAnonMod = ParseSource("func BadAnonMod(x: struct{ let a: I64 }) {}\n")
+	let badAnonMod = ParseSource("fun BadAnonMod(x: struct{ let a: I64 }) {}\n")
 	t.Assert(badAnonMod.errors.Len() >= 1, "bad anon mod errs")
-	let badOldPosLit = ParseSource("func OldPos() { let x = struct(1, 2) }\n")
+	let badOldPosLit = ParseSource("fun OldPos() { let x = struct(1, 2) }\n")
 	t.Assert(badOldPosLit.errors.Len() >= 1, "old struct() lit rejected")
-	let badOldRecLit = ParseSource("func OldRec() { let x = struct{ a: 1 } }\n")
+	let badOldRecLit = ParseSource("fun OldRec() { let x = struct{ a: 1 } }\n")
 	t.Assert(badOldRecLit.errors.Len() >= 1, "old struct{} lit rejected")
-	let badOldUnitLit = ParseSource("func OldUnit() { let x = struct() }\n")
+	let badOldUnitLit = ParseSource("fun OldUnit() { let x = struct() }\n")
 	t.Assert(badOldUnitLit.errors.Len() >= 1, "old struct() unit rejected")
 }
 
 @Test
-func TestMultilineStringsAndInterpolation(t: *testing.Test) {
+fun TestMultilineStringsAndInterpolation(t: *testing.Test) {
 	let lexGood = LexSource("""
 		let a = "hello \${name}!"
 		let b = #"raw \\n \${lit} \\#n $#{x}"#
@@ -610,13 +610,13 @@ func TestMultilineStringsAndInterpolation(t: *testing.Test) {
 	let interpSrc = """
 		struct Plain { x: I64 }
 		@NoGC
-		func BadNoGC(x: I64) -> String {
+		fun BadNoGC(x: I64) -> String {
 			"x=\${x}"
 		}
-		func BadType(p: Plain) -> String {
+		fun BadType(p: Plain) -> String {
 			"p=\${p}"
 		}
-		func Good(x: I64, y: String) -> String {
+		fun Good(x: I64, y: String) -> String {
 			\"\"\"
 				x = \${x}
 				y = \${y}
@@ -643,14 +643,14 @@ func TestMultilineStringsAndInterpolation(t: *testing.Test) {
 	t.Equal(sem057, 1)
 
 	let fmtInterp = FormatSource("""
-		func Greet(name: String, n: I64) -> String {
+		fun Greet(name: String, n: I64) -> String {
 			"hi \${name}: \${n + 1}"
 		}
 		""")
 	t.Assert(fmtInterp.Contains("\"hi \${name}: \${n + 1}\""))
 
 	let fmtMulti = FormatSource("""
-		func Doc(x: I64) -> String {
+		fun Doc(x: I64) -> String {
 			\"\"\"
 				alpha
 				beta \${x}
@@ -663,9 +663,9 @@ func TestMultilineStringsAndInterpolation(t: *testing.Test) {
 }
 
 @Test
-func TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
+fun TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
 	let fmtRes = FormatSource("""
-		func Lits() {
+		fun Lits() {
 			let a = 0b1010_0101u8
 			let b = 0o755u32
 			let c = 1_000_000i64
@@ -685,7 +685,7 @@ func TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
 	t.Assert(fmtRes.Contains("'中'"))
 
 	let semGood = ParseSource("""
-		func Check() {
+		fun Check() {
 			let a = 0b11u8
 			let b: U8 = a
 			let c = 0x1.8p-1f32
@@ -702,7 +702,7 @@ func TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
 	t.Equal(eg.errors.Len(), 0)
 
 	let semBad = ParseSource("""
-		func Bad() {
+		fun Bad() {
 			let x: I64 = 42u8
 			let y: F64 = 1.5f32
 		}
@@ -737,12 +737,12 @@ func TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
 }
 
 @Test
-func TestVariadicParamsAndSpread(t: *testing.Test) {
+fun TestVariadicParamsAndSpread(t: *testing.Test) {
 	let goodSrc = """
 		@Extern("custom_c_vararg")
-		unsafe func CPrintf(fmt: RawPtr[U8], ...) -> I32
+		unsafe fun CPrintf(fmt: RawPtr[U8], ...) -> I32
 
-		func Sum(prefix: I64, nums: ...I64) -> I64 {
+		fun Sum(prefix: I64, nums: ...I64) -> I64 {
 			var total = prefix
 			for n in nums {
 				total += n
@@ -750,7 +750,7 @@ func TestVariadicParamsAndSpread(t: *testing.Test) {
 			total
 		}
 
-		func Use(s: Slice[I64]) -> I64 {
+		fun Use(s: Slice[I64]) -> I64 {
 			let a = Sum(1)
 			let b = Sum(1, 2, 3)
 			let c = Sum(1, ...s)
@@ -760,8 +760,8 @@ func TestVariadicParamsAndSpread(t: *testing.Test) {
 	let prs = ParseSource(goodSrc)
 	t.Equal(prs.errors.Len(), 0)
 	let formatted = FormatSource(goodSrc)
-	t.Assert(formatted.Contains("unsafe func CPrintf(fmt: RawPtr[U8], ...) -> I32"), "formatted C varargs: " + formatted)
-	t.Assert(formatted.Contains("func Sum(prefix: I64, nums: ...I64) -> I64"), "formatted Lin varargs: " + formatted)
+	t.Assert(formatted.Contains("unsafe fun CPrintf(fmt: RawPtr[U8], ...) -> I32"), "formatted C varargs: " + formatted)
+	t.Assert(formatted.Contains("fun Sum(prefix: I64, nums: ...I64) -> I64"), "formatted Lin varargs: " + formatted)
 	t.Assert(formatted.Contains("Sum(1, ...s)"), "formatted spread: " + formatted)
 
 	let fGood = List[FileNode].New()
@@ -777,28 +777,28 @@ func TestVariadicParamsAndSpread(t: *testing.Test) {
 
 	let badSrc = """
 		@Extern("custom_c_vararg")
-		unsafe func CPrintf(fmt: RawPtr[U8], ...) -> I32
+		unsafe fun CPrintf(fmt: RawPtr[U8], ...) -> I32
 
 		@Extern("bad_ext")
-		unsafe func ExtLinVar(xs: ...I64) -> I32
+		unsafe fun ExtLinVar(xs: ...I64) -> I32
 
-		func NonExtC(x: I64, ...) -> I64 {
+		fun NonExtC(x: I64, ...) -> I64 {
 			x
 		}
 
-		func NonLast(xs: ...I64, y: I64) -> I64 {
+		fun NonLast(xs: ...I64, y: I64) -> I64 {
 			y
 		}
 
-		func Sum(nums: ...I64) -> I64 {
+		fun Sum(nums: ...I64) -> I64 {
 			nums.Len()
 		}
 
-		func Fixed(a: I64, b: I64) -> I64 {
+		fun Fixed(a: I64, b: I64) -> I64 {
 			a + b
 		}
 
-		func Caller(fmt: RawPtr[U8], s: Slice[I64]) {
+		fun Caller(fmt: RawPtr[U8], s: Slice[I64]) {
 			unsafe {
 				let _ = CPrintf(fmt, "bad_str")
 				let _ = CPrintf(fmt, ...s)
@@ -835,15 +835,15 @@ func TestVariadicParamsAndSpread(t: *testing.Test) {
 }
 
 @Test
-func TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
+fun TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
 	let goodSrc = """
 		@NoGC
-		func TakeSlice(s: Slice[I64]) -> I64 {
+		fun TakeSlice(s: Slice[I64]) -> I64 {
 			s.Len()
 		}
 
 		@NoGC
-		func OkNoGC() -> I64 {
+		fun OkNoGC() -> I64 {
 			let s: Slice = [1, 2, 3]
 			let a: Array[U8, _] = [4, 5]
 			let e: Array[I64, _] = []
@@ -851,7 +851,7 @@ func TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
 			TakeSlice(s) + (a[0] as I64) + e.Len() + (z[0] as I64)
 		}
 
-		func Collections() -> I64 {
+		fun Collections() -> I64 {
 			let xs = [1, 2, 3]
 			let ys: List[String] = []
 			let st: Set = ["a", "b"]
@@ -876,24 +876,24 @@ func TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
 	}
 	t.Equal(eg.errors.Len(), 0)
 
-	let mixedParse = ParseSource("func M() { let x = [1, \"a\": 2] }")
+	let mixedParse = ParseSource("fun M() { let x = [1, \"a\": 2] }")
 	t.Assert(mixedParse.errors.Len() >= 1)
 
 	let badSrc = """
-		func BadParam(s: Set) -> I64 { 0 }
+		fun BadParam(s: Set) -> I64 { 0 }
 
 		@NoGC
-		func BadNoGC() -> I64 {
+		fun BadNoGC() -> I64 {
 			let xs = [1, 2]
 			let mp = ["a": 1]
 			xs.Len() + mp.Len()
 		}
 
-		func BadRetSlice() -> Slice[I64] {
+		fun BadRetSlice() -> Slice[I64] {
 			[1, 2]
 		}
 
-		func BadAll() {
+		fun BadAll() {
 			let a = []
 			let b = [:]
 			let c: Set = Set.New()
@@ -947,7 +947,7 @@ func TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
 }
 
 @Test
-func TestPreludeParsesCleanly(t: *testing.Test) {
+fun TestPreludeParsesCleanly(t: *testing.Test) {
 	let src = fs.ReadText("std/prelude/prelude.lin")
 	t.Assert(src.Len() > 0, "failed to read std/prelude/prelude.lin")
 	let res = ParseSource(src)
@@ -959,8 +959,8 @@ func TestPreludeParsesCleanly(t: *testing.Test) {
 }
 
 @Test
-func TestFmtCompletenessAndComments(t: *testing.Test) {
-	let bad = TryFormatSource("func Broken( {")
+fun TestFmtCompletenessAndComments(t: *testing.Test) {
+	let bad = TryFormatSource("fun Broken( {")
 	t.Assert(!bad.ok, "invalid syntax should fail safely")
 	t.Assert(bad.errors.Len() > 0, "should report format parse errors")
 
@@ -977,12 +977,12 @@ func TestFmtCompletenessAndComments(t: *testing.Test) {
 
 		struct Empty {}
 		struct Box[T] { val: T; a: I64; b: I64; c: I64 }
-		impl[T] Box[T] {
-			func Get(self) -> T { self.val }
+		def[T] Box[T] {
+			fun Get(self) -> T { self.val }
 		}
 
 		// doc on Apply
-		func Apply(f: (I64, I64) -> I64, a: I64, b: I64) -> I64 {
+		fun Apply(f: (I64, I64) -> I64, a: I64, b: I64) -> I64 {
 			let calc = (a + b) * 2 - (b - 1) // math precedence
 			let neg = !(a == 0 && b == 0)
 
@@ -1027,10 +1027,10 @@ func TestFmtCompletenessAndComments(t: *testing.Test) {
 
 		enum Ev
 		"""), "keep blank line after section comment: " + out)
-	t.Assert(out.Contains("// doc on Apply\nfunc Apply"), "keep doc comment attached: " + out)
+	t.Assert(out.Contains("// doc on Apply\nfun Apply"), "keep doc comment attached: " + out)
 	t.Assert(out.Contains("// math precedence"), "keep trailing comment: " + out)
 	t.Assert(out.Contains("/* block note */"), "keep block comment: " + out)
-	t.Assert(out.Contains("impl[T] Box[T] {"), "generic impl type args preserved: " + out)
+	t.Assert(out.Contains("def[T] Box[T] {"), "generic def type args preserved: " + out)
 	t.Assert(out.Contains(".None => {}"), "empty match arm single line: " + out)
 	t.Assert(out.Contains("for k in 1..=10 {"), "range without extra spaces: " + out)
 	t.Assert(out.Contains("""
@@ -1040,7 +1040,7 @@ func TestFmtCompletenessAndComments(t: *testing.Test) {
 		"""), "keep blank lines in function body: " + out)
 	t.Assert(out.Contains("\\$" + "{not_interp}"), "escaped interp in StrLit: " + out)
 	t.Assert(out.Contains("\"alpha\\nbeta\\n\""), "trailing newline string stays inline: " + out)
-	t.Assert(out.Contains("(I64, I64) -> I64"), "func type syntax: " + out)
+	t.Assert(out.Contains("(I64, I64) -> I64"), "fun type syntax: " + out)
 	t.Assert(out.Contains("(a + b) * 2 - (b - 1)"), "binary parens: " + out)
 	t.Assert(out.Contains("!(a == 0 && b == 0)"), "unary parens: " + out)
 	t.Assert(out.Contains("Ev.Idle{}"), "variant empty struct lit: " + out)
@@ -1055,11 +1055,11 @@ func TestFmtCompletenessAndComments(t: *testing.Test) {
 
 	// Regression: inline struct{...} in param or return type must not desync CollectDeclHints
 	let inlineStructSrc = """
-		func BumpRec(var pt: struct{ x: I64; y: I64 }) {
+		fun BumpRec(var pt: struct{ x: I64; y: I64 }) {
 			pt.x += 1
 		}
 
-		func MakeRec() -> struct{ x: I64; y: I64 } {
+		fun MakeRec() -> struct{ x: I64; y: I64 } {
 			.{ x: 1; y: 2 }
 		}
 
@@ -1067,8 +1067,8 @@ func TestFmtCompletenessAndComments(t: *testing.Test) {
 			pub label: String
 		}
 
-		impl AfterBox {
-			func Label(self) -> String {
+		def AfterBox {
+			fun Label(self) -> String {
 				self.label
 			}
 		}
@@ -1078,11 +1078,11 @@ func TestFmtCompletenessAndComments(t: *testing.Test) {
 	t.Equal(CollectDeclHints(ilLex.tokens).Len(), ilAst.file.decls.Len())
 	let ilFmt = FormatSource(inlineStructSrc)
 	t.Assert(ilFmt.Contains("struct AfterBox {\n\tpub label: String"), "no spurious blank inside struct: " + ilFmt)
-	t.Assert(ilFmt.Contains("impl AfterBox {\n\tfunc Label"), "no spurious blank inside impl: " + ilFmt)
+	t.Assert(ilFmt.Contains("def AfterBox {\n\tfun Label"), "no spurious blank inside def: " + ilFmt)
 }
 
 @Test
-func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
+fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 	let src = """
 		@ThreadLocal
 		@Export("rt_tls_slot")
@@ -1097,12 +1097,12 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 
 		@NoGC
 		@Export("rt_double")
-		func DoubleNoGC(x: I64) -> I64 {
+		fun DoubleNoGC(x: I64) -> I64 {
 			x * 2
 		}
 
 		@NoGC
-		func ApplyHolder(h: CbHolder, v: I64) -> I64 {
+		fun ApplyHolder(h: CbHolder, v: I64) -> I64 {
 			unsafe {
 				let c1 = h.cb.Call(v)
 				let fnPtr = CFn.Of(DoubleNoGC)
@@ -1144,11 +1144,11 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		unsafe var gSlots: Array[I64, 4] = Array.Zero()
 
 		@Extern("strlen")
-		unsafe func c_strlen(s: RawPtr[CChar]) -> CSize
+		unsafe fun c_strlen(s: RawPtr[CChar]) -> CSize
 
 		@NoGC
 		@Export("rt_raw_calc")
-		func RawCalc(a: I64, b: I64) -> I64 {
+		fun RawCalc(a: I64, b: I64) -> I64 {
 			unsafe {
 				let p: RawPtr[I64] = RawPtr.Alloc(1)
 				p.Write(a / b + tlsTicks + gSlots[0] + (c_strlen(CStr("ok")) as I64))
@@ -1177,15 +1177,15 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 	// Negative diagnostics
 	let badSrc = """
 		@ThreadLocal
-		func BadTLS() {}
+		fun BadTLS() {}
 
 		@Export("bad_gen")
-		func BadGen[T](x: T) -> T { x }
+		fun BadGen[T](x: T) -> T { x }
 
 		@Export("bad_str")
-		func BadStr(s: String) -> I64 { 0 }
+		fun BadStr(s: String) -> I64 { 0 }
 
-		func BadCall() {
+		fun BadCall() {
 			let f = CFn.Of(BadStr)
 			let _ = f(1)
 			let a = AtomicI64.New(0)
@@ -1201,7 +1201,7 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		joined.Append(err + "\n")
 	}
 	let jstr = joined.Build()
-	t.Assert(jstr.Contains("SEM046"), "ThreadLocal on func rejected: " + jstr)
+	t.Assert(jstr.Contains("SEM046"), "ThreadLocal on fun rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM060"), "Export on generic rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM043"), "Export non-FFI-safe rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM040"), "CFn call outside unsafe rejected: " + jstr)
@@ -1209,7 +1209,7 @@ func TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 }
 
 @Test
-func TestPureLinRuntimeSync(t: *testing.Test) {
+fun TestPureLinRuntimeSync(t: *testing.Test) {
 	let rtFiles = LoadAndParseEntry("runtime", false)
 	t.Assert(rtFiles.Len() >= 6, "expected runtime/*.lin source files")
 	let env = BuildTypeEnv(rtFiles)
@@ -1225,10 +1225,10 @@ func TestPureLinRuntimeSync(t: *testing.Test) {
 }
 
 @Test
-func TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
+fun TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
 	let src = """
 		trait DeadShow {
-			func Show(self) -> String
+			fun Show(self) -> String
 		}
 
 		struct LiveItem {
@@ -1239,25 +1239,25 @@ func TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
 			pub v: I64
 		}
 
-		impl DeadShow for DeadItem {
-			func Show(self) -> String { "dead" }
+		def DeadItem: DeadShow {
+			fun Show(self) -> String { "dead" }
 		}
 
-		func DeadGeneric[T](x: T) -> T { x }
+		fun DeadGeneric[T](x: T) -> T { x }
 
-		func DeadHelper(x: I64) -> I64 { DeadGeneric(x) + 1 }
+		fun DeadHelper(x: I64) -> I64 { DeadGeneric(x) + 1 }
 
-		func LiveHelper(item: LiveItem) -> I64 { item.v * 2 }
+		fun LiveHelper(item: LiveItem) -> I64 { item.v * 2 }
 
-		func DeadBoxer() -> String {
+		fun DeadBoxer() -> String {
 			let d: dyn DeadShow = DeadItem{ v: 1 } as dyn DeadShow
 			d.Show()
 		}
 
 		@Export("kept_export_fn")
-		func KeptExport(x: I64) -> I64 { x + 3 }
+		fun KeptExport(x: I64) -> I64 { x + 3 }
 
-		func Main() {
+		fun Main() {
 			let item = LiveItem{ v: 21 }
 			Println(I64ToString(LiveHelper(item)))
 		}
@@ -1276,11 +1276,11 @@ func TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
 }
 
 @Test
-func TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
+fun TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
 	// 1. Format preserves where clauses cleanly
-	let rawFmt = "func Same[T](a: T, b: T) -> Bool where T: Eq + Hash {\n\ta == b\n}\n"
+	let rawFmt = "fun Same[T](a: T, b: T) -> Bool where T: Eq + Hash {\n\ta == b\n}\n"
 	let formatted = FormatSource(rawFmt)
-	t.Assert(formatted.Contains("func Same[T](a: T, b: T) -> Bool where T: Eq + Hash"), "fmt where: " + formatted)
+	t.Assert(formatted.Contains("fun Same[T](a: T, b: T) -> Bool where T: Eq + Hash"), "fmt where: " + formatted)
 
 	// 2. Operator & where bound diagnostics caught at semantic check
 	let badOpsSrc = """
@@ -1288,15 +1288,15 @@ func TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
 			cb: () -> Unit
 		}
 
-		func UnconstrainedEq[T](a: T, b: T) -> Bool {
+		fun UnconstrainedEq[T](a: T, b: T) -> Bool {
 			a == b
 		}
 
-		func NeedEq[T](a: T, b: T) -> Bool where T: Eq {
+		fun NeedEq[T](a: T, b: T) -> Bool where T: Eq {
 			a == b
 		}
 
-		func BadOps() {
+		fun BadOps() {
 			let a = "hi" - 1
 			let b = !42
 			let c = ~true
@@ -1329,11 +1329,51 @@ func TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
 	t.Assert(errs.Contains("赋值类型不匹配"), "bad assign: " + errs)
 	t.Assert(errs.Contains("未满足 Eq 约束"), "unconstrained generic eq: " + errs)
 	t.Assert(errs.Contains("error[SEM061]"), "call-site unsatisfied where Eq: " + errs)
+
+	// 3. Single-occurrence rules for `def Target` (per file) and `def Target: Trait` (global)
+	let dupOnSrc = """
+		trait Marker {
+			fun Mark(self) -> I64
+		}
+
+		struct Boxed {
+			pub v: I64
+		}
+
+		def Boxed {
+			fun First(self) -> I64 { self.v }
+		}
+
+		def Boxed {
+			fun Second(self) -> I64 { self.v + 1 }
+		}
+
+		def Boxed: Marker {
+			fun Mark(self) -> I64 { 1 }
+		}
+
+		def Boxed: Marker {
+			fun Mark(self) -> I64 { 2 }
+		}
+		"""
+	let dupPr = ParseSource(dupOnSrc)
+	t.Equal(dupPr.errors.Len(), 0)
+	let dupFiles = List[FileNode].New()
+	dupFiles.Push(dupPr.file)
+	let dupEnv = BuildTypeEnv(dupFiles)
+	dupEnv.CheckAll()
+	var sem062Count = 0
+	for er in dupEnv.errors {
+		if er.Contains("SEM062") {
+			sem062Count += 1
+		}
+	}
+	t.Equal(sem062Count, 2)
 }
 
 @Bench
-func BenchLexAndParse(b: *testing.Bench) {
-	let src = "struct Point { x: I64; y: I64 }\nfunc Add(a: I64, b: I64) -> I64 { a + b }\n"
+fun BenchLexAndParse(b: *testing.Bench) {
+	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"
 	b.SetBytes(src.Len())
 	b.Iter(() => {
 		let res = ParseSource(src)

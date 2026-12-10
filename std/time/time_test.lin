@@ -1,7 +1,7 @@
 import std.testing
 
 @Test
-func TestTimeNowAndElapsed(t: *testing.Test) {
+fun TestTimeNowAndElapsed(t: *testing.Test) {
 	let t0 = NowNanos()
 	t.Assert(t0 > 0)
 	let dt = ElapsedNanos(t0)

@@ -10,12 +10,12 @@ struct Counter {
 	val: I64
 }
 
-impl Counter {
-	func Add(var self, n: I64) {
+def Counter {
+	fun Add(var self, n: I64) {
 		self.val += n
 	}
 
-	func Get(self) -> I64 {
+	fun Get(self) -> I64 {
 		self.val
 	}
 }
@@ -25,8 +25,8 @@ enum Expr {
 	Add(*Expr, *Expr)
 }
 
-impl Expr {
-	func Eval(self) -> I64 {
+def Expr {
+	fun Eval(self) -> I64 {
 		match self {
 			Expr.Num(n) => n
 			Expr.Add(a, b) => a.Eval() + b.Eval()
@@ -38,8 +38,8 @@ struct Holder[T] {
 	item: T
 }
 
-impl[T] Holder[T] {
-	func Unwrap(self) -> T {
+def[T] Holder[T] {
+	fun Unwrap(self) -> T {
 		self.item
 	}
 }
@@ -49,25 +49,25 @@ enum Maybe[T] {
 	None
 }
 
-func Identity[T](x: T) -> T {
+fun Identity[T](x: T) -> T {
 	x
 }
 
 trait Greeter {
-	func Greet(self) -> String
+	fun Greet(self) -> String
 }
 
 struct Dog {
 	name: String
 }
 
-impl Greeter for Dog {
-	func Greet(self) -> String {
+def Dog: Greeter {
+	fun Greet(self) -> String {
 		"woof:" + self.name
 	}
 }
 
-func CallGreeter(g: dyn Greeter) -> String {
+fun CallGreeter(g: dyn Greeter) -> String {
 	g.Greet()
 }
 
@@ -84,14 +84,14 @@ struct User {
 	meta: Meta
 }
 
-func BumpWithDefer(c: *Counter) -> I64 {
+fun BumpWithDefer(c: *Counter) -> I64 {
 	defer c.Add(10)
 	c.Add(1)
 	c.Get()
 }
 
 @Test
-func TestControlFlowAndContainers(t: *testing.Test) {
+fun TestControlFlowAndContainers(t: *testing.Test) {
 	var sum = 0
 	for i in 1..=10 {
 		if i == 5 { continue }
@@ -128,14 +128,14 @@ func TestControlFlowAndContainers(t: *testing.Test) {
 }
 
 @Test
-func TestRecursiveEnumAndGC(t: *testing.Test) {
+fun TestRecursiveEnumAndGC(t: *testing.Test) {
 	let tree = Expr.Add(&Expr.Num(19), &Expr.Num(23))
 	ffi.GcCollect()
 	t.Equal(tree.Eval(), 42)
 }
 
 @Test
-func TestClosuresDeferAndTypeName(t: *testing.Test) {
+fun TestClosuresDeferAndTypeName(t: *testing.Test) {
 	let base = 10
 	let add = (x: I64) => x + base
 	t.Equal(add(32), 42)
@@ -148,7 +148,7 @@ func TestClosuresDeferAndTypeName(t: *testing.Test) {
 }
 
 @Test
-func TestGenericsAndDynTrait(t: *testing.Test) {
+fun TestGenericsAndDynTrait(t: *testing.Test) {
 	let h1 = Holder{ item: 42 }
 	let h2 = Holder[String]{ item: "lin" }
 	t.Equal(h1.Unwrap(), 42)
@@ -175,7 +175,7 @@ func TestGenericsAndDynTrait(t: *testing.Test) {
 }
 
 @Test
-func TestSerializeGenerator(t: *testing.Test) {
+fun TestSerializeGenerator(t: *testing.Test) {
 	let u = User{
 		name: "lin"
 		age: 3
@@ -186,7 +186,7 @@ func TestSerializeGenerator(t: *testing.Test) {
 }
 
 @Test
-func TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
+fun TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
 	let ch = Channel[I64].New(2)
 	let mu = Mutex[Counter].New(Counter{ val: 0 })
 	let producer = Spawn(() => {
@@ -214,13 +214,13 @@ func TestConcurrencyTaskChannelAndMutex(t: *testing.Test) {
 }
 
 @Test
-func TestStdPathImport(t: *testing.Test) {
+fun TestStdPathImport(t: *testing.Test) {
 	t.Equal(Path.New("std").Join("path/path.lin").ToString(), "std/path/path.lin")
 	t.Equal(path.Path.New("compiler/main.lin").Stem(), "main")
 }
 
 @Test
-func TestNowNanosMonotonic(t: *testing.Test) {
+fun TestNowNanosMonotonic(t: *testing.Test) {
 	let t0 = time.NowNanos()
 	t.Assert(t0 > 0)
 	var acc = 0
@@ -233,13 +233,13 @@ func TestNowNanosMonotonic(t: *testing.Test) {
 }
 
 @Extern("strlen")
-func c_strlen(s: RawPtr[U8]) -> I64
+fun c_strlen(s: RawPtr[U8]) -> I64
 
 @Extern("memcmp")
-func c_memcmp(a: RawPtr[ffi.CVoid], b: RawPtr[ffi.CVoid], n: I64) -> I32
+fun c_memcmp(a: RawPtr[ffi.CVoid], b: RawPtr[ffi.CVoid], n: I64) -> I32
 
 @NoGC
-unsafe func SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
+unsafe fun SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
 	var sum = 0
 	unsafe {
 		var i = 0
@@ -252,14 +252,14 @@ unsafe func SumRawBuffer(ptr: RawPtr[I64], n: I64) -> I64 {
 }
 
 @NoGC
-unsafe func CStrLenNoGC(p: RawPtr[U8]) -> I64 {
+unsafe fun CStrLenNoGC(p: RawPtr[U8]) -> I64 {
 	unsafe {
 		c_strlen(p)
 	}
 }
 
 @Test
-func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
+fun TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 	let nullPtr = RawPtr[I64].Null()
 	t.Assert(nullPtr.IsNull())
 
@@ -294,7 +294,7 @@ func TestRawPtrUnsafeNoGCAndExtern(t: *testing.Test) {
 }
 
 @Bench
-func BenchNoGCRawSum(b: *testing.Bench) {
+fun BenchNoGCRawSum(b: *testing.Bench) {
 	let n = 1024
 	let buf = unsafe RawPtr[I64].Alloc(n)
 	unsafe {
@@ -313,18 +313,18 @@ struct Vec2 {
 	y: USize
 }
 
-impl Vec2 {
-	pub func Origin() -> Vec2 {
+def Vec2 {
+	pub fun Origin() -> Vec2 {
 		Vec2{ x: 0; y: 0 }
 	}
 
-	pub func From(x: ISize, y: USize) -> Vec2 {
+	pub fun From(x: ISize, y: USize) -> Vec2 {
 		Vec2{ x: x; y: y }
 	}
 }
 
 @Test
-func TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
+fun TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
 	let o = Vec2.Origin()
 	t.Equal(o.x, 0)
 	let v = Vec2.From(12, 34)
@@ -368,7 +368,7 @@ func TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
 }
 
 @NoGC
-func PinAndBarrierNoGC(s: String, p: *Vec2) -> I64 {
+fun PinAndBarrierNoGC(s: String, p: *Vec2) -> I64 {
 	pin (s, p) {
 		unsafe {
 			asm("nop")
@@ -381,7 +381,7 @@ func PinAndBarrierNoGC(s: String, p: *Vec2) -> I64 {
 }
 
 @Test
-func TestPinAndInlineAsm(t: *testing.Test) {
+fun TestPinAndInlineAsm(t: *testing.Test) {
 	let box = &Vec2{ x: 40; y: 2 }
 	let sum = PinAndBarrierNoGC("A", box)
 	t.Equal(sum, 105)
@@ -412,7 +412,7 @@ struct ServerConfig {
 }
 
 @Test
-func TestStructDefaultsCustomAttrsAndSelectiveImport(t: *testing.Test) {
+fun TestStructDefaultsCustomAttrsAndSelectiveImport(t: *testing.Test) {
 	let defCfg = ServerConfig{}
 	t.Equal(defCfg.host, "127.0.0.1")
 	t.Equal(defCfg.port, 8080)
@@ -440,12 +440,12 @@ enum UiEvent {
 	}
 }
 
-func MakeClickEvent(x: I64) -> UiEvent {
+fun MakeClickEvent(x: I64) -> UiEvent {
 	if x < 0 { return .Quit }
 	.Click{ x: x }
 }
 
-func EvalEvent(ev: UiEvent) -> I64 {
+fun EvalEvent(ev: UiEvent) -> I64 {
 	match ev {
 		.Quit => -1
 		.Resize(w, h) => w * h
@@ -454,7 +454,7 @@ func EvalEvent(ev: UiEvent) -> I64 {
 }
 
 @Test
-func TestTupleStructNamedEnumAndImplicitVariant(t: *testing.Test) {
+fun TestTupleStructNamedEnumAndImplicitVariant(t: *testing.Test) {
 	let uid = UserId(42)
 	t.Equal(uid.0, 42)
 
@@ -487,7 +487,7 @@ struct CBufferPacket {
 }
 
 @NoGC
-func SumSliceNoGC(s: Slice[I64]) -> I64 {
+fun SumSliceNoGC(s: Slice[I64]) -> I64 {
 	var acc = 0
 	var i = 0
 	for i < s.Len() {
@@ -498,12 +498,12 @@ func SumSliceNoGC(s: Slice[I64]) -> I64 {
 }
 
 @NoGC
-func WriteOutNoGC(out: RawPtr[I64], v: I64) {
+fun WriteOutNoGC(out: RawPtr[I64], v: I64) {
 	unsafe out.Write(v)
 }
 
 @Test
-func TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
+fun TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 	var arr: Array = [10, 20, 30, 40]
 	t.Equal(arr.Len(), 4)
 	t.Equal(arr[0], 10)
@@ -538,20 +538,20 @@ const PLATFORM_TAG = "non-windows"
 
 @When(os: .Windows)
 @Extern("GetCurrentProcessId", lib: "kernel32")
-func win_get_pid() -> U32
+fun win_get_pid() -> U32
 
 @When(os: .Windows)
-func PlatformPidPositive() -> Bool {
+fun PlatformPidPositive() -> Bool {
 	unsafe win_get_pid() as I64 > 0
 }
 
 @When(os: .NotWindows)
-func PlatformPidPositive() -> Bool {
+fun PlatformPidPositive() -> Bool {
 	true
 }
 
 @Test
-func TestUnsafeGlobalVarWhenAndExternLib(t: *testing.Test) {
+fun TestUnsafeGlobalVarWhenAndExternLib(t: *testing.Test) {
 	unsafe {
 		gCounter += 5
 		t.Equal(gCounter, 15)
@@ -566,13 +566,13 @@ enum PermFlag {
 	Write
 }
 
-func SafeCharFromCode(code: I64) -> Option[Char] {
+fun SafeCharFromCode(code: I64) -> Option[Char] {
 	if code < 0 || code > 1114111 || code >= 55296 && code <= 57343 { return .None }
 	.Some(unsafe Char.FromCodeUnchecked(code as U32))
 }
 
 @Test
-func TestAsCastBoundariesAndCharConversion(t: *testing.Test) {
+fun TestAsCastBoundariesAndCharConversion(t: *testing.Test) {
 	t.Equal(true as I64, 1)
 	t.Equal(false as I64, 0)
 	t.Equal('A' as I64, 65)
@@ -602,14 +602,14 @@ func TestAsCastBoundariesAndCharConversion(t: *testing.Test) {
 	t.Equal(cSurrogate, -1)
 }
 
-impl net.TcpListener {
-	func Describe(self) -> String {
+def net.TcpListener {
+	fun Describe(self) -> String {
 		"listener:" + self.Port().ToString()
 	}
 }
 
 @Test
-func TestStdStringsAndNetCrossModule(t: *testing.Test) {
+fun TestStdStringsAndNetCrossModule(t: *testing.Test) {
 	t.Equal("  LIN  ".Trim().ToLower(), "lin")
 	let n = match I64.Parse("2026") {
 		.Some(v) => v
@@ -664,18 +664,18 @@ func TestStdStringsAndNetCrossModule(t: *testing.Test) {
 }
 
 @NoReturn
-func AbortWithMsg(msg: String) {
+fun AbortWithMsg(msg: String) {
 	panic msg
 }
 
-func UnwrapOrPanicFirstArm(opt: Maybe[I64]) -> I64 {
+fun UnwrapOrPanicFirstArm(opt: Maybe[I64]) -> I64 {
 	match opt {
 		.None => panic "missing"
 		.Some(v) => v
 	}
 }
 
-func UnwrapOrCustomAbortIf(ok: Bool, v: I64) -> I64 {
+fun UnwrapOrCustomAbortIf(ok: Bool, v: I64) -> I64 {
 	if !ok {
 		AbortWithMsg("failed")
 	} else {
@@ -683,7 +683,7 @@ func UnwrapOrCustomAbortIf(ok: Bool, v: I64) -> I64 {
 	}
 }
 
-func PickWithEarlyReturn(opt: Maybe[I64]) -> I64 {
+fun PickWithEarlyReturn(opt: Maybe[I64]) -> I64 {
 	let val = match opt {
 		.None => {
 			return -1
@@ -693,24 +693,24 @@ func PickWithEarlyReturn(opt: Maybe[I64]) -> I64 {
 	val * 2
 }
 
-func InnerDivWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
+fun InnerDivWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
 	defer c.Add(10)
 	defer log.Push("inner")
 	100 / denom
 }
 
-func OuterCallWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
+fun OuterCallWithDefer(c: *Counter, log: List[String], denom: I64) -> I64 {
 	defer c.Add(100)
 	defer log.Push("outer")
 	InnerDivWithDefer(c, log, denom)
 }
 
 @NoGC
-func SafeNoGCDiv(a: I64, b: I64) -> Result[I64, String] {
+fun SafeNoGCDiv(a: I64, b: I64) -> Result[I64, String] {
 	recover a / b
 }
 
-func RunLoopDefer(out: List[I64], failAt: I64) {
+fun RunLoopDefer(out: List[I64], failAt: I64) {
 	for i in 0..3 {
 		let cur = i
 		defer out.Push(cur)
@@ -721,7 +721,7 @@ func RunLoopDefer(out: List[I64], failAt: I64) {
 }
 
 @Test
-func TestNoReturnPanicAndDivergence(t: *testing.Test) {
+fun TestNoReturnPanicAndDivergence(t: *testing.Test) {
 	t.Equal(UnwrapOrPanicFirstArm(.Some(42)), 42)
 	t.Equal(UnwrapOrCustomAbortIf(true, 99), 99)
 	t.Equal(PickWithEarlyReturn(.Some(10)), 20)
@@ -732,7 +732,7 @@ func TestNoReturnPanicAndDivergence(t: *testing.Test) {
 }
 
 @Test
-func TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
+fun TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	let c = &Counter{ val: 0 }
 	let log = List[String].New()
 	let r1 = recover OuterCallWithDefer(c, log, 0)
@@ -840,18 +840,18 @@ struct LetUser {
 	pub name: String
 }
 
-func SwapI64(var a: I64, var b: I64) {
+fun SwapI64(var a: I64, var b: I64) {
 	let tmp = a
 	a = b
 	b = tmp
 }
 
-func RenameUser(var dst: String, nextName: String) {
+fun RenameUser(var dst: String, nextName: String) {
 	dst = nextName
 }
 
 @Test
-func TestStructLetFieldsAndVarParams(t: *testing.Test) {
+fun TestStructLetFieldsAndVarParams(t: *testing.Test) {
 	var u = LetUser{ id: 100; name: "alice" }
 	u.name = "bob"
 	t.Equal(u.id, 100)
@@ -871,16 +871,16 @@ func TestStructLetFieldsAndVarParams(t: *testing.Test) {
 	t.Equal(y, 10)
 }
 
-func MakeAnonPair[T](x: T, tag: String) -> struct(T, String) {
+fun MakeAnonPair[T](x: T, tag: String) -> struct(T, String) {
 	.(x, tag)
 }
 
-func BumpAnonRec(var pt: struct{ x: I64; y: I64 }) {
+fun BumpAnonRec(var pt: struct{ x: I64; y: I64 }) {
 	pt.x += 5
 	pt.y += 10
 }
 
-func EchoUnit(u: Unit) -> Unit {
+fun EchoUnit(u: Unit) -> Unit {
 	u
 }
 
@@ -895,16 +895,16 @@ struct TargetBox[T] {
 	pub val: T
 }
 
-func SumTargetPt(pt: TargetPt) -> I64 {
+fun SumTargetPt(pt: TargetPt) -> I64 {
 	pt.x + pt.y
 }
 
-func MakeTargetBox[T](x: T) -> TargetBox[T] {
+fun MakeTargetBox[T](x: T) -> TargetBox[T] {
 	.{ val: x }
 }
 
 @Test
-func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
+fun TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	let p = .(10, "hi")
 	t.Equal(p.0, 10)
 	t.Equal(p.1, "hi")
@@ -962,7 +962,7 @@ func TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 }
 
 @Test
-func TestTargetTypedStructLiteralsE2E(t: *testing.Test) {
+fun TestTargetTypedStructLiteralsE2E(t: *testing.Test) {
 	let pt1: TargetPt = .{ x: 3; y: 4 }
 	let pt2: TargetPt = .{ x: 5 }
 	let pt3: TargetPt = .(7)
@@ -1014,8 +1014,8 @@ struct InterpCoord {
 	pub y: I64
 }
 
-impl ToString for InterpCoord {
-	func ToString(self) -> String {
+def InterpCoord: ToString {
+	fun ToString(self) -> String {
 		"(${self.x}, ${self.y})"
 	}
 }
@@ -1024,14 +1024,14 @@ struct InterpBox {
 	pub label: String
 }
 
-impl InterpBox {
-	func ToString(self) -> String {
+def InterpBox {
+	fun ToString(self) -> String {
 		"[${self.label}]"
 	}
 }
 
 @Test
-func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
+fun TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
 	let ml = "line1\n\tindented \"q\" and \"\"qq\"\"\njoined:ok\n"
 	t.Equal(ml, "line1\n\tindented \"q\" and \"\"qq\"\"\njoined:ok\n")
 
@@ -1076,7 +1076,7 @@ func TestMultilineRawAndInterpolationE2E(t: *testing.Test) {
 }
 
 @Test
-func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
+fun TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
 	let b = 0b1111_0000u8
 	let o = 0o755u16
 	let h = 0xDEAD_BEEFu32
@@ -1126,7 +1126,7 @@ func TestCompleteNumericAndEscapeLiteralsE2E(t: *testing.Test) {
 }
 
 @NoGC
-func VarSumNoGC(nums: ...I64) -> I64 {
+fun VarSumNoGC(nums: ...I64) -> I64 {
 	var total = 0
 	var i = 0
 	for i < nums.Len() {
@@ -1136,11 +1136,11 @@ func VarSumNoGC(nums: ...I64) -> I64 {
 	total
 }
 
-func ForwardVarSum(prefix: I64, nums: ...I64) -> I64 {
+fun ForwardVarSum(prefix: I64, nums: ...I64) -> I64 {
 	prefix + VarSumNoGC(...nums)
 }
 
-func FirstOrHead[T](head: T, tail: ...T) -> T {
+fun FirstOrHead[T](head: T, tail: ...T) -> T {
 	if tail.Len() > 0 {
 		tail[tail.Len() - 1]
 	} else {
@@ -1148,14 +1148,14 @@ func FirstOrHead[T](head: T, tail: ...T) -> T {
 	}
 }
 
-func PushAllTo[T](out: List[T], items: ...T) -> I64 {
+fun PushAllTo[T](out: List[T], items: ...T) -> I64 {
 	for x in items {
 		out.Push(x)
 	}
 	items.Len()
 }
 
-func JoinVarStrings(sep: String, parts: ...String) -> String {
+fun JoinVarStrings(sep: String, parts: ...String) -> String {
 	if parts.Len() == 0 { return "" }
 	let sb = StringBuilder.New()
 	var i = 0
@@ -1175,7 +1175,7 @@ enum VarTag {
 	Gamma
 }
 
-func SumVarTags(tags: ...VarTag) -> I64 {
+fun SumVarTags(tags: ...VarTag) -> I64 {
 	var acc = 0
 	for tg in tags {
 		acc += match tg {
@@ -1191,9 +1191,9 @@ struct VarAcc {
 	base: I64
 }
 
-impl VarAcc {
+def VarAcc {
 
-	func AddAll(var self, nums: ...I64) -> I64 {
+	fun AddAll(var self, nums: ...I64) -> I64 {
 		for n in nums {
 			self.base += n
 		}
@@ -1203,7 +1203,7 @@ impl VarAcc {
 
 trait VarCollector {
 
-	func CollectSum(self, mult: I64, items: ...I64) -> I64
+	fun CollectSum(self, mult: I64, items: ...I64) -> I64
 }
 
 struct ScaleCollector {
@@ -1211,9 +1211,9 @@ struct ScaleCollector {
 	bias: I64
 }
 
-impl VarCollector for ScaleCollector {
+def ScaleCollector: VarCollector {
 
-	func CollectSum(self, mult: I64, items: ...I64) -> I64 {
+	fun CollectSum(self, mult: I64, items: ...I64) -> I64 {
 		var s = self.bias
 		for x in items {
 			s += x * mult
@@ -1223,10 +1223,10 @@ impl VarCollector for ScaleCollector {
 }
 
 @Extern("snprintf")
-unsafe func CSnprintfVar(buf: RawPtr[ffi.CChar], sz: ffi.CSize, fmt: RawPtr[ffi.CChar], ...) -> ffi.CInt
+unsafe fun CSnprintfVar(buf: RawPtr[ffi.CChar], sz: ffi.CSize, fmt: RawPtr[ffi.CChar], ...) -> ffi.CInt
 
 @Test
-func TestVariadicAndCVarArgsE2E(t: *testing.Test) {
+fun TestVariadicAndCVarArgsE2E(t: *testing.Test) {
 	t.Equal(VarSumNoGC(), 0)
 	t.Equal(VarSumNoGC(42), 42)
 	t.Equal(VarSumNoGC(1, 2, 3, 4), 10)
@@ -1290,7 +1290,7 @@ struct LitConfig {
 }
 
 @NoGC
-func NoGCStackCollections(flag: Bool) -> I64 {
+fun NoGCStackCollections(flag: Bool) -> I64 {
 	let s: Slice = [10, 20, 30]
 	let bytes: Array[U8, _] = [1, 2, 3]
 	let emptyA: Array[I64, _] = []
@@ -1299,12 +1299,12 @@ func NoGCStackCollections(flag: Bool) -> I64 {
 	s[0] + bytes[2] as I64 + emptyA.Len() + emptyS.Len() + picked[1]
 }
 
-func ReturnTags() -> List[VarTag] {
+fun ReturnTags() -> List[VarTag] {
 	[.Alpha, .Gamma]
 }
 
 @Test
-func TestCollectionLiteralsAndContainerMethodsE2E(t: *testing.Test) {
+fun TestCollectionLiteralsAndContainerMethodsE2E(t: *testing.Test) {
 	let xs = [1, 2, 3]
 	t.Equal(xs.Len(), 3)
 	let emptyList: List[String] = []
@@ -1383,26 +1383,26 @@ struct CallbackBox {
 }
 
 @NoGC
-func RawAddNoGC(a: I64, b: I64) -> I64 {
+fun RawAddNoGC(a: I64, b: I64) -> I64 {
 	a + b
 }
 
 @NoGC
-func RawMulNoGC(a: I64, b: I64) -> I64 {
+fun RawMulNoGC(a: I64, b: I64) -> I64 {
 	a * b
 }
 
 @NoGC
 @Export("lin_test_exported_scale")
-func ExportedScaleNoGC(x: I64) -> I64 {
+fun ExportedScaleNoGC(x: I64) -> I64 {
 	x * 10
 }
 
 @Extern("lin_test_exported_scale")
-func c_call_exported_scale(x: I64) -> I64
+fun c_call_exported_scale(x: I64) -> I64
 
 @NoGC
-func RunCallbackNoGC(box: CallbackBox, x: I64, y: I64) -> I64 {
+fun RunCallbackNoGC(box: CallbackBox, x: I64, y: I64) -> I64 {
 	unsafe {
 		let f = box.cb
 		f(x, y) + box.cb.Call(y, x) + box.tag
@@ -1410,7 +1410,7 @@ func RunCallbackNoGC(box: CallbackBox, x: I64, y: I64) -> I64 {
 }
 
 @Test
-func TestRuntimePrerequisitesE2E(t: *testing.Test) {
+fun TestRuntimePrerequisitesE2E(t: *testing.Test) {
 	// 1. @NoGC + CFn bare C function pointers + @ReprC + @Export/@Extern roundtrip
 	let addFn: CFn[(I64, I64) -> I64] = CFn.Of(RawAddNoGC)
 	let mulFn = CFn.Of(RawMulNoGC)
@@ -1491,14 +1491,14 @@ struct ModEqVal {
 	pub raw: I64
 }
 
-impl Eq for ModEqVal {
-	func Eq(self, other: ModEqVal) -> Bool {
+def ModEqVal: Eq {
+	fun Eq(self, other: ModEqVal) -> Bool {
 		(self.raw % 10) == (other.raw % 10)
 	}
 }
 
 trait NamedItem {
-	func Label(self) -> String
+	fun Label(self) -> String
 }
 
 struct TagItem {
@@ -1506,28 +1506,28 @@ struct TagItem {
 	pub count: I64
 }
 
-impl NamedItem for TagItem {
-	func Label(self) -> String { self.tag }
+def TagItem: NamedItem {
+	fun Label(self) -> String { self.tag }
 }
 
 struct NoteItem {
 	pub text: String
 }
 
-impl NamedItem for NoteItem {
-	func Label(self) -> String { self.text }
+def NoteItem: NamedItem {
+	fun Label(self) -> String { self.text }
 }
 
-func AreEqual[T](a: T, b: T) -> Bool where T: Eq {
+fun AreEqual[T](a: T, b: T) -> Bool where T: Eq {
 	a == b
 }
 
-func ReadLabel[T](x: T) -> String where T: NamedItem {
+fun ReadLabel[T](x: T) -> String where T: NamedItem {
 	x.Label()
 }
 
 @Test
-func TestEnumArrayEqWhereBoundsTypeIdAndDowncastE2E(t: *testing.Test) {
+fun TestEnumArrayEqWhereBoundsTypeIdAndDowncastE2E(t: *testing.Test) {
 	// 1. Payload enum & Array structural == / !=
 	t.Assert(EqPacket.Pair(1, "a") == EqPacket.Pair(1, "a"))
 	t.Assert(EqPacket.Pair(1, "a") != EqPacket.Pair(2, "a"))
@@ -1542,7 +1542,7 @@ func TestEnumArrayEqWhereBoundsTypeIdAndDowncastE2E(t: *testing.Test) {
 	t.Assert(a1 == a2)
 	t.Assert(a1 != a3)
 
-	// 2. Custom impl Eq overrides == / !=
+	// 2. Custom `def T: Eq` overrides == / !=
 	t.Assert(ModEqVal{ raw: 17 } == ModEqVal{ raw: 27 })
 	t.Assert(ModEqVal{ raw: 17 } != ModEqVal{ raw: 18 })
 
