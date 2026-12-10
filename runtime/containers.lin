@@ -181,7 +181,7 @@ fun MapAllocBuckets(mPtr: RawPtr[RtMap], cap: I64) {
 
 @NoGC
 @Export("lin_map_new_traced2")
-pub fun LinMapNewTraced2(keySizeIn: CSize, valSize: CSize, hashFn: CFn[(RawPtr[CVoid]) -> U64], eqFn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool], keyKind: CInt, keyDesc: RawPtr[RtTypeDesc], valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMap] {
+pub fun LinMapNewTraced2(keySizeIn: CSize, valSize: CSize, hashFn: CFunc[(RawPtr[CVoid]) -> U64], eqFn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool], keyKind: CInt, keyDesc: RawPtr[RtTypeDesc], valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMap] {
 	unsafe {
 		gGcInhibit += 1 as CInt
 		let mPtr = GcAllocRaw(RawPtr.Of(var gMapDesc), SizeOf[RtMap]() as CSize).Cast[RtMap]()
@@ -209,13 +209,13 @@ pub fun LinMapNewTraced2(keySizeIn: CSize, valSize: CSize, hashFn: CFn[(RawPtr[C
 
 @NoGC
 @Export("lin_map_new_traced")
-pub fun LinMapNewTraced(keySizeIn: CSize, valSize: CSize, hashFn: CFn[(RawPtr[CVoid]) -> U64], eqFn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool], keyKind: CInt, valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMap] {
+pub fun LinMapNewTraced(keySizeIn: CSize, valSize: CSize, hashFn: CFunc[(RawPtr[CVoid]) -> U64], eqFn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool], keyKind: CInt, valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMap] {
 	LinMapNewTraced2(keySizeIn, valSize, hashFn, eqFn, keyKind, unsafe RawPtr.Null(), valKind, valDesc)
 }
 
 @NoGC
 @Export("lin_map_new")
-pub fun LinMapNew(keySize: CSize, valSize: CSize, hashFn: CFn[(RawPtr[CVoid]) -> U64], eqFn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool]) -> RawPtr[RtMap] {
+pub fun LinMapNew(keySize: CSize, valSize: CSize, hashFn: CFunc[(RawPtr[CVoid]) -> U64], eqFn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool]) -> RawPtr[RtMap] {
 	LinMapNewTraced(keySize, valSize, hashFn, eqFn, ELEM_RAW, ELEM_RAW, unsafe RawPtr.Null())
 }
 

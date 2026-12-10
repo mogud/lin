@@ -184,7 +184,7 @@ fun CTypeOf(env: *TypeEnv, t: String) -> String {
 	if t == "AtomicI64" { return "lin_atomic_i64_t" }
 	if t == "AtomicBool" { return "lin_atomic_bool_t" }
 	if IsAtomicPtrType(t) { return "lin_atomic_ptr_t" }
-	if IsCFnType(t) { return "lin_CF_" + TypeKeyStr(t) }
+	if IsCFuncType(t) { return "lin_CF_" + TypeKeyStr(t) }
 	if IsFuncType(t) { return "lin_F_" + TypeKeyStr(t) }
 	if IsDynType(t) { return "lin_D_" + DynTraitName(t) }
 	if env.structs.Has(t) { return "lin_T_" + t }
@@ -458,7 +458,7 @@ def CEmitter {
 	}
 
 	fun SpillGC(var self, expr: String, t: String) -> String {
-		if self.SkipGCFrames() || t == "" || t == "I64" || t == "I32" || t == "I16" || t == "I8" || t == "U64" || t == "U32" || t == "U16" || t == "U8" || t == "ISize" || t == "USize" || t == "F64" || t == "F32" || t == "Bool" || t == "Char" || t == "Unit" || t == "CVoid" || IsCIntType(t) || IsRawPtrType(t) || IsCFnType(t) || IsAtomicType(t) {
+		if self.SkipGCFrames() || t == "" || t == "I64" || t == "I32" || t == "I16" || t == "I8" || t == "U64" || t == "U32" || t == "U16" || t == "U8" || t == "ISize" || t == "USize" || t == "F64" || t == "F32" || t == "Bool" || t == "Char" || t == "Unit" || t == "CVoid" || IsCIntType(t) || IsRawPtrType(t) || IsCFuncType(t) || IsAtomicType(t) {
 			return expr
 		}
 		let tmp = self.NextTmp()
@@ -848,12 +848,12 @@ def CEmitter {
 			self.RegisterType(AtomicPtrElemType(t))
 			return
 		}
-		if IsCFnType(t) {
+		if IsCFuncType(t) {
 			if !self.cfnSet.Has(t) {
 				self.cfnSet.Add(t)
 				self.cfnList.Push(t)
 			}
-			let inner = CFnInnerType(t)
+			let inner = CFuncInnerType(t)
 			for p in FuncParamTypes(inner) {
 				self.RegisterType(p)
 			}
@@ -1450,12 +1450,12 @@ def CEmitter {
 			self.RegisterType(AtomicPtrElemType(t))
 			return
 		}
-		if IsCFnType(t) {
+		if IsCFuncType(t) {
 			if !self.cfnSet.Has(t) {
 				self.cfnSet.Add(t)
 				self.cfnList.Push(t)
 			}
-			let inner = CFnInnerType(t)
+			let inner = CFuncInnerType(t)
 			for p in FuncParamTypes(inner) {
 				self.RegisterType(p)
 			}
@@ -1529,12 +1529,12 @@ def CEmitter {
 			self.RegisterType(AtomicPtrElemType(t))
 			return
 		}
-		if IsCFnType(t) {
+		if IsCFuncType(t) {
 			if !self.cfnSet.Has(t) {
 				self.cfnSet.Add(t)
 				self.cfnList.Push(t)
 			}
-			let inner = CFnInnerType(t)
+			let inner = CFuncInnerType(t)
 			for p in FuncParamTypes(inner) {
 				self.RegisterType(p)
 			}
@@ -1743,7 +1743,7 @@ def CEmitter {
 		}
 		self.Line("")
 
-		// 1. Forward declare structs, enums, dyn Traits & bare CFn typedefs
+		// 1. Forward declare structs, enums, dyn Traits & bare CFunc typedefs
 		for sName in self.env.structOrder {
 			self.Line("typedef struct lin_T_" + sName + " lin_T_" + sName + ";")
 		}
@@ -1763,7 +1763,7 @@ def CEmitter {
 		}
 		for cft in self.cfnList {
 			let cfk = TypeKeyStr(cft)
-			let inner = CFnInnerType(cft)
+			let inner = CFuncInnerType(cft)
 			let ps = FuncParamTypes(inner)
 			let rt = FuncRetType(inner)
 			let psb = StringBuilder.New()
@@ -2532,6 +2532,7 @@ def CEmitter {
 			if !self.testMode && HasAttrName(fm.decl.attrs, "Test") { continue }
 			if !self.benchMode && HasAttrName(fm.decl.attrs, "Bench") { continue }
 			if self.useDce && !self.reachableFuncs.Has(fm.mangled) { continue }
+			if HasAttrName(fm.decl.attrs, "Intrinsic") { continue }
 			if HasExternAttr(fm.decl.attrs) {
 				let sym = ExternSymbolName(fm.decl.attrs, fm.name)
 				if !self.noRuntime && sym.StartsWith("lin_") { continue }
@@ -5851,7 +5852,7 @@ def CEmitter {
 				return "((" + ptrCT + ")&(" + self.EmitExpr(args[0], locals) + "))"
 			}
 		}
-		if IsCFnType(genTypeRef) {
+		if IsCFuncType(genTypeRef) {
 			self.RegisterType(genTypeRef)
 			let cft = CTypeOf(self.env, genTypeRef)
 			if mname == "Null" { return "((" + cft + ")NULL)" }
@@ -5859,7 +5860,7 @@ def CEmitter {
 				return "((" + cft + ")(uintptr_t)(" + self.EmitExpr(args[0], locals) + "))"
 			}
 			if mname == "Of" && args.Len() == 1 {
-				let tfm = self.env.ResolveCFnTargetFunc(args[0])
+				let tfm = self.env.ResolveCFuncTargetFunc(args[0])
 				self.MarkFuncReachable(tfm)
 				let csym = if HasExternAttr(tfm.decl.attrs) { ExternSymbolName(tfm.decl.attrs, tfm.name) } else { tfm.mangled }
 				return "((" + cft + ")" + csym + ")"
@@ -5989,6 +5990,13 @@ def CEmitter {
 				return self.EmitOptInner(new ExprNode.Call(callee, targs, args), optBase, synName, synExpr, locals)
 			}
 			.Ident(name) => {
+				if self.env.IsCStrCallee(callee) && args.Len() == 1 {
+					let sv = match *(args[0]) {
+						.StrLit(s) => s
+						_ => ""
+					}
+					return "((char *)" + QuoteCString(sv) + ")"
+				}
 				if name == "Println" || name == "Print" {
 					let nl = if name == "Println" { "true" } else { "false" }
 					let at = self.env.InferExpr(args[0], locals)
@@ -6017,13 +6025,6 @@ def CEmitter {
 				if name == "AtomicFence" {
 					self.usesAtomics = true
 					return "atomic_thread_fence(memory_order_seq_cst)"
-				}
-				if name == "CStr" {
-					let sv = match *(args[0]) {
-						.StrLit(s) => s
-						_ => ""
-					}
-					return "((char *)" + QuoteCString(sv) + ")"
 				}
 				if name == "TypeName" {
 					let tn = self.env.InferExpr(args[0], locals)
@@ -6062,8 +6063,8 @@ def CEmitter {
 					if IsFuncType(lt) {
 						return self.EmitFuncValueCall(self.EmitExpr(callee, locals), lt, args, locals)
 					}
-					if IsCFnType(lt) {
-						let ps = FuncParamTypes(CFnInnerType(lt))
+					if IsCFuncType(lt) {
+						let ps = FuncParamTypes(CFuncInnerType(lt))
 						let sb = StringBuilder.New()
 						sb.Append("(" + self.EmitExpr(callee, locals) + ")(")
 						var ci = 0
@@ -6080,8 +6081,8 @@ def CEmitter {
 					}
 				}
 				let cfnCalleeT = self.env.ResolveTypeStr(self.env.InferExpr(callee, locals))
-				if IsCFnType(cfnCalleeT) {
-					let ps = FuncParamTypes(CFnInnerType(cfnCalleeT))
+				if IsCFuncType(cfnCalleeT) {
+					let ps = FuncParamTypes(CFuncInnerType(cfnCalleeT))
 					let sb = StringBuilder.New()
 					sb.Append("(" + self.EmitExpr(callee, locals) + ")(")
 					var ci = 0
@@ -6201,18 +6202,25 @@ def CEmitter {
 					sb.Append(" } })")
 					return sb.Build()
 				}
+				if (baseIdent == "" || !locals.Has(baseIdent)) && self.env.ResolveCFuncBaseExpr(base) == "CFunc" && mname == "Of" && args.Len() == 1 {
+					let tfm = self.env.ResolveCFuncTargetFunc(args[0])
+					self.MarkFuncReachable(tfm)
+					let cfnT = "CFunc[" + FuncMetaTypeStr(tfm) + "]"
+					self.RegisterType(cfnT)
+					let csym = if HasExternAttr(tfm.decl.attrs) { ExternSymbolName(tfm.decl.attrs, tfm.name) } else { tfm.mangled }
+					return "((" + CTypeOf(self.env, cfnT) + ")" + csym + ")"
+				}
 				if baseIdent != "" && !locals.Has(baseIdent) {
+					if self.env.IsCStrCallee(callee) && args.Len() == 1 {
+						let sv = match *(args[0]) {
+							.StrLit(s) => s
+							_ => ""
+						}
+						return "((char *)" + QuoteCString(sv) + ")"
+					}
 					if baseIdent == "StringBuilder" && mname == "New" { return "lin_sb_new()" }
 					if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
 						return "(&(" + self.EmitExpr(args[0], locals) + "))"
-					}
-					if baseIdent == "CFn" && mname == "Of" && args.Len() == 1 {
-						let tfm = self.env.ResolveCFnTargetFunc(args[0])
-						self.MarkFuncReachable(tfm)
-						let cfnT = "CFn[" + FuncMetaTypeStr(tfm) + "]"
-						self.RegisterType(cfnT)
-						let csym = if HasExternAttr(tfm.decl.attrs) { ExternSymbolName(tfm.decl.attrs, tfm.name) } else { tfm.mangled }
-						return "((" + CTypeOf(self.env, cfnT) + ")" + csym + ")"
 					}
 					if baseIdent == "AtomicI64" && mname == "New" && args.Len() == 1 {
 						self.usesAtomics = true
@@ -6454,11 +6462,11 @@ def CEmitter {
 						return freeFn + "((void *)(" + rv + "))"
 					}
 				}
-				if IsCFnType(rt) {
+				if IsCFuncType(rt) {
 					if mname == "Addr" { return "((int64_t)(uintptr_t)(" + rv + "))" }
 					if mname == "IsNull" { return "((" + rv + ") == NULL)" }
 					if mname == "Call" {
-						let ps = FuncParamTypes(CFnInnerType(rt))
+						let ps = FuncParamTypes(CFuncInnerType(rt))
 						let sb = StringBuilder.New()
 						sb.Append("(" + rv + ")(")
 						var ci = 0

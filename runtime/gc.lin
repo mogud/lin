@@ -18,7 +18,7 @@ unsafe var gRawBytesDesc: RtTypeDesc = RtTypeDesc{
 	size: 0 as CSize
 	ptrCount: 0 as CSize
 	ptrOffsets: RawPtr.Null()
-	trace: CFn.Null()
+	trace: CFunc.Null()
 }
 
 unsafe var gSbDesc: RtTypeDesc = RtTypeDesc{
@@ -26,7 +26,7 @@ unsafe var gSbDesc: RtTypeDesc = RtTypeDesc{
 	size: SizeOf[RtStringBuilder]() as CSize
 	ptrCount: 0 as CSize
 	ptrOffsets: RawPtr.Null()
-	trace: CFn.Of(TraceStringBuilder)
+	trace: CFunc.Of(TraceStringBuilder)
 }
 
 unsafe var gListDesc: RtTypeDesc = RtTypeDesc{
@@ -34,7 +34,7 @@ unsafe var gListDesc: RtTypeDesc = RtTypeDesc{
 	size: SizeOf[RtList]() as CSize
 	ptrCount: 0 as CSize
 	ptrOffsets: RawPtr.Null()
-	trace: CFn.Of(TraceList)
+	trace: CFunc.Of(TraceList)
 }
 
 unsafe var gMapDesc: RtTypeDesc = RtTypeDesc{
@@ -42,7 +42,7 @@ unsafe var gMapDesc: RtTypeDesc = RtTypeDesc{
 	size: SizeOf[RtMap]() as CSize
 	ptrCount: 0 as CSize
 	ptrOffsets: RawPtr.Null()
-	trace: CFn.Of(TraceMap)
+	trace: CFunc.Of(TraceMap)
 }
 
 unsafe var gChanDesc: RtTypeDesc = RtTypeDesc{
@@ -50,7 +50,7 @@ unsafe var gChanDesc: RtTypeDesc = RtTypeDesc{
 	size: SizeOf[RtChannel]() as CSize
 	ptrCount: 0 as CSize
 	ptrOffsets: RawPtr.Null()
-	trace: CFn.Of(TraceChannel)
+	trace: CFunc.Of(TraceChannel)
 }
 
 unsafe var gMutexDesc: RtTypeDesc = RtTypeDesc{
@@ -58,7 +58,7 @@ unsafe var gMutexDesc: RtTypeDesc = RtTypeDesc{
 	size: SizeOf[RtMutex]() as CSize
 	ptrCount: 0 as CSize
 	ptrOffsets: RawPtr.Null()
-	trace: CFn.Of(TraceMutex)
+	trace: CFunc.Of(TraceMutex)
 }
 
 unsafe var gTaskDesc: RtTypeDesc = RtTypeDesc{
@@ -66,7 +66,7 @@ unsafe var gTaskDesc: RtTypeDesc = RtTypeDesc{
 	size: SizeOf[RtTask]() as CSize
 	ptrCount: 0 as CSize
 	ptrOffsets: RawPtr.Null()
-	trace: CFn.Of(TraceTask)
+	trace: CFunc.Of(TraceTask)
 }
 
 @NoGC

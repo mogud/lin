@@ -1380,7 +1380,7 @@ unsafe var gAtomicPtr: AtomicPtr[I64] = AtomicPtr.Null()
 
 @ReprC
 struct CallbackBox {
-	cb: CFn[(I64, I64) -> I64]
+	cb: ffi.CFunc[(I64, I64) -> I64]
 	tag: I64
 }
 
@@ -1413,18 +1413,20 @@ fun RunCallbackNoGC(box: CallbackBox, x: I64, y: I64) -> I64 {
 
 @Test
 fun TestRuntimePrerequisitesE2E(t: *testing.Test) {
-	// 1. @NoGC + CFn bare C function pointers + @ReprC + @Export/@Extern roundtrip
-	let addFn: CFn[(I64, I64) -> I64] = CFn.Of(RawAddNoGC)
-	let mulFn = CFn.Of(RawMulNoGC)
+	// 1. @NoGC + ffi.CFunc bare C function pointers + ffi.CStr + @ReprC + @Export/@Extern roundtrip
+	let addFn: ffi.CFunc[(I64, I64) -> I64] = ffi.CFunc.Of(RawAddNoGC)
+	let mulFn = ffi.CFunc.Of(RawMulNoGC)
 	t.Assert(!addFn.IsNull())
 	t.Assert(addFn.Addr() != 0)
-	let nilFn: CFn[(I64, I64) -> I64] = CFn.Null()
+	let nilFn: ffi.CFunc[(I64, I64) -> I64] = ffi.CFunc.Null()
 	t.Assert(nilFn.IsNull())
+	let cLit = ffi.CStr("hello-cstr")
+	t.Assert(!cLit.IsNull())
 
 	let box = CallbackBox{ cb: mulFn; tag: 5 }
 	t.Equal(RunCallbackNoGC(box, 3, 4), 29)
 	unsafe {
-		let rebound: CFn[(I64, I64) -> I64] = CFn.FromAddr(addFn.Addr())
+		let rebound: ffi.CFunc[(I64, I64) -> I64] = ffi.CFunc.FromAddr(addFn.Addr())
 		t.Equal(rebound(10, 20), 30)
 		t.Equal(c_call_exported_scale(6), 60)
 	}

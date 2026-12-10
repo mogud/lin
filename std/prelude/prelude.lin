@@ -641,29 +641,6 @@ def[T] RawPtr[T] {
 	pub unsafe fun Of(var target: T) -> RawPtr[T]
 }
 
-// --- Bare C Function Pointer (NoGC / FFI) ---
-
-@Intrinsic
-pub struct CFn[F] {}
-
-def[F] CFn[F] {
-	@Intrinsic
-	@NoGC
-	pub fun Null() -> CFn[F]
-
-	@Intrinsic
-	@NoGC
-	pub unsafe fun FromAddr(addr: I64) -> CFn[F]
-
-	@Intrinsic
-	@NoGC
-	pub fun Addr(self) -> I64
-
-	@Intrinsic
-	@NoGC
-	pub fun IsNull(self) -> Bool
-}
-
 // --- Atomics (C17 stdatomic / NoGC) ---
 
 @Intrinsic
@@ -824,10 +801,6 @@ pub fun AlignOf[T]() -> I64
 @Intrinsic
 @NoGC
 pub fun AtomicFence()
-
-@Intrinsic
-@NoGC
-pub fun CStr(s: String) -> RawPtr[CChar]
 
 @Intrinsic
 pub fun asm(template: String)

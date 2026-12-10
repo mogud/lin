@@ -17,24 +17,16 @@ typedef struct lin_T_RtMap lin_T_RtMap;
 typedef struct lin_T_RtMutex lin_T_RtMutex;
 typedef struct lin_T_RtChannel lin_T_RtChannel;
 typedef struct lin_T_RtTask lin_T_RtTask;
-typedef struct lin_T_Seq__Char lin_T_Seq__Char;
-typedef struct lin_T_Seq__U lin_T_Seq__U;
-typedef struct lin_T___anon_p__I64__T lin_T___anon_p__I64__T;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
 typedef struct lin_E_Ordering lin_E_Ordering;
 typedef struct lin_E_ChanSendError lin_E_ChanSendError;
 typedef struct lin_E_TrySend lin_E_TrySend;
-typedef struct lin_E_Option__Char lin_E_Option__Char;
-typedef struct lin_E_Option__U lin_E_Option__U;
-typedef void (*lin_CF_CFn__Fn_RawPtr__CVoid__Unit)(void *);
-typedef uint64_t (*lin_CF_CFn__Fn_RawPtr__CVoid__U64)(void *);
-typedef bool (*lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool)(void *, void *);
-typedef void (*lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Unit)(void *, void *);
-
-typedef struct lin_F_Fn__Option__Char { void *env; lin_E_Option__Char (*fn)(void *); } lin_F_Fn__Option__Char;
-typedef struct lin_F_Fn__Option__U { void *env; lin_E_Option__U (*fn)(void *); } lin_F_Fn__Option__U;
+typedef void (*lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)(void *);
+typedef uint64_t (*lin_CF_CFunc_Fn_RawPtr__CVoid__U64)(void *);
+typedef bool (*lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool)(void *, void *);
+typedef void (*lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Unit)(void *, void *);
 
 typedef struct { uint8_t data[4096]; } lin_Arr_U8_4096;
 typedef struct { char data[128]; } lin_Arr_CChar_128;
@@ -47,14 +39,14 @@ struct lin_T_RtTypeDesc {
     size_t f_size;
     size_t f_ptrCount;
     size_t * f_ptrOffsets;
-    lin_CF_CFn__Fn_RawPtr__CVoid__Unit f_trace;
+    lin_CF_CFunc_Fn_RawPtr__CVoid__Unit f_trace;
 };
 struct lin_T_RtGcRootFrame {
     lin_T_RtGcRootFrame * f_prev;
     size_t f_count;
     void * * * f_slots;
     void * f_tracedAddr;
-    lin_CF_CFn__Fn_RawPtr__CVoid__Unit f_tracedFn;
+    lin_CF_CFunc_Fn_RawPtr__CVoid__Unit f_tracedFn;
 };
 struct lin_T_RtGcHeader {
     lin_T_RtGcHeader * f_next;
@@ -62,8 +54,8 @@ struct lin_T_RtGcHeader {
     uint8_t f_marked;
 };
 struct lin_T_RtDeferEntry {
-    lin_CF_CFn__Fn_RawPtr__CVoid__Unit f_fn;
-    lin_CF_CFn__Fn_RawPtr__CVoid__Unit f_trace;
+    lin_CF_CFunc_Fn_RawPtr__CVoid__Unit f_fn;
+    lin_CF_CFunc_Fn_RawPtr__CVoid__Unit f_trace;
     size_t f_prevTopOff;
     size_t f_prevUsed;
     size_t f_envSize;
@@ -99,8 +91,8 @@ struct lin_T_RtMap {
     int64_t f_cap;
     size_t f_keySize;
     size_t f_valSize;
-    lin_CF_CFn__Fn_RawPtr__CVoid__U64 f_hash;
-    lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool f_eq;
+    lin_CF_CFunc_Fn_RawPtr__CVoid__U64 f_hash;
+    lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool f_eq;
     int f_keyKind;
     lin_T_RtTypeDesc * f_keyDesc;
     int f_valKind;
@@ -125,7 +117,7 @@ struct lin_T_RtChannel {
     void * f_osSync;
 };
 struct lin_T_RtTask {
-    lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Unit f_fn;
+    lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Unit f_fn;
     void * f_env;
     void * f_res;
     size_t f_resSize;
@@ -135,16 +127,6 @@ struct lin_T_RtTask {
     lin_T_RtString f_panicMsg;
     bool f_joined;
     void * f_osThread;
-};
-struct lin_T_Seq__Char {
-    lin_F_Fn__Option__Char f_nextFn;
-};
-struct lin_T_Seq__U {
-    lin_F_Fn__Option__U f_nextFn;
-};
-struct lin_T___anon_p__I64__T {
-    int64_t f_0;
-    int64_t f_1;
 };
 struct lin_E_AttrTarget {
     int32_t tag;
@@ -164,22 +146,6 @@ struct lin_E_ChanSendError {
 struct lin_E_TrySend {
     int32_t tag;
 };
-struct lin_E_Option__Char {
-    int32_t tag;
-    union {
-        struct {
-            uint32_t f_0;
-        } v_Some;
-    } payload;
-};
-struct lin_E_Option__U {
-    int32_t tag;
-    union {
-        struct {
-            int64_t f_0;
-        } v_Some;
-    } payload;
-};
 
 lin_T_RtList * lin_list_new_traced(size_t v_elemSizeIn, int64_t v_initCapIn, int v_kind, lin_T_RtTypeDesc * v_elemDesc);
 lin_T_RtList * lin_list_new(size_t v_elemSize, int64_t v_initCap);
@@ -192,9 +158,9 @@ bool lin_eq_i64_ptr(void * v_a, void * v_b);
 uint64_t lin_hash_str(void * v_key);
 bool lin_eq_str_ptr(void * v_a, void * v_b);
 static void lin_fn_MapAllocBuckets(lin_T_RtMap * v_mPtr, int64_t v_cap);
-lin_T_RtMap * lin_map_new_traced2(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFn__Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, lin_T_RtTypeDesc * v_keyDesc, int v_valKind, lin_T_RtTypeDesc * v_valDesc);
-lin_T_RtMap * lin_map_new_traced(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFn__Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, int v_valKind, lin_T_RtTypeDesc * v_valDesc);
-lin_T_RtMap * lin_map_new(size_t v_keySize, size_t v_valSize, lin_CF_CFn__Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn);
+lin_T_RtMap * lin_map_new_traced2(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFunc_Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, lin_T_RtTypeDesc * v_keyDesc, int v_valKind, lin_T_RtTypeDesc * v_valDesc);
+lin_T_RtMap * lin_map_new_traced(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFunc_Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, int v_valKind, lin_T_RtTypeDesc * v_valDesc);
+lin_T_RtMap * lin_map_new(size_t v_keySize, size_t v_valSize, lin_CF_CFunc_Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn);
 static void lin_fn_MapRehash(lin_T_RtMap * v_mPtr, int64_t v_newCap);
 void lin_map_set(lin_T_RtMap * v_mPtr, void * v_key, void * v_val);
 static int64_t lin_fn_MapFind(lin_T_RtMap * v_mPtr, void * v_key);
@@ -205,7 +171,7 @@ int64_t lin_map_len(lin_T_RtMap * v_mPtr);
 int64_t lin_map_cap(lin_T_RtMap * v_mPtr);
 bool lin_map_entry_at(lin_T_RtMap * v_mPtr, int64_t v_idx, void * v_outKey, void * v_outVal);
 size_t lin_defer_mark(void);
-void lin_defer_push(lin_CF_CFn__Fn_RawPtr__CVoid__Unit v_fn, lin_CF_CFn__Fn_RawPtr__CVoid__Unit v_trace, void * v_env, size_t v_envSize);
+void lin_defer_push(lin_CF_CFunc_Fn_RawPtr__CVoid__Unit v_fn, lin_CF_CFunc_Fn_RawPtr__CVoid__Unit v_trace, void * v_env, size_t v_envSize);
 void lin_defer_run_until(size_t v_mark);
 static void lin_fn_DeferMarkGcEntries(void);
 size_t lin_rt_defer_used(void);
@@ -292,7 +258,7 @@ int64_t lin_chan_cap(lin_T_RtChannel * v_chPtr);
 bool lin_chan_is_closed(lin_T_RtChannel * v_chPtr);
 static void lin_fn_LinTaskRecoverTramp(void * v_rawTask);
 void lin_rt_task_run_and_cleanup(void * v_rawTask);
-lin_T_RtTask * lin_task_spawn_traced(lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Unit v_fn, void * v_env, size_t v_resSizeIn, int v_resKind, lin_T_RtTypeDesc * v_resDesc);
+lin_T_RtTask * lin_task_spawn_traced(lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Unit v_fn, void * v_env, size_t v_resSizeIn, int v_resKind, lin_T_RtTypeDesc * v_resDesc);
 void lin_task_join_val(lin_T_RtTask * v_tPtr, void * v_outRes);
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
@@ -458,7 +424,7 @@ extern _Noreturn void lin_plat_recover_longjmp(void *);
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
 #endif
-extern bool lin_recover_run(lin_CF_CFn__Fn_RawPtr__CVoid__Unit, void *, lin_T_RtString *);
+extern bool lin_recover_run(lin_CF_CFunc_Fn_RawPtr__CVoid__Unit, void *, lin_T_RtString *);
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
@@ -505,13 +471,13 @@ static size_t lin_g_gGcLiveBytes = ((uint64_t)0ULL);
 static size_t lin_g_gGcLiveCount = ((uint64_t)0ULL);
 static size_t lin_g_gGcThreshold = (((int64_t)512) * ((int64_t)1024));
 static int lin_g_gActiveThreads = ((int64_t)0);
-static lin_T_RtTypeDesc lin_g_gRawBytesDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Bytes"), .f_size = ((size_t)(((int64_t)0))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)NULL) });
-static lin_T_RtTypeDesc lin_g_gSbDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"StringBuilder"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtStringBuilder)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)lin_fn_TraceStringBuilder) });
-static lin_T_RtTypeDesc lin_g_gListDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"List"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtList)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)lin_fn_TraceList) });
-static lin_T_RtTypeDesc lin_g_gMapDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Map"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtMap)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)lin_fn_TraceMap) });
-static lin_T_RtTypeDesc lin_g_gChanDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Channel"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtChannel)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)lin_fn_TraceChannel) });
-static lin_T_RtTypeDesc lin_g_gMutexDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Mutex"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtMutex)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)lin_fn_TraceMutex) });
-static lin_T_RtTypeDesc lin_g_gTaskDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Task"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtTask)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)lin_fn_TraceTask) });
+static lin_T_RtTypeDesc lin_g_gRawBytesDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Bytes"), .f_size = ((size_t)(((int64_t)0))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)NULL) });
+static lin_T_RtTypeDesc lin_g_gSbDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"StringBuilder"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtStringBuilder)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceStringBuilder) });
+static lin_T_RtTypeDesc lin_g_gListDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"List"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtList)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceList) });
+static lin_T_RtTypeDesc lin_g_gMapDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Map"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtMap)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceMap) });
+static lin_T_RtTypeDesc lin_g_gChanDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Channel"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtChannel)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceChannel) });
+static lin_T_RtTypeDesc lin_g_gMutexDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Mutex"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtMutex)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceMutex) });
+static lin_T_RtTypeDesc lin_g_gTaskDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Task"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtTask)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceTask) });
 static int64_t lin_g_gTestTmpSeq = ((int64_t)0);
 static void * lin_g_gBenchSink = ((void *)NULL);
 
@@ -780,7 +746,7 @@ bool lin_eq_str_ptr(void * v_a, void * v_b) {
     return _lin_ret;
 }
 
-lin_T_RtMap * lin_map_new_traced2(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFn__Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, lin_T_RtTypeDesc * v_keyDesc, int v_valKind, lin_T_RtTypeDesc * v_valDesc) {
+lin_T_RtMap * lin_map_new_traced2(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFunc_Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, lin_T_RtTypeDesc * v_keyDesc, int v_valKind, lin_T_RtTypeDesc * v_valDesc) {
     lin_T_RtMap * _lin_b1 = {0};
     {
         lin_g_gGcInhibit += ((int)(((int64_t)1)));
@@ -801,12 +767,12 @@ lin_T_RtMap * lin_map_new_traced2(size_t v_keySizeIn, size_t v_valSize, lin_CF_C
     return _lin_ret;
 }
 
-lin_T_RtMap * lin_map_new_traced(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFn__Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, int v_valKind, lin_T_RtTypeDesc * v_valDesc) {
+lin_T_RtMap * lin_map_new_traced(size_t v_keySizeIn, size_t v_valSize, lin_CF_CFunc_Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn, int v_keyKind, int v_valKind, lin_T_RtTypeDesc * v_valDesc) {
     lin_T_RtMap * _lin_ret = lin_map_new_traced2(v_keySizeIn, v_valSize, v_hashFn, v_eqFn, v_keyKind, ((lin_T_RtTypeDesc *)NULL), v_valKind, v_valDesc);
     return _lin_ret;
 }
 
-lin_T_RtMap * lin_map_new(size_t v_keySize, size_t v_valSize, lin_CF_CFn__Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn) {
+lin_T_RtMap * lin_map_new(size_t v_keySize, size_t v_valSize, lin_CF_CFunc_Fn_RawPtr__CVoid__U64 v_hashFn, lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool v_eqFn) {
     lin_T_RtMap * _lin_ret = lin_map_new_traced(v_keySize, v_valSize, v_hashFn, v_eqFn, lin_c_ELEM_RAW, lin_c_ELEM_RAW, ((lin_T_RtTypeDesc *)NULL));
     return _lin_ret;
 }
@@ -955,7 +921,7 @@ size_t lin_defer_mark(void) {
     return _lin_ret;
 }
 
-void lin_defer_push(lin_CF_CFn__Fn_RawPtr__CVoid__Unit v_fn, lin_CF_CFn__Fn_RawPtr__CVoid__Unit v_trace, void * v_env, size_t v_envSize) {
+void lin_defer_push(lin_CF_CFunc_Fn_RawPtr__CVoid__Unit v_fn, lin_CF_CFunc_Fn_RawPtr__CVoid__Unit v_trace, void * v_env, size_t v_envSize) {
     {
         if (((lin_g_gDeferBuf) == NULL)) {
             lin_g_gDeferBuf = ((uint8_t *)((lin_g_gDeferInline).data));
@@ -1972,7 +1938,7 @@ void lin_rt_task_run_and_cleanup(void * v_rawTask) {
         lin_fn_DeferResetThread();
         lin_g_gGcInhibit = ((int)(((int64_t)0)));
         lin_T_RtString v_errMsg = lin_fn_RtStrLit(((char *)NULL), ((int64_t)0));
-        bool v_ok = lin_recover_run(((lin_CF_CFn__Fn_RawPtr__CVoid__Unit)lin_fn_LinTaskRecoverTramp), v_rawTask, (&(v_errMsg)));
+        bool v_ok = lin_recover_run(((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_LinTaskRecoverTramp), v_rawTask, (&(v_errMsg)));
         if ((!(v_ok))) {
             lin_T_RtTask v_t = (*(v_tPtr));
             (v_t).f_panicked = true;
@@ -1986,7 +1952,7 @@ void lin_rt_task_run_and_cleanup(void * v_rawTask) {
     }
 }
 
-lin_T_RtTask * lin_task_spawn_traced(lin_CF_CFn__Fn_RawPtr__CVoid_RawPtr__CVoid__Unit v_fn, void * v_env, size_t v_resSizeIn, int v_resKind, lin_T_RtTypeDesc * v_resDesc) {
+lin_T_RtTask * lin_task_spawn_traced(lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Unit v_fn, void * v_env, size_t v_resSizeIn, int v_resKind, lin_T_RtTypeDesc * v_resDesc) {
     lin_T_RtTask * _lin_b1 = {0};
     {
         lin_g_gGcInhibit += ((int)(((int64_t)1)));

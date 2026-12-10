@@ -11,7 +11,7 @@ pub struct RtTypeDesc {
 	pub size: CSize
 	pub ptrCount: CSize
 	pub ptrOffsets: RawPtr[CSize]
-	pub trace: CFn[(RawPtr[CVoid]) -> Unit]
+	pub trace: CFunc[(RawPtr[CVoid]) -> Unit]
 }
 
 @ReprC
@@ -20,7 +20,7 @@ pub struct RtGcRootFrame {
 	pub count: CSize
 	pub slots: RawPtr[RawPtr[RawPtr[CVoid]]]
 	pub tracedAddr: RawPtr[CVoid]
-	pub tracedFn: CFn[(RawPtr[CVoid]) -> Unit]
+	pub tracedFn: CFunc[(RawPtr[CVoid]) -> Unit]
 }
 
 @ReprC
@@ -32,8 +32,8 @@ pub struct RtGcHeader {
 
 @ReprC
 pub struct RtDeferEntry {
-	pub fn: CFn[(RawPtr[CVoid]) -> Unit]
-	pub trace: CFn[(RawPtr[CVoid]) -> Unit]
+	pub fn: CFunc[(RawPtr[CVoid]) -> Unit]
+	pub trace: CFunc[(RawPtr[CVoid]) -> Unit]
 	pub prevTopOff: CSize
 	pub prevUsed: CSize
 	pub envSize: CSize
@@ -79,8 +79,8 @@ pub struct RtMap {
 	pub cap: I64
 	pub keySize: CSize
 	pub valSize: CSize
-	pub hash: CFn[(RawPtr[CVoid]) -> U64]
-	pub eq: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool]
+	pub hash: CFunc[(RawPtr[CVoid]) -> U64]
+	pub eq: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Bool]
 	pub keyKind: CInt
 	pub keyDesc: RawPtr[RtTypeDesc]
 	pub valKind: CInt
@@ -111,7 +111,7 @@ pub struct RtChannel {
 
 @ReprC
 pub struct RtTask {
-	pub fn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit]
+	pub fn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit]
 	pub env: RawPtr[CVoid]
 	pub res: RawPtr[CVoid]
 	pub resSize: CSize
@@ -227,7 +227,7 @@ unsafe fun lin_plat_try_recover_unwind(msgData: RawPtr[CChar], msgLen: I64, outS
 unsafe fun lin_plat_recover_longjmp(frame: RawPtr[CVoid])
 
 @Extern("lin_recover_run")
-unsafe fun lin_plat_recover_run(fn: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], outErr: RawPtr[RtString]) -> Bool
+unsafe fun lin_plat_recover_run(fn: CFunc[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], outErr: RawPtr[RtString]) -> Bool
 
 @Extern("lin_plat_test_active")
 unsafe fun lin_plat_test_active() -> Bool

@@ -23,7 +23,7 @@ pub fun LinDeferMark() -> CSize {
 
 @NoGC
 @Export("lin_defer_push")
-pub fun LinDeferPush(fn: CFn[(RawPtr[CVoid]) -> Unit], trace: CFn[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], envSize: CSize) {
+pub fun LinDeferPush(fn: CFunc[(RawPtr[CVoid]) -> Unit], trace: CFunc[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], envSize: CSize) {
 	unsafe {
 		if gDeferBuf.IsNull() {
 			gDeferBuf = gDeferInline.AsRawPtr()

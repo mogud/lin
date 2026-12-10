@@ -162,6 +162,9 @@ pub struct TypeEnv {
 	pub pkgByMod: Map[String, String]
 	pub privateImported: Set[String]
 	pub internalImported: Set[String]
+	pub isRuntimeMode: Bool
+	pub hasSelectiveCFunc: Bool
+	pub hasSelectiveCStr: Bool
 	pub curModAlias: String
 	pub curLine: I64
 	pub inUnsafe: Bool
@@ -443,12 +446,12 @@ pub fun IsRawPtrType(t: String) -> Bool {
 	t.StartsWith("RawPtr[") && t.ByteAt(t.Len() - 1) == 93
 }
 
-pub fun IsCFnType(t: String) -> Bool {
-	t.StartsWith("CFn[") && t.ByteAt(t.Len() - 1) == 93
+pub fun IsCFuncType(t: String) -> Bool {
+	t.StartsWith("CFunc[") && t.ByteAt(t.Len() - 1) == 93
 }
 
-pub fun CFnInnerType(t: String) -> String {
-	t.Slice(4, t.Len() - 1)
+pub fun CFuncInnerType(t: String) -> String {
+	t.Slice(6, t.Len() - 1)
 }
 
 pub fun IsAtomicPtrType(t: String) -> Bool {
@@ -481,8 +484,16 @@ pub fun FuncMetaTypeStr(fm: *FuncMeta) -> String {
 pub fun ResolveGenericTypeRef(base: *ExprNode) -> String {
 	match *base {
 		.GenericRef(inner, targs) => {
+			var modPfx = ""
 			let gname = match *inner {
 				.Ident(nm) => nm
+				.Field(modB, fld) => {
+					modPfx = match *modB {
+						.Ident(m) => m
+						_ => ""
+					}
+					if modPfx != "" { modPfx + "." + fld } else { "" }
+				}
 				_ => ""
 			}
 			if gname == "List" && targs.Len() == 1 {
@@ -512,8 +523,8 @@ pub fun ResolveGenericTypeRef(base: *ExprNode) -> String {
 			if gname == "RawPtr" && targs.Len() == 1 {
 				return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
 			}
-			if gname == "CFn" && targs.Len() == 1 {
-				return "CFn[" + TypeNodeToStr(targs[0]) + "]"
+			if (gname == "CFunc" || (modPfx != "" && EndsWith(gname, ".CFunc"))) && targs.Len() == 1 {
+				return gname + "[" + TypeNodeToStr(targs[0]) + "]"
 			}
 			if gname == "AtomicPtr" && targs.Len() == 1 {
 				return "AtomicPtr[" + TypeNodeToStr(targs[0]) + "]"
@@ -532,7 +543,7 @@ pub fun RawPtrElemType(t: String) -> String {
 }
 
 pub fun IsIncompleteContainerType(t: String) -> Bool {
-	if t == "List" || t == "Set" || t == "Slice" || t == "Map" || t == "Array" || t == "CFn" || t == "AtomicPtr" { return true }
+	if t == "List" || t == "Set" || t == "Slice" || t == "Map" || t == "Array" || t == "CFunc" || t == "AtomicPtr" { return true }
 	if IsListType(t) && ListElemType(t) == "_" { return true }
 	if IsSetType(t) && SetElemType(t) == "_" { return true }
 	if IsSliceType(t) && SliceElemType(t) == "_" { return true }
@@ -1463,7 +1474,7 @@ pub fun DynTraitName(t: String) -> String {
 }
 
 pub fun IsGenericNamedType(t: String) -> Bool {
-	if IsPtrType(t) || IsListType(t) || IsSliceType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsSenderType(t) || IsReceiverType(t) || IsTaskType(t) || IsMutexType(t) || IsFuncType(t) || IsDynType(t) {
+	if IsPtrType(t) || IsListType(t) || IsSliceType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsSenderType(t) || IsReceiverType(t) || IsTaskType(t) || IsMutexType(t) || IsFuncType(t) || IsCFuncType(t) || IsDynType(t) {
 		return false
 	}
 	t.Contains("[") && t.ByteAt(t.Len() - 1) == (']' as I64)
@@ -1518,6 +1529,7 @@ pub fun SubstTypeStr(t: String, subst: Map[String, String]) -> String {
 	if IsReceiverType(t) { return "Receiver[" + SubstTypeStr(ReceiverElemType(t), subst) + "]" }
 	if IsTaskType(t) { return "Task[" + SubstTypeStr(TaskElemType(t), subst) + "]" }
 	if IsMutexType(t) { return "Mutex[" + SubstTypeStr(MutexElemType(t), subst) + "]" }
+	if IsCFuncType(t) { return "CFunc[" + SubstTypeStr(CFuncInnerType(t), subst) + "]" }
 	if IsFuncType(t) {
 		let sb = StringBuilder.New()
 		sb.Append("Func(")
@@ -1660,6 +1672,9 @@ pub fun TypeKeyStr(t: String) -> String {
 	if IsMutexType(t) {
 		return "Mutex_" + TypeKeyStr(MutexElemType(t))
 	}
+	if IsCFuncType(t) {
+		return "CFunc_" + TypeKeyStr(CFuncInnerType(t))
+	}
 	if IsFuncType(t) {
 		let sb = StringBuilder.New()
 		sb.Append("Fn")
@@ -1759,6 +1774,9 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		pkgByMod: Map[String, String].New()
 		privateImported: Set[String].New()
 		internalImported: Set[String].New()
+		isRuntimeMode: false
+		hasSelectiveCFunc: false
+		hasSelectiveCStr: false
 		curModAlias: ""
 		curLine: 0
 		inUnsafe: false
@@ -1789,7 +1807,8 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					if sName == "Seq" { hasBuiltinPrelude = true }
 				}
 				.Func(fn) => {
-					if ExportSymbolName(fn.attrs, fn.name) == "lin_gc_init" {
+					let sym = ExportSymbolName(fn.attrs, fn.name)
+					if sym == "lin_gc_init" || sym == "lin_gc_collect" {
 						isRuntimeMode = true
 					}
 				}
@@ -1797,6 +1816,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 			}
 		}
 	}
+	env.isRuntimeMode = isRuntimeMode
 	let allFiles = List[FileNode].New()
 	if !isRuntimeMode && !hasBuiltinPrelude {
 		let pr = ParseSource(BuiltinPreludeSource())
@@ -2082,6 +2102,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						} else if env.importedTypes.Has(qkey) {
 							let actualName = env.importedTypes.GetOr(qkey, "")
 							env.selectiveTypes.Set(localSym, actualName)
+							if actualName == "CFunc" { env.hasSelectiveCFunc = true }
 						} else if env.importedTraits.Has(qkey) {
 							let actualTr = env.importedTraits.GetOr(qkey, "")
 							if env.traits.Has(actualTr) {
@@ -2379,9 +2400,11 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						} else if env.importedFuncs.Has(qkey) {
 							let fm = env.importedFuncs.GetOr(qkey, env.funcOrder[0])
 							env.funcs.Set(localSym, fm)
+							if fm.name == "CStr" && HasAttrName(fm.decl.attrs, "Intrinsic") { env.hasSelectiveCStr = true }
 						} else if env.importedTypes.Has(qkey) {
 							let actualName = env.importedTypes.GetOr(qkey, "")
 							env.selectiveTypes.Set(localSym, actualName)
+							if actualName == "CFunc" { env.hasSelectiveCFunc = true }
 						} else if env.importedTraits.Has(qkey) {
 							let actualTr = env.importedTraits.GetOr(qkey, "")
 							if env.traits.Has(actualTr) {
@@ -2567,7 +2590,7 @@ def TypeEnv {
 		if IsListType(t) { return self.ContainsActiveTypeParam(ListElemType(t)) }
 		if IsSliceType(t) { return self.ContainsActiveTypeParam(SliceElemType(t)) }
 		if IsRawPtrType(t) { return self.ContainsActiveTypeParam(RawPtrElemType(t)) }
-		if IsCFnType(t) { return self.ContainsActiveTypeParam(CFnInnerType(t)) }
+		if IsCFuncType(t) { return self.ContainsActiveTypeParam(CFuncInnerType(t)) }
 		if IsAtomicPtrType(t) { return self.ContainsActiveTypeParam(AtomicPtrElemType(t)) }
 		if IsArrayType(t) { return self.ContainsActiveTypeParam(ArrayElemType(t)) }
 		if IsMapType(t) { return self.ContainsActiveTypeParam(MapKeyType(t)) || self.ContainsActiveTypeParam(MapValType(t)) }
@@ -2619,7 +2642,7 @@ def TypeEnv {
 			}
 			return false
 		}
-		if IsNumType(t) || t == "Bool" || t == "Char" || t == "String" || t == "Unit" || IsRawPtrType(t) || IsPtrType(t) || IsCFnType(t) {
+		if IsNumType(t) || t == "Bool" || t == "Char" || t == "String" || t == "Unit" || IsRawPtrType(t) || IsPtrType(t) || IsCFuncType(t) {
 			return true
 		}
 		if self.HasTraitImpl(t, "Eq") { return true }
@@ -3029,7 +3052,7 @@ def TypeEnv {
 		if IsListType(t) { return "List[" + self.ResolveTypeStrCtx(ListElemType(t), modCtx, depth) + "]" }
 		if IsSliceType(t) { return "Slice[" + self.ResolveTypeStrCtx(SliceElemType(t), modCtx, depth) + "]" }
 		if IsRawPtrType(t) { return "RawPtr[" + self.ResolveTypeStrCtx(RawPtrElemType(t), modCtx, depth) + "]" }
-		if IsCFnType(t) { return "CFn[" + self.ResolveTypeStrCtx(CFnInnerType(t), modCtx, depth) + "]" }
+		if IsCFuncType(t) { return "CFunc[" + self.ResolveTypeStrCtx(CFuncInnerType(t), modCtx, depth) + "]" }
 		if IsAtomicPtrType(t) { return "AtomicPtr[" + self.ResolveTypeStrCtx(AtomicPtrElemType(t), modCtx, depth) + "]" }
 		if IsArrayType(t) {
 			let elem = self.ResolveTypeStrCtx(ArrayElemType(t), modCtx, depth)
@@ -3118,6 +3141,9 @@ def TypeEnv {
 				}
 				sb.Append("]")
 				return sb.Build()
+			}
+			if resolvedBase == "CFunc" && resArgs.Len() == 1 {
+				return "CFunc[" + resArgs[0] + "]"
 			}
 			if self.genericStructs.Has(resolvedBase) {
 				return self.EnsureStructInst(resolvedBase, resArgs)
@@ -4613,7 +4639,7 @@ def TypeEnv {
 		match *callee {
 			.Ident(name) => {
 				if name == "SizeOf" || name == "AlignOf" { return "I64" }
-				if name == "CStr" { return "RawPtr[CChar]" }
+				if name == "CStr" && self.HasBareCStrAccess() { return "RawPtr[CChar]" }
 				if name == "I64ToString" || name == "TypeName" { return "String" }
 				if name == "TypeId" { return "U64" }
 				if name == "Println" || name == "Print" || name == "Assert" || name == "asm" || name == "AtomicFence" { return "Unit" }
@@ -4622,8 +4648,8 @@ def TypeEnv {
 					if IsFuncType(vt) {
 						return FuncRetType(vt)
 					}
-					if IsCFnType(vt) {
-						return FuncRetType(CFnInnerType(vt))
+					if IsCFuncType(vt) {
+						return FuncRetType(CFuncInnerType(vt))
 					}
 				}
 				if self.curModAlias != "" {
@@ -4696,12 +4722,12 @@ def TypeEnv {
 				if baseIdent == "RawPtr" && mname == "Of" && args.Len() == 1 {
 					return "RawPtr[" + self.ResolveTypeStr(self.InferExpr(args[0], locals)) + "]"
 				}
-				if baseIdent == "CFn" && mname == "Of" && args.Len() == 1 {
-					let fm = self.ResolveCFnTargetFunc(args[0])
+				if self.ResolveCFuncBaseExpr(base) == "CFunc" && mname == "Of" && args.Len() == 1 {
+					let fm = self.ResolveCFuncTargetFunc(args[0])
 					if fm.name != "" {
-						return "CFn[" + FuncMetaTypeStr(fm) + "]"
+						return "CFunc[" + FuncMetaTypeStr(fm) + "]"
 					}
-					return "CFn[Func()->Unit]"
+					return "CFunc[Func()->Unit]"
 				}
 				if baseIdent == "AtomicI64" && mname == "New" {
 					return "AtomicI64"
@@ -4747,7 +4773,7 @@ def TypeEnv {
 					if IsRawPtrType(genTypeRef) {
 						if mname == "Alloc" || mname == "Null" || mname == "FromAddr" || mname == "Of" { return genTypeRef }
 						if mname == "Free" { return "Unit" }
-					} else if IsCFnType(genTypeRef) {
+					} else if IsCFuncType(genTypeRef) {
 						if mname == "Null" || mname == "FromAddr" || mname == "Of" { return genTypeRef }
 					} else if IsAtomicPtrType(genTypeRef) {
 						if mname == "Null" || mname == "New" { return genTypeRef }
@@ -4831,10 +4857,10 @@ def TypeEnv {
 					if mname == "IsNull" { return "Bool" }
 					if mname == "Free" { return "Unit" }
 				}
-				if IsCFnType(rt) {
+				if IsCFuncType(rt) {
 					if mname == "Addr" { return "I64" }
 					if mname == "IsNull" { return "Bool" }
-					if mname == "Call" { return FuncRetType(CFnInnerType(rt)) }
+					if mname == "Call" { return FuncRetType(CFuncInnerType(rt)) }
 				}
 				if rt == "AtomicI64" {
 					if mname == "Load" || mname == "FetchAdd" || mname == "Swap" { return "I64" }
@@ -5086,7 +5112,7 @@ def TypeEnv {
 				if bn == "Channel" && mname == "New" && IsChannelType(exp) { return true }
 				if bn == "Mutex" && mname == "New" && IsMutexType(exp) { return true }
 				if bn == "RawPtr" && (mname == "Null" || mname == "Alloc" || mname == "FromAddr") && IsRawPtrType(exp) { return true }
-				if bn == "CFn" && (mname == "Null" || mname == "FromAddr") && IsCFnType(exp) { return true }
+				if self.ResolveCFuncBaseExpr(base) == "CFunc" && (mname == "Null" || mname == "FromAddr") && IsCFuncType(exp) { return true }
 				if bn == "AtomicPtr" && (mname == "Null" || mname == "New") && IsAtomicPtrType(exp) { return true }
 				false
 			}
@@ -6611,7 +6637,99 @@ def TypeEnv {
 		""
 	}
 
-	pub fun ResolveCFnTargetFunc(self, arg: *ExprNode) -> *FuncMeta {
+	pub fun HasBareCFuncAccess(self) -> Bool {
+		self.isRuntimeMode || self.curModAlias == "ffi" || (self.curModAlias != "" && self.importedTypes.GetOr(self.curModAlias + ".CFunc", "") == "CFunc") || self.selectiveTypes.GetOr("CFunc", "") == "CFunc" || self.hasSelectiveCFunc
+	}
+
+	pub fun HasBareCStrAccess(self) -> Bool {
+		self.isRuntimeMode || self.curModAlias == "ffi" || (self.curModAlias != "" && self.importedFuncs.Has(self.curModAlias + ".CStr")) || self.hasSelectiveCStr
+	}
+
+	pub fun ResolveCFuncBaseExpr(self, base: *ExprNode) -> String {
+		match *base {
+			.Ident(nm) => {
+				if (nm == "CFunc" && self.HasBareCFuncAccess()) || self.selectiveTypes.GetOr(nm, "") == "CFunc" {
+					return "CFunc"
+				}
+				""
+			}
+			.Field(sub, fld) => {
+				let m = match *sub {
+					.Ident(nm) => nm
+					_ => ""
+				}
+				if m != "" && self.importedTypes.GetOr(m + "." + fld, "") == "CFunc" {
+					return "CFunc"
+				}
+				""
+			}
+			_ => ""
+		}
+	}
+
+	pub fun IsCStrCallee(self, callee: *ExprNode) -> Bool {
+		match *callee {
+			.Ident(nm) => {
+				if nm == "CStr" && self.HasBareCStrAccess() { return true }
+				if self.funcs.Has(nm) {
+					let fm = self.funcs.GetOr(nm, self.LookupMethod("", ""))
+					return fm.name == "CStr" && HasAttrName(fm.decl.attrs, "Intrinsic")
+				}
+				false
+			}
+			.Field(base, mname) => {
+				let modIdent = match *base {
+					.Ident(nm) => nm
+					_ => ""
+				}
+				if modIdent != "" && self.importedFuncs.Has(modIdent + "." + mname) {
+					let fm = self.importedFuncs.GetOr(modIdent + "." + mname, self.LookupMethod("", ""))
+					return fm.name == "CStr" && HasAttrName(fm.decl.attrs, "Intrinsic")
+				}
+				false
+			}
+			_ => false
+		}
+	}
+
+	fun CheckTypeNodeAccess(self, tn: *TypeNode) {
+		match *tn {
+			.Named(name, args) => {
+				if name == "CFunc" && !self.HasBareCFuncAccess() {
+					self.AddError("error[SEM015]: 未定义的类型 \"CFunc\"（请先 import std.ffi 并使用 ffi.CFunc，或 import std.ffi { CFunc }）")
+				} else if name.Contains(".") {
+					let dotI = IndexOfByte(name, 46)
+					let modPart = name.Slice(0, dotI)
+					let typePart = name.Slice(dotI + 1, name.Len())
+					if typePart == "CFunc" && self.importedTypes.GetOr(name, "") != "CFunc" {
+						self.AddError("error[SEM015]: 未定义的类型 \"" + name + "\"（请确认已导入 std.ffi）")
+					} else if self.internalImported.Has(modPart + "." + typePart) && !self.CanAccessVis(modPart, VIS_INTERNAL) {
+						self.AddError("error[SEM031]: 无法跨包访问 internal 类型 " + name)
+					}
+				}
+				for a in args { self.CheckTypeNodeAccess(a) }
+			}
+			.Ptr(elem) => self.CheckTypeNodeAccess(elem)
+			.Optional(elem) => self.CheckTypeNodeAccess(elem)
+			.Result(ok, err) => {
+				self.CheckTypeNodeAccess(ok)
+				self.CheckTypeNodeAccess(err)
+			}
+			.Dyn(_, ta) => {
+				for a in ta { self.CheckTypeNodeAccess(a) }
+			}
+			.Func(ps, _, ret) => {
+				for p in ps { self.CheckTypeNodeAccess(p) }
+				self.CheckTypeNodeAccess(ret)
+			}
+			.AnonStruct(_, _, fts) => {
+				for ft in fts { self.CheckTypeNodeAccess(ft) }
+			}
+			_ => {}
+		}
+	}
+
+	pub fun ResolveCFuncTargetFunc(self, arg: *ExprNode) -> *FuncMeta {
 		let dummy = self.LookupMethod("", "")
 		match *arg {
 			.Ident(nm) => {
@@ -6637,11 +6755,11 @@ def TypeEnv {
 		}
 	}
 
-	fun CheckCFnCallArgs(var self, cfnType: String, label: String, args: List[*ExprNode], locals: Map[String, String]) {
+	fun CheckCFuncCallArgs(var self, cfnType: String, label: String, args: List[*ExprNode], locals: Map[String, String]) {
 		if !self.inUnsafe {
 			self.AddError("error[SEM040]: 调用裸 C 函数指针 \"" + label + "\" 必须在 unsafe 块内进行")
 		}
-		let inner = CFnInnerType(cfnType)
+		let inner = CFuncInnerType(cfnType)
 		let ps = FuncParamTypes(inner)
 		if args.Len() != ps.Len() {
 			self.AddError("error[SEM026]: 函数指针 \"" + label + "\" 参数数量不匹配：期望 " + I64ToString(ps.Len()) + " 个，实际 " + I64ToString(args.Len()) + " 个")
@@ -6680,8 +6798,8 @@ def TypeEnv {
 		if rt == "Unit" || rt == "CVoid" || rt == "Bool" || rt == "Char" || rt == "F32" || rt == "F64" { return true }
 		if IsIntType(rt) { return true }
 		if IsRawPtrType(rt) { return true }
-		if IsCFnType(rt) {
-			let inner = CFnInnerType(rt)
+		if IsCFuncType(rt) {
+			let inner = CFuncInnerType(rt)
 			if !IsFuncType(inner) { return false }
 			for p in FuncParamTypes(inner) {
 				if !self.IsFfiSafeType(p) { return false }
@@ -6977,6 +7095,7 @@ def TypeEnv {
 			self.CheckAttrsForTarget(sm.attrs, "Struct")
 			for fl in sm.fields {
 				self.CheckAttrsForTarget(fl.attrs, "Field")
+				self.CheckTypeNodeAccess(fl.typ)
 			}
 			for ft in sm.fieldTypes {
 				if IsIncompleteContainerType(ft) {
@@ -7065,6 +7184,12 @@ def TypeEnv {
 				if fm.decl.hasBody && !self.ExprDiverges(fm.decl.body) {
 					self.AddError("error[SEM054]: @NoReturn 函数 \"" + fm.name + "\" 必须在所有控制流路径上发散")
 				}
+			}
+			for cdp in fm.decl.params {
+				if cdp.hasType { self.CheckTypeNodeAccess(cdp.typ) }
+			}
+			if fm.decl.hasRet {
+				self.CheckTypeNodeAccess(fm.decl.retType)
 			}
 			var cpi = 0
 			for cpi < fm.paramTypes.Len() {
@@ -7319,6 +7444,7 @@ def TypeEnv {
 			.Binding(isVar, name, hasType, typ, val) => {
 				var bt = ""
 				if hasType {
+					self.CheckTypeNodeAccess(typ)
 					let declBt = self.ResolveTypeStr(TypeNodeToStr(typ))
 					bt = self.ResolveBindingContainerType(declBt, val, locals)
 					self.CheckNoBadArrayLen(bt, "变量 " + name)
@@ -7876,14 +8002,14 @@ def TypeEnv {
 								for a in args { self.CheckExpr(a, locals, mutLocals, curRet) }
 								return
 							}
-							if bn == "CFn" {
+							if self.ResolveCFuncBaseExpr(base) == "CFunc" {
 								if mname == "FromAddr" && !self.inUnsafe {
-									self.AddError("error[SEM040]: CFn.FromAddr 必须在 unsafe 块内调用")
+									self.AddError("error[SEM040]: CFunc.FromAddr 必须在 unsafe 块内调用")
 								}
 								if mname == "Null" && args.Len() != 0 {
-									self.AddError("error[SEM026]: CFn.Null 不接受参数")
+									self.AddError("error[SEM026]: CFunc.Null 不接受参数")
 								} else if mname == "FromAddr" && args.Len() != 1 {
-									self.AddError("error[SEM026]: CFn.FromAddr 期望 1 个参数")
+									self.AddError("error[SEM026]: CFunc.FromAddr 期望 1 个参数")
 								}
 								for a in args { self.CheckExpr(a, locals, mutLocals, curRet) }
 								return
@@ -8109,7 +8235,7 @@ def TypeEnv {
 			return
 		}
 		if self.TryResolveTopFuncValue(e, locals).name != "" || self.TryResolveGenericFuncValue(e, locals).name != "" {
-			self.AddError("error[SEM010]: 函数值不能直接取裸地址（请使用 CFn.Of(函数) 获取 C 函数指针）")
+			self.AddError("error[SEM010]: 函数值不能直接取裸地址（请使用 ffi.CFunc.Of(函数) 获取 C 函数指针）")
 			return
 		}
 		var cur = e
@@ -8183,7 +8309,7 @@ def TypeEnv {
 			if locals.Has(rootName) { return }
 			if self.globalVars.Has(rootName) || (self.curModAlias != "" && self.moduleGlobalVars.Has(self.curModAlias + "." + rootName)) { return }
 			if self.genericFuncs.Has(rootName) || self.funcs.Has(rootName) || self.importedFuncs.Has(rootName) {
-				self.AddError("error[SEM010]: 函数值不能直接取裸地址（请使用 CFn.Of(函数) 获取 C 函数指针）")
+				self.AddError("error[SEM010]: 函数值不能直接取裸地址（请使用 ffi.CFunc.Of(函数) 获取 C 函数指针）")
 				return
 			}
 			self.AddError("error[SEM010]: 目标不是可取物理地址的左值 \"" + rootName + "\"")
@@ -8985,6 +9111,7 @@ def TypeEnv {
 				self.CheckBinaryOpTypes(op, lt, rt)
 			}
 			.Cast(sub, typ) => {
+				self.CheckTypeNodeAccess(typ)
 				self.CheckExpr(sub, locals, mutLocals, curRet)
 				let src = self.ResolveTypeStr(self.InferExpr(sub, locals))
 				let dst = self.ResolveTypeStr(TypeNodeToStr(typ))
@@ -9351,7 +9478,7 @@ def TypeEnv {
 					}
 					return
 				}
-				if directName == "CStr" {
+				if self.IsCStrCallee(callee) {
 					if args.Len() != 1 {
 						self.AddError("error[SEM026]: CStr 期望 1 个字符串字面量参数")
 						return
@@ -9363,14 +9490,15 @@ def TypeEnv {
 					if !isLit {
 						self.AddError("error[SEM044]: CStr 参数必须是字符串字面量")
 					}
+					self.RejectUnexpectedSpecialArgs(args)
 					return
 				}
 				let expParams = List[String].New()
 				match *callee {
 					.Ident(nm) => {
 						let vt = self.LookupVarType(nm, locals)
-						if vt != "" && IsCFnType(vt) {
-							for p in FuncParamTypes(CFnInnerType(vt)) { expParams.Push(p) }
+						if vt != "" && IsCFuncType(vt) {
+							for p in FuncParamTypes(CFuncInnerType(vt)) { expParams.Push(p) }
 						} else if vt != "" && IsFuncType(vt) {
 							for p in FuncParamTypes(vt) { expParams.Push(StripVarParam(p)) }
 						} else if self.curModAlias != "" && self.moduleFuncs.Has(self.curModAlias + "." + nm) {
@@ -9493,8 +9621,8 @@ def TypeEnv {
 										} else if mname == "With" {
 											expParams.Push("Func(*" + MutexElemType(rtPre) + ")->Unit")
 										}
-									} else if IsCFnType(rtPre) && mname == "Call" {
-										for p in FuncParamTypes(CFnInnerType(rtPre)) { expParams.Push(p) }
+									} else if IsCFuncType(rtPre) && mname == "Call" {
+										for p in FuncParamTypes(CFuncInnerType(rtPre)) { expParams.Push(p) }
 									} else if self.structs.Has(mOwnerPre) {
 										let fFieldT = self.LookupField(mOwnerPre, mname)
 										if IsFuncType(fFieldT) {
@@ -9549,9 +9677,9 @@ def TypeEnv {
 							return
 						}
 						let vlt = self.LookupVarType(name, locals)
-						if vlt != "" && IsCFnType(vlt) {
+						if vlt != "" && IsCFuncType(vlt) {
 							self.RejectUnexpectedSpecialArgs(args)
-							self.CheckCFnCallArgs(vlt, name, args, locals)
+							self.CheckCFuncCallArgs(vlt, name, args, locals)
 							return
 						}
 						if locals.Has(name) {
@@ -9618,6 +9746,22 @@ def TypeEnv {
 							.Ident(nm) => nm
 							_ => ""
 						}
+						if (baseIdent == "" || !locals.Has(baseIdent)) && self.ResolveCFuncBaseExpr(base) == "CFunc" {
+							if mname == "Of" {
+								if args.Len() != 1 {
+									self.AddError("error[SEM026]: CFunc.Of 期望 1 个函数名参数")
+								} else {
+									let tfm = self.ResolveCFuncTargetFunc(args[0])
+									if tfm.name == "" {
+										self.AddError("error[SEM015]: CFunc.Of 的实参必须是顶层非泛型函数")
+									}
+								}
+							} else {
+								self.AddError("error[SEM059]: 容器关联调用 \"CFunc." + mname + "\" 缺少类型参数或目标类型上下文")
+							}
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
 						if baseIdent != "" && !locals.Has(baseIdent) {
 							if self.enums.Has(baseIdent) {
 								self.RejectUnexpectedSpecialArgs(args)
@@ -9672,18 +9816,6 @@ def TypeEnv {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
-							if baseIdent == "CFn" && mname == "Of" {
-								if args.Len() != 1 {
-									self.AddError("error[SEM026]: CFn.Of 期望 1 个函数名参数")
-								} else {
-									let tfm = self.ResolveCFnTargetFunc(args[0])
-									if tfm.name == "" {
-										self.AddError("error[SEM015]: CFn.Of 的实参必须是顶层非泛型函数")
-									}
-								}
-								self.RejectUnexpectedSpecialArgs(args)
-								return
-							}
 							if baseIdent == "AtomicI64" && mname == "New" {
 								if args.Len() != 1 { self.AddError("error[SEM026]: AtomicI64.New 期望 1 个参数") }
 								self.RejectUnexpectedSpecialArgs(args)
@@ -9706,7 +9838,7 @@ def TypeEnv {
 								self.RejectUnexpectedSpecialArgs(args)
 								return
 							}
-							if baseIdent == "Array" || baseIdent == "List" || baseIdent == "Map" || baseIdent == "Set" || baseIdent == "Channel" || baseIdent == "RawPtr" || baseIdent == "CFn" || baseIdent == "AtomicPtr" {
+							if baseIdent == "Array" || baseIdent == "List" || baseIdent == "Map" || baseIdent == "Set" || baseIdent == "Channel" || baseIdent == "RawPtr" || baseIdent == "AtomicPtr" {
 								self.AddError("error[SEM059]: 容器关联调用 \"" + baseIdent + "." + mname + "\" 缺少类型参数或目标类型上下文")
 								self.RejectUnexpectedSpecialArgs(args)
 								return
@@ -9784,36 +9916,44 @@ def TypeEnv {
 							self.RejectUnexpectedSpecialArgs(args)
 							return
 						}
-						let genTypeRef = ResolveGenericTypeRef(base)
-						if genTypeRef != "" {
+						let rawGenRef = ResolveGenericTypeRef(base)
+						if rawGenRef != "" {
+							if rawGenRef.StartsWith("CFunc[") && !self.HasBareCFuncAccess() {
+								self.AddError("error[SEM015]: 未定义的类型 \"CFunc\"（请先 import std.ffi 并使用 ffi.CFunc，或 import std.ffi { CFunc }）")
+								self.RejectUnexpectedSpecialArgs(args)
+								return
+							}
+							let genTypeRef = self.ResolveTypeStr(rawGenRef)
 							if IsRawPtrType(genTypeRef) {
 								if (mname == "Alloc" || mname == "FromAddr" || mname == "Free" || mname == "Of") && !self.inUnsafe {
 									self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 								}
-							} else if IsCFnType(genTypeRef) {
+							} else if IsCFuncType(genTypeRef) {
 								if mname == "FromAddr" && !self.inUnsafe {
-									self.AddError("error[SEM040]: CFn.FromAddr 必须在 unsafe 块内调用")
+									self.AddError("error[SEM040]: CFunc.FromAddr 必须在 unsafe 块内调用")
 								}
 								if mname == "Of" {
 									if args.Len() != 1 {
-										self.AddError("error[SEM026]: CFn.Of 期望 1 个函数名参数")
+										self.AddError("error[SEM026]: CFunc.Of 期望 1 个函数名参数")
 									} else {
-										let tfm = self.ResolveCFnTargetFunc(args[0])
+										let tfm = self.ResolveCFuncTargetFunc(args[0])
 										if tfm.name == "" {
-											self.AddError("error[SEM015]: CFn.Of 的实参必须是顶层非泛型函数")
+											self.AddError("error[SEM015]: CFunc.Of 的实参必须是顶层非泛型函数")
 										} else {
 											let actualFnT = FuncMetaTypeStr(tfm)
-											let expFnT = CFnInnerType(genTypeRef)
+											let expFnT = CFuncInnerType(genTypeRef)
 											if actualFnT != expFnT {
-												self.AddError("error[SEM010]: CFn.Of 函数签名不匹配：期望 " + expFnT + "，实际 " + actualFnT)
+												self.AddError("error[SEM010]: CFunc.Of 函数签名不匹配：期望 " + expFnT + "，实际 " + actualFnT)
 											}
 										}
 									}
 								} else if mname == "Null" && args.Len() != 0 {
-									self.AddError("error[SEM026]: CFn.Null 不接受参数")
+									self.AddError("error[SEM026]: CFunc.Null 不接受参数")
 								} else if mname == "FromAddr" && args.Len() != 1 {
-									self.AddError("error[SEM026]: CFn.FromAddr 期望 1 个参数")
+									self.AddError("error[SEM026]: CFunc.FromAddr 期望 1 个参数")
 								}
+							} else if rawGenRef.Contains(".CFunc[") {
+								self.AddError("error[SEM015]: 未定义的类型 \"" + GenericBaseName(rawGenRef) + "\"（请确认已导入 std.ffi）")
 							} else if IsAtomicPtrType(genTypeRef) {
 								if mname == "Null" && args.Len() != 0 {
 									self.AddError("error[SEM026]: AtomicPtr.Null 不接受参数")
@@ -9871,10 +10011,10 @@ def TypeEnv {
 						if IsRawPtrType(recvT) && (mname == "Read" || mname == "Write" || mname == "Add" || mname == "Cast" || mname == "Free") && !self.inUnsafe {
 							self.AddError("error[SEM040]: RawPtr." + mname + " 必须在 unsafe 块内调用")
 						}
-						if IsCFnType(recvT) {
+						if IsCFuncType(recvT) {
 							if mname == "Call" {
 								self.RejectUnexpectedSpecialArgs(args)
-								self.CheckCFnCallArgs(recvT, "CFn.Call", args, locals)
+								self.CheckCFuncCallArgs(recvT, "CFunc.Call", args, locals)
 							} else if mname != "Addr" && mname != "IsNull" {
 								self.AddError("error[SEM015]: 类型 \"" + recvT + "\" 中不存在方法 \"" + mname + "\"")
 							}
@@ -10475,7 +10615,7 @@ fun IsWordByte(b: I64) -> Bool {
 fun IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "TypeName" || name == "TypeId" || name == "I64ToString" { return true }
-	if name == "SizeOf" || name == "AlignOf" || name == "AtomicFence" || name == "CStr" { return true }
+	if name == "SizeOf" || name == "AlignOf" || name == "AtomicFence" { return true }
 	if name == "asm" { return true }
 	false
 }

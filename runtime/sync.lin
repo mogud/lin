@@ -244,7 +244,7 @@ pub fun LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
 		DeferResetThread()
 		gGcInhibit = 0 as CInt
 		var errMsg = RtStrLit(RawPtr.Null(), 0)
-		let ok = lin_plat_recover_run(CFn.Of(LinTaskRecoverTramp), rawTask, RawPtr.Of(var errMsg))
+		let ok = lin_plat_recover_run(CFunc.Of(LinTaskRecoverTramp), rawTask, RawPtr.Of(var errMsg))
 		if !ok {
 			var t = tPtr.Read()
 			t.panicked = true
@@ -260,7 +260,7 @@ pub fun LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
 
 @NoGC
 @Export("lin_task_spawn_traced")
-pub fun LinTaskSpawnTraced(fn: CFn[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], resSizeIn: CSize, resKind: CInt, resDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtTask] {
+pub fun LinTaskSpawnTraced(fn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], resSizeIn: CSize, resKind: CInt, resDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtTask] {
 	unsafe {
 		gGcInhibit += 1 as CInt
 		let tPtr = GcAllocRaw(RawPtr.Of(var gTaskDesc), SizeOf[RtTask]() as CSize).Cast[RtTask]()

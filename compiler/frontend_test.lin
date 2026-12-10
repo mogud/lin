@@ -1083,7 +1083,15 @@ fun TestFmtCompletenessAndComments(t: *testing.Test) {
 
 @Test
 fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
+	let ffiParse = ParseSource(fs.ReadText("std/ffi/ffi.lin"))
+	t.Equal(ffiParse.errors.Len(), 0)
+	var ffiFile = ffiParse.file
+	ffiFile.modAlias = "ffi"
+	ffiFile.pkgName = "std"
+
 	let src = """
+		import std.ffi
+
 		@ThreadLocal
 		@Export("rt_tls_slot")
 		unsafe var tlsVal: I64 = 10
@@ -1092,7 +1100,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 
 		@ReprC
 		struct CbHolder {
-			cb: CFn[(I64) -> I64]
+			cb: ffi.CFunc[(I64) -> I64]
 		}
 
 		@NoGC
@@ -1105,7 +1113,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		fun ApplyHolder(h: CbHolder, v: I64) -> I64 {
 			unsafe {
 				let c1 = h.cb.Call(v)
-				let fnPtr = CFn.Of(DoubleNoGC)
+				let fnPtr = ffi.CFunc.Of(DoubleNoGC)
 				let c2 = fnPtr(v + 1)
 				let prev = gCounter.FetchAdd(1)
 				AtomicFence()
@@ -1117,6 +1125,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 	let parseRes = ParseSource(src)
 	t.Equal(parseRes.errors.Len(), 0)
 	let files = List[FileNode].New()
+	files.Push(ffiFile)
 	files.Push(parseRes.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -1129,7 +1138,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 	t.Assert(cNormal.Contains("_Thread_local int64_t rt_tls_slot = ((int64_t)10);"), "exported threadlocal global: " + cNormal)
 	t.Assert(cNormal.Contains("int64_t rt_double(int64_t v_x);"), "exported non-static forward decl: " + cNormal)
 	t.Assert(!cNormal.Contains("static int64_t rt_double("), "exported def must not be static: " + cNormal)
-	t.Assert(cNormal.Contains("typedef int64_t (*lin_CF_"), "bare CFn typedef: " + cNormal)
+	t.Assert(cNormal.Contains("typedef int64_t (*lin_CF_"), "bare CFunc typedef: " + cNormal)
 	t.Assert(cNormal.Contains("#include <stdatomic.h>"), "stdatomic include: " + cNormal)
 	t.Assert(cNormal.Contains("atomic_fetch_add_explicit"), "atomic fetch add: " + cNormal)
 	t.Assert(cNormal.Contains("atomic_thread_fence(memory_order_seq_cst)"), "atomic fence: " + cNormal)
@@ -1138,20 +1147,22 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 	t.Assert(dblStart || cNormal.Contains("int64_t rt_double(int64_t v_x) {\n\tLinGcRootFrame") == false, "NoGC omits GC frame: " + cNormal)
 
 	let noRtSrc = """
+		import std.ffi
+
 		@ThreadLocal
 		unsafe var tlsTicks: I64 = 1
 
 		unsafe var gSlots: Array[I64, 4] = Array.Zero()
 
 		@Extern("strlen")
-		unsafe fun c_strlen(s: RawPtr[CChar]) -> CSize
+		unsafe fun c_strlen(s: RawPtr[ffi.CChar]) -> ffi.CSize
 
 		@NoGC
 		@Export("rt_raw_calc")
 		fun RawCalc(a: I64, b: I64) -> I64 {
 			unsafe {
 				let p: RawPtr[I64] = RawPtr.Alloc(1)
-				p.Write(a / b + tlsTicks + gSlots[0] + (c_strlen(CStr("ok")) as I64))
+				p.Write(a / b + tlsTicks + gSlots[0] + (c_strlen(ffi.CStr("ok")) as I64))
 				let r = p.Read()
 				p.Free()
 				r
@@ -1159,6 +1170,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		}
 		"""
 	let nrFiles = List[FileNode].New()
+	nrFiles.Push(ffiFile)
 	nrFiles.Push(ParseSource(noRtSrc).file)
 	let nrEnv = BuildTypeEnv(nrFiles)
 	nrEnv.CheckAll()
@@ -1176,6 +1188,8 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 
 	// Negative diagnostics
 	let badSrc = """
+		import std.ffi
+
 		@ThreadLocal
 		fun BadTLS() {}
 
@@ -1186,13 +1200,14 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		fun BadStr(s: String) -> I64 { 0 }
 
 		fun BadCall() {
-			let f = CFn.Of(BadStr)
+			let f = ffi.CFunc.Of(BadStr)
 			_ = f(1)
 			let a = AtomicI64.New(0)
 			_ = a.Load()
 		}
 		"""
 	let badFiles = List[FileNode].New()
+	badFiles.Push(ffiFile)
 	badFiles.Push(ParseSource(badSrc).file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -1204,8 +1219,26 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 	t.Assert(jstr.Contains("SEM046"), "ThreadLocal on fun rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM060"), "Export on generic rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM043"), "Export non-FFI-safe rejected: " + jstr)
-	t.Assert(jstr.Contains("SEM040"), "CFn call outside unsafe rejected: " + jstr)
+	t.Assert(jstr.Contains("SEM040"), "CFunc call outside unsafe rejected: " + jstr)
 	t.Assert(jstr.Contains("SEM016"), "Atomic let mutation rejected: " + jstr)
+
+	// Missing std.ffi import must reject bare CFunc / CStr
+	let noImportSrc = """
+		fun NeedFfi() {
+			let f: CFunc[(I64) -> I64] = CFunc[(I64) -> I64].Null()
+			_ = f
+			let s = CStr("abc")
+			_ = s
+		}
+		"""
+	let niFiles = List[FileNode].New()
+	niFiles.Push(ParseSource(noImportSrc).file)
+	let niEnv = BuildTypeEnv(niFiles)
+	niEnv.CheckAll()
+	let niSb = StringBuilder.New()
+	for er in niEnv.errors { niSb.Append(er + "\n") }
+	let niErrs = niSb.Build()
+	t.Assert(niErrs.Contains("error[SEM015]") && niErrs.Contains("CFunc") && niErrs.Contains("CStr"), "expected SEM015 for bare CFunc/CStr without std.ffi: " + niErrs)
 }
 
 @Test
@@ -1949,7 +1982,7 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 	let errs = errSb.Build()
 	t.Assert(errs.Contains("error[SEM041]"), "expected SEM041: " + errs)
 	t.Assert(errs.Contains("error[SEM040]"), "expected SEM040: " + errs)
-	t.Assert(errs.Contains("CFn.Of"), "expected CFn.Of hint: " + errs)
+	t.Assert(errs.Contains("CFunc.Of"), "expected CFunc.Of hint: " + errs)
 	t.Assert(errs.Contains("error[SEM010]"), "expected SEM010: " + errs)
 }
 
