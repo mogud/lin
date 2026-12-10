@@ -176,7 +176,7 @@ pub fun LinTestTempDir(testName: RtString) -> RtString {
 		let heap = GcAllocRawBytes(len + 1)
 		_ = c_memcpy(heap.Cast[CVoid](), p.Cast[CVoid](), (len + 1) as CSize)
 		let dir = RtStrHeap(heap, len)
-		_ = lin_plat_mkdir_all(dir)
+		_ = LinOsMkdirAll(dir)
 		dir
 	}
 }

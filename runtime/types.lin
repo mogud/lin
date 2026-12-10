@@ -162,62 +162,7 @@ unsafe fun c_exit(code: CInt)
 
 // --- Thin C platform shim externs (runtime/c/lin_shim.c) ---
 
-@Extern("lin_plat_gc_lock")
-unsafe fun lin_plat_gc_lock()
-
-@Extern("lin_plat_gc_unlock")
-unsafe fun lin_plat_gc_unlock()
-
-@Extern("lin_plat_write_stdout")
-unsafe fun lin_plat_write_stdout(data: RawPtr[CChar], len: I64, nl: Bool)
-
-@Extern("lin_plat_write_stderr")
-unsafe fun lin_plat_write_stderr(data: RawPtr[CChar], len: I64, nl: Bool)
-
-@Extern("lin_plat_write_panic")
-unsafe fun lin_plat_write_panic(data: RawPtr[CChar], len: I64)
-
-@Extern("lin_plat_flush_stdout")
-unsafe fun lin_plat_flush_stdout()
-
-@Extern("lin_plat_mutex_create")
-unsafe fun lin_plat_mutex_create() -> RawPtr[CVoid]
-
-@Extern("lin_plat_mutex_lock")
-unsafe fun lin_plat_mutex_lock(m: RawPtr[CVoid])
-
-@Extern("lin_plat_mutex_unlock")
-unsafe fun lin_plat_mutex_unlock(m: RawPtr[CVoid])
-
-@Extern("lin_plat_chan_create")
-unsafe fun lin_plat_chan_create() -> RawPtr[CVoid]
-
-@Extern("lin_plat_chan_lock")
-unsafe fun lin_plat_chan_lock(s: RawPtr[CVoid])
-
-@Extern("lin_plat_chan_unlock")
-unsafe fun lin_plat_chan_unlock(s: RawPtr[CVoid])
-
-@Extern("lin_plat_chan_wait_not_empty")
-unsafe fun lin_plat_chan_wait_not_empty(s: RawPtr[CVoid])
-
-@Extern("lin_plat_chan_wait_not_full")
-unsafe fun lin_plat_chan_wait_not_full(s: RawPtr[CVoid])
-
-@Extern("lin_plat_chan_signal_not_empty")
-unsafe fun lin_plat_chan_signal_not_empty(s: RawPtr[CVoid])
-
-@Extern("lin_plat_chan_signal_not_full")
-unsafe fun lin_plat_chan_signal_not_full(s: RawPtr[CVoid])
-
-@Extern("lin_plat_chan_broadcast_all")
-unsafe fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid])
-
-@Extern("lin_plat_thread_spawn")
-unsafe fun lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid]
-
-@Extern("lin_plat_thread_join")
-unsafe fun lin_plat_thread_join(handle: RawPtr[CVoid])
+// Recover / test harness hooks implemented in lin_shim.c (setjmp/longjmp).
 
 @Extern("lin_plat_try_recover_unwind")
 unsafe fun lin_plat_try_recover_unwind(msgData: RawPtr[CChar], msgLen: I64, outSavedTop: RawPtr[RawPtr[RtGcRootFrame]], outSavedDeferTop: RawPtr[CSize], outSavedDeferUsed: RawPtr[CSize], outSavedInhibit: RawPtr[CInt]) -> RawPtr[CVoid]
@@ -236,8 +181,7 @@ unsafe fun lin_plat_test_active() -> Bool
 @Extern("lin_test_fail")
 unsafe fun lin_plat_test_fail(msg: RtString)
 
-@Extern("lin_os_mkdir_all")
-unsafe fun lin_plat_mkdir_all(dir: RtString) -> Bool
+
 
 @NoGC
 fun RtStrLit(p: RawPtr[CChar], len: I64) -> RtString {

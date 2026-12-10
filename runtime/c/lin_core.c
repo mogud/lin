@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct lin_T_RtPlatChanSync lin_T_RtPlatChanSync;
 typedef struct lin_T_RtTypeDesc lin_T_RtTypeDesc;
 typedef struct lin_T_RtGcRootFrame lin_T_RtGcRootFrame;
 typedef struct lin_T_RtGcHeader lin_T_RtGcHeader;
@@ -27,13 +28,22 @@ typedef void (*lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)(void *);
 typedef uint64_t (*lin_CF_CFunc_Fn_RawPtr__CVoid__U64)(void *);
 typedef bool (*lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Bool)(void *, void *);
 typedef void (*lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Unit)(void *, void *);
+typedef void (*lin_CF_CFunc_Fn__Unit)(void);
+typedef uint32_t (*lin_CF_CFunc_Fn_RawPtr__CVoid__U32)(void *);
 
 typedef struct { uint8_t data[4096]; } lin_Arr_U8_4096;
 typedef struct { char data[128]; } lin_Arr_CChar_128;
 typedef struct { char data[512]; } lin_Arr_CChar_512;
+typedef struct { uint8_t data[320]; } lin_Arr_U8_320;
 typedef struct { char data[32]; } lin_Arr_CChar_32;
 typedef struct { char data[64]; } lin_Arr_CChar_64;
 typedef struct { char data[4]; } lin_Arr_CChar_4;
+typedef struct { uint16_t data[512]; } lin_Arr_U16_512;
+struct lin_T_RtPlatChanSync {
+    void * f_lock;
+    void * f_notEmpty;
+    void * f_notFull;
+};
 struct lin_T_RtTypeDesc {
     char * f_name;
     size_t f_size;
@@ -212,6 +222,282 @@ void lin_assert_ne_bool(bool v_actual, bool v_expected);
 void lin_assert_ne_str(lin_T_RtString v_actual, lin_T_RtString v_expected);
 lin_T_RtString lin_test_temp_dir(lin_T_RtString v_testName);
 void lin_bench_keep(void * v_p);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void InitializeSRWLock(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void AcquireSRWLockExclusive(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void ReleaseSRWLockExclusive(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void InitializeConditionVariable(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int SleepConditionVariableSRW(void *, void *, uint32_t, uint32_t);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void WakeConditionVariable(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void WakeAllConditionVariable(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void * GetStdHandle(int);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int GetConsoleMode(void *, uint32_t *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int WriteConsoleW(void *, uint16_t *, uint32_t, uint32_t *, void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int MultiByteToWideChar(uint32_t, uint32_t, char *, int, uint16_t *, int);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int WriteFile(void *, void *, uint32_t, uint32_t *, void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int ReadFile(void *, void *, uint32_t, uint32_t *, void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int SetConsoleCP(uint32_t);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int SetConsoleOutputCP(uint32_t);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern uint32_t GetConsoleCP(void);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern uint32_t GetConsoleOutputCP(void);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int QueryPerformanceCounter(int64_t *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int QueryPerformanceFrequency(int64_t *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int CreateDirectoryA(char *, void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern uint32_t GetFileAttributesA(char *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int RemoveDirectoryA(char *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void * FindFirstFileA(char *, uint8_t *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int FindNextFileA(void *, uint8_t *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int FindClose(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern void * CreateThread(void *, size_t, lin_CF_CFunc_Fn_RawPtr__CVoid__U32, void *, uint32_t, uint32_t *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern uint32_t WaitForSingleObject(void *, uint32_t);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
+extern int CloseHandle(void *);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+void lin_plat_gc_lock(void);
+void lin_plat_gc_unlock(void);
+static void lin_fn_WinWriteHandleRaw(int v_stdId, char * v_data, int64_t v_len, bool v_nl);
+void lin_plat_write_stdout(char * v_data, int64_t v_len, bool v_nl);
+void lin_plat_write_stderr(char * v_data, int64_t v_len, bool v_nl);
+void lin_plat_write_panic(char * v_data, int64_t v_len);
+void lin_plat_flush_stdout(void);
+void lin_os_write_stdout(lin_T_RtString v_s);
+static bool lin_fn_PlatReadStdinByte(uint8_t * v_outByte);
+lin_T_RtString lin_os_read_stdin_line(void);
+static int64_t lin_fn_PlatReadStdinExact(uint8_t * v_buf, int64_t v_n);
+lin_T_RtString lin_os_read_stdin_bytes(int64_t v_n);
+static void lin_fn_WinRestoreConsoleUtf8(void);
+static void lin_fn_PlatInitConsoleUtf8(void);
+void lin_set_args(int v_argc, char * * v_argv);
+static void lin_fn_ListPushRtString(lin_T_RtList * v_lPtr, lin_T_RtString v_s);
+lin_T_RtList * lin_os_args(void);
+lin_T_RtString lin_os_env(lin_T_RtString v_name);
+lin_T_RtString lin_os_read_file(lin_T_RtString v_path);
+bool lin_os_write_file(lin_T_RtString v_path, lin_T_RtString v_content);
+void * lin_fs_open(lin_T_RtString v_path, lin_T_RtString v_mode);
+int64_t lin_fs_write(void * v_fp, lin_T_RtString v_content);
+lin_T_RtString lin_fs_read_chunk(void * v_fp, int64_t v_cap);
+void lin_fs_close(void * v_fp);
+bool lin_os_is_dir(lin_T_RtString v_path);
+static bool lin_fn_IsDotOrDotDot(char * v_name);
+static int lin_fn_PlatCmpRtStr(lin_T_RtString v_a, lin_T_RtString v_b);
+static void lin_fn_PlatSortRtStrings(lin_T_RtString * v_arr, int64_t v_count);
+lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir);
+static void lin_fn_PlatMkdirSingle(char * v_path);
+bool lin_os_mkdir_all(lin_T_RtString v_dir);
+bool lin_os_remove(lin_T_RtString v_path);
+int64_t lin_os_now_nanos(void);
+int64_t lin_os_run_cmd(lin_T_RtString v_cmd);
+lin_T_RtString lin_os_host_os(void);
+lin_T_RtString lin_os_host_arch(void);
+void lin_bench_run(char * v_name, lin_CF_CFunc_Fn__Unit v_fn);
+void lin_bench_iter(lin_T_RtString v_name, int64_t v_bytesPerOp, lin_CF_CFunc_Fn_RawPtr__CVoid__Unit v_fn, void * v_env);
+void * lin_plat_mutex_create(void);
+void lin_plat_mutex_lock(void * v_m);
+void lin_plat_mutex_unlock(void * v_m);
+void * lin_plat_chan_create(void);
+void lin_plat_chan_lock(void * v_s);
+void lin_plat_chan_unlock(void * v_s);
+void lin_plat_chan_wait_not_empty(void * v_s);
+void lin_plat_chan_wait_not_full(void * v_s);
+void lin_plat_chan_signal_not_empty(void * v_s);
+void lin_plat_chan_signal_not_full(void * v_s);
+void lin_plat_chan_broadcast_all(void * v_s);
+static uint32_t lin_fn_WinThreadEntry(void * v_arg);
+void * lin_plat_thread_spawn(void * v_taskPtr);
+void lin_plat_thread_join(void * v_handle);
 static char * lin_fn_GcAllocRawBytes(int64_t v_sz);
 lin_T_RtString lin_str_concat(lin_T_RtString v_a, lin_T_RtString v_b);
 uint8_t lin_str_byte_at(lin_T_RtString v_s, int64_t v_idx);
@@ -264,150 +550,6 @@ void lin_task_join_val(lin_T_RtTask * v_tPtr, void * v_outRes);
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
 #endif
-extern void lin_plat_gc_lock(void);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_gc_unlock(void);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_write_stdout(char *, int64_t, bool);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_write_stderr(char *, int64_t, bool);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_write_panic(char *, int64_t);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void * lin_plat_mutex_create(void);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_mutex_lock(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_mutex_unlock(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void * lin_plat_chan_create(void);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_chan_lock(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_chan_unlock(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_chan_wait_not_empty(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_chan_wait_not_full(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_chan_signal_not_empty(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_chan_signal_not_full(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_chan_broadcast_all(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void * lin_plat_thread_spawn(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern void lin_plat_thread_join(void *);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
 extern void * lin_plat_try_recover_unwind(char *, int64_t, lin_T_RtGcRootFrame * *, size_t *, size_t *, int *);
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
@@ -444,14 +586,6 @@ extern _Noreturn void lin_test_fail(lin_T_RtString);
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
-#endif
-extern bool lin_os_mkdir_all(lin_T_RtString);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 static lin_T_RtString lin_fn_RtStrLit(char * v_p, int64_t v_len);
 static lin_T_RtString lin_fn_RtStrHeap(char * v_p, int64_t v_len);
 static bool lin_fn_RtStrEq(lin_T_RtString v_a, lin_T_RtString v_b);
@@ -480,6 +614,13 @@ static lin_T_RtTypeDesc lin_g_gMutexDesc = ((lin_T_RtTypeDesc){ .f_name = ((char
 static lin_T_RtTypeDesc lin_g_gTaskDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Task"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtTask)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceTask) });
 static int64_t lin_g_gTestTmpSeq = ((int64_t)0);
 static void * lin_g_gBenchSink = ((void *)NULL);
+static int lin_g_gArgc = ((int)(((int64_t)0)));
+static char * * lin_g_gArgv = ((char * *)NULL);
+static void * lin_g_gGcSrwLock = ((void *)NULL);
+static int64_t lin_g_gQpfFreq = ((int64_t)0);
+static uint32_t lin_g_gSavedConsoleCp = ((uint32_t)(((int64_t)0)));
+static uint32_t lin_g_gSavedConsoleOutCp = ((uint32_t)(((int64_t)0)));
+static bool lin_g_gConsoleCpSaved = false;
 
 
 static void lin_fn_TraceStringBuilder(void * v_raw) {
@@ -1315,6 +1456,604 @@ void lin_bench_keep(void * v_p) {
         lin_g_gBenchSink = v_p;
         __asm__ volatile("" : : : "memory");
         (void)0;
+    }
+}
+
+void lin_plat_gc_lock(void) {
+    AcquireSRWLockExclusive(((void *)((&(lin_g_gGcSrwLock)))));
+}
+
+void lin_plat_gc_unlock(void) {
+    ReleaseSRWLockExclusive(((void *)((&(lin_g_gGcSrwLock)))));
+}
+
+void lin_plat_write_stdout(char * v_data, int64_t v_len, bool v_nl) {
+    lin_fn_WinWriteHandleRaw(((int)((-(((int64_t)11))))), v_data, v_len, v_nl);
+}
+
+void lin_plat_write_stderr(char * v_data, int64_t v_len, bool v_nl) {
+    lin_fn_WinWriteHandleRaw(((int)((-(((int64_t)12))))), v_data, v_len, v_nl);
+}
+
+void lin_plat_write_panic(char * v_data, int64_t v_len) {
+    {
+        char * v_prefix = ((char *)"panic: ");
+        lin_plat_write_stderr(v_prefix, ((int64_t)7), false);
+        lin_plat_write_stderr(v_data, v_len, true);
+    }
+}
+
+void lin_plat_flush_stdout(void) {
+    {
+        fflush(((void *)NULL));
+    }
+}
+
+void lin_os_write_stdout(lin_T_RtString v_s) {
+    {
+        lin_plat_write_stdout((v_s).f_data, (v_s).f_len, false);
+        fflush(((void *)NULL));
+    }
+}
+
+lin_T_RtString lin_os_read_stdin_line(void) {
+    lin_T_RtString _lin_b1 = {0};
+    {
+        int64_t v_cap = ((int64_t)128);
+        int64_t v_len = ((int64_t)0);
+        uint8_t * v_buf = ((uint8_t *)(calloc(((size_t)(((int64_t)1))), ((size_t)(v_cap)))));
+        if (((v_buf) == NULL)) {
+            lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+            return _lin_ret;
+        }
+        uint8_t v_b = ((uint8_t)(((int64_t)0)));
+        while (lin_fn_PlatReadStdinByte((&(v_b)))) {
+            if (((v_len + ((int64_t)1)) >= v_cap)) {
+                int64_t v_ncap = (v_cap * ((int64_t)2));
+                uint8_t * v_nbuf = ((uint8_t *)(realloc(((void *)(v_buf)), ((size_t)(v_ncap)))));
+                if (((v_nbuf) == NULL)) {
+                    break;
+                }
+                v_buf = v_nbuf;
+                v_cap = v_ncap;
+            }
+            ((v_buf)[v_len]) = v_b;
+            v_len += ((int64_t)1);
+            if ((v_b == ((uint8_t)(((int64_t)10))))) {
+                break;
+            }
+        }
+        lin_T_RtString v_out = lin_str_from_bytes(v_buf, v_len);
+        free(((void *)(v_buf)));
+        _lin_b1 = v_out;
+    }
+    lin_T_RtString _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+lin_T_RtString lin_os_read_stdin_bytes(int64_t v_n) {
+    if ((v_n <= ((int64_t)0))) {
+        lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+        return _lin_ret;
+    }
+    lin_T_RtString _lin_b1 = {0};
+    {
+        fflush(((void *)NULL));
+        uint8_t * v_buf = ((uint8_t *)(calloc(((size_t)(((int64_t)1))), ((size_t)(v_n)))));
+        if (((v_buf) == NULL)) {
+            lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+            return _lin_ret;
+        }
+        int64_t v_got = lin_fn_PlatReadStdinExact(v_buf, v_n);
+        lin_T_RtString v_out = lin_str_from_bytes(v_buf, v_got);
+        free(((void *)(v_buf)));
+        _lin_b1 = v_out;
+    }
+    lin_T_RtString _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+void lin_set_args(int v_argc, char * * v_argv) {
+    {
+        lin_g_gArgc = v_argc;
+        lin_g_gArgv = v_argv;
+    }
+    lin_fn_PlatInitConsoleUtf8();
+}
+
+lin_T_RtList * lin_os_args(void) {
+    lin_T_RtList * _lin_b1 = {0};
+    {
+        lin_g_gGcInhibit += ((int)(((int64_t)1)));
+        int64_t _lin_b2 = {0};
+        if ((((int64_t)(lin_g_gArgc)) > ((int64_t)0))) {
+            _lin_b2 = ((int64_t)(lin_g_gArgc));
+        } else {
+            _lin_b2 = ((int64_t)1);
+        }
+        int64_t v_cap = _lin_b2;
+        lin_T_RtList * v_out = lin_list_new_traced(((size_t)(((int64_t)sizeof(lin_T_RtString)))), v_cap, lin_c_ELEM_STR, ((lin_T_RtTypeDesc *)NULL));
+        int64_t v_i = ((int64_t)0);
+        while ((v_i < ((int64_t)(lin_g_gArgc)))) {
+            char * v_argPtr = ((lin_g_gArgv)[v_i]);
+            lin_T_RtString v_s = lin_str_from_cstr(((uint8_t *)(v_argPtr)));
+            lin_fn_ListPushRtString(v_out, v_s);
+            v_i += ((int64_t)1);
+        }
+        lin_g_gGcInhibit -= ((int)(((int64_t)1)));
+        _lin_b1 = v_out;
+    }
+    lin_T_RtList * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+lin_T_RtString lin_os_env(lin_T_RtString v_name) {
+    lin_T_RtString _lin_b1 = {0};
+    {
+        uint8_t * v_cname = lin_str_to_cstr(v_name);
+        char * v_val = getenv(((char *)(v_cname)));
+        free(((void *)(v_cname)));
+        _lin_b1 = lin_str_from_cstr(((uint8_t *)(v_val)));
+    }
+    lin_T_RtString _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+lin_T_RtString lin_os_read_file(lin_T_RtString v_path) {
+    lin_T_RtString _lin_b1 = {0};
+    {
+        uint8_t * v_cpath = lin_str_to_cstr(v_path);
+        void * v_fp = fopen(((char *)(v_cpath)), ((char *)"rb"));
+        free(((void *)(v_cpath)));
+        if (((v_fp) == NULL)) {
+            lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+            return _lin_ret;
+        }
+        fseek(v_fp, ((long)(((int64_t)0))), ((int)(((int64_t)2))));
+        int64_t v_sz = ((int64_t)(ftell(v_fp)));
+        fseek(v_fp, ((long)(((int64_t)0))), ((int)(((int64_t)0))));
+        if ((v_sz <= ((int64_t)0))) {
+            fclose(v_fp);
+            lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+            return _lin_ret;
+        }
+        uint8_t * v_tmp = ((uint8_t *)(calloc(((size_t)(((int64_t)1))), ((size_t)(v_sz)))));
+        if (((v_tmp) == NULL)) {
+            fclose(v_fp);
+            lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+            return _lin_ret;
+        }
+        int64_t v_n = ((int64_t)(fread(((void *)(v_tmp)), ((size_t)(((int64_t)1))), ((size_t)(v_sz)), v_fp)));
+        fclose(v_fp);
+        lin_T_RtString v_out = lin_str_from_bytes(v_tmp, v_n);
+        free(((void *)(v_tmp)));
+        _lin_b1 = v_out;
+    }
+    lin_T_RtString _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+bool lin_os_write_file(lin_T_RtString v_path, lin_T_RtString v_content) {
+    bool _lin_b1 = {0};
+    {
+        uint8_t * v_cpath = lin_str_to_cstr(v_path);
+        void * v_fp = fopen(((char *)(v_cpath)), ((char *)"wb"));
+        free(((void *)(v_cpath)));
+        if (((v_fp) == NULL)) {
+            bool _lin_ret = false;
+            return _lin_ret;
+        }
+        bool v_ok = true;
+        if ((((v_content).f_len > ((int64_t)0)) && (!((((v_content).f_data) == NULL))))) {
+            int64_t v_n = ((int64_t)(fwrite(((void *)((v_content).f_data)), ((size_t)(((int64_t)1))), ((size_t)((v_content).f_len)), v_fp)));
+            v_ok = (v_n == (v_content).f_len);
+        }
+        fclose(v_fp);
+        _lin_b1 = v_ok;
+    }
+    bool _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+void * lin_fs_open(lin_T_RtString v_path, lin_T_RtString v_mode) {
+    void * _lin_b1 = {0};
+    {
+        uint8_t * v_cpath = lin_str_to_cstr(v_path);
+        uint8_t * v_cmode = lin_str_to_cstr(v_mode);
+        void * v_fp = fopen(((char *)(v_cpath)), ((char *)(v_cmode)));
+        free(((void *)(v_cpath)));
+        free(((void *)(v_cmode)));
+        _lin_b1 = v_fp;
+    }
+    void * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+int64_t lin_fs_write(void * v_fp, lin_T_RtString v_content) {
+    if (((v_fp) == NULL)) {
+        int64_t _lin_ret = (-((int64_t)1));
+        return _lin_ret;
+    }
+    if ((((v_content).f_len <= ((int64_t)0)) || (((v_content).f_data) == NULL))) {
+        int64_t _lin_ret = ((int64_t)0);
+        return _lin_ret;
+    }
+    int64_t _lin_b1 = {0};
+    {
+        _lin_b1 = ((int64_t)(fwrite(((void *)((v_content).f_data)), ((size_t)(((int64_t)1))), ((size_t)((v_content).f_len)), v_fp)));
+    }
+    int64_t _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+lin_T_RtString lin_fs_read_chunk(void * v_fp, int64_t v_cap) {
+    if ((((v_fp) == NULL) || (v_cap <= ((int64_t)0)))) {
+        lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+        return _lin_ret;
+    }
+    lin_T_RtString _lin_b1 = {0};
+    {
+        uint8_t * v_buf = ((uint8_t *)(calloc(((size_t)(((int64_t)1))), ((size_t)(v_cap)))));
+        if (((v_buf) == NULL)) {
+            lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+            return _lin_ret;
+        }
+        int64_t v_n = ((int64_t)(fread(((void *)(v_buf)), ((size_t)(((int64_t)1))), ((size_t)(v_cap)), v_fp)));
+        lin_T_RtString _lin_b2 = {0};
+        if ((v_n > ((int64_t)0))) {
+            _lin_b2 = lin_str_from_bytes(v_buf, v_n);
+        } else {
+            _lin_b2 = lin_fn_RtStrLit(((char *)""), ((int64_t)0));
+        }
+        lin_T_RtString v_out = _lin_b2;
+        free(((void *)(v_buf)));
+        _lin_b1 = v_out;
+    }
+    lin_T_RtString _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+void lin_fs_close(void * v_fp) {
+    {
+        if ((!(((v_fp) == NULL)))) {
+            fclose(v_fp);
+        }
+    }
+}
+
+bool lin_os_is_dir(lin_T_RtString v_path) {
+    bool _lin_b1 = {0};
+    {
+        uint8_t * v_cpath = lin_str_to_cstr(v_path);
+        uint32_t v_attrs = GetFileAttributesA(((char *)(v_cpath)));
+        free(((void *)(v_cpath)));
+        _lin_b1 = ((v_attrs != ((uint32_t)(((int64_t)0xFFFFFFFF)))) && ((v_attrs & ((uint32_t)(((int64_t)0x10)))) != ((uint32_t)(((int64_t)0)))));
+    }
+    bool _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir) {
+    lin_T_RtList * _lin_b1 = {0};
+    {
+        lin_g_gGcInhibit += ((int)(((int64_t)1)));
+        lin_T_RtList * v_out = lin_list_new_traced(((size_t)(((int64_t)sizeof(lin_T_RtString)))), ((int64_t)8), lin_c_ELEM_STR, ((lin_T_RtTypeDesc *)NULL));
+        int64_t _lin_b2 = {0};
+        if (((v_dir).f_len > ((int64_t)0))) {
+            _lin_b2 = (v_dir).f_len;
+        } else {
+            _lin_b2 = ((int64_t)0);
+        }
+        int64_t v_n = _lin_b2;
+        uint8_t * v_pat = ((uint8_t *)(calloc(((size_t)(((int64_t)1))), ((size_t)((v_n + ((int64_t)4)))))));
+        if (((v_pat) == NULL)) {
+            lin_g_gGcInhibit -= ((int)(((int64_t)1)));
+            lin_T_RtList * _lin_ret = v_out;
+            return _lin_ret;
+        }
+        if (((v_n > ((int64_t)0)) && (!((((v_dir).f_data) == NULL))))) {
+            memcpy(((void *)(v_pat)), ((void *)((v_dir).f_data)), ((size_t)(v_n)));
+        }
+        int64_t v_pos = v_n;
+        if ((((v_pos > ((int64_t)0)) && (((v_pat)[(v_pos - ((int64_t)1))]) != ((uint8_t)47u))) && (((v_pat)[(v_pos - ((int64_t)1))]) != ((uint8_t)92u)))) {
+            ((v_pat)[v_pos]) = ((uint8_t)92u);
+            v_pos += ((int64_t)1);
+        }
+        ((v_pat)[v_pos]) = ((uint8_t)42u);
+        ((v_pat)[(v_pos + ((int64_t)1))]) = ((uint8_t)(((int64_t)0)));
+        lin_Arr_U8_320 v_findData = ((lin_Arr_U8_320){0});
+        uint8_t * v_fdPtr = ((uint8_t *)((v_findData).data));
+        void * v_h = FindFirstFileA(((char *)(v_pat)), v_fdPtr);
+        free(((void *)(v_pat)));
+        if (((((int64_t)(((int64_t)(uintptr_t)(v_h)))) != (-((int64_t)1))) && (!(((v_h) == NULL))))) {
+            while (true) {
+                char * v_cFileName = ((char *)(((v_fdPtr) + (((int64_t)44)))));
+                if ((!(lin_fn_IsDotOrDotDot(v_cFileName)))) {
+                    lin_T_RtString v_entry = lin_str_from_cstr(((uint8_t *)(v_cFileName)));
+                    lin_fn_ListPushRtString(v_out, v_entry);
+                }
+                if ((FindNextFileA(v_h, v_fdPtr) == ((int)(((int64_t)0))))) {
+                    break;
+                }
+            }
+            FindClose(v_h);
+        }
+        if (((v_out)->f_len > ((int64_t)1))) {
+            lin_fn_PlatSortRtStrings(((lin_T_RtString *)((v_out)->f_data)), (v_out)->f_len);
+        }
+        lin_g_gGcInhibit -= ((int)(((int64_t)1)));
+        _lin_b1 = v_out;
+    }
+    lin_T_RtList * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+bool lin_os_mkdir_all(lin_T_RtString v_dir) {
+    if (((v_dir).f_len <= ((int64_t)0))) {
+        bool _lin_ret = false;
+        return _lin_ret;
+    }
+    {
+        uint8_t * v_buf = lin_str_to_cstr(v_dir);
+        int64_t v_n = (v_dir).f_len;
+        int64_t v_i = ((int64_t)1);
+        while ((v_i < v_n)) {
+            uint8_t v_ch = ((v_buf)[v_i]);
+            if (((v_ch == ((uint8_t)47u)) || (v_ch == ((uint8_t)92u)))) {
+                if ((!(((v_i == ((int64_t)2)) && (((v_buf)[((int64_t)1)]) == ((uint8_t)58u)))))) {
+                    ((v_buf)[v_i]) = ((uint8_t)(((int64_t)0)));
+                    lin_fn_PlatMkdirSingle(((char *)(v_buf)));
+                    ((v_buf)[v_i]) = v_ch;
+                }
+            }
+            v_i += ((int64_t)1);
+        }
+        lin_fn_PlatMkdirSingle(((char *)(v_buf)));
+        free(((void *)(v_buf)));
+    }
+    bool _lin_ret = lin_os_is_dir(v_dir);
+    return _lin_ret;
+}
+
+bool lin_os_remove(lin_T_RtString v_path) {
+    bool _lin_b1 = {0};
+    {
+        uint8_t * v_cpath = lin_str_to_cstr(v_path);
+        bool v_ok = (remove(((char *)(v_cpath))) == ((int)(((int64_t)0))));
+        if ((!(v_ok))) {
+            v_ok = (RemoveDirectoryA(((char *)(v_cpath))) != ((int)(((int64_t)0))));
+        }
+        free(((void *)(v_cpath)));
+        _lin_b1 = v_ok;
+    }
+    bool _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+int64_t lin_os_now_nanos(void) {
+    int64_t _lin_b1 = {0};
+    {
+        if ((lin_g_gQpfFreq <= ((int64_t)0))) {
+            int64_t v_freq = ((int64_t)0);
+            QueryPerformanceFrequency((&(v_freq)));
+            if ((v_freq <= ((int64_t)0))) {
+                v_freq = ((int64_t)1);
+            }
+            lin_g_gQpfFreq = v_freq;
+        }
+        int64_t v_cnt = ((int64_t)0);
+        QueryPerformanceCounter((&(v_cnt)));
+        int64_t v_f = lin_g_gQpfFreq;
+        _lin_b1 = ((((v_cnt) / (v_f)) * ((int64_t)1000000000)) + (((((v_cnt) % (v_f)) * ((int64_t)1000000000))) / (v_f)));
+    }
+    int64_t _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+int64_t lin_os_run_cmd(lin_T_RtString v_cmd) {
+    int64_t _lin_b1 = {0};
+    {
+        uint8_t * v_ccmd = lin_str_to_cstr(v_cmd);
+        int64_t v_rc = ((int64_t)(system(((char *)(v_ccmd)))));
+        free(((void *)(v_ccmd)));
+        _lin_b1 = v_rc;
+    }
+    int64_t _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+lin_T_RtString lin_os_host_os(void) {
+    lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)"windows"), ((int64_t)7));
+    return _lin_ret;
+}
+
+lin_T_RtString lin_os_host_arch(void) {
+    lin_T_RtString _lin_ret = lin_fn_RtStrLit(((char *)"x86_64"), ((int64_t)6));
+    return _lin_ret;
+}
+
+void lin_bench_run(char * v_name, lin_CF_CFunc_Fn__Unit v_fn) {
+    {
+        (v_fn)();
+        int64_t v_iters = ((int64_t)1);
+        int64_t v_elapsed = ((int64_t)0);
+        while (true) {
+            int64_t v_t0 = lin_os_now_nanos();
+            int64_t v_i = ((int64_t)0);
+            while ((v_i < v_iters)) {
+                (v_fn)();
+                v_i += ((int64_t)1);
+            }
+            v_elapsed = (lin_os_now_nanos() - v_t0);
+            if (((v_elapsed >= ((int64_t)200000000)) || (v_iters >= ((int64_t)100000000)))) {
+                break;
+            }
+            v_iters *= ((int64_t)2);
+        }
+        if ((v_elapsed <= ((int64_t)0))) {
+            v_elapsed = ((int64_t)1);
+        }
+        int64_t v_nsPerOp = ((v_elapsed) / (v_iters));
+        printf(((char *)"BENCH %-32s %10lld ops %10lld ns/op\n"), v_name, ((long long)(v_iters)), ((long long)(v_nsPerOp)));
+        fflush(((void *)NULL));
+    }
+}
+
+void lin_bench_iter(lin_T_RtString v_name, int64_t v_bytesPerOp, lin_CF_CFunc_Fn_RawPtr__CVoid__Unit v_fn, void * v_env) {
+    {
+        (v_fn)(v_env);
+        int64_t v_iters = ((int64_t)1);
+        int64_t v_elapsed = ((int64_t)0);
+        while (true) {
+            int64_t v_t0 = lin_os_now_nanos();
+            int64_t v_i = ((int64_t)0);
+            while ((v_i < v_iters)) {
+                (v_fn)(v_env);
+                v_i += ((int64_t)1);
+            }
+            v_elapsed = (lin_os_now_nanos() - v_t0);
+            if (((v_elapsed >= ((int64_t)200000000)) || (v_iters >= ((int64_t)100000000)))) {
+                break;
+            }
+            v_iters *= ((int64_t)2);
+        }
+        if ((v_elapsed <= ((int64_t)0))) {
+            v_elapsed = ((int64_t)1);
+        }
+        int64_t v_nsPerOp = ((v_elapsed) / (v_iters));
+        int _lin_b1 = {0};
+        if (((v_name).f_len > ((int64_t)0))) {
+            _lin_b1 = ((int)((v_name).f_len));
+        } else {
+            _lin_b1 = ((int)(((int64_t)0)));
+        }
+        int v_nLen = _lin_b1;
+        char * _lin_b2 = {0};
+        if ((!((((v_name).f_data) == NULL)))) {
+            _lin_b2 = (v_name).f_data;
+        } else {
+            _lin_b2 = ((char *)"");
+        }
+        char * v_nPtr = _lin_b2;
+        if ((v_bytesPerOp > ((int64_t)0))) {
+            double v_mbPerSec = (((((double)(v_bytesPerOp)) * ((double)(v_iters))) * ((double)1000000000.0)) / (((double)1048576.0) * ((double)(v_elapsed))));
+            printf(((char *)"BENCH %-32.*s %10lld ops %10lld ns/op %8.1f MB/s\n"), v_nLen, v_nPtr, ((long long)(v_iters)), ((long long)(v_nsPerOp)), v_mbPerSec);
+        } else {
+            printf(((char *)"BENCH %-32.*s %10lld ops %10lld ns/op\n"), v_nLen, v_nPtr, ((long long)(v_iters)), ((long long)(v_nsPerOp)));
+        }
+        fflush(((void *)NULL));
+    }
+}
+
+void * lin_plat_mutex_create(void) {
+    void * _lin_b1 = {0};
+    {
+        void * v_m = calloc(((size_t)(((int64_t)1))), ((size_t)(((int64_t)8))));
+        if ((!(((v_m) == NULL)))) {
+            InitializeSRWLock(v_m);
+        }
+        _lin_b1 = v_m;
+    }
+    void * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+void lin_plat_mutex_lock(void * v_m) {
+    {
+        if ((!(((v_m) == NULL)))) {
+            AcquireSRWLockExclusive(v_m);
+        }
+    }
+}
+
+void lin_plat_mutex_unlock(void * v_m) {
+    {
+        if ((!(((v_m) == NULL)))) {
+            ReleaseSRWLockExclusive(v_m);
+        }
+    }
+}
+
+void * lin_plat_chan_create(void) {
+    void * _lin_b1 = {0};
+    {
+        lin_T_RtPlatChanSync * v_s = ((lin_T_RtPlatChanSync *)(calloc(((size_t)(((int64_t)1))), ((size_t)(((int64_t)sizeof(lin_T_RtPlatChanSync)))))));
+        if ((!(((v_s) == NULL)))) {
+            InitializeSRWLock(((void *)((&((v_s)->f_lock)))));
+            InitializeConditionVariable(((void *)((&((v_s)->f_notEmpty)))));
+            InitializeConditionVariable(((void *)((&((v_s)->f_notFull)))));
+        }
+        _lin_b1 = ((void *)(v_s));
+    }
+    void * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+void lin_plat_chan_lock(void * v_s) {
+    {
+        lin_T_RtPlatChanSync * v_p = ((lin_T_RtPlatChanSync *)(v_s));
+        AcquireSRWLockExclusive(((void *)((&((v_p)->f_lock)))));
+    }
+}
+
+void lin_plat_chan_unlock(void * v_s) {
+    {
+        lin_T_RtPlatChanSync * v_p = ((lin_T_RtPlatChanSync *)(v_s));
+        ReleaseSRWLockExclusive(((void *)((&((v_p)->f_lock)))));
+    }
+}
+
+void lin_plat_chan_wait_not_empty(void * v_s) {
+    {
+        lin_T_RtPlatChanSync * v_p = ((lin_T_RtPlatChanSync *)(v_s));
+        SleepConditionVariableSRW(((void *)((&((v_p)->f_notEmpty)))), ((void *)((&((v_p)->f_lock)))), ((uint32_t)(((int64_t)0xFFFFFFFF))), ((uint32_t)(((int64_t)0))));
+    }
+}
+
+void lin_plat_chan_wait_not_full(void * v_s) {
+    {
+        lin_T_RtPlatChanSync * v_p = ((lin_T_RtPlatChanSync *)(v_s));
+        SleepConditionVariableSRW(((void *)((&((v_p)->f_notFull)))), ((void *)((&((v_p)->f_lock)))), ((uint32_t)(((int64_t)0xFFFFFFFF))), ((uint32_t)(((int64_t)0))));
+    }
+}
+
+void lin_plat_chan_signal_not_empty(void * v_s) {
+    {
+        lin_T_RtPlatChanSync * v_p = ((lin_T_RtPlatChanSync *)(v_s));
+        WakeConditionVariable(((void *)((&((v_p)->f_notEmpty)))));
+    }
+}
+
+void lin_plat_chan_signal_not_full(void * v_s) {
+    {
+        lin_T_RtPlatChanSync * v_p = ((lin_T_RtPlatChanSync *)(v_s));
+        WakeConditionVariable(((void *)((&((v_p)->f_notFull)))));
+    }
+}
+
+void lin_plat_chan_broadcast_all(void * v_s) {
+    {
+        lin_T_RtPlatChanSync * v_p = ((lin_T_RtPlatChanSync *)(v_s));
+        WakeAllConditionVariable(((void *)((&((v_p)->f_notEmpty)))));
+        WakeAllConditionVariable(((void *)((&((v_p)->f_notFull)))));
+    }
+}
+
+void * lin_plat_thread_spawn(void * v_taskPtr) {
+    void * _lin_b1 = {0};
+    {
+        _lin_b1 = CreateThread(((void *)NULL), ((size_t)(((int64_t)0))), ((lin_CF_CFunc_Fn_RawPtr__CVoid__U32)lin_fn_WinThreadEntry), v_taskPtr, ((uint32_t)(((int64_t)0))), ((uint32_t *)NULL));
+    }
+    void * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+void lin_plat_thread_join(void * v_handle) {
+    {
+        if ((!(((v_handle) == NULL)))) {
+            WaitForSingleObject(v_handle, ((uint32_t)(((int64_t)0xFFFFFFFF))));
+            CloseHandle(v_handle);
+        }
     }
 }
 
@@ -2264,6 +3003,187 @@ static lin_T_RtString lin_fn_RtStrHeap(char * v_p, int64_t v_len) {
     return _lin_ret;
 }
 
+static void lin_fn_WinWriteHandleRaw(int v_stdId, char * v_data, int64_t v_len, bool v_nl) {
+    {
+        fflush(((void *)NULL));
+        void * v_h = GetStdHandle(v_stdId);
+        uint32_t v_mode = ((uint32_t)(((int64_t)0)));
+        bool v_isConsole = (GetConsoleMode(v_h, (&(v_mode))) != ((int)(((int64_t)0))));
+        if (v_isConsole) {
+            if (((!(((v_data) == NULL))) && (v_len > ((int64_t)0)))) {
+                int v_wlen = MultiByteToWideChar(((uint32_t)(((int64_t)65001))), ((uint32_t)(((int64_t)0))), v_data, ((int)(v_len)), ((uint16_t *)NULL), ((int)(((int64_t)0))));
+                if ((v_wlen > ((int)(((int64_t)0))))) {
+                    lin_Arr_U16_512 v_stackBuf = ((lin_Arr_U16_512){0});
+                    uint16_t * v_wbuf = ((uint16_t *)((v_stackBuf).data));
+                    bool v_heapAlloc = false;
+                    if ((v_wlen > ((int)(((int64_t)512))))) {
+                        v_wbuf = ((uint16_t *)(calloc(((size_t)(v_wlen)), ((size_t)(((int64_t)2))))));
+                        v_heapAlloc = true;
+                    }
+                    if ((!(((v_wbuf) == NULL)))) {
+                        int v_conv = MultiByteToWideChar(((uint32_t)(((int64_t)65001))), ((uint32_t)(((int64_t)0))), v_data, ((int)(v_len)), v_wbuf, v_wlen);
+                        if ((v_conv > ((int)(((int64_t)0))))) {
+                            uint32_t v_written = ((uint32_t)(((int64_t)0)));
+                            WriteConsoleW(v_h, v_wbuf, ((uint32_t)(v_conv)), (&(v_written)), ((void *)NULL));
+                        }
+                        if (v_heapAlloc) {
+                            free(((void *)(v_wbuf)));
+                        }
+                    }
+                }
+            }
+            if (v_nl) {
+                uint16_t v_wnl = ((uint16_t)(((int64_t)10)));
+                uint32_t v_written = ((uint32_t)(((int64_t)0)));
+                WriteConsoleW(v_h, (&(v_wnl)), ((uint32_t)(((int64_t)1))), (&(v_written)), ((void *)NULL));
+            }
+            return;
+        }
+        if (((!(((v_data) == NULL))) && (v_len > ((int64_t)0)))) {
+            int64_t v_off = ((int64_t)0);
+            while ((v_off < v_len)) {
+                int64_t v_rem = (v_len - v_off);
+                uint32_t _lin_b1 = {0};
+                if ((v_rem > ((int64_t)65536))) {
+                    _lin_b1 = ((uint32_t)(((int64_t)65536)));
+                } else {
+                    _lin_b1 = ((uint32_t)(v_rem));
+                }
+                uint32_t v_chunk = _lin_b1;
+                uint32_t v_written = ((uint32_t)(((int64_t)0)));
+                int v_ok = WriteFile(v_h, ((void *)(((v_data) + (v_off)))), v_chunk, (&(v_written)), ((void *)NULL));
+                if (((v_ok == ((int)(((int64_t)0)))) || (v_written == ((uint32_t)(((int64_t)0)))))) {
+                    break;
+                }
+                v_off += ((int64_t)(v_written));
+            }
+        }
+        if (v_nl) {
+            uint8_t v_nlByte = ((uint8_t)(((int64_t)10)));
+            uint32_t v_written = ((uint32_t)(((int64_t)0)));
+            WriteFile(v_h, ((void *)((&(v_nlByte)))), ((uint32_t)(((int64_t)1))), (&(v_written)), ((void *)NULL));
+        }
+    }
+}
+
+static bool lin_fn_PlatReadStdinByte(uint8_t * v_outByte) {
+    bool _lin_b1 = {0};
+    {
+        void * v_h = GetStdHandle(((int)((-(((int64_t)10))))));
+        uint32_t v_got = ((uint32_t)(((int64_t)0)));
+        int v_ok = ReadFile(v_h, ((void *)(v_outByte)), ((uint32_t)(((int64_t)1))), (&(v_got)), ((void *)NULL));
+        _lin_b1 = ((v_ok != ((int)(((int64_t)0)))) && (v_got == ((uint32_t)(((int64_t)1)))));
+    }
+    bool _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+static int64_t lin_fn_PlatReadStdinExact(uint8_t * v_buf, int64_t v_n) {
+    int64_t _lin_b1 = {0};
+    {
+        void * v_h = GetStdHandle(((int)((-(((int64_t)10))))));
+        int64_t v_off = ((int64_t)0);
+        while ((v_off < v_n)) {
+            int64_t v_rem = (v_n - v_off);
+            uint32_t _lin_b2 = {0};
+            if ((v_rem > ((int64_t)65536))) {
+                _lin_b2 = ((uint32_t)(((int64_t)65536)));
+            } else {
+                _lin_b2 = ((uint32_t)(v_rem));
+            }
+            uint32_t v_chunk = _lin_b2;
+            uint32_t v_got = ((uint32_t)(((int64_t)0)));
+            int v_ok = ReadFile(v_h, ((void *)(((v_buf) + (v_off)))), v_chunk, (&(v_got)), ((void *)NULL));
+            if (((v_ok == ((int)(((int64_t)0)))) || (v_got == ((uint32_t)(((int64_t)0)))))) {
+                break;
+            }
+            v_off += ((int64_t)(v_got));
+        }
+        _lin_b1 = v_off;
+    }
+    int64_t _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+static void lin_fn_PlatInitConsoleUtf8(void) {
+    {
+        if ((!(lin_g_gConsoleCpSaved))) {
+            lin_g_gSavedConsoleOutCp = GetConsoleOutputCP();
+            lin_g_gSavedConsoleCp = GetConsoleCP();
+            lin_g_gConsoleCpSaved = true;
+            atexit(((lin_CF_CFunc_Fn__Unit)lin_fn_WinRestoreConsoleUtf8));
+        }
+        SetConsoleCP(((uint32_t)(((int64_t)65001))));
+        SetConsoleOutputCP(((uint32_t)(((int64_t)65001))));
+    }
+}
+
+static void lin_fn_ListPushRtString(lin_T_RtList * v_lPtr, lin_T_RtString v_s) {
+    {
+        lin_T_RtList v_l = (*(v_lPtr));
+        lin_list_ensure(v_lPtr, ((v_l).f_len + ((int64_t)1)));
+        v_l = (*(v_lPtr));
+        lin_T_RtString * v_slot = ((((lin_T_RtString *)((v_l).f_data))) + ((v_l).f_len));
+        (*(v_slot)) = v_s;
+        (v_l).f_len += ((int64_t)1);
+        (*(v_lPtr)) = v_l;
+    }
+}
+
+static bool lin_fn_IsDotOrDotDot(char * v_name) {
+    bool _lin_b1 = {0};
+    {
+        uint8_t v_c0 = ((uint8_t)(((v_name)[((int64_t)0)])));
+        if ((v_c0 != ((uint8_t)46u))) {
+            bool _lin_ret = false;
+            return _lin_ret;
+        }
+        uint8_t v_c1 = ((uint8_t)(((v_name)[((int64_t)1)])));
+        if ((v_c1 == ((uint8_t)(((int64_t)0))))) {
+            bool _lin_ret = true;
+            return _lin_ret;
+        }
+        _lin_b1 = ((v_c1 == ((uint8_t)46u)) && (((uint8_t)(((v_name)[((int64_t)2)]))) == ((uint8_t)(((int64_t)0)))));
+    }
+    bool _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+static void lin_fn_PlatSortRtStrings(lin_T_RtString * v_arr, int64_t v_count) {
+    if ((v_count <= ((int64_t)1))) {
+        return;
+    }
+    {
+        int64_t v_gap = ((v_count) / (((int64_t)2)));
+        while ((v_gap > ((int64_t)0))) {
+            int64_t v_i = v_gap;
+            while ((v_i < v_count)) {
+                lin_T_RtString v_tmp = (*(((v_arr) + (v_i))));
+                int64_t v_j = v_i;
+                while (((v_j >= v_gap) && (lin_fn_PlatCmpRtStr((*(((v_arr) + ((v_j - v_gap))))), v_tmp) > ((int)(((int64_t)0)))))) {
+                    (*(((v_arr) + (v_j)))) = (*(((v_arr) + ((v_j - v_gap)))));
+                    v_j -= v_gap;
+                }
+                (*(((v_arr) + (v_j)))) = v_tmp;
+                v_i += ((int64_t)1);
+            }
+            v_gap /= ((int64_t)2);
+        }
+    }
+}
+
+static void lin_fn_PlatMkdirSingle(char * v_path) {
+    {
+        CreateDirectoryA(v_path, ((void *)NULL));
+    }
+}
+
+static uint32_t lin_fn_WinThreadEntry(void * v_arg) {
+    lin_rt_task_run_and_cleanup(v_arg);
+    uint32_t _lin_ret = ((uint32_t)(((int64_t)0)));
+    return _lin_ret;
+}
+
 static void lin_fn_SbGrow(lin_T_RtStringBuilder * v_sbPtr, int64_t v_extra) {
     {
         lin_T_RtStringBuilder v_sb = (*(v_sbPtr));
@@ -2329,5 +3249,49 @@ static void lin_fn_DeferMarkGcEntries(void) {
             v_off = ((int64_t)((v_de).f_prevTopOff));
         }
     }
+}
+
+static void lin_fn_WinRestoreConsoleUtf8(void) {
+    {
+        if (lin_g_gConsoleCpSaved) {
+            if ((lin_g_gSavedConsoleOutCp != ((uint32_t)(((int64_t)0))))) {
+                SetConsoleOutputCP(lin_g_gSavedConsoleOutCp);
+            }
+            if ((lin_g_gSavedConsoleCp != ((uint32_t)(((int64_t)0))))) {
+                SetConsoleCP(lin_g_gSavedConsoleCp);
+            }
+        }
+    }
+}
+
+static int lin_fn_PlatCmpRtStr(lin_T_RtString v_a, lin_T_RtString v_b) {
+    int _lin_b1 = {0};
+    {
+        int64_t _lin_b2 = {0};
+        if (((v_a).f_len < (v_b).f_len)) {
+            _lin_b2 = (v_a).f_len;
+        } else {
+            _lin_b2 = (v_b).f_len;
+        }
+        int64_t v_minLen = _lin_b2;
+        if ((((v_minLen > ((int64_t)0)) && (!((((v_a).f_data) == NULL)))) && (!((((v_b).f_data) == NULL))))) {
+            int v_cmp = memcmp(((void *)((v_a).f_data)), ((void *)((v_b).f_data)), ((size_t)(v_minLen)));
+            if ((v_cmp != ((int)(((int64_t)0))))) {
+                int _lin_ret = v_cmp;
+                return _lin_ret;
+            }
+        }
+        if (((v_a).f_len < (v_b).f_len)) {
+            int _lin_ret = ((int)((-(((int64_t)1)))));
+            return _lin_ret;
+        }
+        if (((v_a).f_len > (v_b).f_len)) {
+            int _lin_ret = ((int)(((int64_t)1)));
+            return _lin_ret;
+        }
+        _lin_b1 = ((int)(((int64_t)0)));
+    }
+    int _lin_ret = _lin_b1;
+    return _lin_ret;
 }
 

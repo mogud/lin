@@ -1,0 +1,1417 @@
+// Pure Lin OS / FS / console / time / threading / benchmark platform runtime.
+
+@Extern("fopen")
+unsafe fun plat_fopen(path: RawPtr[CChar], mode: RawPtr[CChar]) -> RawPtr[CVoid]
+
+@Extern("fclose")
+unsafe fun plat_fclose(fp: RawPtr[CVoid]) -> CInt
+
+@Extern("fread")
+unsafe fun plat_fread(buf: RawPtr[CVoid], size: CSize, count: CSize, fp: RawPtr[CVoid]) -> CSize
+
+@Extern("fwrite")
+unsafe fun plat_fwrite(buf: RawPtr[CVoid], size: CSize, count: CSize, fp: RawPtr[CVoid]) -> CSize
+
+@Extern("fseek")
+unsafe fun plat_fseek(fp: RawPtr[CVoid], offset: CLong, whence: CInt) -> CInt
+
+@Extern("ftell")
+unsafe fun plat_ftell(fp: RawPtr[CVoid]) -> CLong
+
+@Extern("fflush")
+unsafe fun plat_fflush(fp: RawPtr[CVoid]) -> CInt
+
+@Extern("getenv")
+unsafe fun plat_getenv(name: RawPtr[CChar]) -> RawPtr[CChar]
+
+@Extern("system")
+unsafe fun plat_system(cmd: RawPtr[CChar]) -> CInt
+
+@Extern("remove")
+unsafe fun plat_remove(path: RawPtr[CChar]) -> CInt
+
+@Extern("atexit")
+unsafe fun plat_atexit(fn: CFunc[() -> Unit]) -> CInt
+
+// --- Win32 kernel32 imports ---
+
+@When(os: .Windows)
+@Extern("InitializeSRWLock", lib: "kernel32")
+unsafe fun WinInitializeSRWLock(lock: RawPtr[CVoid])
+
+@When(os: .Windows)
+@Extern("AcquireSRWLockExclusive", lib: "kernel32")
+unsafe fun WinAcquireSRWLockExclusive(lock: RawPtr[CVoid])
+
+@When(os: .Windows)
+@Extern("ReleaseSRWLockExclusive", lib: "kernel32")
+unsafe fun WinReleaseSRWLockExclusive(lock: RawPtr[CVoid])
+
+@When(os: .Windows)
+@Extern("InitializeConditionVariable", lib: "kernel32")
+unsafe fun WinInitializeConditionVariable(cv: RawPtr[CVoid])
+
+@When(os: .Windows)
+@Extern("SleepConditionVariableSRW", lib: "kernel32")
+unsafe fun WinSleepConditionVariableSRW(cv: RawPtr[CVoid], lock: RawPtr[CVoid], millis: U32, flags: U32) -> CInt
+
+@When(os: .Windows)
+@Extern("WakeConditionVariable", lib: "kernel32")
+unsafe fun WinWakeConditionVariable(cv: RawPtr[CVoid])
+
+@When(os: .Windows)
+@Extern("WakeAllConditionVariable", lib: "kernel32")
+unsafe fun WinWakeAllConditionVariable(cv: RawPtr[CVoid])
+
+@When(os: .Windows)
+@Extern("GetStdHandle", lib: "kernel32")
+unsafe fun WinGetStdHandle(stdHandle: CInt) -> RawPtr[CVoid]
+
+@When(os: .Windows)
+@Extern("GetConsoleMode", lib: "kernel32")
+unsafe fun WinGetConsoleMode(h: RawPtr[CVoid], mode: RawPtr[U32]) -> CInt
+
+@When(os: .Windows)
+@Extern("WriteConsoleW", lib: "kernel32")
+unsafe fun WinWriteConsoleW(h: RawPtr[CVoid], buf: RawPtr[U16], len: U32, written: RawPtr[U32], reserved: RawPtr[CVoid]) -> CInt
+
+@When(os: .Windows)
+@Extern("MultiByteToWideChar", lib: "kernel32")
+unsafe fun WinMultiByteToWideChar(cp: U32, flags: U32, src: RawPtr[CChar], srcLen: CInt, dst: RawPtr[U16], dstLen: CInt) -> CInt
+
+@When(os: .Windows)
+@Extern("WriteFile", lib: "kernel32")
+unsafe fun WinWriteFile(h: RawPtr[CVoid], buf: RawPtr[CVoid], len: U32, written: RawPtr[U32], overlapped: RawPtr[CVoid]) -> CInt
+
+@When(os: .Windows)
+@Extern("ReadFile", lib: "kernel32")
+unsafe fun WinReadFile(h: RawPtr[CVoid], buf: RawPtr[CVoid], len: U32, read: RawPtr[U32], overlapped: RawPtr[CVoid]) -> CInt
+
+@When(os: .Windows)
+@Extern("SetConsoleCP", lib: "kernel32")
+unsafe fun WinSetConsoleCP(cp: U32) -> CInt
+
+@When(os: .Windows)
+@Extern("SetConsoleOutputCP", lib: "kernel32")
+unsafe fun WinSetConsoleOutputCP(cp: U32) -> CInt
+
+@When(os: .Windows)
+@Extern("GetConsoleCP", lib: "kernel32")
+unsafe fun WinGetConsoleCP() -> U32
+
+@When(os: .Windows)
+@Extern("GetConsoleOutputCP", lib: "kernel32")
+unsafe fun WinGetConsoleOutputCP() -> U32
+
+@When(os: .Windows)
+@Extern("QueryPerformanceCounter", lib: "kernel32")
+unsafe fun WinQueryPerformanceCounter(outCount: RawPtr[I64]) -> CInt
+
+@When(os: .Windows)
+@Extern("QueryPerformanceFrequency", lib: "kernel32")
+unsafe fun WinQueryPerformanceFrequency(outFreq: RawPtr[I64]) -> CInt
+
+@When(os: .Windows)
+@Extern("CreateDirectoryA", lib: "kernel32")
+unsafe fun WinCreateDirectoryA(path: RawPtr[CChar], sec: RawPtr[CVoid]) -> CInt
+
+@When(os: .Windows)
+@Extern("GetFileAttributesA", lib: "kernel32")
+unsafe fun WinGetFileAttributesA(path: RawPtr[CChar]) -> U32
+
+@When(os: .Windows)
+@Extern("RemoveDirectoryA", lib: "kernel32")
+unsafe fun WinRemoveDirectoryA(path: RawPtr[CChar]) -> CInt
+
+@When(os: .Windows)
+@Extern("FindFirstFileA", lib: "kernel32")
+unsafe fun WinFindFirstFileA(pattern: RawPtr[CChar], findData: RawPtr[U8]) -> RawPtr[CVoid]
+
+@When(os: .Windows)
+@Extern("FindNextFileA", lib: "kernel32")
+unsafe fun WinFindNextFileA(handle: RawPtr[CVoid], findData: RawPtr[U8]) -> CInt
+
+@When(os: .Windows)
+@Extern("FindClose", lib: "kernel32")
+unsafe fun WinFindClose(handle: RawPtr[CVoid]) -> CInt
+
+@When(os: .Windows)
+@Extern("CreateThread", lib: "kernel32")
+unsafe fun WinCreateThread(sec: RawPtr[CVoid], stackSz: CSize, startFn: CFunc[(RawPtr[CVoid]) -> U32], arg: RawPtr[CVoid], flags: U32, tid: RawPtr[U32]) -> RawPtr[CVoid]
+
+@When(os: .Windows)
+@Extern("WaitForSingleObject", lib: "kernel32")
+unsafe fun WinWaitForSingleObject(handle: RawPtr[CVoid], millis: U32) -> U32
+
+@When(os: .Windows)
+@Extern("CloseHandle", lib: "kernel32")
+unsafe fun WinCloseHandle(handle: RawPtr[CVoid]) -> CInt
+
+// --- POSIX libc / pthread imports ---
+
+@When(os: .Unix)
+@Extern("write", lib: "c")
+unsafe fun UnixWrite(fd: CInt, buf: RawPtr[CVoid], count: CSize) -> I64
+
+@When(os: .Unix)
+@Extern("read", lib: "c")
+unsafe fun UnixRead(fd: CInt, buf: RawPtr[CVoid], count: CSize) -> I64
+
+@When(os: .Unix)
+@Extern("clock_gettime", lib: "c")
+unsafe fun UnixClockGettime(clkId: CInt, ts: RawPtr[I64]) -> CInt
+
+@When(os: .Unix)
+@Extern("mkdir", lib: "c")
+unsafe fun UnixMkdir(path: RawPtr[CChar], mode: U32) -> CInt
+
+@When(os: .Unix)
+@Extern("opendir", lib: "c")
+unsafe fun UnixOpenDir(path: RawPtr[CChar]) -> RawPtr[CVoid]
+
+@When(os: .Unix)
+@Extern("readdir", lib: "c")
+unsafe fun UnixReadDir(dirp: RawPtr[CVoid]) -> RawPtr[CVoid]
+
+@When(os: .Unix)
+@Extern("closedir", lib: "c")
+unsafe fun UnixCloseDir(dirp: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_mutex_init", lib: "pthread")
+unsafe fun UnixPthreadMutexInit(m: RawPtr[CVoid], attr: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_mutex_lock", lib: "pthread")
+unsafe fun UnixPthreadMutexLock(m: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_mutex_unlock", lib: "pthread")
+unsafe fun UnixPthreadMutexUnlock(m: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_cond_init", lib: "pthread")
+unsafe fun UnixPthreadCondInit(c: RawPtr[CVoid], attr: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_cond_wait", lib: "pthread")
+unsafe fun UnixPthreadCondWait(c: RawPtr[CVoid], m: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_cond_signal", lib: "pthread")
+unsafe fun UnixPthreadCondSignal(c: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_cond_broadcast", lib: "pthread")
+unsafe fun UnixPthreadCondBroadcast(c: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_once", lib: "pthread")
+unsafe fun UnixPthreadOnce(onceCtrl: RawPtr[CVoid], initFn: CFunc[() -> Unit]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_create", lib: "pthread")
+unsafe fun UnixPthreadCreate(tid: RawPtr[RawPtr[CVoid]], attr: RawPtr[CVoid], startFn: CFunc[(RawPtr[CVoid]) -> RawPtr[CVoid]], arg: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_join", lib: "pthread")
+unsafe fun UnixPthreadJoin(tid: RawPtr[CVoid], retval: RawPtr[RawPtr[CVoid]]) -> CInt
+
+// --- Global platform state ---
+
+unsafe var gArgc: CInt = 0 as CInt
+unsafe var gArgv: RawPtr[RawPtr[CChar]] = RawPtr.Null()
+
+@When(os: .Windows)
+unsafe var gGcSrwLock: RawPtr[CVoid] = RawPtr.Null()
+
+@When(os: .Windows)
+unsafe var gQpfFreq: I64 = 0
+
+@When(os: .Unix)
+unsafe var gUnixGcOnce: Array[U64, 4] = Array.Zero()
+
+@When(os: .Unix)
+unsafe var gUnixGcMutex: Array[U64, 8] = Array.Zero()
+
+@When(os: .Unix)
+@NoGC
+fun UnixInitGcMutex() {
+	unsafe {
+		_ = UnixPthreadMutexInit(gUnixGcMutex.AsRawPtr().Cast[CVoid](), RawPtr.Null())
+	}
+}
+
+// --- GC locking ---
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_gc_lock")
+pub fun lin_plat_gc_lock() {
+	unsafe WinAcquireSRWLockExclusive((&gGcSrwLock).Cast[CVoid]())
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_gc_unlock")
+pub fun lin_plat_gc_unlock() {
+	unsafe WinReleaseSRWLockExclusive((&gGcSrwLock).Cast[CVoid]())
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_gc_lock")
+pub fun lin_plat_gc_lock() {
+	unsafe {
+		_ = UnixPthreadOnce(gUnixGcOnce.AsRawPtr().Cast[CVoid](), CFunc.Of(UnixInitGcMutex))
+		_ = UnixPthreadMutexLock(gUnixGcMutex.AsRawPtr().Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_gc_unlock")
+pub fun lin_plat_gc_unlock() {
+	unsafe {
+		_ = UnixPthreadMutexUnlock(gUnixGcMutex.AsRawPtr().Cast[CVoid]())
+	}
+}
+
+// --- Stdout / Stderr / Stdin / Panic ---
+
+@When(os: .Windows)
+@NoGC
+fun WinWriteHandleRaw(stdId: CInt, data: RawPtr[CChar], len: I64, nl: Bool) {
+	unsafe {
+		_ = plat_fflush(RawPtr.Null())
+		let h = WinGetStdHandle(stdId)
+		var mode: U32 = 0 as U32
+		let isConsole = WinGetConsoleMode(h, &mode) != 0 as CInt
+		if isConsole {
+			if !data.IsNull() && len > 0 {
+				let wlen = WinMultiByteToWideChar(65001 as U32, 0 as U32, data, len as CInt, RawPtr.Null(), 0 as CInt)
+				if wlen > 0 as CInt {
+					var stackBuf: Array[U16, 512] = Array.Zero()
+					var wbuf = stackBuf.AsRawPtr()
+					var heapAlloc = false
+					if wlen > 512 as CInt {
+						wbuf = c_calloc(wlen as CSize, 2 as CSize).Cast[U16]()
+						heapAlloc = true
+					}
+					if !wbuf.IsNull() {
+						let conv = WinMultiByteToWideChar(65001 as U32, 0 as U32, data, len as CInt, wbuf, wlen)
+						if conv > 0 as CInt {
+							var written: U32 = 0 as U32
+							_ = WinWriteConsoleW(h, wbuf, conv as U32, &written, RawPtr.Null())
+						}
+						if heapAlloc {
+							c_free(wbuf.Cast[CVoid]())
+						}
+					}
+				}
+			}
+			if nl {
+				var wnl: U16 = 10 as U16
+				var written: U32 = 0 as U32
+				_ = WinWriteConsoleW(h, &wnl, 1 as U32, &written, RawPtr.Null())
+			}
+			return
+		}
+		if !data.IsNull() && len > 0 {
+			var off: I64 = 0
+			for off < len {
+				let rem = len - off
+				let chunk = if rem > 65536 { 65536 as U32 } else { rem as U32 }
+				var written: U32 = 0 as U32
+				let ok = WinWriteFile(h, (data + off).Cast[CVoid](), chunk, &written, RawPtr.Null())
+				if ok == 0 as CInt || written == 0 as U32 {
+					break
+				}
+				off += written as I64
+			}
+		}
+		if nl {
+			var nlByte: U8 = 10 as U8
+			var written: U32 = 0 as U32
+			_ = WinWriteFile(h, (&nlByte).Cast[CVoid](), 1 as U32, &written, RawPtr.Null())
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun UnixWriteFdRaw(fd: CInt, data: RawPtr[CChar], len: I64, nl: Bool) {
+	unsafe {
+		_ = plat_fflush(RawPtr.Null())
+		if !data.IsNull() && len > 0 {
+			var off: I64 = 0
+			for off < len {
+				let n = UnixWrite(fd, (data + off).Cast[CVoid](), (len - off) as CSize)
+				if n <= 0 {
+					break
+				}
+				off += n
+			}
+		}
+		if nl {
+			var nlByte: U8 = 10 as U8
+			_ = UnixWrite(fd, (&nlByte).Cast[CVoid](), 1 as CSize)
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_write_stdout")
+pub fun lin_plat_write_stdout(data: RawPtr[CChar], len: I64, nl: Bool) {
+	WinWriteHandleRaw(-11 as CInt, data, len, nl)
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_write_stdout")
+pub fun lin_plat_write_stdout(data: RawPtr[CChar], len: I64, nl: Bool) {
+	UnixWriteFdRaw(1 as CInt, data, len, nl)
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_write_stderr")
+pub fun lin_plat_write_stderr(data: RawPtr[CChar], len: I64, nl: Bool) {
+	WinWriteHandleRaw(-12 as CInt, data, len, nl)
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_write_stderr")
+pub fun lin_plat_write_stderr(data: RawPtr[CChar], len: I64, nl: Bool) {
+	UnixWriteFdRaw(2 as CInt, data, len, nl)
+}
+
+@NoGC
+@Export("lin_plat_write_panic")
+pub fun lin_plat_write_panic(data: RawPtr[CChar], len: I64) {
+	unsafe {
+		let prefix = CStr("panic: ")
+		lin_plat_write_stderr(prefix, 7, false)
+		lin_plat_write_stderr(data, len, true)
+	}
+}
+
+@NoGC
+@Export("lin_plat_flush_stdout")
+pub fun lin_plat_flush_stdout() {
+	unsafe {
+		_ = plat_fflush(RawPtr.Null())
+	}
+}
+
+@NoGC
+@Export("lin_os_write_stdout")
+pub fun LinOsWriteStdout(s: RtString) {
+	unsafe {
+		lin_plat_write_stdout(s.data, s.len, false)
+		_ = plat_fflush(RawPtr.Null())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun PlatReadStdinByte(outByte: RawPtr[U8]) -> Bool {
+	unsafe {
+		let h = WinGetStdHandle(-10 as CInt)
+		var got: U32 = 0 as U32
+		let ok = WinReadFile(h, outByte.Cast[CVoid](), 1 as U32, &got, RawPtr.Null())
+		ok != 0 as CInt && got == 1 as U32
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun PlatReadStdinByte(outByte: RawPtr[U8]) -> Bool {
+	unsafe {
+		let got = UnixRead(0 as CInt, outByte.Cast[CVoid](), 1 as CSize)
+		got == 1
+	}
+}
+
+@NoGC
+@Export("lin_os_read_stdin_line")
+pub fun LinOsReadStdinLine() -> RtString {
+	unsafe {
+		var cap: I64 = 128
+		var len: I64 = 0
+		var buf = c_calloc(1 as CSize, cap as CSize).Cast[U8]()
+		if buf.IsNull() {
+			return RtStrLit(CStr(""), 0)
+		}
+		var b: U8 = 0 as U8
+		for PlatReadStdinByte(&b) {
+			if len + 1 >= cap {
+				let ncap = cap * 2
+				let nbuf = c_realloc(buf.Cast[CVoid](), ncap as CSize).Cast[U8]()
+				if nbuf.IsNull() {
+					break
+				}
+				buf = nbuf
+				cap = ncap
+			}
+			buf[len] = b
+			len += 1
+			if b == 10 as U8 {
+				break
+			}
+		}
+		let out = LinStrFromBytes(buf, len)
+		c_free(buf.Cast[CVoid]())
+		out
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun PlatReadStdinExact(buf: RawPtr[U8], n: I64) -> I64 {
+	unsafe {
+		let h = WinGetStdHandle(-10 as CInt)
+		var off: I64 = 0
+		for off < n {
+			let rem = n - off
+			let chunk = if rem > 65536 { 65536 as U32 } else { rem as U32 }
+			var got: U32 = 0 as U32
+			let ok = WinReadFile(h, (buf + off).Cast[CVoid](), chunk, &got, RawPtr.Null())
+			if ok == 0 as CInt || got == 0 as U32 {
+				break
+			}
+			off += got as I64
+		}
+		off
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun PlatReadStdinExact(buf: RawPtr[U8], n: I64) -> I64 {
+	unsafe {
+		var off: I64 = 0
+		for off < n {
+			let got = UnixRead(0 as CInt, (buf + off).Cast[CVoid](), (n - off) as CSize)
+			if got <= 0 {
+				break
+			}
+			off += got
+		}
+		off
+	}
+}
+
+@NoGC
+@Export("lin_os_read_stdin_bytes")
+pub fun LinOsReadStdinBytes(n: I64) -> RtString {
+	if n <= 0 {
+		return unsafe RtStrLit(CStr(""), 0)
+	}
+	unsafe {
+		_ = plat_fflush(RawPtr.Null())
+		let buf = c_calloc(1 as CSize, n as CSize).Cast[U8]()
+		if buf.IsNull() {
+			return RtStrLit(CStr(""), 0)
+		}
+		let got = PlatReadStdinExact(buf, n)
+		let out = LinStrFromBytes(buf, got)
+		c_free(buf.Cast[CVoid]())
+		out
+	}
+}
+
+// --- Process args & environment ---
+
+@When(os: .Windows)
+unsafe var gSavedConsoleCp: U32 = 0 as U32
+
+@When(os: .Windows)
+unsafe var gSavedConsoleOutCp: U32 = 0 as U32
+
+@When(os: .Windows)
+unsafe var gConsoleCpSaved: Bool = false
+
+@When(os: .Windows)
+@NoGC
+fun WinRestoreConsoleUtf8() {
+	unsafe {
+		if gConsoleCpSaved {
+			if gSavedConsoleOutCp != 0 as U32 {
+				_ = WinSetConsoleOutputCP(gSavedConsoleOutCp)
+			}
+			if gSavedConsoleCp != 0 as U32 {
+				_ = WinSetConsoleCP(gSavedConsoleCp)
+			}
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun PlatInitConsoleUtf8() {
+	unsafe {
+		if !gConsoleCpSaved {
+			gSavedConsoleOutCp = WinGetConsoleOutputCP()
+			gSavedConsoleCp = WinGetConsoleCP()
+			gConsoleCpSaved = true
+			_ = plat_atexit(CFunc.Of(WinRestoreConsoleUtf8))
+		}
+		_ = WinSetConsoleCP(65001 as U32)
+		_ = WinSetConsoleOutputCP(65001 as U32)
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun PlatInitConsoleUtf8() {}
+
+@NoGC
+@Export("lin_set_args")
+pub fun LinSetArgs(argc: CInt, argv: RawPtr[RawPtr[CChar]]) {
+	unsafe {
+		gArgc = argc
+		gArgv = argv
+	}
+	PlatInitConsoleUtf8()
+}
+
+@NoGC
+fun ListPushRtString(lPtr: RawPtr[RtList], s: RtString) {
+	unsafe {
+		var l = *lPtr
+		LinListEnsure(lPtr, l.len + 1)
+		l = *lPtr
+		let slot = l.data.Cast[RtString]() + l.len
+		*slot = s
+		l.len += 1
+		*lPtr = l
+	}
+}
+
+@NoGC
+@Export("lin_os_args")
+pub fun LinOsArgs() -> RawPtr[RtList] {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		let cap = if gArgc as I64 > 0 { gArgc as I64 } else { 1 }
+		let out = LinListNewTraced(SizeOf[RtString]() as CSize, cap, ELEM_STR, RawPtr.Null())
+		var i: I64 = 0
+		for i < (gArgc as I64) {
+			let argPtr = gArgv[i]
+			let s = LinStrFromCstr(argPtr.Cast[U8]())
+			ListPushRtString(out, s)
+			i += 1
+		}
+		gGcInhibit -= 1 as CInt
+		out
+	}
+}
+
+@NoGC
+@Export("lin_os_env")
+pub fun LinOsEnv(name: RtString) -> RtString {
+	unsafe {
+		let cname = LinStrToCstr(name)
+		let val = plat_getenv(cname.Cast[CChar]())
+		c_free(cname.Cast[CVoid]())
+		LinStrFromCstr(val.Cast[U8]())
+	}
+}
+
+// --- File & Directory operations ---
+
+@NoGC
+@Export("lin_os_read_file")
+pub fun LinOsReadFile(path: RtString) -> RtString {
+	unsafe {
+		let cpath = LinStrToCstr(path)
+		let fp = plat_fopen(cpath.Cast[CChar](), CStr("rb"))
+		c_free(cpath.Cast[CVoid]())
+		if fp.IsNull() {
+			return RtStrLit(CStr(""), 0)
+		}
+		_ = plat_fseek(fp, 0 as CLong, 2 as CInt)
+		let sz = plat_ftell(fp) as I64
+		_ = plat_fseek(fp, 0 as CLong, 0 as CInt)
+		if sz <= 0 {
+			_ = plat_fclose(fp)
+			return RtStrLit(CStr(""), 0)
+		}
+		let tmp = c_calloc(1 as CSize, sz as CSize).Cast[U8]()
+		if tmp.IsNull() {
+			_ = plat_fclose(fp)
+			return RtStrLit(CStr(""), 0)
+		}
+		let n = plat_fread(tmp.Cast[CVoid](), 1 as CSize, sz as CSize, fp) as I64
+		_ = plat_fclose(fp)
+		let out = LinStrFromBytes(tmp, n)
+		c_free(tmp.Cast[CVoid]())
+		out
+	}
+}
+
+@NoGC
+@Export("lin_os_write_file")
+pub fun LinOsWriteFile(path: RtString, content: RtString) -> Bool {
+	unsafe {
+		let cpath = LinStrToCstr(path)
+		let fp = plat_fopen(cpath.Cast[CChar](), CStr("wb"))
+		c_free(cpath.Cast[CVoid]())
+		if fp.IsNull() {
+			return false
+		}
+		var ok = true
+		if content.len > 0 && !content.data.IsNull() {
+			let n = plat_fwrite(content.data.Cast[CVoid](), 1 as CSize, content.len as CSize, fp) as I64
+			ok = n == content.len
+		}
+		_ = plat_fclose(fp)
+		ok
+	}
+}
+
+@NoGC
+@Export("lin_fs_open")
+pub fun LinFsOpen(path: RtString, mode: RtString) -> RawPtr[CVoid] {
+	unsafe {
+		let cpath = LinStrToCstr(path)
+		let cmode = LinStrToCstr(mode)
+		let fp = plat_fopen(cpath.Cast[CChar](), cmode.Cast[CChar]())
+		c_free(cpath.Cast[CVoid]())
+		c_free(cmode.Cast[CVoid]())
+		fp
+	}
+}
+
+@NoGC
+@Export("lin_fs_write")
+pub fun LinFsWrite(fp: RawPtr[CVoid], content: RtString) -> I64 {
+	if fp.IsNull() {
+		return -1
+	}
+	if content.len <= 0 || unsafe content.data.IsNull() {
+		return 0
+	}
+	unsafe {
+		plat_fwrite(content.data.Cast[CVoid](), 1 as CSize, content.len as CSize, fp) as I64
+	}
+}
+
+@NoGC
+@Export("lin_fs_read_chunk")
+pub fun LinFsReadChunk(fp: RawPtr[CVoid], cap: I64) -> RtString {
+	if fp.IsNull() || cap <= 0 {
+		return unsafe RtStrLit(CStr(""), 0)
+	}
+	unsafe {
+		let buf = c_calloc(1 as CSize, cap as CSize).Cast[U8]()
+		if buf.IsNull() {
+			return RtStrLit(CStr(""), 0)
+		}
+		let n = plat_fread(buf.Cast[CVoid](), 1 as CSize, cap as CSize, fp) as I64
+		let out = if n > 0 { LinStrFromBytes(buf, n) } else { RtStrLit(CStr(""), 0) }
+		c_free(buf.Cast[CVoid]())
+		out
+	}
+}
+
+@NoGC
+@Export("lin_fs_close")
+pub fun LinFsClose(fp: RawPtr[CVoid]) {
+	unsafe {
+		if !fp.IsNull() {
+			_ = plat_fclose(fp)
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_os_is_dir")
+pub fun LinOsIsDir(path: RtString) -> Bool {
+	unsafe {
+		let cpath = LinStrToCstr(path)
+		let attrs = WinGetFileAttributesA(cpath.Cast[CChar]())
+		c_free(cpath.Cast[CVoid]())
+		attrs != 0xFFFFFFFF as U32 && (attrs & (0x10 as U32)) != (0 as U32)
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_os_is_dir")
+pub fun LinOsIsDir(path: RtString) -> Bool {
+	unsafe {
+		let cpath = LinStrToCstr(path)
+		let d = UnixOpenDir(cpath.Cast[CChar]())
+		c_free(cpath.Cast[CVoid]())
+		if !d.IsNull() {
+			_ = UnixCloseDir(d)
+			return true
+		}
+		false
+	}
+}
+
+@NoGC
+fun IsDotOrDotDot(name: RawPtr[CChar]) -> Bool {
+	unsafe {
+		let c0 = name[0] as U8
+		if c0 != b'.' { return false }
+		let c1 = name[1] as U8
+		if c1 == 0 as U8 { return true }
+		c1 == b'.' && (name[2] as U8) == 0 as U8
+	}
+}
+
+@NoGC
+fun PlatCmpRtStr(a: RtString, b: RtString) -> CInt {
+	unsafe {
+		let minLen = if a.len < b.len { a.len } else { b.len }
+		if minLen > 0 && !a.data.IsNull() && !b.data.IsNull() {
+			let cmp = c_memcmp(a.data.Cast[CVoid](), b.data.Cast[CVoid](), minLen as CSize)
+			if cmp != 0 as CInt {
+				return cmp
+			}
+		}
+		if a.len < b.len { return -1 as CInt }
+		if a.len > b.len { return 1 as CInt }
+		0 as CInt
+	}
+}
+
+@NoGC
+fun PlatSortRtStrings(arr: RawPtr[RtString], count: I64) {
+	if count <= 1 { return }
+	unsafe {
+		var gap = count / 2
+		for gap > 0 {
+			var i = gap
+			for i < count {
+				let tmp = *(arr + i)
+				var j = i
+				for j >= gap && PlatCmpRtStr(*(arr + (j - gap)), tmp) > 0 as CInt {
+					*(arr + j) = *(arr + (j - gap))
+					j -= gap
+				}
+				*(arr + j) = tmp
+				i += 1
+			}
+			gap /= 2
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_os_list_dir")
+pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		let out = LinListNewTraced(SizeOf[RtString]() as CSize, 8, ELEM_STR, RawPtr.Null())
+		let n = if dir.len > 0 { dir.len } else { 0 }
+		let pat = c_calloc(1 as CSize, (n + 4) as CSize).Cast[U8]()
+		if pat.IsNull() {
+			gGcInhibit -= 1 as CInt
+			return out
+		}
+		if n > 0 && !dir.data.IsNull() {
+			_ = c_memcpy(pat.Cast[CVoid](), dir.data.Cast[CVoid](), n as CSize)
+		}
+		var pos = n
+		if pos > 0 && pat[pos - 1] != b'/' && pat[pos - 1] != b'\\' {
+			pat[pos] = b'\\'
+			pos += 1
+		}
+		pat[pos] = b'*'
+		pat[pos + 1] = 0 as U8
+		var findData: Array[U8, 320] = Array.Zero()
+		let fdPtr = findData.AsRawPtr()
+		let h = WinFindFirstFileA(pat.Cast[CChar](), fdPtr)
+		c_free(pat.Cast[CVoid]())
+		if (h.Addr() as I64) != -1 && !h.IsNull() {
+			for true {
+				let cFileName = (fdPtr + 44).Cast[CChar]()
+				if !IsDotOrDotDot(cFileName) {
+					let entry = LinStrFromCstr(cFileName.Cast[U8]())
+					ListPushRtString(out, entry)
+				}
+				if WinFindNextFileA(h, fdPtr) == 0 as CInt {
+					break
+				}
+			}
+			_ = WinFindClose(h)
+		}
+		if out->len > 1 {
+			PlatSortRtStrings(out->data.Cast[RtString](), out->len)
+		}
+		gGcInhibit -= 1 as CInt
+		out
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_os_list_dir")
+pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
+	unsafe {
+		gGcInhibit += 1 as CInt
+		let out = LinListNewTraced(SizeOf[RtString]() as CSize, 8, ELEM_STR, RawPtr.Null())
+		let cdir = LinStrToCstr(dir)
+		let d = UnixOpenDir(cdir.Cast[CChar]())
+		c_free(cdir.Cast[CVoid]())
+		if !d.IsNull() {
+			for true {
+				let ent = UnixReadDir(d)
+				if ent.IsNull() {
+					break
+				}
+				let dName = (ent.Cast[U8]() + 19).Cast[CChar]()
+				if !IsDotOrDotDot(dName) {
+					ListPushRtString(out, LinStrFromCstr(dName.Cast[U8]()))
+				}
+			}
+			_ = UnixCloseDir(d)
+		}
+		if out->len > 1 {
+			PlatSortRtStrings(out->data.Cast[RtString](), out->len)
+		}
+		gGcInhibit -= 1 as CInt
+		out
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun PlatMkdirSingle(path: RawPtr[CChar]) {
+	unsafe {
+		_ = WinCreateDirectoryA(path, RawPtr.Null())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun PlatMkdirSingle(path: RawPtr[CChar]) {
+	unsafe {
+		_ = UnixMkdir(path, 0x1ED as U32)
+	}
+}
+
+@NoGC
+@Export("lin_os_mkdir_all")
+pub fun LinOsMkdirAll(dir: RtString) -> Bool {
+	if dir.len <= 0 {
+		return false
+	}
+	unsafe {
+		let buf = LinStrToCstr(dir)
+		let n = dir.len
+		var i: I64 = 1
+		for i < n {
+			let ch = buf[i]
+			if ch == b'/' || ch == b'\\' {
+				if !(i == 2 && buf[1] == b':') {
+					buf[i] = 0 as U8
+					PlatMkdirSingle(buf.Cast[CChar]())
+					buf[i] = ch
+				}
+			}
+			i += 1
+		}
+		PlatMkdirSingle(buf.Cast[CChar]())
+		c_free(buf.Cast[CVoid]())
+	}
+	LinOsIsDir(dir)
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_os_remove")
+pub fun LinOsRemove(path: RtString) -> Bool {
+	unsafe {
+		let cpath = LinStrToCstr(path)
+		var ok = plat_remove(cpath.Cast[CChar]()) == 0 as CInt
+		if !ok {
+			ok = WinRemoveDirectoryA(cpath.Cast[CChar]()) != 0 as CInt
+		}
+		c_free(cpath.Cast[CVoid]())
+		ok
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_os_remove")
+pub fun LinOsRemove(path: RtString) -> Bool {
+	unsafe {
+		let cpath = LinStrToCstr(path)
+		let ok = plat_remove(cpath.Cast[CChar]()) == 0 as CInt
+		c_free(cpath.Cast[CVoid]())
+		ok
+	}
+}
+
+// --- Monotonic time & Subprocess command ---
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_os_now_nanos")
+pub fun LinOsNowNanos() -> I64 {
+	unsafe {
+		if gQpfFreq <= 0 {
+			var freq: I64 = 0
+			_ = WinQueryPerformanceFrequency(&freq)
+			if freq <= 0 { freq = 1 }
+			gQpfFreq = freq
+		}
+		var cnt: I64 = 0
+		_ = WinQueryPerformanceCounter(&cnt)
+		let f = gQpfFreq
+		(cnt / f) * 1000000000 + ((cnt % f) * 1000000000) / f
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_os_now_nanos")
+pub fun LinOsNowNanos() -> I64 {
+	unsafe {
+		var ts: Array[I64, 2] = Array.Zero()
+		_ = UnixClockGettime(1 as CInt, ts.AsRawPtr())
+		ts[0] * 1000000000 + ts[1]
+	}
+}
+
+@NoGC
+@Export("lin_os_run_cmd")
+pub fun LinOsRunCmd(cmd: RtString) -> I64 {
+	unsafe {
+		let ccmd = LinStrToCstr(cmd)
+		let rc = plat_system(ccmd.Cast[CChar]()) as I64
+		c_free(ccmd.Cast[CVoid]())
+		rc
+	}
+}
+
+// --- Host OS / Arch identification ---
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_os_host_os")
+pub fun LinOsHostOS() -> RtString {
+	unsafe RtStrLit(CStr("windows"), 7)
+}
+
+@When(os: .Linux)
+@NoGC
+@Export("lin_os_host_os")
+pub fun LinOsHostOS() -> RtString {
+	unsafe RtStrLit(CStr("linux"), 5)
+}
+
+@When(os: .MacOS)
+@NoGC
+@Export("lin_os_host_os")
+pub fun LinOsHostOS() -> RtString {
+	unsafe RtStrLit(CStr("macos"), 5)
+}
+
+@When(arch: .X86_64)
+@NoGC
+@Export("lin_os_host_arch")
+pub fun LinOsHostArch() -> RtString {
+	unsafe RtStrLit(CStr("x86_64"), 6)
+}
+
+@When(arch: .AArch64)
+@NoGC
+@Export("lin_os_host_arch")
+pub fun LinOsHostArch() -> RtString {
+	unsafe RtStrLit(CStr("aarch64"), 7)
+}
+
+// --- Benchmarks ---
+
+@NoGC
+@Export("lin_bench_run")
+pub fun LinBenchRun(name: RawPtr[CChar], fn: CFunc[() -> Unit]) {
+	unsafe {
+		fn.Call()
+		var iters: I64 = 1
+		var elapsed: I64 = 0
+		for true {
+			let t0 = LinOsNowNanos()
+			var i: I64 = 0
+			for i < iters {
+				fn.Call()
+				i += 1
+			}
+			elapsed = LinOsNowNanos() - t0
+			if elapsed >= 200000000 || iters >= 100000000 {
+				break
+			}
+			iters *= 2
+		}
+		if elapsed <= 0 { elapsed = 1 }
+		let nsPerOp = elapsed / iters
+		_ = c_printf(CStr("BENCH %-32s %10lld ops %10lld ns/op\n"), name, iters as CLongLong, nsPerOp as CLongLong)
+		_ = plat_fflush(RawPtr.Null())
+	}
+}
+
+@NoGC
+@Export("lin_bench_iter")
+pub fun LinBenchIter(name: RtString, bytesPerOp: I64, fn: CFunc[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid]) {
+	unsafe {
+		fn.Call(env)
+		var iters: I64 = 1
+		var elapsed: I64 = 0
+		for true {
+			let t0 = LinOsNowNanos()
+			var i: I64 = 0
+			for i < iters {
+				fn.Call(env)
+				i += 1
+			}
+			elapsed = LinOsNowNanos() - t0
+			if elapsed >= 200000000 || iters >= 100000000 {
+				break
+			}
+			iters *= 2
+		}
+		if elapsed <= 0 { elapsed = 1 }
+		let nsPerOp = elapsed / iters
+		let nLen = if name.len > 0 { name.len as CInt } else { 0 as CInt }
+		let nPtr = if !name.data.IsNull() { name.data } else { CStr("") }
+		if bytesPerOp > 0 {
+			let mbPerSec = ((bytesPerOp as F64) * (iters as F64) * 1000000000.0) / (1048576.0 * (elapsed as F64))
+			_ = c_printf(CStr("BENCH %-32.*s %10lld ops %10lld ns/op %8.1f MB/s\n"), nLen, nPtr, iters as CLongLong, nsPerOp as CLongLong, mbPerSec)
+		} else {
+			_ = c_printf(CStr("BENCH %-32.*s %10lld ops %10lld ns/op\n"), nLen, nPtr, iters as CLongLong, nsPerOp as CLongLong)
+		}
+		_ = plat_fflush(RawPtr.Null())
+	}
+}
+
+// --- Mutex / Channel / Thread platform primitives ---
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_mutex_create")
+pub fun lin_plat_mutex_create() -> RawPtr[CVoid] {
+	unsafe {
+		let m = c_calloc(1 as CSize, 8 as CSize)
+		if !m.IsNull() {
+			WinInitializeSRWLock(m)
+		}
+		m
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_mutex_lock")
+pub fun lin_plat_mutex_lock(m: RawPtr[CVoid]) {
+	unsafe {
+		if !m.IsNull() {
+			WinAcquireSRWLockExclusive(m)
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_mutex_unlock")
+pub fun lin_plat_mutex_unlock(m: RawPtr[CVoid]) {
+	unsafe {
+		if !m.IsNull() {
+			WinReleaseSRWLockExclusive(m)
+		}
+	}
+}
+
+@When(os: .Windows)
+@ReprC
+struct RtPlatChanSync {
+	lock: RawPtr[CVoid]
+	notEmpty: RawPtr[CVoid]
+	notFull: RawPtr[CVoid]
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_create")
+pub fun lin_plat_chan_create() -> RawPtr[CVoid] {
+	unsafe {
+		let s = c_calloc(1 as CSize, SizeOf[RtPlatChanSync]() as CSize).Cast[RtPlatChanSync]()
+		if !s.IsNull() {
+			WinInitializeSRWLock((&s->lock).Cast[CVoid]())
+			WinInitializeConditionVariable((&s->notEmpty).Cast[CVoid]())
+			WinInitializeConditionVariable((&s->notFull).Cast[CVoid]())
+		}
+		s.Cast[CVoid]()
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_lock")
+pub fun lin_plat_chan_lock(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtPlatChanSync]()
+		WinAcquireSRWLockExclusive((&p->lock).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_unlock")
+pub fun lin_plat_chan_unlock(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtPlatChanSync]()
+		WinReleaseSRWLockExclusive((&p->lock).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_wait_not_empty")
+pub fun lin_plat_chan_wait_not_empty(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtPlatChanSync]()
+		_ = WinSleepConditionVariableSRW((&p->notEmpty).Cast[CVoid](), (&p->lock).Cast[CVoid](), 0xFFFFFFFF as U32, 0 as U32)
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_wait_not_full")
+pub fun lin_plat_chan_wait_not_full(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtPlatChanSync]()
+		_ = WinSleepConditionVariableSRW((&p->notFull).Cast[CVoid](), (&p->lock).Cast[CVoid](), 0xFFFFFFFF as U32, 0 as U32)
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_signal_not_empty")
+pub fun lin_plat_chan_signal_not_empty(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtPlatChanSync]()
+		WinWakeConditionVariable((&p->notEmpty).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_signal_not_full")
+pub fun lin_plat_chan_signal_not_full(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtPlatChanSync]()
+		WinWakeConditionVariable((&p->notFull).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_chan_broadcast_all")
+pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtPlatChanSync]()
+		WinWakeAllConditionVariable((&p->notEmpty).Cast[CVoid]())
+		WinWakeAllConditionVariable((&p->notFull).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun WinThreadEntry(arg: RawPtr[CVoid]) -> U32 {
+	LinRtTaskRunAndCleanup(arg)
+	0 as U32
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_thread_spawn")
+pub fun lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid] {
+	unsafe {
+		WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(WinThreadEntry), taskPtr, 0 as U32, RawPtr.Null())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_thread_join")
+pub fun lin_plat_thread_join(handle: RawPtr[CVoid]) {
+	unsafe {
+		if !handle.IsNull() {
+			_ = WinWaitForSingleObject(handle, 0xFFFFFFFF as U32)
+			_ = WinCloseHandle(handle)
+		}
+	}
+}
+
+@When(os: .Unix)
+@ReprC
+struct RtUnixChanSync {
+	mu: Array[U64, 8]
+	notEmpty: Array[U64, 8]
+	notFull: Array[U64, 8]
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_mutex_create")
+pub fun lin_plat_mutex_create() -> RawPtr[CVoid] {
+	unsafe {
+		let m = c_calloc(1 as CSize, 64 as CSize)
+		if !m.IsNull() {
+			_ = UnixPthreadMutexInit(m, RawPtr.Null())
+		}
+		m
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_mutex_lock")
+pub fun lin_plat_mutex_lock(m: RawPtr[CVoid]) {
+	unsafe {
+		if !m.IsNull() {
+			_ = UnixPthreadMutexLock(m)
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_mutex_unlock")
+pub fun lin_plat_mutex_unlock(m: RawPtr[CVoid]) {
+	unsafe {
+		if !m.IsNull() {
+			_ = UnixPthreadMutexUnlock(m)
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_create")
+pub fun lin_plat_chan_create() -> RawPtr[CVoid] {
+	unsafe {
+		let s = c_calloc(1 as CSize, SizeOf[RtUnixChanSync]() as CSize).Cast[RtUnixChanSync]()
+		if !s.IsNull() {
+			_ = UnixPthreadMutexInit((&s->mu).Cast[CVoid](), RawPtr.Null())
+			_ = UnixPthreadCondInit((&s->notEmpty).Cast[CVoid](), RawPtr.Null())
+			_ = UnixPthreadCondInit((&s->notFull).Cast[CVoid](), RawPtr.Null())
+		}
+		s.Cast[CVoid]()
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_lock")
+pub fun lin_plat_chan_lock(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtUnixChanSync]()
+		_ = UnixPthreadMutexLock((&p->mu).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_unlock")
+pub fun lin_plat_chan_unlock(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtUnixChanSync]()
+		_ = UnixPthreadMutexUnlock((&p->mu).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_wait_not_empty")
+pub fun lin_plat_chan_wait_not_empty(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtUnixChanSync]()
+		_ = UnixPthreadCondWait((&p->notEmpty).Cast[CVoid](), (&p->mu).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_wait_not_full")
+pub fun lin_plat_chan_wait_not_full(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtUnixChanSync]()
+		_ = UnixPthreadCondWait((&p->notFull).Cast[CVoid](), (&p->mu).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_signal_not_empty")
+pub fun lin_plat_chan_signal_not_empty(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtUnixChanSync]()
+		_ = UnixPthreadCondSignal((&p->notEmpty).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_signal_not_full")
+pub fun lin_plat_chan_signal_not_full(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtUnixChanSync]()
+		_ = UnixPthreadCondSignal((&p->notFull).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_chan_broadcast_all")
+pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
+	unsafe {
+		let p = s.Cast[RtUnixChanSync]()
+		_ = UnixPthreadCondBroadcast((&p->notEmpty).Cast[CVoid]())
+		_ = UnixPthreadCondBroadcast((&p->notFull).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun UnixThreadEntry(arg: RawPtr[CVoid]) -> RawPtr[CVoid] {
+	LinRtTaskRunAndCleanup(arg)
+	unsafe RawPtr.Null()
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_thread_spawn")
+pub fun lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid] {
+	unsafe {
+		var tid: RawPtr[CVoid] = RawPtr.Null()
+		let rc = UnixPthreadCreate(&tid, RawPtr.Null(), CFunc.Of(UnixThreadEntry), taskPtr)
+		if rc != 0 as CInt {
+			return RawPtr.Null()
+		}
+		tid
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_thread_join")
+pub fun lin_plat_thread_join(handle: RawPtr[CVoid]) {
+	unsafe {
+		if !handle.IsNull() {
+			_ = UnixPthreadJoin(handle, RawPtr.Null())
+		}
+	}
+}

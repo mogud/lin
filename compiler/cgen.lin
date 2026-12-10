@@ -2583,7 +2583,7 @@ def CEmitter {
 				if sym == "printf" || sym == "fprintf" || sym == "sprintf" || sym == "snprintf" || sym == "sscanf" {
 					continue
 				}
-				if self.noRuntime && (sym == "memcpy" || sym == "memmove" || sym == "memset" || sym == "memcmp" || sym == "strlen" || sym == "malloc" || sym == "calloc" || sym == "realloc" || sym == "free" || sym == "abort" || sym == "exit") {
+				if self.noRuntime && (sym == "memcpy" || sym == "memmove" || sym == "memset" || sym == "memcmp" || sym == "strlen" || sym == "malloc" || sym == "calloc" || sym == "realloc" || sym == "free" || sym == "abort" || sym == "exit" || sym == "fopen" || sym == "fclose" || sym == "fread" || sym == "fwrite" || sym == "fseek" || sym == "ftell" || sym == "fflush" || sym == "fgetc" || sym == "fputc" || sym == "getenv" || sym == "system" || sym == "remove" || sym == "qsort" || sym == "atexit") {
 					continue
 				}
 				let nr = if HasAttrName(fm.decl.attrs, "NoReturn") { "_Noreturn " } else { "" }
