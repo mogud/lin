@@ -2817,6 +2817,195 @@ fun NoGCAllocBypassGuardsSem(t: *testing.Test) {
 	t.Assert(errs.Contains("隐式装箱"), "expected SEM041 for implicit dyn Any boxing in @NoGC: " + errs)
 }
 
+@Test
+fun TestIrLoweringAndValidation(t: *testing.Test) {
+	let irSrc = """
+		@ThreadLocal
+		unsafe var gTlsCounter: I64 = 0
+
+		const BASE_OFF: I64 = 42
+
+		@Extern("strlen", lib: "ucrtbase")
+		unsafe fun rt_strlen(s: RawPtr[CChar]) -> CSize
+
+		trait Showable {
+			fun Show(self) -> String
+		}
+
+		struct Box[T] {
+			pub val: T
+			pub label: String = "box"
+		}
+
+		def[T] Box[T] {
+			fun Unbox(self) -> T { self.val }
+		}
+
+		struct Node {
+			pub v: I64
+		}
+
+		def Node: Showable {
+			fun Show(self) -> String { "node:" + I64ToString(self.v) }
+		}
+
+		enum Msg {
+			NoneVal
+			Num(I64)
+			Pair {
+				a: I64
+				b: I64
+			}
+		}
+
+		fun HelperTryOpt(x: ?I64) -> ?I64 {
+			let v = try x
+			.Some(v + 1)
+		}
+
+		fun HelperTryRes(r: I64!String) -> I64!String {
+			let v = try r
+			.Ok(v * 2)
+		}
+
+		fun MatchTest(m: Msg, xs: List[I64], opt: ?Box[I64]) -> I64 {
+			var acc = match m {
+				.NoneVal => 0
+				.Num(x) if x > 0 => x
+				.Num(x) => -x
+				.Pair{ a; b } => a + b
+			}
+			if let [first, ...rest] = xs {
+				acc += first + rest.Len()
+			}
+			for let .Some(bx) = opt {
+				acc += bx.Unbox()
+				break
+			}
+			let optList: ?List[I64] = .Some(xs)
+			let optFld = opt?.val ?? 7
+			let optIdx = optList?[0] ?? 9
+			acc + optFld + optIdx
+		}
+
+		fun RunFeatureMix() -> I64 {
+			let bx = new Box[I64]{ val: 10 }
+			var total = bx.val
+			defer {
+				total += 1
+			}
+			let f = (k: I64) => total + k
+			let fv = f(5)
+			let d: dyn Showable = Node{ v: fv }
+			let s = d.Show()
+			let isNode = d.Is[Node]()
+			let down = d.Downcast[Node]()
+			var atom = AtomicI64.New(1)
+			let prev = atom.FetchAdd(2)
+			AtomicFence()
+			var cLen: I64 = 0
+			unsafe {
+				gTlsCounter += 1
+				let raw = RawPtr[U8].Alloc(16)
+				*raw = 0 as U8
+				cLen = rt_strlen(raw.Cast[CChar]()) as I64
+				raw.Free()
+			}
+			pin (bx) {
+				unsafe {
+					let rp = bx.AsRawPtr()
+					_ = rp->val
+				}
+			}
+			let rec = recover {
+				let r1 = HelperTryOpt(.Some(3)) ?? 0
+				let r2 = match HelperTryRes(.Ok(4)) {
+					.Ok(v) => v
+					.Err(_) => 0
+				}
+				r1 + r2
+			}
+			let recVal = match rec {
+				.Ok(v) => v
+				.Err(_) => -1
+			}
+			let xs: List[I64] = [1, 2, 3]
+			let mVal = MatchTest(Msg.Pair{ a: 1; b: 2 }, xs, .Some(Box[I64]{ val: 5 }))
+			let _drop = s
+			let hasDown = match down {
+				.Some(_) => true
+				.None => false
+			}
+			if isNode && hasDown {
+				return BASE_OFF + prev + cLen + recVal + mVal
+			}
+			mVal
+		}
+
+		fun Main() {
+			_ = RunFeatureMix()
+		}
+		"""
+	let pr = ParseSource(irSrc)
+	let pSb = StringBuilder.New()
+	for er in pr.errors { pSb.Append(er + "\n") }
+	t.Assert(pr.errors.Len() == 0, "parse errors: " + pSb.Build())
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let irProg = LowerProgramToIR(files, false, false, "", false)
+	let eSb = StringBuilder.New()
+	for er in irProg.errors { eSb.Append(er + "\n") }
+	t.Assert(irProg.errors.Len() == 0, "ir errors: " + eSb.Build())
+	let vErrs = ValidateIR(irProg)
+	let vSb = StringBuilder.New()
+	for ve in vErrs { vSb.Append(ve + "\n") }
+	t.Assert(vErrs.Len() == 0, "validate errors: " + vSb.Build())
+	let summary = FormatIRSummary(irProg)
+	t.Assert(irProg.hasMain, "IR should record Main entry")
+	t.Assert(irProg.vtables.Len() >= 1, "IR should materialize Showable vtable: " + summary)
+	t.Assert(irProg.externs.Len() >= 1, "IR should record @Extern symbols: " + summary)
+	t.Assert(summary.Contains("gc=") && !summary.Contains("gc=0 "), "expected managed GC IR ops: " + summary)
+	t.Assert(!summary.Contains("pin=0 "), "expected PinEnter/PinExit IR ops: " + summary)
+	t.Assert(!summary.Contains("safe=0 "), "expected Safepoint IR ops: " + summary)
+	t.Assert(!summary.Contains("atomic=0 "), "expected AtomicOp IR ops: " + summary)
+	t.Assert(!summary.Contains("defer=0 "), "expected Defer IR ops: " + summary)
+	t.Assert(!summary.Contains("recover=0"), "expected RecoverCall IR ops: " + summary)
+
+	var hasClosure = false
+	var hasDeferFn = false
+	var hasRecoverFn = false
+	for f in irProg.funcs {
+		if f.name.Contains("__lin_closure_") { hasClosure = true }
+		if f.name.Contains("__lin_defer_fn_") { hasDeferFn = true }
+		if f.name.Contains("__lin_recover_fn_") { hasRecoverFn = true }
+	}
+	t.Assert(hasClosure, "expected synthesized closure IR function")
+	t.Assert(hasDeferFn, "expected synthesized defer thunk IR function")
+	t.Assert(hasRecoverFn, "expected synthesized recover thunk IR function")
+
+	// Validate full IR lowering across core_test.lin and compiler self-hosting modules
+	let coreFiles = LoadAndParseEntry("tests", true)
+	let coreIr = LowerProgramToIR(coreFiles, true, false, "", false)
+	let ceSb = StringBuilder.New()
+	for er in coreIr.errors { ceSb.Append(er + "\n") }
+	t.Assert(coreIr.errors.Len() == 0, "coreIr errors: " + ceSb.Build())
+	let coreVErrs = ValidateIR(coreIr)
+	for ve in coreVErrs { t.Log("CORE_IR_ERR: " + ve) }
+	t.Assert(coreVErrs.Len() == 0, "coreVErrs count=" + I64ToString(coreVErrs.Len()))
+	t.Assert(coreIr.testEntries.Len() >= 30, "expected core_test entries in IR")
+
+	let compFiles = LoadAndParseEntry("compiler", false)
+	let compIr = LowerProgramToIR(compFiles, false, false, "", false)
+	let meSb = StringBuilder.New()
+	for er in compIr.errors { meSb.Append(er + "\n") }
+	t.Assert(compIr.errors.Len() == 0, "compIr errors: " + meSb.Build())
+	let compVErrs = ValidateIR(compIr)
+	for ve in compVErrs { t.Log("COMP_IR_ERR: " + ve) }
+	t.Assert(compVErrs.Len() == 0, "compVErrs count=" + I64ToString(compVErrs.Len()))
+	t.Assert(compIr.hasMain, "compiler IR should expose Main")
+	t.Assert(compIr.funcs.Len() >= 50, "compiler IR should lower compiler functions")
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"
