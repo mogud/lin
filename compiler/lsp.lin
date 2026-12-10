@@ -55,10 +55,11 @@ pub struct LspState {
 	pub docs: Map[String, String]
 	pub shutdown: Bool
 	pub exited: Bool
+	pub rootDir: String
 }
 
 pub fun NewLspState() -> LspState {
-	LspState{ docs: Map[String, String].New(); shutdown: false; exited: false }
+	LspState{ docs: Map[String, String].New(); shutdown: false; exited: false; rootDir: "" }
 }
 
 pub fun LspEscapeJson(s: String) -> String {
@@ -438,17 +439,81 @@ pub fun LspUriToPath(uri: String) -> String {
 	decoded
 }
 
+fun LspIsAbsPath(p: String) -> Bool {
+	if p.Len() == 0 { return false }
+	if p.StartsWith("/") || p.StartsWith("\\") { return true }
+	p.Len() >= 2 && p.ByteAt(1) == ':' as I64
+}
+
+fun LspCleanPath(p: String) -> String {
+	if p.Len() == 0 { return "" }
+	var prefix = ""
+	var start = 0
+	let isUnc = (p.Len() >= 2 && (p.ByteAt(0) == '/' as I64 || p.ByteAt(0) == '\\' as I64) && (p.ByteAt(1) == '/' as I64 || p.ByteAt(1) == '\\' as I64))
+	if isUnc {
+		prefix = "//"
+		start = 2
+	} else if p.Len() >= 2 && p.ByteAt(1) == ':' as I64 {
+		if p.Len() >= 3 && (p.ByteAt(2) == '/' as I64 || p.ByteAt(2) == '\\' as I64) {
+			prefix = p.Slice(0, 2) + "/"
+			start = 3
+		} else {
+			prefix = p.Slice(0, 2)
+			start = 2
+		}
+	} else if p.ByteAt(0) == '/' as I64 || p.ByteAt(0) == '\\' as I64 {
+		prefix = "/"
+		start = 1
+	}
+	let segs = List[String].New()
+	var i = start
+	for i <= p.Len() {
+		let atEnd = i == p.Len()
+		let isSep = if atEnd { true } else { p.ByteAt(i) == '/' as I64 || p.ByteAt(i) == '\\' as I64 }
+		if isSep {
+			if i > start {
+				let seg = p.Slice(start, i)
+				if seg == ".." {
+					if segs.Len() > 0 && segs[segs.Len() - 1] != ".." {
+						_ = segs.Pop()
+					} else if prefix == "" {
+						segs.Push("..")
+					}
+				} else if seg != "." {
+					segs.Push(seg)
+				}
+			}
+			start = i + 1
+		}
+		i += 1
+	}
+	if segs.Len() == 0 {
+		if prefix != "" { return prefix }
+		return "."
+	}
+	let sb = StringBuilder.New()
+	sb.Append(prefix)
+	var k = 0
+	for k < segs.Len() {
+		if k > 0 { sb.Append("/") }
+		sb.Append(segs[k])
+		k += 1
+	}
+	sb.Build()
+}
+
 pub fun LspPathToUri(p: String) -> String {
+	let cleaned = LspCleanPath(p)
 	let sb = StringBuilder.New()
 	var i = 0
-	for i < p.Len() {
-		let b = p.ByteAt(i)
+	for i < cleaned.Len() {
+		let b = cleaned.ByteAt(i)
 		if b == '\\' as I64 {
 			sb.Append("/")
 		} else if b == ' ' as I64 {
 			sb.Append("%20")
 		} else {
-			sb.Append(p.Slice(i, i + 1))
+			sb.Append(cleaned.Slice(i, i + 1))
 		}
 		i += 1
 	}
@@ -773,45 +838,54 @@ fun LspLineDeclares(trimmed: String, word: String) -> Bool {
 }
 
 fun LspCheckModuleCand(cand: String) -> String {
-	if fs.IsDirectory(cand) { return cand }
-	if fs.ReadText(cand + ".lin").Len() > 0 { return cand + ".lin" }
+	let cleaned = LspCleanPath(cand)
+	if cleaned == "" { return "" }
+	if fs.IsDirectory(cleaned) && ResolveInputFiles(cleaned, false).Len() > 0 { return cleaned }
+	if fs.ReadText(cleaned + ".lin").Len() > 0 { return cleaned + ".lin" }
 	""
 }
 
-fun LspResolveImportDir(impPath: String, baseDir: String) -> String {
-	let subPath = ImportRelDir(impPath)
-	let mLocal = LoadManifest(baseDir)
-	if mLocal.found && mLocal.deps.Has(impPath) {
-		let depRoot = JoinRel(baseDir, mLocal.deps.GetOr(impPath, ""))
+fun LspCheckDepInDir(dir: String, impPath: String) -> String {
+	if dir == "" { return "" }
+	let m = LoadManifest(dir)
+	if m.found && m.deps.Has(impPath) {
+		let depRoot = LspCleanPath(JoinRel(dir, m.deps.GetOr(impPath, "")))
 		let dm = LoadManifest(depRoot)
-		let depTarget = if dm.found { JoinRel(depRoot, dm.entry) } else { depRoot }
+		let depTarget = LspCleanPath(if dm.found { JoinRel(depRoot, dm.entry) } else { depRoot })
 		if fs.IsDirectory(depTarget) || fs.ReadText(depTarget).Len() > 0 {
 			return depTarget
 		}
 	}
-	let c1 = LspCheckModuleCand(baseDir + "/" + subPath)
-	if c1 != "" { return c1 }
-	let c2 = LspCheckModuleCand(subPath)
-	if c2 != "" { return c2 }
-	var anc = DirOfPath(baseDir)
+	""
+}
+
+fun LspResolveInDirAndAncestors(subPath: String, impPath: String, startDir: String) -> String {
+	if startDir == "" || startDir == "." { return "" }
+	let d0 = LspCheckDepInDir(startDir, impPath)
+	if d0 != "" { return d0 }
+	let c0 = LspCheckModuleCand(startDir + "/" + subPath)
+	if c0 != "" { return c0 }
+	var anc = DirOfPath(startDir)
 	var depth = 0
-	for anc != "" && anc != "." && depth < 6 {
-		let mAnc = LoadManifest(anc)
-		if mAnc.found && mAnc.deps.Has(impPath) {
-			let depRoot = JoinRel(anc, mAnc.deps.GetOr(impPath, ""))
-			let dm = LoadManifest(depRoot)
-			let depTarget = if dm.found { JoinRel(depRoot, dm.entry) } else { depRoot }
-			if fs.IsDirectory(depTarget) || fs.ReadText(depTarget).Len() > 0 {
-				return depTarget
-			}
-		}
-		let cAnc = LspCheckModuleCand(anc + "/" + subPath)
-		if cAnc != "" { return cAnc }
+	for anc != "" && anc != "." && depth < 16 {
+		let da = LspCheckDepInDir(anc, impPath)
+		if da != "" { return da }
+		let ca = LspCheckModuleCand(anc + "/" + subPath)
+		if ca != "" { return ca }
 		let nextAnc = DirOfPath(anc)
 		if nextAnc == anc { break }
 		anc = nextAnc
 		depth += 1
 	}
+	""
+}
+
+fun LspResolveImportDir(impPath: String, baseDir: String, rootDir: String) -> String {
+	let subPath = ImportRelDir(impPath)
+	let fromBase = LspResolveInDirAndAncestors(subPath, impPath, baseDir)
+	if fromBase != "" { return fromBase }
+	let fromRoot = LspResolveInDirAndAncestors(subPath, impPath, rootDir)
+	if fromRoot != "" { return fromRoot }
 	let linHome = os.Env("LIN_HOME")
 	if linHome != "" {
 		let cHome = LspCheckModuleCand(linHome + "/" + subPath)
@@ -820,21 +894,43 @@ fun LspResolveImportDir(impPath: String, baseDir: String) -> String {
 	let args = os.Args()
 	if args.Len() > 0 {
 		let exeDir = DirOfPath(args[0])
-		let ce1 = LspCheckModuleCand(exeDir + "/" + subPath)
-		if ce1 != "" { return ce1 }
-		let ce2 = LspCheckModuleCand(exeDir + "/../" + subPath)
-		if ce2 != "" { return ce2 }
-		let ce3 = LspCheckModuleCand(exeDir + "/../../" + subPath)
-		if ce3 != "" { return ce3 }
+		if LspIsAbsPath(exeDir) {
+			let ce1 = LspCheckModuleCand(exeDir + "/" + subPath)
+			if ce1 != "" { return ce1 }
+			let ce2 = LspCheckModuleCand(exeDir + "/../" + subPath)
+			if ce2 != "" { return ce2 }
+			let ce3 = LspCheckModuleCand(exeDir + "/../../" + subPath)
+			if ce3 != "" { return ce3 }
+		} else if rootDir != "" && rootDir != "." {
+			let absExe = LspCleanPath(rootDir + "/" + exeDir)
+			let cre1 = LspCheckModuleCand(absExe + "/" + subPath)
+			if cre1 != "" { return cre1 }
+			let cre2 = LspCheckModuleCand(absExe + "/../" + subPath)
+			if cre2 != "" { return cre2 }
+			let cre3 = LspCheckModuleCand(absExe + "/../../" + subPath)
+			if cre3 != "" { return cre3 }
+		}
+		let rce1 = LspCheckModuleCand(exeDir + "/" + subPath)
+		if rce1 != "" { return rce1 }
+		let rce2 = LspCheckModuleCand(exeDir + "/../" + subPath)
+		if rce2 != "" { return rce2 }
+		let rce3 = LspCheckModuleCand(exeDir + "/../../" + subPath)
+		if rce3 != "" { return rce3 }
 	}
+	let cRel = LspCheckModuleCand(subPath)
+	if cRel != "" { return cRel }
 	""
 }
 
 fun LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[LspDocEntry] {
+	LspLoadFilesWithRoot(uri, text, docs, "")
+}
+
+fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], rootDir: String) -> List[LspDocEntry] {
 	let entries = List[LspDocEntry].New()
 	let seenPaths = Set[String].New()
 	let selfRes = ParseSource(text)
-	let filePath = LspUriToPath(uri)
+	let filePath = LspCleanPath(LspUriToPath(uri))
 	seenPaths.Add(LspPathKey(filePath))
 	entries.Push(LspDocEntry{
 		uri: uri
@@ -851,7 +947,7 @@ fun LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[L
 		for name in dirEntries {
 			if !EndsWith(name, ".lin") { continue }
 			if !selfIsTest && EndsWith(name, "_test.lin") { continue }
-			let sibPath = dir + "/" + name
+			let sibPath = LspCleanPath(dir + "/" + name)
 			let sibKey = LspPathKey(sibPath)
 			if seenPaths.Has(sibKey) { continue }
 			let sibUri = LspPathToUri(sibPath)
@@ -874,16 +970,18 @@ fun LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[L
 	for idx < entries.Len() {
 		let cur = entries[idx]
 		idx += 1
+		let curDir = if cur.path != "" { DirOfPath(cur.path) } else { dir }
 		for d in cur.file.decls {
 			match *d {
 				.Import(impPath, alias, _, _) => {
 					let modAlias = if alias != "" { alias } else { DefaultImportAlias(impPath) }
 					if seenAliases.Has(modAlias) { continue }
 					seenAliases.Add(modAlias)
-					let modTarget = LspResolveImportDir(impPath, dir)
+					let modTarget = LspResolveImportDir(impPath, curDir, rootDir)
 					if modTarget != "" {
 						let modFiles = ResolveInputFiles(modTarget, false)
-						for mf in modFiles {
+						for mfRaw in modFiles {
+							let mf = LspCleanPath(mfRaw)
 							let mKey = LspPathKey(mf)
 							if seenPaths.Has(mKey) { continue }
 							seenPaths.Add(mKey)
@@ -1332,11 +1430,76 @@ fun LspStripGenericBase(t: String) -> String {
 	sp
 }
 
-fun LspLoadPreludeEntry(baseDir: String) -> LspDocEntry {
-	let preludeTarget = LspResolveImportDir("std.prelude", baseDir)
+fun LspTestingBuiltinSig(typeName: String, member: String) -> String {
+	if typeName == "Test" {
+		if member == "Assert" { return "pub fun Assert(self, cond: Bool, ...msg: String)" }
+		if member == "Equal" { return "pub fun Equal[T](self, actual: T, expected: T)" }
+		if member == "NotEqual" { return "pub fun NotEqual[T](self, actual: T, unexpected: T)" }
+		if member == "Error" { return "pub fun Error(self, msg: String)" }
+		if member == "Fail" { return "pub fun Fail(self, msg: String)" }
+		if member == "Skip" { return "pub fun Skip(self, reason: String)" }
+		if member == "Log" { return "pub fun Log(self, msg: String)" }
+		if member == "TempDir" { return "pub fun TempDir(self) -> String" }
+		if member == "Run" { return "pub fun Run(self, name: String, cb: Func(*testing.Test) -> Unit)" }
+	} else if typeName == "Bench" {
+		if member == "SetBytes" { return "pub fun SetBytes(self, n: I64)" }
+		if member == "Iter" { return "pub fun Iter(self, cb: Func() -> Unit)" }
+		if member == "Keep" { return "pub fun Keep[T](self, val: T)" }
+	}
+	""
+}
+
+fun LspMatchTestingBuiltin(entries: List[LspDocEntry], typeName: String, member: String) -> LspSymbolMatch {
+	let sig = LspTestingBuiltinSig(typeName, member)
+	if sig != "" {
+		for ent in entries {
+			if ent.modAlias != "testing" { continue }
+			for d in ent.file.decls {
+				match *d {
+					.Struct(_, _, sName, _, _) => {
+						if sName == typeName {
+							let sLine = LspLineForDeclText(ent.text, "struct", sName)
+							return LspSymbolMatch{
+								found: true
+								uri: ent.uri
+								line: sLine
+								signature: sig
+								kind: 6
+							}
+						}
+					}
+					_ => {}
+				}
+			}
+		}
+	}
+	LspSymbolMatch{ found: false; uri: ""; line: 0; signature: ""; kind: 0 }
+}
+
+fun LspAddTestingBuiltinCompletions(items: List[LspCompletion], seen: Set[String], typeName: String) {
+	if typeName == "Test" {
+		LspAddCompletion(items, seen, "Assert", 2, LspTestingBuiltinSig("Test", "Assert"))
+		LspAddCompletion(items, seen, "Equal", 2, LspTestingBuiltinSig("Test", "Equal"))
+		LspAddCompletion(items, seen, "NotEqual", 2, LspTestingBuiltinSig("Test", "NotEqual"))
+		LspAddCompletion(items, seen, "Error", 2, LspTestingBuiltinSig("Test", "Error"))
+		LspAddCompletion(items, seen, "Fail", 2, LspTestingBuiltinSig("Test", "Fail"))
+		LspAddCompletion(items, seen, "Skip", 2, LspTestingBuiltinSig("Test", "Skip"))
+		LspAddCompletion(items, seen, "Log", 2, LspTestingBuiltinSig("Test", "Log"))
+		LspAddCompletion(items, seen, "TempDir", 2, LspTestingBuiltinSig("Test", "TempDir"))
+		LspAddCompletion(items, seen, "Run", 2, LspTestingBuiltinSig("Test", "Run"))
+	} else if typeName == "Bench" {
+		LspAddCompletion(items, seen, "SetBytes", 2, LspTestingBuiltinSig("Bench", "SetBytes"))
+		LspAddCompletion(items, seen, "Iter", 2, LspTestingBuiltinSig("Bench", "Iter"))
+		LspAddCompletion(items, seen, "Keep", 2, LspTestingBuiltinSig("Bench", "Keep"))
+	}
+}
+
+fun LspLoadPreludeEntry(baseDir: String, rootDir: String) -> LspDocEntry {
+	let preludeTarget = LspResolveImportDir("std.prelude", baseDir, rootDir)
 	if preludeTarget != "" {
 		let files = ResolveInputFiles(preludeTarget, false)
-		for mf in files {
+		for mfRaw in files {
+			let mf = LspCleanPath(mfRaw)
 			let ptext = fs.ReadText(mf)
 			if ptext.Len() > 0 {
 				let pres = ParseSource(ptext)
@@ -1362,6 +1525,10 @@ fun LspLoadPreludeEntry(baseDir: String) -> LspDocEntry {
 }
 
 fun LspFindSymbolAt(uri: String, text: String, line: I64, col: I64, docs: Map[String, String]) -> LspSymbolMatch {
+	LspFindSymbolAtWithRoot(uri, text, line, col, docs, "")
+}
+
+fun LspFindSymbolAtWithRoot(uri: String, text: String, line: I64, col: I64, docs: Map[String, String], rootDir: String) -> LspSymbolMatch {
 	let ctx = LspWordContextAt(text, line, col)
 	let word = ctx.word
 	if word == "" {
@@ -1373,7 +1540,7 @@ fun LspFindSymbolAt(uri: String, text: String, line: I64, col: I64, docs: Map[St
 			kind: 0
 		}
 	}
-	let entries = LspLoadFiles(uri, text, docs)
+	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
 	let allFiles = List[FileNode].New()
 	let importAliasPaths = Map[String, String].New()
 	let selectiveMap = Map[String, String].New()
@@ -1402,9 +1569,9 @@ fun LspFindSymbolAt(uri: String, text: String, line: I64, col: I64, docs: Map[St
 	}
 	let env = BuildTypeEnv(allFiles)
 	let locals = if entries.Len() > 0 { LspFindEnclosingLocals(entries[0].file, line + 1, env) } else { List[LspLocalVar].New() }
-	let filePath = LspUriToPath(uri)
+	let filePath = LspCleanPath(LspUriToPath(uri))
 	let dir = DirOfPath(filePath)
-	let preludeEnt = LspLoadPreludeEntry(dir)
+	let preludeEnt = LspLoadPreludeEntry(dir, rootDir)
 	// 1. Qualified `<qualifier>.<word>`
 	if ctx.isDot && ctx.qualifier != "" {
 		// 1a. Module alias (e.g. `time.NowNanos`)
@@ -1430,9 +1597,18 @@ fun LspFindSymbolAt(uri: String, text: String, line: I64, col: I64, docs: Map[St
 			let m = LspMatchMemberInEntry(ent, lookupBase, word)
 			if m.found { return m }
 		}
+		let tb = LspMatchTestingBuiltin(entries, lookupBase, word)
+		if tb.found { return tb }
 		if preludeEnt.uri != "" {
 			let mp = LspMatchMemberInEntry(preludeEnt, lookupBase, word)
 			if mp.found { return mp }
+		}
+		return LspSymbolMatch{
+			found: false
+			uri: ""
+			line: 0
+			signature: ""
+			kind: 0
 		}
 	}
 	// 2. Local variable / parameter (unqualified)
@@ -1519,7 +1695,7 @@ fun LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, Str
 		let m = LspMatchTopDeclInEntry(ent, word, ent.modAlias != "")
 		if m.found { return m }
 	}
-	let preludeEnt = LspLoadPreludeEntry(DirOfPath(LspUriToPath(uri)))
+	let preludeEnt = LspLoadPreludeEntry(DirOfPath(LspCleanPath(LspUriToPath(uri))), "")
 	if preludeEnt.uri != "" {
 		let mp = LspMatchTopDeclInEntry(preludeEnt, word, true)
 		if mp.found { return mp }
@@ -1792,10 +1968,14 @@ fun LspAddTopDeclCompletionsFromEntry(entry: LspDocEntry, requirePub: Bool, item
 }
 
 fun LspCollectCompletions(uri: String, text: String, line: I64, col: I64, docs: Map[String, String]) -> List[LspCompletion] {
+	LspCollectCompletionsWithRoot(uri, text, line, col, docs, "")
+}
+
+fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64, docs: Map[String, String], rootDir: String) -> List[LspCompletion] {
 	let items = List[LspCompletion].New()
 	let seen = Set[String].New()
 	let ctx = LspWordContextAt(text, line, col)
-	let entries = LspLoadFiles(uri, text, docs)
+	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
 	let allFiles = List[FileNode].New()
 	let importAliases = Set[String].New()
 	for ent in entries {
@@ -1814,7 +1994,8 @@ fun LspCollectCompletions(uri: String, text: String, line: I64, col: I64, docs: 
 	}
 	let env = BuildTypeEnv(allFiles)
 	let locals = if entries.Len() > 0 { LspFindEnclosingLocals(entries[0].file, line + 1, env) } else { List[LspLocalVar].New() }
-	let preludeEnt = LspLoadPreludeEntry(DirOfPath(LspUriToPath(uri)))
+	let filePath = LspCleanPath(LspUriToPath(uri))
+	let preludeEnt = LspLoadPreludeEntry(DirOfPath(filePath), rootDir)
 	if ctx.isDot && ctx.qualifier != "" {
 		if importAliases.Has(ctx.qualifier) {
 			for ent in entries {
@@ -1835,6 +2016,7 @@ fun LspCollectCompletions(uri: String, text: String, line: I64, col: I64, docs: 
 		for ent in entries {
 			LspAddMemberCompletionsFromEntry(ent, baseType, items, seen)
 		}
+		LspAddTestingBuiltinCompletions(items, seen, baseType)
 		if preludeEnt.uri != "" {
 			LspAddMemberCompletionsFromEntry(preludeEnt, baseType, items, seen)
 		}
@@ -1879,6 +2061,10 @@ fun LspCollectCompletions(uri: String, text: String, line: I64, col: I64, docs: 
 }
 
 fun LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String]) -> List[String] {
+	LspCollectDiagnosticsWithRoot(uri, text, docs, "")
+}
+
+fun LspCollectDiagnosticsWithRoot(uri: String, text: String, docs: Map[String, String], rootDir: String) -> List[String] {
 	let diags = List[String].New()
 	if uri != "" && !LspIsFileUri(uri) && !uri.StartsWith("untitled:") {
 		return diags
@@ -1890,7 +2076,7 @@ fun LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String]) 
 		}
 		return diags
 	}
-	let entries = LspLoadFiles(uri, text, docs)
+	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
 	let files = List[FileNode].New()
 	for ent in entries {
 		if ent.parseOk {
@@ -1985,6 +2171,15 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 	let method = LspJsonExtractString(msg, "method")
 	let id = LspJsonExtractId(msg)
 	if method == "initialize" {
+		let rUri = LspJsonExtractString(msg, "rootUri")
+		if rUri != "" {
+			state.rootDir = LspCleanPath(LspUriToPath(rUri))
+		} else {
+			let rPath = LspJsonExtractString(msg, "rootPath")
+			if rPath != "" {
+				state.rootDir = LspCleanPath(rPath)
+			}
+		}
 		let resp = "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentFormattingProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"documentSymbolProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\"]}},\"serverInfo\":{\"name\":\"lin-lsp\",\"version\":\"" + LIN_VERSION + "\"}}}"
 		out.Push(resp)
 		return out
@@ -2006,7 +2201,7 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let text = LspJsonExtractString(msg, "text")
 		if uri != "" {
 			state.docs.Set(LspDocKey(uri), text)
-			let diags = LspCollectDiagnostics(uri, text, state.docs)
+			let diags = LspCollectDiagnosticsWithRoot(uri, text, state.docs, state.rootDir)
 			out.Push(LspDiagnosticsNotification(uri, diags))
 		}
 		return out
@@ -2015,7 +2210,7 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		if uri != "" {
 			let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
-			let diags = LspCollectDiagnostics(uri, text, state.docs)
+			let diags = LspCollectDiagnosticsWithRoot(uri, text, state.docs, state.rootDir)
 			out.Push(LspDiagnosticsNotification(uri, diags))
 		}
 		return out
@@ -2046,7 +2241,7 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
 		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
-		let sym = LspFindSymbolAt(uri, text, line, col, state.docs)
+		let sym = LspFindSymbolAtWithRoot(uri, text, line, col, state.docs, state.rootDir)
 		if !sym.found {
 			out.Push("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":null}")
 			return out
@@ -2066,7 +2261,7 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
 		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
-		let sym = LspFindSymbolAt(uri, text, line, col, state.docs)
+		let sym = LspFindSymbolAtWithRoot(uri, text, line, col, state.docs, state.rootDir)
 		if !sym.found {
 			out.Push("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":null}")
 			return out
@@ -2098,7 +2293,7 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let line = LspJsonExtractInt(msg, "line", 0)
 		let col = LspJsonExtractInt(msg, "character", 0)
 		let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
-		let comps = LspCollectCompletions(uri, text, line, col, state.docs)
+		let comps = LspCollectCompletionsWithRoot(uri, text, line, col, state.docs, state.rootDir)
 		let sb = StringBuilder.New()
 		sb.Append("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":[")
 		var i = 0

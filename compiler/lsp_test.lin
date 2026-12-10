@@ -48,7 +48,7 @@ fun TestLspDiagnosticsHoverDefinitionAndFormat(t: *testing.Test) {
 	_ = LspHandleRequest(var st, impOpen)
 	let impHover = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
 	t.Equal(impHover.Len(), 1)
-	t.Assert(impHover[0].Contains("pub fun NowNanos() -> I64"))
+	t.Assert(impHover[0].Contains("pub fun NowNanos() -> I64"), "impHover=" + impHover[0])
 	let impDef = LspHandleRequest(var st, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":2,\"character\":8}}}")
 	t.Equal(impDef.Len(), 1)
 	t.Assert(impDef[0].Contains("std/time/time.lin"))
@@ -194,4 +194,38 @@ fun TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 	t.Equal(gitDiags.Len(), 1)
 	t.Assert(gitDiags[0].Contains("\"diagnostics\":[]"), "git virtual diff uri must emit empty diagnostics: " + gitDiags[0])
 	t.Equal(LspUriToPath(gitUri), "")
+
+	// Path cleaning, t.Assert definition/hover/completion, and qualified fallback prevention
+	t.Equal(LspCleanPath("d:\\Projects\\lin\\.lin\\bin\\../../std/testing"), "d:/Projects/lin/std/testing")
+	t.Equal(LspPathToUri("d:/Projects/lin/.lin/bin/../../std/testing/testing.lin"), "file:///d:/Projects/lin/std/testing/testing.lin")
+
+	var testSt = NewLspState()
+	let repoUri = if fs.IsDirectory("d:/Projects/lin/std/testing") { "file:///d%3A/Projects/lin" } else { "" }
+	if repoUri != "" {
+		_ = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"" + repoUri + "\"}}")
+	}
+	let testDocUri = if repoUri != "" { "file:///d%3A/Projects/lin/tests/lsp_tmp_test.lin" } else { "file:///tmp/lsp_tmp_test.lin" }
+	let testSrc = """
+		import std.testing
+		struct DummyBox { pub v: I64 }
+		@Test
+		fun TestJump(t: *testing.Test) {
+			let obj = DummyBox{ v: 1 }
+			t.Assert(true, "ok")
+			obj.Assert
+		}
+		"""
+	_ = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + testDocUri + "\",\"text\":\"" + LspEscapeJson(testSrc) + "\"}}}")
+	let assertDef = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + testDocUri + "\"},\"position\":{\"line\":5,\"character\":4}}}")
+	t.Equal(assertDef.Len(), 1)
+	t.Assert(assertDef[0].Contains("std/testing/testing.lin"), "t.Assert def should point to testing.lin: " + assertDef[0])
+	if repoUri != "" {
+		t.Assert(assertDef[0].Contains("\"uri\":\"file:///d:/Projects/lin/std/testing/testing.lin\""), "t.Assert URI must be clean absolute path: " + assertDef[0])
+	}
+	let assertHover = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + testDocUri + "\"},\"position\":{\"line\":5,\"character\":4}}}")
+	t.Assert(assertHover[0].Contains("pub fun Assert(self, cond: Bool, ...msg: String)"), "t.Assert hover: " + assertHover[0])
+	let testComp = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + testDocUri + "\"},\"position\":{\"line\":5,\"character\":3}}}")
+	t.Assert(testComp[0].Contains("\"label\":\"Assert\"") && testComp[0].Contains("\"label\":\"Equal\""), "t. completion: " + testComp[0])
+	let bogusDef = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + testDocUri + "\"},\"position\":{\"line\":6,\"character\":6}}}")
+	t.Assert(bogusDef[0].Contains("\"result\":null"), "unknown dot member must not fall back to prelude.Assert: " + bogusDef[0])
 }
