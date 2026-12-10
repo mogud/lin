@@ -619,6 +619,7 @@ pub fun Main() -> I64 {
 		var target = ""
 		var outExe = ""
 		var rtDirArg = ""
+		var useNative = false
 		var i = 2
 		for i < args.Len() {
 			if args[i] == "-o" && i + 1 < args.Len() {
@@ -627,6 +628,9 @@ pub fun Main() -> I64 {
 			} else if args[i] == "--runtime" && i + 1 < args.Len() {
 				rtDirArg = args[i + 1]
 				i += 2
+			} else if args[i] == "--native" {
+				useNative = true
+				i += 1
 			} else {
 				target = args[i]
 				i += 1
@@ -634,10 +638,9 @@ pub fun Main() -> I64 {
 		}
 		let ctx = ResolveTargetContext(target)
 		if ctx.entry == "" {
-			Println("用法: lin " + cmd + " [file.lin | dir] [-o <output>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--native] [-o <output>]")
 			return 2
 		}
-		let rtDir = FindRuntimeDir(rtDirArg)
 		let isRun = cmd == "run"
 		if outExe == "" {
 			if isRun {
@@ -651,8 +654,29 @@ pub fun Main() -> I64 {
 		}
 		let outDir = DirOfPath(outExe)
 		if outDir != "." { fs.EnsureDir(outDir) }
-		let tmpC = TempWorkDir(ctx.entry) + "/lin_build_tmp.c"
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
+		if useNative {
+			let pureRtDir = if fs.ReadText("runtime/types.lin").Len() > 0 {
+				"runtime"
+			} else {
+				DirOfPath(FindRuntimeDir(rtDirArg))
+			}
+			let rtFiles = LoadAndParseEntry(pureRtDir, false)
+			let natErrs = CompileNativePE64(files, rtFiles, outExe, false, false, "")
+			if natErrs.Len() > 0 {
+				for ne in natErrs { Println(ne) }
+				return 1
+			}
+			if !isRun {
+				Println("built (native) " + outExe)
+				return 0
+			}
+			let runRc = os.RunCmd(ToExecPath(outExe))
+			_ = fs.Remove(outExe)
+			return runRc
+		}
+		let rtDir = FindRuntimeDir(rtDirArg)
+		let tmpC = TempWorkDir(ctx.entry) + "/lin_build_tmp.c"
 		let csrc = EmitCProgram(files)
 		if !fs.WriteText(tmpC, csrc) {
 			Println("error: failed to write " + tmpC)

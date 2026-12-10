@@ -871,7 +871,7 @@ def IrLowerer {
 		let sz = if isVarParam { 8 } else if lay.size > 0 { lay.size } else { 1 }
 		let al = if isVarParam { 8 } else if lay.align > 0 { lay.align } else { 1 }
 		let sid = self.curFunc.slots.Len()
-		let isRoot = lay.isManagedPtr || lay.gcPtrOffsets.Len() > 0
+		let isRoot = !isVarParam && (lay.isManagedPtr || lay.gcPtrOffsets.Len() > 0)
 		self.curFunc.slots.Push(IrSlot{
 			id: sid
 			name: name
@@ -1183,6 +1183,7 @@ def IrLowerer {
 	/// Returns `(addrReg, isManagedTarget, linType)`.
 	fun LowerLValueAddr(var self, e: *ExprNode) -> struct(I64, Bool, String) {
 		match *e {
+			.VarArg(sub) => return self.LowerLValueAddr(sub)
 			.Ident(name) => {
 				if self.localSlots.Has(name) {
 					let sid = self.localSlots.GetOr(name, 0)
@@ -2279,13 +2280,13 @@ def IrLowerer {
 			self.funcDeferMarkReg = -1
 		}
 
-		// Spill env parameter & unpack captured fields
+		// Bind env parameter (stored into envSlot by target prologue) & unpack captured fields
 		let envSlot = self.NewSlot("__env", "RawPtr[CVoid]", false)
-		let envParamReg = self.NewVReg("RawPtr[CVoid]")
-		let envAddr = self.NewVReg("RawPtr[CVoid]")
-		self.Emit(IrInst.SlotAddr(envAddr, envSlot))
-		self.Emit(IrInst.Store(envAddr, 0, envParamReg, .RawPtr, 8))
 		f.params[0].slotId = envSlot
+		let envAddr = self.NewVReg("RawPtr[CVoid]")
+		let envParamReg = self.NewVReg("RawPtr[CVoid]")
+		self.Emit(IrInst.SlotAddr(envAddr, envSlot))
+		self.Emit(IrInst.Load(envParamReg, envAddr, 0, .RawPtr, 8))
 
 		var off: I64 = 0
 		var i = 0
@@ -2306,16 +2307,12 @@ def IrLowerer {
 			i += 1
 		}
 
-		// Bind real parameters
+		// Bind real parameters (prologue populates pslot directly from ABI args)
 		var pi = 1
 		for pi < f.params.Len() {
 			let prm = f.params[pi]
 			let pslot = self.NewSlot(prm.name, prm.linType, prm.isVar)
 			f.params[pi].slotId = pslot
-			let preg = self.NewVRegKind(if prm.isVar { IrValKind.RawPtr } else { prm.kind }, prm.linType, prm.size)
-			let paddr = self.NewVReg("RawPtr[CVoid]")
-			self.Emit(IrInst.SlotAddr(paddr, pslot))
-			self.Emit(IrInst.Store(paddr, 0, preg, if prm.isVar { IrValKind.RawPtr } else { prm.kind }, prm.size))
 			self.locals.Set(prm.name, prm.linType)
 			self.localSlots.Set(prm.name, pslot)
 			if prm.isVar { self.varParams.Add(prm.name) }
@@ -4208,9 +4205,12 @@ def IrLowerer {
 						return self.LowerFuncValCall(callee, lt, args, expected)
 					}
 				}
-				let calT = self.InferT(callee)
-				if IsCFuncType(calT) || IsFuncType(calT) {
-					return self.LowerFuncValCall(callee, calT, args, expected)
+				let hasNamedDirect = self.env.funcs.Has(name) || self.env.genericFuncs.Has(name) || (self.env.curModAlias != "" && (self.env.moduleFuncs.Has(self.env.curModAlias + "." + name) || self.env.genericFuncs.Has(self.env.curModAlias + "." + name)))
+				if !hasNamedDirect {
+					let calT = self.InferT(callee)
+					if IsCFuncType(calT) || IsFuncType(calT) {
+						return self.LowerFuncValCall(callee, calT, args, expected)
+					}
 				}
 				// Positional struct ctor
 				if !self.env.funcs.Has(name) && !self.env.genericFuncs.Has(name) && !(self.env.curModAlias != "" && self.env.moduleFuncs.Has(self.env.curModAlias + "." + name)) && (self.env.structs.Has(name) || self.env.genericStructs.Has(name) || self.env.selectiveTypes.Has(name) || (self.env.curModAlias != "" && self.env.structs.Has("mod_" + self.env.curModAlias + "_" + name))) {
@@ -4953,12 +4953,6 @@ def IrLowerer {
 			let prm = f.params[pi]
 			let slot = self.NewSlot(prm.name, prm.linType, prm.isVar)
 			f.params[pi].slotId = slot
-			let preg = self.NewVRegKind(prm.kind, prm.linType, prm.size)
-			let addr = self.NewVReg("RawPtr[CVoid]")
-			self.Emit(IrInst.SlotAddr(addr, slot))
-			if prm.size > 0 {
-				self.Emit(IrInst.Store(addr, 0, preg, prm.kind, prm.size))
-			}
 			self.locals.Set(prm.name, prm.linType)
 			self.localSlots.Set(prm.name, slot)
 			if prm.isVar { self.varParams.Add(prm.name) }

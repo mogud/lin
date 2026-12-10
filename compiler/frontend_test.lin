@@ -3006,6 +3006,89 @@ fun TestIrLoweringAndValidation(t: *testing.Test) {
 	t.Assert(compIr.funcs.Len() >= 50, "compiler IR should lower compiler functions")
 }
 
+@Test
+fun TestNativeX64PE64MinimalExe(t: *testing.Test) {
+	let src = """
+		@ThreadLocal
+		unsafe var gNatTls: I64 = 0
+
+		@Extern("GetTickCount", lib: "kernel32")
+		unsafe fun WinGetTickCount() -> U32
+
+		@Extern("printf")
+		unsafe fun nat_printf(fmt: RawPtr[CChar], ...) -> CInt
+
+		struct PairNat {
+			pub a: I64
+			pub b: I64
+		}
+
+		fun AddPair(p: PairNat) -> I64 {
+			p.a + p.b
+		}
+
+		fun Bump(var x: I64, delta: I64) {
+			x += delta
+		}
+
+		fun SumTo(n: I64) -> I64 {
+			var acc = 0
+			var i = 1
+			for i <= n {
+				acc += i
+				i += 1
+			}
+			acc
+		}
+
+		fun Main() {
+			var v = 10
+			Bump(var v, 32)
+			let p = PairNat{ a: v; b: SumTo(10) }
+			let tot = AddPair(p)
+			var tlsVal = 0
+			let fmtStr = "hello-native:%lld:%lld\\n"
+			pin (fmtStr) {
+				unsafe {
+					gNatTls = 7
+					tlsVal = gNatTls
+					let tick = WinGetTickCount()
+					_ = tick
+					_ = nat_printf(fmtStr.AsRawPtr().Cast[CChar](), tot as CLongLong, tlsVal as CLongLong)
+				}
+			}
+			Println("OK_NATIVE")
+		}
+		"""
+	let pr = ParseSource(src)
+	let pSb = StringBuilder.New()
+	for pe in pr.errors { pSb.Append(pe + "\n") }
+	t.Assert(pr.errors.Len() == 0, "parse errs: " + pSb.Build())
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let rtFiles = LoadAndParseEntry("runtime", false)
+	let dir = t.TempDir()
+	let exePath = dir + "/nat_hello.exe"
+	let errs = CompileNativePE64(files, rtFiles, exePath, false, false, "")
+	let errSb = StringBuilder.New()
+	for e in errs { errSb.Append(e + "\n") }
+	t.Assert(errs.Len() == 0, "CompileNativePE64 errors: " + errSb.Build())
+
+	let rawExe = fs.ReadText(exePath)
+	t.Assert(rawExe.Len() > 1024, "generated PE64 exe too small")
+	t.Assert(rawExe.ByteAt(0) == b'M' && rawExe.ByteAt(1) == b'Z', "expected MZ header")
+	t.Assert(rawExe.ByteAt(0x80) == b'P' && rawExe.ByteAt(0x81) == b'E', "expected PE header")
+
+	let outLog = dir + "/out.log"
+	let rc = os.RunCmd(ToExecPath(exePath) + " > " + ToExecPath(outLog))
+	let output = fs.ReadText(outLog)
+	_ = fs.Remove(exePath)
+	_ = fs.Remove(outLog)
+	t.Assert(rc == 0, "nat_hello exited rc=" + I64ToString(rc) + " out=" + output)
+	t.Assert(output.Contains("hello-native:97:7"), "expected FFI/arithmetic/TLS output, got: " + output)
+	t.Assert(output.Contains("OK_NATIVE"), "expected Println output, got: " + output)
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"
