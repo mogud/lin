@@ -1863,6 +1863,367 @@ fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntSemFmt(t: *testing.Test) {
 	t.Assert(errs.Contains("error[SEM075]"), "expected SEM075: " + errs)
 }
 
+@Test
+fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
+	let okSrc = """
+		struct Pt3A {
+			pub x: I64
+			pub y: I64
+		}
+
+		fun UseNewAndUnsafe() -> I64 {
+			let hp = new Pt3A{ x: 3; y: 4 }
+			let harr: *Array[I64, 3] = new [1, 2, 3]
+			_ = (*harr)[1]
+			let lv = 10
+			var vv = 20
+			var arr: Array[I64, 3] = [5, 6, 7]
+			unsafe {
+				let pr: RawPtr[I64] = &lv
+				let pv: RawPtr[I64] = &vv
+				let pa: RawPtr[I64] = &arr[0]
+				let q = pa + 2
+				let diff: ISize = q - pa
+				*pv = *pr + *q + (diff as I64) + q[-1]
+				pa[1] = 99
+			}
+			hp.x + hp.y + vv + arr[1]
+		}
+		"""
+	let okPr = ParseSource(okSrc)
+	let okPrSb = StringBuilder.New()
+	for er in okPr.errors { okPrSb.Append(er + "\n") }
+	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
+	let okFiles = List[FileNode].New()
+	okFiles.Push(okPr.file)
+	let okEnv = BuildTypeEnv(okFiles)
+	okEnv.CheckAll()
+	let okSb = StringBuilder.New()
+	for er in okEnv.errors { okSb.Append(er + "\n") }
+	t.Assert(okEnv.errors.Len() == 0, okSb.Build())
+
+	let formatted = FormatSource(okSrc)
+	t.Assert(formatted.Contains("new Pt3A{"))
+	t.Assert(formatted.Contains("new [1, 2, 3]"))
+	t.Assert(formatted.Contains("&lv"))
+	t.Equal(FormatSource(formatted), formatted)
+
+	let badSrc = """
+		struct Boxed { pub x: I64 }
+		fun TopHelper(v: I64) -> I64 { v + 1 }
+
+		@NoGC
+		fun BadNoGCAlloc() -> *I64 {
+			new 42
+		}
+
+		fun BadUnsafeAndPtrs() {
+			let a = 1
+			let badSafe = &a
+			_ = badSafe
+			let gp = new Boxed{ x: 5 }
+			_ = gp + 1
+			_ = gp[0]
+			unsafe {
+				let badFn = &TopHelper
+				_ = badFn
+				let badRval = &(1 + 2)
+				_ = badRval
+				let badPin = &gp.x
+				_ = badPin
+				let vptr: RawPtr[Unit] = RawPtr[Unit].FromAddr(0 as U64)
+				_ = *vptr
+				_ = vptr + 1
+				_ = vptr[0]
+			}
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	t.Assert(badPr.errors.Len() == 0)
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let errSb = StringBuilder.New()
+	for er in badEnv.errors { errSb.Append(er + "\n") }
+	let errs = errSb.Build()
+	t.Assert(errs.Contains("error[SEM041]"), "expected SEM041: " + errs)
+	t.Assert(errs.Contains("error[SEM040]"), "expected SEM040: " + errs)
+	t.Assert(errs.Contains("CFn.Of"), "expected CFn.Of hint: " + errs)
+	t.Assert(errs.Contains("error[SEM010]"), "expected SEM010: " + errs)
+}
+
+@Test
+fun TestBatch3BPatternMatchIfLetForLetSemFmt(t: *testing.Test) {
+	let okSrc = """
+		struct Box3B {
+			pub x: I64
+			pub y: I64
+		}
+
+		enum Msg3B {
+			Empty
+			Pair(I64, I64)
+			Data {
+				id: I64
+				flag: Bool
+			}
+		}
+
+		fun MatchAll(m: Msg3B, b: Bool, bx: Box3B, xs: List[I64], arr: Array[I64, 3], opt: ?I64) -> I64 {
+			let bVal = match b {
+				true => 1
+				false => 2
+			}
+			let mVal = match m {
+				.Empty => 0
+				.Pair(a, b) if a > b => a - b
+				.Pair(a, _) | .Data{ id: a; flag: true } => a
+				.Data{ id; flag: false } => -id
+			}
+			let tVal = match .(b, opt) {
+				.(true, .Some(1 | 2)) => 10
+				.(true, _) => 11
+				.(false, _) => 12
+			}
+			_ = tVal
+			let bVal2 = match .(b, b) {
+				.(true, true) => 1
+				.(true, false) => 2
+				.(false, _) => 3
+			}
+			_ = bVal2
+			let sVal = match bx {
+				.{ x: 0; ... } => 0
+				.{ x; y } => x + y
+			}
+			let lVal = match xs {
+				[] => 0
+				[first] => first
+				[a, b, ...rest] => a + b + rest.Len()
+			}
+			let aVal = match arr {
+				[x, ...tail] => x + tail.Len()
+				_ => 0
+			}
+			var acc = bVal + mVal + sVal + lVal + aVal
+			if let .{ x: vx; ... } = bx {
+				acc += vx
+			} else if let .Some(ov) = opt {
+				acc += ov
+			} else {
+				acc += 1
+			}
+			outer: for let .Some(v) = opt {
+				if v < 0 { break outer }
+				acc += v
+				break
+			}
+			acc
+		}
+		"""
+	let okPr = ParseSource(okSrc)
+	let okPrSb = StringBuilder.New()
+	for er in okPr.errors { okPrSb.Append(er + "\n") }
+	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
+	let okFiles = List[FileNode].New()
+	okFiles.Push(okPr.file)
+	let okEnv = BuildTypeEnv(okFiles)
+	okEnv.CheckAll()
+	let okSb = StringBuilder.New()
+	for er in okEnv.errors { okSb.Append(er + "\n") }
+	t.Assert(okEnv.errors.Len() == 0, okSb.Build())
+
+	let formatted = FormatSource(okSrc)
+	t.Assert(formatted.Contains("if a > b =>"))
+	t.Assert(formatted.Contains("if let .{ x: vx; ... } = bx {"))
+	t.Assert(formatted.Contains("outer: for let .Some(v) = opt {"))
+	t.Assert(formatted.Contains("[a, b, ...rest] =>"))
+	t.Equal(FormatSource(formatted), formatted)
+
+	let badSrc = """
+		enum Color3B { Red; Green; Blue }
+
+		fun BadMatches(c: Color3B, b: Bool, n: I64, arr: Array[I64, 3]) {
+			_ = match c {
+				.Red => 1
+				.Green => 2
+			}
+			_ = match b {
+				true => 1
+			}
+			_ = match n {
+				1 => 10
+				_ if n > 0 => 20
+			}
+			_ = match c {
+				.Red => 1
+				_ if b => 2
+			}
+			_ = match n {
+				1 | x => x
+				_ => 0
+			}
+			_ = match .(1, 2) {
+				.(x, x) => x
+				_ => 0
+			}
+			_ = match arr {
+				[a, b] => a + b
+				_ => 0
+			}
+			_ = match n {
+				x if x + 1 => x
+				_ => 0
+			}
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	t.Assert(badPr.errors.Len() == 0)
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let errSb = StringBuilder.New()
+	for er in badEnv.errors { errSb.Append(er + "\n") }
+	let errs = errSb.Build()
+	t.Assert(errs.Contains("error[SEM076]"), "expected SEM076: " + errs)
+	t.Assert(errs.Contains("error[SEM010]"), "expected SEM010: " + errs)
+	t.Assert(errs.Contains("error[SEM012]"), "expected SEM012: " + errs)
+}
+
+@Test
+fun TestBatch3CDestructuringForExtAndStackSliceSemFmt(t: *testing.Test) {
+	let okSrc = """
+		struct Pt3C {
+			pub px: I64
+			pub py: I64
+		}
+
+		struct CntIter3C {
+			pub cur: I64
+			pub end: I64
+		}
+
+		def CntIter3C: Iter[I64] {
+			fun Next(var self) -> ?I64 {
+				if self.cur >= self.end { return .None }
+				let v = self.cur
+				self.cur += 1
+				.Some(v)
+			}
+		}
+
+		fun SumIter3C[I](it: I) -> I64 where I: Iter[I64] {
+			var acc = 0
+			for v in it {
+				acc += v
+			}
+			acc
+		}
+
+		fun SumSlice3C(s: Slice[I64]) -> I64 {
+			var acc = 0
+			for x in s { acc += x }
+			acc
+		}
+
+		fun CheckOk3C(sSet: Set[String], sMap: Map[String, I64]) -> I64 {
+			let .(a, b) = .(10, 20)
+			let .(c, _, ...) = .(1, 2, 3)
+			let pt = Pt3C{ px: 3; py: 4 }
+			let .{ px; py } = pt
+			let .{ px: xOnly; ... } = pt
+			let .{ py: _; _ } = pt
+			let arr: Array[I64, 3] = [7, 8, 9]
+			let [k0, k1, k2] = arr
+			let [head, ...tail] = arr
+			let sl1 = arr[0..2]
+			let sl2 = arr[1..=2]
+			let sl3 = sl1[..]
+			var total = a + b + c + px + py + xOnly + k0 + k1 + k2 + head
+			total += SumSlice3C(tail) + SumSlice3C(sl1) + SumSlice3C(sl2) + SumSlice3C(sl3) + SumSlice3C(arr.AsSlice())
+			for x in arr { total += x }
+			for _ in sSet { total += 1 }
+			for _, v in sMap { total += v }
+			total += SumIter3C(CntIter3C{ cur: 0; end: 3 })
+			total
+		}
+		"""
+	let okPr = ParseSource(okSrc)
+	let okPrSb = StringBuilder.New()
+	for er in okPr.errors { okPrSb.Append(er + "\n") }
+	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
+	let okFiles = List[FileNode].New()
+	okFiles.Push(okPr.file)
+	let okEnv = BuildTypeEnv(okFiles)
+	okEnv.CheckAll()
+	let okSb = StringBuilder.New()
+	for er in okEnv.errors { okSb.Append(er + "\n") }
+	t.Assert(okEnv.errors.Len() == 0, okSb.Build())
+
+	let formatted = FormatSource(okSrc)
+	t.Assert(formatted.Contains("let .(a, b) = .(10, 20)"))
+	t.Assert(formatted.Contains("let .{ px; py } = pt"))
+	t.Assert(formatted.Contains("let [head, ...tail] = arr"))
+	t.Assert(formatted.Contains("for _, v in sMap {"))
+	t.Equal(FormatSource(formatted), formatted)
+
+	let badSrc = """
+		struct PtBad3C {
+			pub x: I64
+			pub y: I64
+		}
+		struct SliceHolder3C {
+			pub view: Slice[I64]
+		}
+
+		fun BadDestructAndFor(opt: ?I64, xs: List[I64], mp: Map[String, I64]) {
+			let .Some(v) = opt
+			_ = v
+			let pt = PtBad3C{ x: 1; y: 2 }
+			let .{ x } = pt
+			_ = x
+			let [a, b] = xs
+			_ = a + b
+			for k in mp { _ = k }
+			for p, q in xs { _ = p + q }
+		}
+
+		fun BadReturnStackSlice(arr: Array[I64, 3]) -> Slice[I64] {
+			arr.AsSlice()
+		}
+
+		fun BadReturnStackLit() -> Slice[I64] {
+			let s: Slice[I64] = [1, 2, 3]
+			return s
+		}
+
+		fun BadStoreAndCapture(arr: Array[I64, 3]) {
+			let s = arr[0..2]
+			let h = SliceHolder3C{ view: s }
+			_ = h
+			let fn = () => s[0]
+			_ = fn
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	t.Assert(badPr.errors.Len() == 0)
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let errSb = StringBuilder.New()
+	for er in badEnv.errors { errSb.Append(er + "\n") }
+	let errs = errSb.Build()
+	t.Assert(errs.Contains("error[SEM010]"), "expected SEM010: " + errs)
+	var sem077 = 0
+	for er in badEnv.errors {
+		if er.Contains("error[SEM077]") { sem077 += 1 }
+	}
+	t.Assert(sem077 >= 4, "expected at least 4 SEM077 stack slice escape errors, got: " + errs)
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"

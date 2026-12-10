@@ -173,11 +173,12 @@ pub struct TypeEnv {
 	pub activeTypeParams: Set[String]
 	pub activeWhereBounds: Map[String, List[String]]
 	pub activeVarParams: Set[String]
+	pub stackSliceLocals: Set[String]
 	pub errors: List[String]
 }
 
 pub fun DummyStructMeta() -> *StructMeta {
-	&StructMeta{
+	new StructMeta{
 		name: ""
 		modAlias: ""
 		attrs: List[AttrNode].New()
@@ -189,7 +190,7 @@ pub fun DummyStructMeta() -> *StructMeta {
 }
 
 pub fun DummyEnumMeta() -> *EnumMeta {
-	&EnumMeta{
+	new EnumMeta{
 		name: ""
 		modAlias: ""
 		attrs: List[AttrNode].New()
@@ -204,7 +205,7 @@ pub fun DummyEnumMeta() -> *EnumMeta {
 }
 
 pub fun DummyTraitMeta() -> *TraitMeta {
-	&TraitMeta{
+	new TraitMeta{
 		name: ""
 		modAlias: ""
 		vis: VIS_PRIVATE
@@ -654,14 +655,14 @@ pub fun IsAttrConstType(t: String) -> Bool {
 fun MakeBuiltinAttrMeta(name: String, fields: List[FieldDeclNode], fieldTypes: List[String], targetNames: List[String], allowMultiple: Bool) -> *StructMeta {
 	let targetElems = List[*ExprNode].New()
 	for tn in targetNames {
-		targetElems.Push(&ExprNode.ImplicitVariant(tn, List[*ExprNode].New(), List[FieldInitNode].New(), false))
+		targetElems.Push(new ExprNode.ImplicitVariant(tn, List[*ExprNode].New(), List[FieldInitNode].New(), false))
 	}
 	let metaArgs = List[AttrArgNode].New()
-	metaArgs.Push(AttrArgNode{ name: "targets"; value: &ExprNode.ListLit(targetElems) })
-	metaArgs.Push(AttrArgNode{ name: "allowMultiple"; value: &ExprNode.BoolLit(allowMultiple) })
+	metaArgs.Push(AttrArgNode{ name: "targets"; value: new ExprNode.ListLit(targetElems) })
+	metaArgs.Push(AttrArgNode{ name: "allowMultiple"; value: new ExprNode.BoolLit(allowMultiple) })
 	let attrs = List[AttrNode].New()
 	attrs.Push(AttrNode{ modAlias: ""; name: "Attribute"; line: 0; args: metaArgs })
-	&StructMeta{
+	new StructMeta{
 		name: name
 		modAlias: ""
 		attrs: attrs
@@ -679,7 +680,7 @@ fun RegisterBuiltinEnum(env: *TypeEnv, name: String, names: List[String]) {
 		variants.Push(VariantDeclNode{ name: vn; isNamed: false; fields: List[*TypeNode].New(); namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
 		vfts.Push(List[String].New())
 	}
-	let em = &EnumMeta{
+	let em = new EnumMeta{
 		name: name
 		modAlias: ""
 		attrs: List[AttrNode].New()
@@ -702,7 +703,7 @@ fun SingleTargetList(t: String) -> List[String] {
 }
 
 fun MakeBuiltinTraitMeta(name: String, methods: List[FuncDeclNode]) -> *TraitMeta {
-	&TraitMeta{
+	new TraitMeta{
 		name: name
 		modAlias: "__prelude__"
 		vis: VIS_PUB
@@ -752,24 +753,24 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 
 	let attrFields = List[FieldDeclNode].New()
 	let defTargets = List[*ExprNode].New()
-	defTargets.Push(&ExprNode.ImplicitVariant("All", List[*ExprNode].New(), List[FieldInitNode].New(), false))
+	defTargets.Push(new ExprNode.ImplicitVariant("All", List[*ExprNode].New(), List[FieldInitNode].New(), false))
 	attrFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		vis: VIS_PUB
 		isLet: false
 		name: "targets"
-		typ: &TypeNode.Named("Slice", List[*TypeNode].New())
+		typ: new TypeNode.Named("Slice", List[*TypeNode].New())
 		hasDefault: true
-		defaultVal: &ExprNode.ListLit(defTargets)
+		defaultVal: new ExprNode.ListLit(defTargets)
 	})
 	attrFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		vis: VIS_PUB
 		isLet: false
 		name: "allowMultiple"
-		typ: &TypeNode.Named("Bool", List[*TypeNode].New())
+		typ: new TypeNode.Named("Bool", List[*TypeNode].New())
 		hasDefault: true
-		defaultVal: &ExprNode.BoolLit(false)
+		defaultVal: new ExprNode.BoolLit(false)
 	})
 	let attrTypes = List[String].New()
 	attrTypes.Push("Slice[AttrTarget]")
@@ -813,9 +814,9 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		vis: VIS_PUB
 		isLet: false
 		name: "symbol"
-		typ: &TypeNode.Named("String", List[*TypeNode].New())
+		typ: new TypeNode.Named("String", List[*TypeNode].New())
 		hasDefault: true
-		defaultVal: &ExprNode.StrLit("")
+		defaultVal: new ExprNode.StrLit("")
 	})
 	let expTypes = List[String].New()
 	expTypes.Push("String")
@@ -827,18 +828,18 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		vis: VIS_PUB
 		isLet: false
 		name: "symbol"
-		typ: &TypeNode.Named("String", List[*TypeNode].New())
+		typ: new TypeNode.Named("String", List[*TypeNode].New())
 		hasDefault: true
-		defaultVal: &ExprNode.StrLit("")
+		defaultVal: new ExprNode.StrLit("")
 	})
 	extFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		vis: VIS_PUB
 		isLet: false
 		name: "lib"
-		typ: &TypeNode.Named("String", List[*TypeNode].New())
+		typ: new TypeNode.Named("String", List[*TypeNode].New())
 		hasDefault: true
-		defaultVal: &ExprNode.StrLit("")
+		defaultVal: new ExprNode.StrLit("")
 	})
 	let extTypes = List[String].New()
 	extTypes.Push("String")
@@ -851,18 +852,18 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		vis: VIS_PUB
 		isLet: false
 		name: "os"
-		typ: &TypeNode.Named("TargetOS", List[*TypeNode].New())
+		typ: new TypeNode.Named("TargetOS", List[*TypeNode].New())
 		hasDefault: true
-		defaultVal: &ExprNode.ImplicitVariant("Any", List[*ExprNode].New(), List[FieldInitNode].New(), false)
+		defaultVal: new ExprNode.ImplicitVariant("Any", List[*ExprNode].New(), List[FieldInitNode].New(), false)
 	})
 	whenFields.Push(FieldDeclNode{
 		attrs: List[AttrNode].New()
 		vis: VIS_PUB
 		isLet: false
 		name: "arch"
-		typ: &TypeNode.Named("TargetArch", List[*TypeNode].New())
+		typ: new TypeNode.Named("TargetArch", List[*TypeNode].New())
 		hasDefault: true
-		defaultVal: &ExprNode.ImplicitVariant("Any", List[*ExprNode].New(), List[FieldInitNode].New(), false)
+		defaultVal: new ExprNode.ImplicitVariant("Any", List[*ExprNode].New(), List[FieldInitNode].New(), false)
 	})
 	let whenTypes = List[String].New()
 	whenTypes.Push("TargetOS")
@@ -875,14 +876,14 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	let optVars = List[VariantDeclNode].New()
 	optVars.Push(VariantDeclNode{ name: "None"; isNamed: false; fields: List[*TypeNode].New(); namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
 	let someFields = List[*TypeNode].New()
-	someFields.Push(&TypeNode.Named("T", List[*TypeNode].New()))
+	someFields.Push(new TypeNode.Named("T", List[*TypeNode].New()))
 	optVars.Push(VariantDeclNode{ name: "Some"; isNamed: false; fields: someFields; namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
 	let optVfts = List[List[String]].New()
 	optVfts.Push(List[String].New())
 	let someFts = List[String].New()
 	someFts.Push("T")
 	optVfts.Push(someFts)
-	env.genericEnums.Set("Option", &EnumMeta{
+	env.genericEnums.Set("Option", new EnumMeta{
 		name: "Option"
 		modAlias: ""
 		attrs: List[AttrNode].New()
@@ -900,10 +901,10 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	resTps.Push("E")
 	let resVars = List[VariantDeclNode].New()
 	let okFields = List[*TypeNode].New()
-	okFields.Push(&TypeNode.Named("T", List[*TypeNode].New()))
+	okFields.Push(new TypeNode.Named("T", List[*TypeNode].New()))
 	resVars.Push(VariantDeclNode{ name: "Ok"; isNamed: false; fields: okFields; namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
 	let errFields = List[*TypeNode].New()
-	errFields.Push(&TypeNode.Named("E", List[*TypeNode].New()))
+	errFields.Push(new TypeNode.Named("E", List[*TypeNode].New()))
 	resVars.Push(VariantDeclNode{ name: "Err"; isNamed: false; fields: errFields; namedFields: List[FieldDeclNode].New(); hasDisc: false; discExpr: DummyExpr() })
 	let resVfts = List[List[String]].New()
 	let okFts = List[String].New()
@@ -912,7 +913,7 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	let errFts = List[String].New()
 	errFts.Push("E")
 	resVfts.Push(errFts)
-	env.genericEnums.Set("Result", &EnumMeta{
+	env.genericEnums.Set("Result", new EnumMeta{
 		name: "Result"
 		modAlias: ""
 		attrs: List[AttrNode].New()
@@ -939,7 +940,7 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		params: toStrParams
 		isCVarArgs: false
 		hasRet: true
-		retType: &TypeNode.Named("String", List[*TypeNode].New())
+		retType: new TypeNode.Named("String", List[*TypeNode].New())
 		hasBody: false
 		body: DummyExpr()
 	})
@@ -951,7 +952,7 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	let eqMethods = List[FuncDeclNode].New()
 	let eqParams = List[ParamNode].New()
 	eqParams.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: false; isSelf: true; isVariadic: false })
-	eqParams.Push(ParamNode{ name: "other"; hasType: true; typ: &TypeNode.Named("Self", List[*TypeNode].New()); isVar: false; isSelf: false; isVariadic: false })
+	eqParams.Push(ParamNode{ name: "other"; hasType: true; typ: new TypeNode.Named("Self", List[*TypeNode].New()); isVar: false; isSelf: false; isVariadic: false })
 	eqMethods.Push(FuncDeclNode{
 		attrs: List[AttrNode].New()
 		vis: VIS_PUB
@@ -963,7 +964,7 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		params: eqParams
 		isCVarArgs: false
 		hasRet: true
-		retType: &TypeNode.Named("Bool", List[*TypeNode].New())
+		retType: new TypeNode.Named("Bool", List[*TypeNode].New())
 		hasBody: false
 		body: DummyExpr()
 	})
@@ -984,7 +985,7 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		params: hashParams
 		isCVarArgs: false
 		hasRet: true
-		retType: &TypeNode.Named("U64", List[*TypeNode].New())
+		retType: new TypeNode.Named("U64", List[*TypeNode].New())
 		hasBody: false
 		body: DummyExpr()
 	})
@@ -1029,13 +1030,45 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	RegisterBuiltinBinOpTrait(env, "BitXor", "BitXor", "Self")
 	RegisterBuiltinUnaryOpTrait(env, "Neg", "Neg", "Self")
 	RegisterBuiltinUnaryOpTrait(env, "BitNot", "BitNot", "Self")
+
+	let iterMethods = List[FuncDeclNode].New()
+	let iterParams = List[ParamNode].New()
+	iterParams.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: true; isSelf: true; isVariadic: false })
+	let optTArgs = List[*TypeNode].New()
+	optTArgs.Push(new TypeNode.Named("T", List[*TypeNode].New()))
+	iterMethods.Push(FuncDeclNode{
+		attrs: List[AttrNode].New()
+		vis: VIS_PUB
+		isUnsafe: false
+		name: "Next"
+		line: 0
+		typeParams: List[String].New()
+		whereBounds: List[WhereBoundNode].New()
+		params: iterParams
+		isCVarArgs: false
+		hasRet: true
+		retType: new TypeNode.Named("Option", optTArgs)
+		hasBody: false
+		body: DummyExpr()
+	})
+	let iterTps = List[String].New()
+	iterTps.Push("T")
+	env.genericTraits.Set("Iter", new TraitMeta{
+		name: "Iter"
+		modAlias: "__prelude__"
+		vis: VIS_PUB
+		attrs: List[AttrNode].New()
+		typeParams: iterTps
+		whereBounds: List[WhereBoundNode].New()
+		methods: iterMethods
+	})
 }
 
 fun RegisterBuiltinBinOpTrait(env: *TypeEnv, trName: String, methodName: String, retTypeName: String) {
 	let ms = List[FuncDeclNode].New()
 	let ps = List[ParamNode].New()
 	ps.Push(ParamNode{ name: "self"; hasType: false; typ: DummyType(); isVar: false; isSelf: true; isVariadic: false })
-	ps.Push(ParamNode{ name: "other"; hasType: true; typ: &TypeNode.Named("Self", List[*TypeNode].New()); isVar: false; isSelf: false; isVariadic: false })
+	ps.Push(ParamNode{ name: "other"; hasType: true; typ: new TypeNode.Named("Self", List[*TypeNode].New()); isVar: false; isSelf: false; isVariadic: false })
 	ms.Push(FuncDeclNode{
 		attrs: List[AttrNode].New()
 		vis: VIS_PUB
@@ -1047,7 +1080,7 @@ fun RegisterBuiltinBinOpTrait(env: *TypeEnv, trName: String, methodName: String,
 		params: ps
 		isCVarArgs: false
 		hasRet: true
-		retType: &TypeNode.Named(retTypeName, List[*TypeNode].New())
+		retType: new TypeNode.Named(retTypeName, List[*TypeNode].New())
 		hasBody: false
 		body: DummyExpr()
 	})
@@ -1070,7 +1103,7 @@ fun RegisterBuiltinUnaryOpTrait(env: *TypeEnv, trName: String, methodName: Strin
 		params: ps
 		isCVarArgs: false
 		hasRet: true
-		retType: &TypeNode.Named(retTypeName, List[*TypeNode].New())
+		retType: new TypeNode.Named(retTypeName, List[*TypeNode].New())
 		hasBody: false
 		body: DummyExpr()
 	})
@@ -1489,7 +1522,7 @@ pub fun TypeKeyStr(t: String) -> String {
 }
 
 pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
-	let env = &TypeEnv{
+	let env = new TypeEnv{
 		structs: Map[String, *StructMeta].New()
 		structOrder: List[String].New()
 		genericStructs: Map[String, *StructMeta].New()
@@ -1554,6 +1587,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 		activeTypeParams: Set[String].New()
 		activeWhereBounds: Map[String, List[String]].New()
 		activeVarParams: Set[String].New()
+		stackSliceLocals: Set[String].New()
 		errors: List[String].New()
 	}
 
@@ -1625,7 +1659,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 						fts.Push(TypeNodeToStr(fl.typ))
 					}
 					let actualName = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
-					let sm = &StructMeta{
+					let sm = new StructMeta{
 						name: actualName
 						modAlias: f.modAlias
 						attrs: attrs
@@ -1675,7 +1709,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					if hasBase && !IsIntType(baseStr) {
 						env.AddError("error[SEM075]: enum \"" + name + "\" 底层类型必须为整数，实际为 \"" + baseStr + "\"")
 					}
-					let em = &EnumMeta{
+					let em = new EnumMeta{
 						name: actualName
 						modAlias: f.modAlias
 						attrs: attrs
@@ -1719,7 +1753,7 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 					env.curLine = 0
 					let ownerAlias = if f.modAlias != "" { f.modAlias } else { "_root_" }
 					let actualTrait = if f.modAlias != "" { "mod_" + f.modAlias + "_" + name } else { name }
-					let tm = &TraitMeta{
+					let tm = new TraitMeta{
 						name: actualTrait
 						modAlias: ownerAlias
 						vis: vis
@@ -2296,7 +2330,7 @@ def TypeEnv {
 				mangled = "lin_fn_" + fn.name
 			}
 		}
-		&FuncMeta{
+		new FuncMeta{
 			name: fn.name
 			receiver: recv
 			modAlias: ""
@@ -2876,7 +2910,7 @@ def TypeEnv {
 			})
 			i += 1
 		}
-		let sm = &StructMeta{
+		let sm = new StructMeta{
 			name: mname
 			modAlias: ""
 			attrs: List[AttrNode].New()
@@ -2915,29 +2949,29 @@ def TypeEnv {
 		match *tn {
 			.Named(nm, ta) => {
 				if ta.Len() == 0 && subst.Has(nm) {
-					return &TypeNode.Named(subst.GetOr(nm, nm), List[*TypeNode].New())
+					return new TypeNode.Named(subst.GetOr(nm, nm), List[*TypeNode].New())
 				}
 				let nta = List[*TypeNode].New()
 				for a in ta { nta.Push(self.SubstTypeNode(a, subst)) }
-				&TypeNode.Named(nm, nta)
+				new TypeNode.Named(nm, nta)
 			}
-			.Ptr(sub) => &TypeNode.Ptr(self.SubstTypeNode(sub, subst))
-			.Optional(sub) => &TypeNode.Optional(self.SubstTypeNode(sub, subst))
-			.Result(ok, err) => &TypeNode.Result(self.SubstTypeNode(ok, subst), self.SubstTypeNode(err, subst))
+			.Ptr(sub) => new TypeNode.Ptr(self.SubstTypeNode(sub, subst))
+			.Optional(sub) => new TypeNode.Optional(self.SubstTypeNode(sub, subst))
+			.Result(ok, err) => new TypeNode.Result(self.SubstTypeNode(ok, subst), self.SubstTypeNode(err, subst))
 			.Dyn(tr, ta) => {
 				let nta = List[*TypeNode].New()
 				for a in ta { nta.Push(self.SubstTypeNode(a, subst)) }
-				&TypeNode.Dyn(tr, nta)
+				new TypeNode.Dyn(tr, nta)
 			}
 			.Func(ps, isVars, ret) => {
 				let nps = List[*TypeNode].New()
 				for p in ps { nps.Push(self.SubstTypeNode(p, subst)) }
-				&TypeNode.Func(nps, isVars, self.SubstTypeNode(ret, subst))
+				new TypeNode.Func(nps, isVars, self.SubstTypeNode(ret, subst))
 			}
 			.AnonStruct(isN, nms, tys) => {
 				let ntys = List[*TypeNode].New()
 				for ty in tys { ntys.Push(self.SubstTypeNode(ty, subst)) }
-				&TypeNode.AnonStruct(isN, nms, ntys)
+				new TypeNode.AnonStruct(isN, nms, ntys)
 			}
 			_ => tn
 		}
@@ -2990,7 +3024,7 @@ def TypeEnv {
 				body: m.body
 			})
 		}
-		let inst = &TraitMeta{
+		let inst = new TraitMeta{
 			name: mname
 			modAlias: tmpl.modAlias
 			vis: tmpl.vis
@@ -3182,7 +3216,7 @@ def TypeEnv {
 			subst.Set(tmpl.typeParams[i], args[i])
 			i += 1
 		}
-		let inst = &StructMeta{
+		let inst = new StructMeta{
 			name: mname
 			modAlias: tmpl.modAlias
 			attrs: tmpl.attrs
@@ -3211,7 +3245,7 @@ def TypeEnv {
 			subst.Set(tmpl.typeParams[i], args[i])
 			i += 1
 		}
-		let inst = &EnumMeta{
+		let inst = new EnumMeta{
 			name: mname
 			modAlias: tmpl.modAlias
 			attrs: tmpl.attrs
@@ -3374,7 +3408,7 @@ def TypeEnv {
 	}
 
 	pub fun LookupMethod(self, typeName: String, methodName: String) -> *FuncMeta {
-		let dummy = &FuncMeta{
+		let dummy = new FuncMeta{
 			name: ""
 			receiver: ""
 			modAlias: ""
@@ -3603,9 +3637,13 @@ def TypeEnv {
 				"I64"
 			}
 			.Unary(op, sub) => {
-				let st = self.InferExpr(sub, locals)
-				if op == "&" { return "*" + st }
-				if op == "*" { return StripPtr(st) }
+				let st = self.ResolveTypeStr(self.InferExpr(sub, locals))
+				if op == "new" { return "*" + st }
+				if op == "&" { return "RawPtr[" + st + "]" }
+				if op == "*" {
+					if IsRawPtrType(st) { return RawPtrElemType(st) }
+					return StripPtr(st)
+				}
 				if op == "!" { return "Bool" }
 				st
 			}
@@ -3613,7 +3651,12 @@ def TypeEnv {
 				if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||" {
 					return "Bool"
 				}
-				self.InferExpr(l, locals)
+				let lt = self.ResolveTypeStr(self.InferExpr(l, locals))
+				if op == "-" && IsRawPtrType(lt) {
+					let rt = self.ResolveTypeStr(self.InferExpr(r, locals))
+					if IsRawPtrType(rt) { return "ISize" }
+				}
+				lt
 			}
 			.Cast(sub, typ) => self.ResolveTypeStr(TypeNodeToStr(typ))
 			.Field(base, fld) => {
@@ -3666,10 +3709,11 @@ def TypeEnv {
 			.Index(base, idx) => {
 				let gfm = self.TryResolveGenericFuncValue(e, locals)
 				if gfm.name != "" { return FuncMetaTypeStr(gfm) }
-				let bt = self.InferExpr(base, locals)
+				let bt = self.ResolveTypeStr(self.InferExpr(base, locals))
 				if IsListType(bt) { return ListElemType(bt) }
 				if IsSliceType(bt) { return SliceElemType(bt) }
 				if IsArrayType(bt) { return ArrayElemType(bt) }
+				if IsRawPtrType(bt) { return RawPtrElemType(bt) }
 				"I64"
 			}
 			.OptIndex(base, idx) => {
@@ -3847,6 +3891,23 @@ def TypeEnv {
 				}
 				self.InferExpr(thenBlk, locals)
 			}
+			.IfLet(pat, scrut, thenBlk, hasElse, elseBlk) => {
+				if !hasElse { return "Unit" }
+				if self.ExprDiverges(thenBlk) && !self.ExprDiverges(elseBlk) {
+					return self.InferExpr(elseBlk, locals)
+				}
+				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
+				let patNames = List[String].New()
+				let savedHas = List[Bool].New()
+				let savedVals = List[String].New()
+				self.CollectPatternBoundNames(pat, patNames)
+				self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+				self.BindPatternLocals(pat, st, locals)
+				let resT = self.InferExpr(thenBlk, locals)
+				self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+				resT
+			}
+			.ForLet(_, _, _, _) => "Unit"
 			.Unsafe(blk) => self.InferExpr(blk, locals)
 			.VarArg(sub) => self.InferExpr(sub, locals)
 			.Spread(sub) => self.InferExpr(sub, locals)
@@ -3877,6 +3938,13 @@ def TypeEnv {
 							} else {
 								locals.Set(bname, self.InferExpr(bval, locals))
 							}
+						}
+						.Destruct(pat, bval) => {
+							let pns = List[String].New()
+							self.CollectPatternBoundNames(pat, pns)
+							for pn in pns { blkNames.Push(pn) }
+							self.SaveLocalBindings(pns, locals, savedHas, savedVals)
+							self.BindPatternLocals(pat, self.ResolveTypeStr(self.InferExpr(bval, locals)), locals)
 						}
 						_ => {}
 					}
@@ -3918,7 +3986,9 @@ def TypeEnv {
 
 	fun CollectPatternBoundNames(self, pat: *PatternNode, out: List[String]) {
 		match *pat {
-			.Ident(nm) => out.Push(nm)
+			.Ident(nm) => {
+				if nm != "_" { out.Push(nm) }
+			}
 			.Variant(_, _, args) => {
 				for a in args {
 					self.CollectPatternBoundNames(a, out)
@@ -3927,6 +3997,29 @@ def TypeEnv {
 			.VariantNamed(_, _, _, fPats) => {
 				for fp in fPats {
 					self.CollectPatternBoundNames(fp, out)
+				}
+			}
+			.Tuple(elems, _) => {
+				for el in elems {
+					self.CollectPatternBoundNames(el, out)
+				}
+			}
+			.Struct(_, fPats, _) => {
+				for fp in fPats {
+					self.CollectPatternBoundNames(fp, out)
+				}
+			}
+			.Seq(elems, hasRest, restName) => {
+				for el in elems {
+					self.CollectPatternBoundNames(el, out)
+				}
+				if hasRest && restName != "" && restName != "_" {
+					out.Push(restName)
+				}
+			}
+			.Or(alts) => {
+				if alts.Len() > 0 {
+					self.CollectPatternBoundNames(alts[0], out)
 				}
 			}
 			_ => {}
@@ -4043,27 +4136,79 @@ def TypeEnv {
 	}
 
 	pub fun BindPatternLocals(self, pat: *PatternNode, expected: String, locals: Map[String, String]) {
+		let exp = self.ResolveTypeStr(expected)
 		match *pat {
-			.Ident(nm) => locals.Set(nm, expected)
+			.Ident(nm) => {
+				if nm != "_" { locals.Set(nm, exp) }
+			}
 			.Variant(enName, varName, args) => {
-				let targetEnum = if self.enums.Has(expected) { expected } else { enName }
+				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
 				let vi = self.VariantIndex(targetEnum, varName)
-				var i = 0
-				for i < args.Len() {
-					let ft = self.VariantFieldType(targetEnum, vi, i)
-					self.BindPatternLocals(args[i], ft, locals)
-					i += 1
+				if vi >= 0 {
+					var i = 0
+					for i < args.Len() {
+						let ft = self.VariantFieldType(targetEnum, vi, i)
+						self.BindPatternLocals(args[i], ft, locals)
+						i += 1
+					}
 				}
 			}
 			.VariantNamed(enName, varName, fNames, fPats) => {
-				let targetEnum = if self.enums.Has(expected) { expected } else { enName }
+				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
 				let vi = self.VariantIndex(targetEnum, varName)
-				var i = 0
-				for i < fNames.Len() {
-					let fi = self.VariantFieldIndex(targetEnum, vi, fNames[i])
-					let ft = self.VariantFieldType(targetEnum, vi, fi)
-					self.BindPatternLocals(fPats[i], ft, locals)
-					i += 1
+				if vi >= 0 {
+					var i = 0
+					for i < fNames.Len() {
+						let fi = self.VariantFieldIndex(targetEnum, vi, fNames[i])
+						if fi >= 0 {
+							let ft = self.VariantFieldType(targetEnum, vi, fi)
+							self.BindPatternLocals(fPats[i], ft, locals)
+						}
+						i += 1
+					}
+				}
+			}
+			.Tuple(elems, _) => {
+				if self.structs.Has(exp) {
+					let sm = self.structs.GetOr(exp, DummyStructMeta())
+					var i = 0
+					for i < elems.Len() && i < sm.fieldTypes.Len() {
+						self.BindPatternLocals(elems[i], sm.fieldTypes[i], locals)
+						i += 1
+					}
+				}
+			}
+			.Struct(fNames, fPats, _) => {
+				if self.structs.Has(exp) {
+					let sm = self.structs.GetOr(exp, DummyStructMeta())
+					var i = 0
+					for i < fNames.Len() {
+						if fNames[i] != "_" {
+							var fi = 0
+							for fi < sm.fields.Len() {
+								if sm.fields[fi].name == fNames[i] {
+									self.BindPatternLocals(fPats[i], sm.fieldTypes[fi], locals)
+									break
+								}
+								fi += 1
+							}
+						}
+						i += 1
+					}
+				}
+			}
+			.Seq(elems, hasRest, restName) => {
+				let et = if IsListType(exp) { ListElemType(exp) } else if IsSliceType(exp) { SliceElemType(exp) } else if IsArrayType(exp) { ArrayElemType(exp) } else { "I64" }
+				for el in elems {
+					self.BindPatternLocals(el, et, locals)
+				}
+				if hasRest && restName != "" && restName != "_" {
+					locals.Set(restName, "Slice[" + et + "]")
+				}
+			}
+			.Or(alts) => {
+				if alts.Len() > 0 {
+					self.BindPatternLocals(alts[0], exp, locals)
 				}
 			}
 			_ => {}
@@ -4390,7 +4535,7 @@ def TypeEnv {
 				let hadOpt = locals.Has("__opt_recv")
 				let prevOpt = locals.GetOr("__opt_recv", "")
 				locals.Set("__opt_recv", innerT)
-				let synCallee = &ExprNode.Field(&ExprNode.Ident("__opt_recv"), mname)
+				let synCallee = new ExprNode.Field(new ExprNode.Ident("__opt_recv"), mname)
 				let retT = self.ResolveTypeStr(self.InferCall(synCallee, targs, args, locals))
 				if hadOpt { locals.Set("__opt_recv", prevOpt) } else { _ = locals.Delete("__opt_recv") }
 				if self.TryUnwrapOption(retT) != "" { return retT }
@@ -4522,6 +4667,12 @@ def TypeEnv {
 				}
 				"Slice[U8]"
 			}
+			.Unary(op, sub) => {
+				if op == "new" && IsPtrType(exp) {
+					return "*" + self.ResolveTypeStr(self.InferExprExpected(sub, locals, StripPtr(exp)))
+				}
+				self.InferExpr(e, locals)
+			}
 			.ListLit(_) => {
 				if IsListType(exp) || IsSetType(exp) || IsSliceType(exp) || IsArrayType(exp) {
 					return exp
@@ -4589,6 +4740,22 @@ def TypeEnv {
 				}
 				self.InferExprExpected(tb, locals, exp)
 			}
+			.IfLet(pat, scrut, tb, he, eb) => {
+				if !he { return "Unit" }
+				if self.ExprDiverges(tb) && !self.ExprDiverges(eb) {
+					return self.InferExprExpected(eb, locals, exp)
+				}
+				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
+				let patNames = List[String].New()
+				let savedHas = List[Bool].New()
+				let savedVals = List[String].New()
+				self.CollectPatternBoundNames(pat, patNames)
+				self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+				self.BindPatternLocals(pat, st, locals)
+				let resT = self.InferExprExpected(tb, locals, exp)
+				self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+				resT
+			}
 			.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
 				for st in stmts {
@@ -4600,6 +4767,9 @@ def TypeEnv {
 							} else {
 								locals.Set(bname, self.InferExpr(bval, locals))
 							}
+						}
+						.Destruct(pat, bval) => {
+							self.BindPatternLocals(pat, self.ResolveTypeStr(self.InferExpr(bval, locals)), locals)
 						}
 						_ => {}
 					}
@@ -4868,6 +5038,12 @@ def TypeEnv {
 				self.CheckClosureVarCapExpr(bval, bound)
 				bound.Push(bname)
 			}
+			.Destruct(pat, bval) => {
+				self.CheckClosureVarCapExpr(bval, bound)
+				let pns = List[String].New()
+				self.CollectPatternBoundNames(pat, pns)
+				for pn in pns { bound.Push(pn) }
+			}
 			.Const(cname, _, _, cval) => {
 				self.CheckClosureVarCapExpr(cval, bound)
 				bound.Push(cname)
@@ -4973,11 +5149,31 @@ def TypeEnv {
 				self.CheckClosureVarCapExpr(tb, bound)
 				if he { self.CheckClosureVarCapExpr(eb, bound) }
 			}
-			.For(_, vname, hi, ie, hc, ce, body) => {
+			.IfLet(pat, scrut, tb, he, eb) => {
+				self.CheckClosureVarCapExpr(scrut, bound)
+				let mark = bound.Len()
+				let pns = List[String].New()
+				self.CollectPatternBoundNames(pat, pns)
+				for pn in pns { bound.Push(pn) }
+				self.CheckClosureVarCapExpr(tb, bound)
+				for bound.Len() > mark { _ = bound.Pop() }
+				if he { self.CheckClosureVarCapExpr(eb, bound) }
+			}
+			.For(_, vname, valName, hi, ie, hc, ce, body) => {
 				if hi { self.CheckClosureVarCapExpr(ie, bound) }
 				if hc { self.CheckClosureVarCapExpr(ce, bound) }
 				let mark = bound.Len()
 				if vname != "" && vname != "_" { bound.Push(vname) }
+				if valName != "" && valName != "_" { bound.Push(valName) }
+				self.CheckClosureVarCapExpr(body, bound)
+				for bound.Len() > mark { _ = bound.Pop() }
+			}
+			.ForLet(_, pat, scrut, body) => {
+				self.CheckClosureVarCapExpr(scrut, bound)
+				let mark = bound.Len()
+				let pns = List[String].New()
+				self.CollectPatternBoundNames(pat, pns)
+				for pn in pns { bound.Push(pn) }
 				self.CheckClosureVarCapExpr(body, bound)
 				for bound.Len() > mark { _ = bound.Pop() }
 			}
@@ -4988,6 +5184,7 @@ def TypeEnv {
 					let pns = List[String].New()
 					self.CollectPatternBoundNames(arm.pat, pns)
 					for pn in pns { bound.Push(pn) }
+					if arm.hasGuard { self.CheckClosureVarCapExpr(arm.guard, bound) }
 					self.CheckClosureVarCapExpr(arm.body, bound)
 					for bound.Len() > mark { _ = bound.Pop() }
 				}
@@ -5006,6 +5203,353 @@ def TypeEnv {
 			.Pin(tgs, blk) => {
 				for tg in tgs { self.CheckClosureVarCapExpr(tg, bound) }
 				self.CheckClosureVarCapExpr(blk, bound)
+			}
+			_ => {}
+		}
+	}
+
+	fun ExprIsStackSliceWithExpected(self, e: *ExprNode, expected: String, locals: Map[String, String]) -> Bool {
+		let exp = self.ResolveTypeStr(expected)
+		match *e {
+			.Ident(nm) => self.stackSliceLocals.Has(nm)
+			.ListLit(_) => IsSliceType(exp)
+			.Slice(base, _, _, _, _, _) => {
+				let bt = self.ResolveTypeStr(self.InferExpr(base, locals))
+				if IsArrayType(bt) && !IsPtrType(self.InferExpr(base, locals)) { return true }
+				self.ExprIsStackSliceWithExpected(base, "", locals)
+			}
+			.Call(callee, _, args) => {
+				if args.Len() == 0 {
+					match *callee {
+						.Field(base, mname) => {
+							if mname == "AsSlice" {
+								let rawBt = self.ResolveTypeStr(self.InferExpr(base, locals))
+								if IsArrayType(rawBt) { return true }
+							}
+						}
+						_ => {}
+					}
+				}
+				false
+			}
+			.Block(_, true, tail) => self.ExprIsStackSliceWithExpected(tail, exp, locals)
+			.If(_, tb, true, eb) => self.ExprIsStackSliceWithExpected(tb, exp, locals) || self.ExprIsStackSliceWithExpected(eb, exp, locals)
+			.IfLet(_, _, tb, true, eb) => self.ExprIsStackSliceWithExpected(tb, exp, locals) || self.ExprIsStackSliceWithExpected(eb, exp, locals)
+			.Unsafe(blk) => self.ExprIsStackSliceWithExpected(blk, exp, locals)
+			_ => false
+		}
+	}
+
+	fun CheckStackSliceNonEscape(var self, e: *ExprNode, expected: String, msg: String, locals: Map[String, String]) {
+		if self.ExprIsStackSliceWithExpected(e, expected, locals) {
+			self.AddError("error[SEM077]: " + msg)
+		}
+	}
+
+	fun CheckStackSliceClosureCaptureStmt(var self, s: *StmtNode, bound: List[String]) {
+		match *s {
+			.Binding(_, bname, _, _, bval) => {
+				self.CheckStackSliceClosureCaptureExpr(bval, bound)
+				bound.Push(bname)
+			}
+			.Destruct(pat, bval) => {
+				self.CheckStackSliceClosureCaptureExpr(bval, bound)
+				let pns = List[String].New()
+				self.CollectPatternBoundNames(pat, pns)
+				for pn in pns { bound.Push(pn) }
+			}
+			.Const(cname, _, _, cval) => {
+				self.CheckStackSliceClosureCaptureExpr(cval, bound)
+				bound.Push(cname)
+			}
+			.Discard(e) => self.CheckStackSliceClosureCaptureExpr(e, bound)
+			.Assign(_, l, r) => {
+				self.CheckStackSliceClosureCaptureExpr(l, bound)
+				self.CheckStackSliceClosureCaptureExpr(r, bound)
+			}
+			.Return(hv, val) => {
+				if hv { self.CheckStackSliceClosureCaptureExpr(val, bound) }
+			}
+			.Defer(e) => self.CheckStackSliceClosureCaptureExpr(e, bound)
+			.Expr(e) => self.CheckStackSliceClosureCaptureExpr(e, bound)
+			_ => {}
+		}
+	}
+
+	fun CheckStackSliceClosureCaptureExpr(var self, e: *ExprNode, bound: List[String]) {
+		match *e {
+			.Ident(nm) => {
+				if self.stackSliceLocals.Has(nm) && !self.ListContainsStr(bound, nm) {
+					self.AddError("error[SEM077]: 闭包禁止捕获栈源 Slice[T] \"" + nm + "\"（请改用 List[T]）")
+				}
+			}
+			.StrInterp(_, exprs) => {
+				for x in exprs { self.CheckStackSliceClosureCaptureExpr(x, bound) }
+			}
+			.Unary(_, sub) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.Binary(_, l, r) => {
+				self.CheckStackSliceClosureCaptureExpr(l, bound)
+				self.CheckStackSliceClosureCaptureExpr(r, bound)
+			}
+			.Cast(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.Field(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.OptField(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.GenericRef(sub, _) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.Index(b, idx) => {
+				self.CheckStackSliceClosureCaptureExpr(b, bound)
+				self.CheckStackSliceClosureCaptureExpr(idx, bound)
+			}
+			.OptIndex(b, idx) => {
+				self.CheckStackSliceClosureCaptureExpr(b, bound)
+				self.CheckStackSliceClosureCaptureExpr(idx, bound)
+			}
+			.Slice(b, hs, s, he, en, _) => {
+				self.CheckStackSliceClosureCaptureExpr(b, bound)
+				if hs { self.CheckStackSliceClosureCaptureExpr(s, bound) }
+				if he { self.CheckStackSliceClosureCaptureExpr(en, bound) }
+			}
+			.OptSlice(b, hs, s, he, en, _) => {
+				self.CheckStackSliceClosureCaptureExpr(b, bound)
+				if hs { self.CheckStackSliceClosureCaptureExpr(s, bound) }
+				if he { self.CheckStackSliceClosureCaptureExpr(en, bound) }
+			}
+			.NullCoalesce(l, r) => {
+				self.CheckStackSliceClosureCaptureExpr(l, bound)
+				self.CheckStackSliceClosureCaptureExpr(r, bound)
+			}
+			.Try(sub) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.Return(hv, val) => {
+				if hv { self.CheckStackSliceClosureCaptureExpr(val, bound) }
+			}
+			.Call(callee, _, args) => {
+				self.CheckStackSliceClosureCaptureExpr(callee, bound)
+				for a in args { self.CheckStackSliceClosureCaptureExpr(a, bound) }
+			}
+			.StructLit(_, _, fields) => {
+				for fi in fields { self.CheckStackSliceClosureCaptureExpr(fi.value, bound) }
+			}
+			.VariantStructLit(_, _, _, fields) => {
+				for fi in fields { self.CheckStackSliceClosureCaptureExpr(fi.value, bound) }
+			}
+			.ImplicitVariant(_, posArgs, namedFields, isNamed) => {
+				if isNamed {
+					for fi in namedFields { self.CheckStackSliceClosureCaptureExpr(fi.value, bound) }
+				} else {
+					for a in posArgs { self.CheckStackSliceClosureCaptureExpr(a, bound) }
+				}
+			}
+			.ListLit(elems) => {
+				for x in elems { self.CheckStackSliceClosureCaptureExpr(x, bound) }
+			}
+			.MapLit(keys, vals) => {
+				for x in keys { self.CheckStackSliceClosureCaptureExpr(x, bound) }
+				for x in vals { self.CheckStackSliceClosureCaptureExpr(x, bound) }
+			}
+			.AnonStructLit(isNamed, posArgs, namedFields) => {
+				if isNamed {
+					for fi in namedFields { self.CheckStackSliceClosureCaptureExpr(fi.value, bound) }
+				} else {
+					for a in posArgs { self.CheckStackSliceClosureCaptureExpr(a, bound) }
+				}
+			}
+			.Block(stmts, ht, tail) => {
+				let mark = bound.Len()
+				for st in stmts { self.CheckStackSliceClosureCaptureStmt(st, bound) }
+				if ht { self.CheckStackSliceClosureCaptureExpr(tail, bound) }
+				for bound.Len() > mark { _ = bound.Pop() }
+			}
+			.If(c, tb, he, eb) => {
+				self.CheckStackSliceClosureCaptureExpr(c, bound)
+				self.CheckStackSliceClosureCaptureExpr(tb, bound)
+				if he { self.CheckStackSliceClosureCaptureExpr(eb, bound) }
+			}
+			.IfLet(pat, scrut, tb, he, eb) => {
+				self.CheckStackSliceClosureCaptureExpr(scrut, bound)
+				let mark = bound.Len()
+				let pns = List[String].New()
+				self.CollectPatternBoundNames(pat, pns)
+				for pn in pns { bound.Push(pn) }
+				self.CheckStackSliceClosureCaptureExpr(tb, bound)
+				for bound.Len() > mark { _ = bound.Pop() }
+				if he { self.CheckStackSliceClosureCaptureExpr(eb, bound) }
+			}
+			.For(_, vname, valName, hi, ie, hc, ce, body) => {
+				if hi { self.CheckStackSliceClosureCaptureExpr(ie, bound) }
+				if hc { self.CheckStackSliceClosureCaptureExpr(ce, bound) }
+				let mark = bound.Len()
+				if vname != "" && vname != "_" { bound.Push(vname) }
+				if valName != "" && valName != "_" { bound.Push(valName) }
+				self.CheckStackSliceClosureCaptureExpr(body, bound)
+				for bound.Len() > mark { _ = bound.Pop() }
+			}
+			.ForLet(_, pat, scrut, body) => {
+				self.CheckStackSliceClosureCaptureExpr(scrut, bound)
+				let mark = bound.Len()
+				let pns = List[String].New()
+				self.CollectPatternBoundNames(pat, pns)
+				for pn in pns { bound.Push(pn) }
+				self.CheckStackSliceClosureCaptureExpr(body, bound)
+				for bound.Len() > mark { _ = bound.Pop() }
+			}
+			.Match(scrut, arms) => {
+				self.CheckStackSliceClosureCaptureExpr(scrut, bound)
+				for arm in arms {
+					let mark = bound.Len()
+					let pns = List[String].New()
+					self.CollectPatternBoundNames(arm.pat, pns)
+					for pn in pns { bound.Push(pn) }
+					if arm.hasGuard { self.CheckStackSliceClosureCaptureExpr(arm.guard, bound) }
+					self.CheckStackSliceClosureCaptureExpr(arm.body, bound)
+					for bound.Len() > mark { _ = bound.Pop() }
+				}
+			}
+			.Lambda(lps, lbody) => {
+				let mark = bound.Len()
+				for lp in lps { bound.Push(lp.name) }
+				self.CheckStackSliceClosureCaptureExpr(lbody, bound)
+				for bound.Len() > mark { _ = bound.Pop() }
+			}
+			.Unsafe(blk) => self.CheckStackSliceClosureCaptureExpr(blk, bound)
+			.Recover(blk) => self.CheckStackSliceClosureCaptureExpr(blk, bound)
+			.Panic(arg) => self.CheckStackSliceClosureCaptureExpr(arg, bound)
+			.VarArg(sub) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.Spread(sub) => self.CheckStackSliceClosureCaptureExpr(sub, bound)
+			.Pin(tgs, blk) => {
+				for tg in tgs { self.CheckStackSliceClosureCaptureExpr(tg, bound) }
+				self.CheckStackSliceClosureCaptureExpr(blk, bound)
+			}
+			_ => {}
+		}
+	}
+
+	pub fun ResolveForElemType(self, it: String, iterExpr: *ExprNode) -> String {
+		let isRange = match *iterExpr {
+			.Binary(op, _, _) => op == ".." || op == "..="
+			_ => false
+		}
+		if isRange { return "I64" }
+		let rit = self.ResolveTypeStr(it)
+		if IsListType(rit) { return ListElemType(rit) }
+		if IsSliceType(rit) { return SliceElemType(rit) }
+		if IsArrayType(rit) { return ArrayElemType(rit) }
+		if IsSetType(rit) { return SetElemType(rit) }
+		if self.activeWhereBounds.Has(rit) {
+			let bs = self.activeWhereBounds.GetOr(rit, List[String].New())
+			for b in bs {
+				if b.StartsWith("Iter[") && b.ByteAt(b.Len() - 1) == (']' as I64) {
+					let targs = GenericTypeArgs(b)
+					if targs.Len() > 0 { return self.ResolveTypeStr(targs[0]) }
+				}
+			}
+		}
+		let baseIt = StripPtr(rit)
+		var implementsIter = self.HasTraitImpl(baseIt, "Iter")
+		if !implementsIter {
+			for ti in self.traitImpls {
+				if ti.targetName == baseIt && (ti.traitName.StartsWith("Iter__") || ti.traitName.StartsWith("Iter[")) {
+					implementsIter = true
+					break
+				}
+			}
+		}
+		if implementsIter {
+			let fm = self.LookupMethod(baseIt, "Next")
+			if fm.name != "" {
+				let u = self.TryUnwrapOption(self.ResolveTypeStr(fm.retType))
+				if u != "" { return u }
+			}
+		}
+		""
+	}
+
+	fun CheckLetDestructPattern(var self, pat: *PatternNode, expected: String) {
+		let exp = self.ResolveTypeStr(expected)
+		match *pat {
+			.Wildcard => {}
+			.Ident(_) => {}
+			.Tuple(elems, _) => {
+				if self.structs.Has(exp) {
+					let sm = self.structs.GetOr(exp, DummyStructMeta())
+					var i = 0
+					for i < elems.Len() && i < sm.fieldTypes.Len() {
+						self.CheckLetDestructPattern(elems[i], sm.fieldTypes[i])
+						i += 1
+					}
+				}
+			}
+			.Struct(fNames, fPats, hasRest) => {
+				if self.structs.Has(exp) {
+					let sm = self.structs.GetOr(exp, DummyStructMeta())
+					if !hasRest {
+						let seenC = List[String].New()
+						var covered = 0
+						for fn in fNames {
+							if fn == "_" {
+								covered += 1
+							} else {
+								var dup = false
+								for s in seenC {
+									if s == fn { dup = true; break }
+								}
+								if !dup {
+									seenC.Push(fn)
+									var k = 0
+									for k < sm.fields.Len() {
+										if sm.fields[k].name == fn { covered += 1; break }
+										k += 1
+									}
+								}
+							}
+						}
+						if covered < sm.fields.Len() {
+							self.AddError("error[SEM010]: let 结构体解构必须覆盖全部字段（或显式添加 ... 忽略其余字段）")
+						}
+					}
+					var i = 0
+					for i < fNames.Len() {
+						if fNames[i] != "_" {
+							var k = 0
+							for k < sm.fields.Len() {
+								if sm.fields[k].name == fNames[i] {
+									self.CheckLetDestructPattern(fPats[i], sm.fieldTypes[k])
+									break
+								}
+								k += 1
+							}
+						}
+						i += 1
+					}
+				}
+			}
+			.Seq(elems, _, _) => {
+				if !IsArrayType(exp) {
+					self.AddError("error[SEM010]: let [...] 解构仅支持编译期定长 Array[T, N]（变长 List/Slice 请改用 match 或 if let）")
+					return
+				}
+				let et = ArrayElemType(exp)
+				for el in elems {
+					self.CheckLetDestructPattern(el, et)
+				}
+			}
+			_ => {
+				self.AddError("error[SEM010]: let 解构只允许不可失败模式（.(...) / .{...} / 定长 [a, b, ...]），可失败模式请改用 if let 或 match")
+			}
+		}
+	}
+
+	fun MarkDestructStackSlices(var self, pat: *PatternNode, val: *ExprNode, valType: String, locals: Map[String, String]) {
+		let vt = self.ResolveTypeStr(valType)
+		let isArrVal = IsArrayType(vt) && !IsPtrType(self.InferExpr(val, locals))
+		match *pat {
+			.Ident(nm) => {
+				if nm != "_" && self.ExprIsStackSliceWithExpected(val, vt, locals) {
+					self.stackSliceLocals.Add(nm)
+				}
+			}
+			.Seq(_, hasRest, restName) => {
+				if hasRest && restName != "" && restName != "_" && (isArrVal || self.ExprIsStackSliceWithExpected(val, vt, locals)) {
+					self.stackSliceLocals.Add(restName)
+				}
 			}
 			_ => {}
 		}
@@ -5039,6 +5583,11 @@ def TypeEnv {
 			let lbound = List[String].New()
 			for p in ps { lbound.Push(p.name) }
 			self.CheckClosureVarCapExpr(body, lbound)
+		}
+		if self.stackSliceLocals.Len() > 0 {
+			let sbound = List[String].New()
+			for p in ps { sbound.Push(p.name) }
+			self.CheckStackSliceClosureCaptureExpr(body, sbound)
 		}
 		let exp = self.ResolveTypeStr(expected)
 		let expPs = if IsFuncType(exp) { FuncParamTypes(exp) } else { List[String].New() }
@@ -5128,7 +5677,7 @@ def TypeEnv {
 					}
 					.Index(b, _) => {
 						let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
-						if IsPtrType(pt) || IsListType(pt) || IsSliceType(pt) || IsMapType(pt) {
+						if IsPtrType(pt) || IsListType(pt) || IsSliceType(pt) || IsMapType(pt) || IsRawPtrType(pt) {
 							hasRefHop = true
 						}
 						cur = b
@@ -5458,6 +6007,7 @@ def TypeEnv {
 			.OptSlice(sub, _, _, _, _, _) => self.ExprDiverges(sub)
 			.NullCoalesce(l, _) => self.ExprDiverges(l)
 			.If(_, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
+			.IfLet(_, _, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
 			.Match(_, arms) => {
 				if arms.Len() == 0 { return false }
 				for arm in arms {
@@ -6037,6 +6587,7 @@ def TypeEnv {
 			self.deferLoopDepth = 0
 			self.loopLabels = List[String].New()
 			self.localConstIntVals = Map[String, I64].New()
+			self.stackSliceLocals = Set[String].New()
 			self.sliceLitAllowed = false
 			let locals = Map[String, String].New()
 			let mutLocals = Set[String].New()
@@ -6072,6 +6623,7 @@ def TypeEnv {
 			self.deferLoopDepth = 0
 			self.loopLabels = List[String].New()
 			self.localConstIntVals = Map[String, I64].New()
+			self.stackSliceLocals = Set[String].New()
 			self.sliceLitAllowed = false
 			self.activeTypeParams = Set[String].New()
 			self.activeWhereBounds = Map[String, List[String]].New()
@@ -6146,6 +6698,7 @@ def TypeEnv {
 				self.deferLoopDepth = 0
 				self.loopLabels = List[String].New()
 				self.localConstIntVals = Map[String, I64].New()
+				self.stackSliceLocals = Set[String].New()
 				self.sliceLitAllowed = false
 				self.activeTypeParams = Set[String].New()
 				self.activeWhereBounds = Map[String, List[String]].New()
@@ -6193,6 +6746,7 @@ def TypeEnv {
 			self.deferLoopDepth = 0
 			self.loopLabels = List[String].New()
 			self.localConstIntVals = Map[String, I64].New()
+			self.stackSliceLocals = Set[String].New()
 			self.sliceLitAllowed = false
 			self.activeTypeParams = Set[String].New()
 			self.activeWhereBounds = Map[String, List[String]].New()
@@ -6239,6 +6793,7 @@ def TypeEnv {
 							if !self.TypesCompatible(curRet, tt) {
 								self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + tt)
 							}
+							self.CheckStackSliceNonEscape(tail, curRet, "栈源 Slice[T] 禁止作为函数返回值逃逸当前栈帧（请改用 List[T]）", locals)
 						}
 					} else {
 						self.CheckExpr(tail, locals, mutLocals, curRet)
@@ -6286,7 +6841,27 @@ def TypeEnv {
 				} else {
 					locals.Set(name, bt)
 					if isVar { mutLocals.Add(name) }
+					if !isVar && self.ExprIsStackSliceWithExpected(val, bt, locals) {
+						self.stackSliceLocals.Add(name)
+					} else {
+						_ = self.stackSliceLocals.Delete(name)
+					}
 				}
+			}
+			.Destruct(pat, val) => {
+				self.CheckExpr(val, locals, mutLocals, curRet)
+				let vt = self.ResolveTypeStr(self.InferExpr(val, locals))
+				self.CheckPatternDupNames(pat, List[String].New())
+				self.CheckPattern(pat, vt, locals, mutLocals, curRet)
+				self.CheckLetDestructPattern(pat, vt)
+				let pns = List[String].New()
+				self.CollectPatternBoundNames(pat, pns)
+				for pn in pns {
+					_ = mutLocals.Delete(pn)
+					_ = self.stackSliceLocals.Delete(pn)
+				}
+				self.BindPatternLocals(pat, vt, locals)
+				self.MarkDestructStackSlices(pat, val, vt, locals)
 			}
 			.Assign(op, l, r) => {
 				self.CheckExpr(l, locals, mutLocals, curRet)
@@ -6294,6 +6869,27 @@ def TypeEnv {
 				self.CheckExprExpected(r, locals, mutLocals, curRet, lt)
 				self.CheckMutableLvalue(l, locals, mutLocals, false)
 				let rt = self.ResolveTypeStr(self.InferExprExpected(r, locals, lt))
+				if op == "=" {
+					let lEscapes = match *l {
+						.Field(_, _) => true
+						.Index(_, _) => true
+						.Unary(uop, _) => uop == "*"
+						.Ident(gn) => self.globalVars.Has(gn) || (self.curModAlias != "" && self.moduleGlobalVars.Has(self.curModAlias + "." + gn))
+						_ => false
+					}
+					if lEscapes {
+						self.CheckStackSliceNonEscape(r, lt, "栈源 Slice[T] 禁止存入字段或全局变量中逃逸当前栈帧（请改用 List[T]）", locals)
+					} else {
+						match *l {
+							.Ident(lnm) => {
+								if self.ExprIsStackSliceWithExpected(r, lt, locals) {
+									self.stackSliceLocals.Add(lnm)
+								}
+							}
+							_ => {}
+						}
+					}
+				}
 				if !self.ExprDiverges(r) && lt != "" && rt != "" {
 					if op == "=" {
 						if !self.TypesCompatible(lt, rt) {
@@ -6401,6 +6997,7 @@ def TypeEnv {
 					if !recDivCompat && !self.TypesCompatible(curRet, vt) {
 						self.AddError("error[SEM011]: 返回值类型不匹配：期望 " + curRet + "，实际 " + vt)
 					}
+					self.CheckStackSliceNonEscape(val, curRet, "栈源 Slice[T] 禁止作为函数返回值逃逸当前栈帧（请改用 List[T]）", locals)
 				}
 			} else {
 				self.CheckExpr(val, locals, mutLocals, curRet)
@@ -6571,6 +7168,7 @@ def TypeEnv {
 					seen.Add(fi.name)
 					let fType = sm.fieldTypes[foundIdx]
 					self.CheckExprExpected(fi.value, locals, mutLocals, curRet, fType)
+					self.CheckStackSliceNonEscape(fi.value, fType, "栈源 Slice[T] 禁止存入结构体字段中逃逸当前栈帧（请改用 List[T]）", locals)
 					let vt = self.ResolveTypeStr(self.InferExprExpected(fi.value, locals, fType))
 					if !self.ExprDiverges(fi.value) && !self.TypesCompatible(fType, vt) {
 						self.AddError("error[SEM010]: struct 字段 \"" + fi.name + "\" 类型不匹配：期望 " + fType + "，实际 " + vt)
@@ -6594,6 +7192,7 @@ def TypeEnv {
 				if ai < sm.fieldTypes.Len() {
 					let fType = sm.fieldTypes[ai]
 					self.CheckExprExpected(posArgs[ai], locals, mutLocals, curRet, fType)
+					self.CheckStackSliceNonEscape(posArgs[ai], fType, "栈源 Slice[T] 禁止存入结构体字段中逃逸当前栈帧（请改用 List[T]）", locals)
 					let vt = self.ResolveTypeStr(self.InferExprExpected(posArgs[ai], locals, fType))
 					if !self.ExprDiverges(posArgs[ai]) && !self.TypesCompatible(fType, vt) {
 						self.AddError("error[SEM010]: struct 第 " + I64ToString(ai) + " 个字段类型不匹配：期望 " + fType + "，实际 " + vt)
@@ -6632,6 +7231,7 @@ def TypeEnv {
 				for i < posArgs.Len() {
 					let ft = self.VariantFieldType(exp, vi, i)
 					self.CheckExprExpected(posArgs[i], locals, mutLocals, curRet, ft)
+					self.CheckStackSliceNonEscape(posArgs[i], ft, "栈源 Slice[T] 禁止存入枚举载荷中逃逸当前栈帧（请改用 List[T]）", locals)
 					i += 1
 				}
 				for nf in namedFields {
@@ -6641,6 +7241,7 @@ def TypeEnv {
 					} else {
 						let ft = self.VariantFieldType(exp, vi, fi)
 						self.CheckExprExpected(nf.value, locals, mutLocals, curRet, ft)
+						self.CheckStackSliceNonEscape(nf.value, ft, "栈源 Slice[T] 禁止存入枚举载荷中逃逸当前栈帧（请改用 List[T]）", locals)
 					}
 				}
 			}
@@ -6671,20 +7272,11 @@ def TypeEnv {
 					}
 				}
 			}
+			.IfLet(pat, scrut, tb, he, eb) => {
+				self.CheckIfLetExpr(pat, scrut, tb, he, eb, locals, mutLocals, curRet, expected)
+			}
 			.Match(scrut, arms) => {
-				self.CheckExpr(scrut, locals, mutLocals, curRet)
-				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
-				for arm in arms {
-					self.BindPatternLocals(arm.pat, st, locals)
-					if expected != "" && !self.ExprDiverges(arm.body) {
-						let prevSA = self.sliceLitAllowed
-						self.sliceLitAllowed = false
-						self.CheckExprExpected(arm.body, locals, mutLocals, curRet, expected)
-						self.sliceLitAllowed = prevSA
-					} else {
-						self.CheckExpr(arm.body, locals, mutLocals, curRet)
-					}
-				}
+				self.CheckMatchExpr(scrut, arms, locals, mutLocals, curRet, expected)
 			}
 			.Block(stmts, hasTail, tail) => {
 				for st in stmts {
@@ -6828,6 +7420,23 @@ def TypeEnv {
 				}
 				self.CheckExpr(e, locals, mutLocals, curRet)
 			}
+			.Unary(op, sub) => {
+				if op == "new" {
+					if self.inNoGC {
+						self.AddError("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (new)")
+					}
+					if IsPtrType(expected) {
+						let prevSA = self.sliceLitAllowed
+						self.sliceLitAllowed = false
+						self.CheckExprExpected(sub, locals, mutLocals, curRet, StripPtr(expected))
+						self.sliceLitAllowed = prevSA
+					} else {
+						self.CheckExpr(sub, locals, mutLocals, curRet)
+					}
+					return
+				}
+				self.CheckExpr(e, locals, mutLocals, curRet)
+			}
 			.Unsafe(blk) => {
 				let prev = self.inUnsafe
 				self.inUnsafe = true
@@ -6923,11 +7532,37 @@ def TypeEnv {
 		}
 		if op == "+" {
 			if lt == "String" && rt == "String" { return }
+			if IsRawPtrType(lt) {
+				if !self.inUnsafe {
+					self.AddError("error[SEM040]: 裸指针指针运算必须在 unsafe 块内进行")
+				}
+				if RawPtrElemType(lt) == "Unit" || RawPtrElemType(lt) == "CVoid" {
+					self.AddError("error[SEM010]: 禁止对无类型裸指针 " + lt + " 执行指针算术")
+				}
+				if !IsIntType(rt) {
+					self.AddError("error[SEM010]: 裸指针加法 '+' 右侧必须为整数类型，实际为 " + rt)
+				}
+				return
+			}
 			if lt == rt && self.HasTraitImpl(lt, "Add") { return }
 			if !IsNumType(lt) || !IsNumType(rt) || (!self.TypesCompatible(lt, rt) && !self.TypesCompatible(rt, lt)) {
 				self.AddError("error[SEM010]: 运算符 \"+\" 不支持类型 " + lt + " 与 " + rt)
 			}
 			return
+		}
+		if op == "-" {
+			if IsRawPtrType(lt) {
+				if !self.inUnsafe {
+					self.AddError("error[SEM040]: 裸指针指针运算必须在 unsafe 块内进行")
+				}
+				if RawPtrElemType(lt) == "Unit" || RawPtrElemType(lt) == "CVoid" {
+					self.AddError("error[SEM010]: 禁止对无类型裸指针 " + lt + " 执行指针算术")
+				}
+				if !IsIntType(rt) && !(IsRawPtrType(rt) && lt == rt) {
+					self.AddError("error[SEM010]: 裸指针减法 '-' 右侧必须为整数或同类型 RawPtr，实际为 " + rt)
+				}
+				return
+			}
 		}
 		if op == "-" || op == "*" || op == "/" {
 			let opTr = OpTraitForBinary(op)
@@ -6943,6 +7578,97 @@ def TypeEnv {
 			if !IsIntType(lt) || !IsIntType(rt) || (!self.TypesCompatible(lt, rt) && !self.TypesCompatible(rt, lt)) {
 				self.AddError("error[SEM010]: 整数运算符 \"" + op + "\" 不支持类型 " + lt + " 与 " + rt)
 			}
+		}
+	}
+
+	fun CheckUnsafeAddrLvalue(var self, e: *ExprNode, locals: Map[String, String]) {
+		if !self.inUnsafe {
+			self.AddError("error[SEM040]: 一元取裸地址 '&' 必须在 unsafe 块或表达式内（托管堆分配请改用 new）")
+			return
+		}
+		if self.TryResolveTopFuncValue(e, locals).name != "" || self.TryResolveGenericFuncValue(e, locals).name != "" {
+			self.AddError("error[SEM010]: 函数值不能直接取裸地址（请使用 CFn.Of(函数) 获取 C 函数指针）")
+			return
+		}
+		var cur = e
+		var rootName = ""
+		var hasIdentRoot = false
+		var hasStaticVarRoot = false
+		var nonLvalueRoot = false
+		for true {
+			var stepped = false
+			match *cur {
+				.Field(b, fld) => {
+					let staticFldBase = self.ResolveStaticTypeBase(b, locals)
+					if staticFldBase != "" && (self.enums.Has(staticFldBase) || self.defConsts.Has(staticFldBase + "." + fld)) {
+						nonLvalueRoot = true
+					} else {
+						let baseIdent = match *b {
+							.Ident(nm) => nm
+							_ => ""
+						}
+						if baseIdent != "" && !locals.Has(baseIdent) {
+							let qkey = baseIdent + "." + fld
+							if self.importedGlobalVars.Has(qkey) {
+								hasStaticVarRoot = true
+							} else {
+								nonLvalueRoot = true
+							}
+						} else {
+							let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+							if IsPtrType(pt) {
+								self.AddError("error[SEM040]: 禁止绕过 pin 对托管堆对象字段直接取裸地址（请使用 pin (...) { x.AsRawPtr() }）")
+								return
+							}
+							cur = b
+							stepped = true
+						}
+					}
+				}
+				.Index(b, _) => {
+					let pt = self.ResolveTypeStr(self.InferExpr(b, locals))
+					if IsRawPtrType(pt) { return }
+					if IsPtrType(pt) || IsListType(pt) || IsSliceType(pt) || IsMapType(pt) {
+						self.AddError("error[SEM040]: 禁止绕过 pin 对托管容器或托管指针元素直接取裸地址（请使用 pin (...) { x.AsRawPtr() }）")
+						return
+					}
+					if IsArrayType(pt) {
+						cur = b
+						stepped = true
+					} else {
+						nonLvalueRoot = true
+					}
+				}
+				.Ident(nm) => {
+					rootName = nm
+					hasIdentRoot = true
+				}
+				.Unary(uop, psub) => {
+					if uop == "*" {
+						let pt = self.ResolveTypeStr(self.InferExpr(psub, locals))
+						if IsRawPtrType(pt) { return }
+						self.AddError("error[SEM040]: 禁止绕过 pin 对托管指针目标直接取裸地址（请使用 pin (...) { x.AsRawPtr() }）")
+						return
+					}
+					nonLvalueRoot = true
+				}
+				_ => { nonLvalueRoot = true }
+			}
+			if !stepped { break }
+		}
+		if hasStaticVarRoot { return }
+		if hasIdentRoot {
+			if locals.Has(rootName) { return }
+			if self.globalVars.Has(rootName) || (self.curModAlias != "" && self.moduleGlobalVars.Has(self.curModAlias + "." + rootName)) { return }
+			if self.genericFuncs.Has(rootName) || self.funcs.Has(rootName) || self.importedFuncs.Has(rootName) {
+				self.AddError("error[SEM010]: 函数值不能直接取裸地址（请使用 CFn.Of(函数) 获取 C 函数指针）")
+				return
+			}
+			self.AddError("error[SEM010]: 目标不是可取物理地址的左值 \"" + rootName + "\"")
+			return
+		}
+		if nonLvalueRoot {
+			self.AddError("error[SEM010]: 目标不是可取物理地址的左值")
 		}
 	}
 
@@ -6963,11 +7689,685 @@ def TypeEnv {
 			self.AddError("error[SEM010]: 按位取反 '~' 仅支持整数或实现 BitNot 的类型，实际为 " + st)
 		} else if op == "-" && !IsNumType(st) && !self.HasTraitImpl(st, "Neg") {
 			self.AddError("error[SEM010]: 一元负号 '-' 仅支持数值或实现 Neg 的类型，实际为 " + st)
-		} else if op == "*" && !IsPtrType(st) {
-			self.AddError("error[SEM010]: 一元解引用 '*' 仅支持托管指针 *T，实际为 " + st)
+		} else if op == "*" {
+			if IsRawPtrType(st) {
+				if !self.inUnsafe {
+					self.AddError("error[SEM040]: 解引用裸指针 RawPtr[T] (*p) 必须在 unsafe 块内")
+				}
+				if RawPtrElemType(st) == "Unit" || RawPtrElemType(st) == "CVoid" {
+					self.AddError("error[SEM010]: 禁止解引用无类型裸指针 " + st)
+				}
+			} else if !IsPtrType(st) {
+				self.AddError("error[SEM010]: 一元解引用 '*' 仅支持托管指针 *T 或 unsafe 下的 RawPtr[T]，实际为 " + st)
+			}
 		}
 	}
 
+	fun CheckPatternDupNames(var self, pat: *PatternNode, seen: List[String]) {
+		match *pat {
+			.Ident(nm) => {
+				if nm != "_" {
+					var dup = false
+					for sn in seen {
+						if sn == nm { dup = true; break }
+					}
+					if dup {
+						self.AddError("error[SEM010]: 同一模式内不能重复绑定同名变量 \"" + nm + "\"")
+					} else {
+						seen.Push(nm)
+					}
+				}
+			}
+			.Variant(_, _, args) => {
+				for a in args { self.CheckPatternDupNames(a, seen) }
+			}
+			.VariantNamed(_, _, _, fPats) => {
+				for fp in fPats { self.CheckPatternDupNames(fp, seen) }
+			}
+			.Tuple(elems, _) => {
+				for el in elems { self.CheckPatternDupNames(el, seen) }
+			}
+			.Struct(_, fPats, _) => {
+				for fp in fPats { self.CheckPatternDupNames(fp, seen) }
+			}
+			.Seq(elems, hasRest, restName) => {
+				for el in elems { self.CheckPatternDupNames(el, seen) }
+				if hasRest && restName != "" && restName != "_" {
+					var dupR = false
+					for sn in seen {
+						if sn == restName { dupR = true; break }
+					}
+					if dupR {
+						self.AddError("error[SEM010]: 同一模式内不能重复绑定同名变量 \"" + restName + "\"")
+					} else {
+						seen.Push(restName)
+					}
+				}
+			}
+			.Or(alts) => {
+				for alt in alts {
+					let subSeen = List[String].New()
+					for s in seen { subSeen.Push(s) }
+					self.CheckPatternDupNames(alt, subSeen)
+				}
+			}
+			_ => {}
+		}
+	}
+
+	fun CheckPattern(var self, pat: *PatternNode, expected: String, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
+		let exp = self.ResolveTypeStr(expected)
+		match *pat {
+			.Wildcard => {}
+			.Ident(_) => {}
+			.Lit(le) => {
+				self.CheckExprExpected(le, locals, mutLocals, curRet, exp)
+				let lt = self.ResolveTypeStr(self.InferExprExpected(le, locals, exp))
+				if exp != "" && lt != "" && !self.TypesCompatible(exp, lt) {
+					self.AddError("error[SEM010]: 字面量模式类型不匹配：期望 " + exp + "，实际 " + lt)
+				}
+			}
+			.Variant(enName, varName, args) => {
+				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
+				if !self.enums.Has(targetEnum) {
+					self.AddError("error[SEM010]: 模式 \"" + varName + "\" 无法匹配非枚举类型 " + exp)
+					return
+				}
+				if exp != "" && self.enums.Has(exp) && enName != "" && enName != exp && targetEnum != exp {
+					self.AddError("error[SEM010]: 枚举模式 \"" + enName + "." + varName + "\" 与目标类型 " + exp + " 不匹配")
+					return
+				}
+				let vi = self.VariantIndex(targetEnum, varName)
+				if vi < 0 {
+					self.AddError("error[SEM010]: 枚举 \"" + targetEnum + "\" 不存在成员 \"" + varName + "\"")
+					return
+				}
+				let em = self.enums.GetOr(targetEnum, DummyEnumMeta())
+				let vd = em.variants[vi]
+				if args.Len() != vd.fields.Len() {
+					self.AddError("error[SEM010]: 枚举成员 \"" + targetEnum + "." + varName + "\" 期望 " + I64ToString(vd.fields.Len()) + " 个载荷字段，实际 " + I64ToString(args.Len()))
+					return
+				}
+				var i = 0
+				for i < args.Len() {
+					let ft = self.VariantFieldType(targetEnum, vi, i)
+					self.CheckPattern(args[i], ft, locals, mutLocals, curRet)
+					i += 1
+				}
+			}
+			.VariantNamed(enName, varName, fNames, fPats) => {
+				let targetEnum = if self.enums.Has(exp) { exp } else { enName }
+				if !self.enums.Has(targetEnum) {
+					self.AddError("error[SEM010]: 具名变体模式无法匹配非枚举类型 " + exp)
+					return
+				}
+				let vi = self.VariantIndex(targetEnum, varName)
+				if vi < 0 {
+					self.AddError("error[SEM010]: 枚举 \"" + targetEnum + "\" 不存在成员 \"" + varName + "\"")
+					return
+				}
+				let seenF = Set[String].New()
+				var i = 0
+				for i < fNames.Len() {
+					let fn = fNames[i]
+					if seenF.Has(fn) {
+						self.AddError("error[SEM010]: 变体模式中字段 \"" + fn + "\" 重复")
+						i += 1
+						continue
+					}
+					seenF.Add(fn)
+					let fi = self.VariantFieldIndex(targetEnum, vi, fn)
+					if fi < 0 {
+						self.AddError("error[SEM049]: 枚举成员 \"" + targetEnum + "." + varName + "\" 不存在字段 \"" + fn + "\"")
+					} else {
+						let ft = self.VariantFieldType(targetEnum, vi, fi)
+						self.CheckPattern(fPats[i], ft, locals, mutLocals, curRet)
+					}
+					i += 1
+				}
+			}
+			.Tuple(elems, hasRest) => {
+				if !self.structs.Has(exp) {
+					self.AddError("error[SEM010]: 元组模式 .(...) 无法匹配类型 " + exp)
+					return
+				}
+				let sm = self.structs.GetOr(exp, DummyStructMeta())
+				if (!hasRest && elems.Len() != sm.fields.Len()) || (hasRest && elems.Len() > sm.fields.Len()) {
+					self.AddError("error[SEM010]: 元组模式元素个数不匹配：期望 " + I64ToString(sm.fields.Len()) + "，实际 " + I64ToString(elems.Len()))
+					return
+				}
+				var i = 0
+				for i < elems.Len() && i < sm.fieldTypes.Len() {
+					self.CheckPattern(elems[i], sm.fieldTypes[i], locals, mutLocals, curRet)
+					i += 1
+				}
+			}
+			.Struct(fNames, fPats, _) => {
+				if !self.structs.Has(exp) {
+					self.AddError("error[SEM010]: 结构体模式 .{...} 无法匹配非结构体类型 " + exp)
+					return
+				}
+				let sm = self.structs.GetOr(exp, DummyStructMeta())
+				let seenF = Set[String].New()
+				var i = 0
+				for i < fNames.Len() {
+					let fn = fNames[i]
+					if fn == "_" {
+						i += 1
+						continue
+					}
+					if seenF.Has(fn) {
+						self.AddError("error[SEM010]: 结构体模式中字段 \"" + fn + "\" 重复")
+						i += 1
+						continue
+					}
+					seenF.Add(fn)
+					var fi = -1
+					var k = 0
+					for k < sm.fields.Len() {
+						if sm.fields[k].name == fn {
+							fi = k
+							break
+						}
+						k += 1
+					}
+					if fi < 0 {
+						self.AddError("error[SEM019]: struct \"" + exp + "\" 没有字段 \"" + fn + "\"")
+					} else {
+						if !self.CanAccessVis(sm.modAlias, sm.fields[fi].vis) {
+							self.AddError("error[SEM031]: 无法访问非公开字段 \"" + exp + "." + fn + "\"")
+						}
+						self.CheckPattern(fPats[i], sm.fieldTypes[fi], locals, mutLocals, curRet)
+					}
+					i += 1
+				}
+			}
+			.Seq(elems, hasRest, _) => {
+				if !IsListType(exp) && !IsSliceType(exp) && !IsArrayType(exp) {
+					self.AddError("error[SEM010]: 序列模式 [...] 仅支持 List、Slice 或 Array，实际为 " + exp)
+					return
+				}
+				var et = "I64"
+				if IsListType(exp) {
+					et = ListElemType(exp)
+				} else if IsSliceType(exp) {
+					et = SliceElemType(exp)
+				} else if IsArrayType(exp) {
+					et = ArrayElemType(exp)
+					let ls = ArrayLenStr(exp)
+					var n: I64 = 0
+					var li = 0
+					var isNum = ls.Len() > 0
+					for li < ls.Len() {
+						let b = ls.ByteAt(li)
+						if b < 48 || b > 57 { isNum = false; break }
+						n = n * 10 + (b - 48)
+						li += 1
+					}
+					if isNum && ((!hasRest && elems.Len() != n) || (hasRest && elems.Len() > n)) {
+						self.AddError("error[SEM010]: 序列模式元素数量与定长数组 " + exp + " 不匹配")
+					}
+				}
+				for el in elems {
+					self.CheckPattern(el, et, locals, mutLocals, curRet)
+				}
+			}
+			.Or(alts) => {
+				for alt in alts {
+					self.CheckPattern(alt, exp, locals, mutLocals, curRet)
+				}
+				if alts.Len() > 1 {
+					let m0 = Map[String, String].New()
+					let n0 = List[String].New()
+					self.CollectPatternBoundNames(alts[0], n0)
+					self.BindPatternLocals(alts[0], exp, m0)
+					var ai = 1
+					for ai < alts.Len() {
+						let mk = Map[String, String].New()
+						let nk = List[String].New()
+						self.CollectPatternBoundNames(alts[ai], nk)
+						self.BindPatternLocals(alts[ai], exp, mk)
+						var okBind = (m0.Len() == mk.Len())
+						if okBind {
+							for nm in n0 {
+								if !mk.Has(nm) || m0.GetOr(nm, "") != mk.GetOr(nm, "") {
+									okBind = false
+									break
+								}
+							}
+						}
+						if !okBind {
+							self.AddError("error[SEM010]: 或模式 '|' 各分支必须绑定完全相同的变量集合与类型")
+							break
+						}
+						ai += 1
+					}
+				}
+			}
+		}
+	}
+
+	fun IsCatchAllPattern(self, pat: *PatternNode) -> Bool {
+		match *pat {
+			.Wildcard => true
+			.Ident(_) => true
+			.Or(alts) => {
+				for a in alts {
+					if self.IsCatchAllPattern(a) { return true }
+				}
+				false
+			}
+			.Tuple(elems, _) => {
+				for el in elems {
+					if !self.IsCatchAllPattern(el) { return false }
+				}
+				true
+			}
+			.Struct(_, fPats, _) => {
+				for fp in fPats {
+					if !self.IsCatchAllPattern(fp) { return false }
+				}
+				true
+			}
+			_ => false
+		}
+	}
+
+	fun FlattenOrPats(self, pat: *PatternNode, out: List[*PatternNode]) {
+		match *pat {
+			.Or(alts) => {
+				for a in alts {
+					self.FlattenOrPats(a, out)
+				}
+			}
+			_ => out.Push(pat)
+		}
+	}
+
+	fun ExpandOrRows(self, rows: List[List[*PatternNode]]) -> List[List[*PatternNode]] {
+		let out = List[List[*PatternNode]].New()
+		for row in rows {
+			if row.Len() == 0 {
+				out.Push(row)
+				continue
+			}
+			let heads = List[*PatternNode].New()
+			self.FlattenOrPats(row[0], heads)
+			for h in heads {
+				let nrow = List[*PatternNode].New()
+				nrow.Push(h)
+				var j = 1
+				for j < row.Len() {
+					nrow.Push(row[j])
+					j += 1
+				}
+				out.Push(nrow)
+			}
+		}
+		out
+	}
+
+	fun SliceRowTail(self, row: List[*PatternNode]) -> List[*PatternNode] {
+		let res = List[*PatternNode].New()
+		var i = 1
+		for i < row.Len() {
+			res.Push(row[i])
+			i += 1
+		}
+		res
+	}
+
+	fun FindMissingTupleWitness(self, types: List[String], rawRows: List[List[*PatternNode]], depth: I64) -> String {
+		if rawRows.Len() == 0 { return "_" }
+		if types.Len() == 0 || depth > 4 { return "" }
+		let rows = self.ExpandOrRows(rawRows)
+		let t0 = self.ResolveTypeStr(types[0])
+		let tailTypes = List[String].New()
+		var ti = 1
+		for ti < types.Len() {
+			tailTypes.Push(types[ti])
+			ti += 1
+		}
+		if t0 == "Bool" {
+			let trueRows = List[List[*PatternNode]].New()
+			let falseRows = List[List[*PatternNode]].New()
+			for r in rows {
+				if self.IsCatchAllPattern(r[0]) {
+					let tl = self.SliceRowTail(r)
+					trueRows.Push(tl)
+					falseRows.Push(tl)
+				} else {
+					match *r[0] {
+						.Lit(le) => {
+							match *le {
+								.BoolLit(bv) => {
+									let tl = self.SliceRowTail(r)
+									if bv { trueRows.Push(tl) } else { falseRows.Push(tl) }
+								}
+								_ => {}
+							}
+						}
+						_ => {}
+					}
+				}
+			}
+			if trueRows.Len() == 0 { return "true" }
+			let wt = self.FindMissingTupleWitness(tailTypes, trueRows, depth + 1)
+			if wt != "" { return "true, " + wt }
+			if falseRows.Len() == 0 { return "false" }
+			let wf = self.FindMissingTupleWitness(tailTypes, falseRows, depth + 1)
+			if wf != "" { return "false, " + wf }
+			return ""
+		}
+		if self.enums.Has(t0) {
+			let em = self.enums.GetOr(t0, DummyEnumMeta())
+			var vi = 0
+			for vi < em.variants.Len() {
+				let vd = em.variants[vi]
+				let vTypes = List[String].New()
+				let ftList = em.variantFieldTypes[vi]
+				for ft in ftList { vTypes.Push(ft) }
+				for tt in tailTypes { vTypes.Push(tt) }
+				let vRows = List[List[*PatternNode]].New()
+				for r in rows {
+					if self.IsCatchAllPattern(r[0]) {
+						let nr = List[*PatternNode].New()
+						var fi = 0
+						for fi < ftList.Len() {
+							nr.Push(new PatternNode.Wildcard)
+							fi += 1
+						}
+						let tl = self.SliceRowTail(r)
+						for tp in tl { nr.Push(tp) }
+						vRows.Push(nr)
+					} else {
+						match *r[0] {
+							.Variant(_, vn, args) => {
+								if vn == vd.name && args.Len() == ftList.Len() {
+									let nr = List[*PatternNode].New()
+									for a in args { nr.Push(a) }
+									let tl = self.SliceRowTail(r)
+									for tp in tl { nr.Push(tp) }
+									vRows.Push(nr)
+								}
+							}
+							.VariantNamed(_, vn, fNames, fPats) => {
+								if vn == vd.name {
+									let nr = List[*PatternNode].New()
+									var fi = 0
+									for fi < vd.namedFields.Len() {
+										let fn = vd.namedFields[fi].name
+										var foundPat: *PatternNode = new PatternNode.Wildcard
+										var pj = 0
+										for pj < fNames.Len() {
+											if fNames[pj] == fn { foundPat = fPats[pj]; break }
+											pj += 1
+										}
+										nr.Push(foundPat)
+										fi += 1
+									}
+									let tl = self.SliceRowTail(r)
+									for tp in tl { nr.Push(tp) }
+									vRows.Push(nr)
+								}
+							}
+							_ => {}
+						}
+					}
+				}
+				if vRows.Len() == 0 { return "." + vd.name }
+				if vTypes.Len() > 0 {
+					let wv = self.FindMissingTupleWitness(vTypes, vRows, depth + 1)
+					if wv != "" { return "." + vd.name + "(" + wv + ")" }
+				}
+				vi += 1
+			}
+			return ""
+		}
+		let wildRows = List[List[*PatternNode]].New()
+		for r in rows {
+			if self.IsCatchAllPattern(r[0]) {
+				wildRows.Push(self.SliceRowTail(r))
+			}
+		}
+		if wildRows.Len() == 0 { return "_" }
+		if tailTypes.Len() == 0 { return "" }
+		self.FindMissingTupleWitness(tailTypes, wildRows, depth + 1)
+	}
+
+	fun FindMissingMatchWitness(self, scrutType: String, pats: List[*PatternNode], depth: I64) -> String {
+		if depth > 4 { return "" }
+		let flat = List[*PatternNode].New()
+		for p in pats {
+			self.FlattenOrPats(p, flat)
+		}
+		for p in flat {
+			if self.IsCatchAllPattern(p) { return "" }
+		}
+		let st = self.ResolveTypeStr(scrutType)
+		if st == "" || st == "__implicit_enum__" { return "" }
+		if st == "Bool" {
+			var hasT = false
+			var hasF = false
+			for p in flat {
+				match *p {
+					.Lit(le) => {
+						match *le {
+							.BoolLit(bv) => { if bv { hasT = true } else { hasF = true } }
+							_ => {}
+						}
+					}
+					_ => {}
+				}
+			}
+			if !hasT { return "true" }
+			if !hasF { return "false" }
+			return ""
+		}
+		if self.enums.Has(st) {
+			let rows = List[List[*PatternNode]].New()
+			for p in flat {
+				let r = List[*PatternNode].New()
+				r.Push(p)
+				rows.Push(r)
+			}
+			let ts = List[String].New()
+			ts.Push(st)
+			return self.FindMissingTupleWitness(ts, rows, depth)
+		}
+		if self.structs.Has(st) {
+			let sm = self.structs.GetOr(st, DummyStructMeta())
+			if sm.fields.Len() == 0 {
+				if flat.Len() > 0 { return "" }
+				return ".{}"
+			}
+			let rows = List[List[*PatternNode]].New()
+			for p in flat {
+				match *p {
+					.Tuple(elems, _) => {
+						let r = List[*PatternNode].New()
+						var fi = 0
+						for fi < sm.fields.Len() {
+							if fi < elems.Len() { r.Push(elems[fi]) } else { r.Push(new PatternNode.Wildcard) }
+							fi += 1
+						}
+						rows.Push(r)
+					}
+					.Struct(fNames, fPats, _) => {
+						let r = List[*PatternNode].New()
+						var fi = 0
+						for fi < sm.fields.Len() {
+							let fn = sm.fields[fi].name
+							var fp: *PatternNode = new PatternNode.Wildcard
+							var pj = 0
+							for pj < fNames.Len() {
+								if fNames[pj] == fn { fp = fPats[pj]; break }
+								pj += 1
+							}
+							r.Push(fp)
+							fi += 1
+						}
+						rows.Push(r)
+					}
+					_ => {}
+				}
+			}
+			if rows.Len() == 0 { return "_" }
+			let w = self.FindMissingTupleWitness(sm.fieldTypes, rows, depth + 1)
+			if w != "" { return ".(" + w + ")" }
+			return ""
+		}
+		if IsListType(st) || IsSliceType(st) || IsArrayType(st) {
+			let exactLens = List[I64].New()
+			var minRest = -1
+			for p in flat {
+				match *p {
+					.Seq(elems, hasRest, _) => {
+						var allWild = true
+						for el in elems {
+							if !self.IsCatchAllPattern(el) { allWild = false; break }
+						}
+						if allWild {
+							if hasRest {
+								if minRest < 0 || elems.Len() < minRest { minRest = elems.Len() }
+							} else {
+								exactLens.Push(elems.Len())
+							}
+						}
+					}
+					_ => {}
+				}
+			}
+			if IsArrayType(st) {
+				let ls = ArrayLenStr(st)
+				var n: I64 = 0
+				var li = 0
+				var isNum = ls.Len() > 0
+				for li < ls.Len() {
+					let b = ls.ByteAt(li)
+					if b < 48 || b > 57 { isNum = false; break }
+					n = n * 10 + (b - 48)
+					li += 1
+				}
+				if isNum {
+					if minRest >= 0 && minRest <= n { return "" }
+					for elen in exactLens {
+						if elen == n { return "" }
+					}
+					return "_"
+				}
+			}
+			if minRest >= 0 {
+				var k = 0
+				var allCovered = true
+				for k < minRest {
+					var foundK = false
+					for elen in exactLens {
+						if elen == k { foundK = true; break }
+					}
+					if !foundK { allCovered = false; break }
+					k += 1
+				}
+				if allCovered { return "" }
+			}
+			return "_"
+		}
+		"_"
+	}
+
+	fun CheckMatchExpr(var self, scrut: *ExprNode, arms: List[MatchArmNode], locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
+		self.CheckExpr(scrut, locals, mutLocals, curRet)
+		let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
+		let unguardedPats = List[*PatternNode].New()
+		for arm in arms {
+			self.CheckPatternDupNames(arm.pat, List[String].New())
+			self.CheckPattern(arm.pat, st, locals, mutLocals, curRet)
+			let patNames = List[String].New()
+			let savedHas = List[Bool].New()
+			let savedVals = List[String].New()
+			let savedMut = List[Bool].New()
+			self.CollectPatternBoundNames(arm.pat, patNames)
+			self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+			for pn in patNames {
+				let hm = mutLocals.Has(pn)
+				savedMut.Push(hm)
+				if hm { _ = mutLocals.Delete(pn) }
+			}
+			self.BindPatternLocals(arm.pat, st, locals)
+			if arm.hasGuard {
+				self.CheckExpr(arm.guard, locals, mutLocals, curRet)
+				let gt = self.ResolveTypeStr(self.InferExpr(arm.guard, locals))
+				if gt != "Bool" {
+					self.AddError("error[SEM012]: match 分支守卫条件必须是 Bool，实际为 " + gt)
+				}
+			} else {
+				unguardedPats.Push(arm.pat)
+			}
+			if expected != "" && !self.ExprDiverges(arm.body) {
+				let prevSA = self.sliceLitAllowed
+				self.sliceLitAllowed = false
+				self.CheckExprExpected(arm.body, locals, mutLocals, curRet, expected)
+				self.sliceLitAllowed = prevSA
+			} else {
+				self.CheckExpr(arm.body, locals, mutLocals, curRet)
+			}
+			var mi = patNames.Len() - 1
+			for mi >= 0 {
+				if savedMut[mi] { mutLocals.Add(patNames[mi]) }
+				mi -= 1
+			}
+			self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+		}
+		if st != "" && st != "__implicit_enum__" {
+			let missing = self.FindMissingMatchWitness(st, unguardedPats, 0)
+			if missing != "" {
+				self.AddError("error[SEM076]: match 表达式未穷尽所有分支，缺少对 " + missing + " 的覆盖")
+			}
+		}
+	}
+
+	fun CheckIfLetExpr(var self, pat: *PatternNode, scrut: *ExprNode, tb: *ExprNode, he: Bool, eb: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
+		self.CheckExpr(scrut, locals, mutLocals, curRet)
+		let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
+		self.CheckPatternDupNames(pat, List[String].New())
+		self.CheckPattern(pat, st, locals, mutLocals, curRet)
+		let patNames = List[String].New()
+		let savedHas = List[Bool].New()
+		let savedVals = List[String].New()
+		let savedMut = List[Bool].New()
+		self.CollectPatternBoundNames(pat, patNames)
+		self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+		for pn in patNames {
+			let hm = mutLocals.Has(pn)
+			savedMut.Push(hm)
+			if hm { _ = mutLocals.Delete(pn) }
+		}
+		self.BindPatternLocals(pat, st, locals)
+		if expected != "" && he && !self.ExprDiverges(tb) {
+			let prevSA = self.sliceLitAllowed
+			self.sliceLitAllowed = false
+			self.CheckExprExpected(tb, locals, mutLocals, curRet, expected)
+			self.sliceLitAllowed = prevSA
+		} else {
+			self.CheckBlock(tb, locals, mutLocals, curRet, false)
+		}
+		var mi = patNames.Len() - 1
+		for mi >= 0 {
+			if savedMut[mi] { mutLocals.Add(patNames[mi]) }
+			mi -= 1
+		}
+		self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+		if he {
+			if expected != "" && !self.ExprDiverges(eb) {
+				let prevSA = self.sliceLitAllowed
+				self.sliceLitAllowed = false
+				self.CheckExprExpected(eb, locals, mutLocals, curRet, expected)
+				self.sliceLitAllowed = prevSA
+			} else {
+				self.CheckBlock(eb, locals, mutLocals, curRet, false)
+			}
+		}
+	}
 	fun CheckExpr(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String) {
 		match *e {
 			.Ident(name) => {
@@ -6995,10 +8395,14 @@ def TypeEnv {
 				self.AddError("error[SEM015]: 未定义的标识符 \"" + name + "\"")
 			}
 			.Unary(op, sub) => {
-				if op == "&" && self.inNoGC {
-					self.AddError("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (&)")
+				if op == "new" && self.inNoGC {
+					self.AddError("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (new)")
 				}
 				self.CheckExpr(sub, locals, mutLocals, curRet)
+				if op == "&" {
+					self.CheckUnsafeAddrLvalue(sub, locals)
+					return
+				}
 				let st = self.ResolveTypeStr(self.InferExpr(sub, locals))
 				self.CheckUnaryOpType(op, st)
 			}
@@ -7111,6 +8515,21 @@ def TypeEnv {
 				}
 				self.CheckExpr(base, locals, mutLocals, curRet)
 				self.CheckExpr(idx, locals, mutLocals, curRet)
+				let bt = self.ResolveTypeStr(self.InferExpr(base, locals))
+				if IsRawPtrType(bt) {
+					if !self.inUnsafe {
+						self.AddError("error[SEM040]: 裸指针下标 p[i] 必须在 unsafe 块内进行")
+					}
+					if RawPtrElemType(bt) == "Unit" || RawPtrElemType(bt) == "CVoid" {
+						self.AddError("error[SEM010]: 禁止对无类型裸指针 " + bt + " 执行下标索引")
+					}
+					let it = self.ResolveTypeStr(self.InferExpr(idx, locals))
+					if !IsIntType(it) {
+						self.AddError("error[SEM010]: 裸指针下标索引必须为整数类型，实际为 " + it)
+					}
+				} else if IsPtrType(bt) {
+					self.AddError("error[SEM010]: 不支持对托管指针 " + bt + " 使用下标 [i]")
+				}
 			}
 			.GenericRef(inner, targs) => {
 				let gfm = self.TryResolveGenericFuncValue(e, locals)
@@ -7248,6 +8667,7 @@ def TypeEnv {
 						self.sliceLitAllowed = false
 						self.CheckExprExpected(fi.value, locals, mutLocals, curRet, fType)
 						self.sliceLitAllowed = prevSA
+						self.CheckStackSliceNonEscape(fi.value, fType, "栈源 Slice[T] 禁止存入结构体字段中逃逸当前栈帧（请改用 List[T]）", locals)
 						let vt = self.ResolveTypeStr(self.InferExprExpected(fi.value, locals, fType))
 						if !self.ExprDiverges(fi.value) && !self.TypesCompatible(fType, vt) {
 							self.AddError("error[SEM010]: struct 字段 \"" + fi.name + "\" 类型不匹配：期望 " + fType + "，实际 " + vt)
@@ -7260,6 +8680,7 @@ def TypeEnv {
 			.VariantStructLit(enName, vName, targs, fields) => {
 				for fi in fields {
 					self.CheckExpr(fi.value, locals, mutLocals, curRet)
+					self.CheckStackSliceNonEscape(fi.value, "", "栈源 Slice[T] 禁止存入枚举载荷中逃逸当前栈帧（请改用 List[T]）", locals)
 				}
 				let qkey = enName + "." + vName
 				if self.importedTypes.Has(qkey) {
@@ -7270,10 +8691,12 @@ def TypeEnv {
 				if isNamed {
 					for fi in namedFields {
 						self.CheckExpr(fi.value, locals, mutLocals, curRet)
+						self.CheckStackSliceNonEscape(fi.value, "", "栈源 Slice[T] 禁止存入结构体字段中逃逸当前栈帧（请改用 List[T]）", locals)
 					}
 				} else {
 					for a in posArgs {
 						self.CheckExpr(a, locals, mutLocals, curRet)
+						self.CheckStackSliceNonEscape(a, "", "栈源 Slice[T] 禁止存入元组字段中逃逸当前栈帧（请改用 List[T]）", locals)
 					}
 				}
 				_ = self.ResolveTypeStr(self.InferExpr(e, locals))
@@ -7350,7 +8773,7 @@ def TypeEnv {
 						let hadOpt = locals.Has("__opt_recv")
 						let prevOpt = locals.GetOr("__opt_recv", "")
 						locals.Set("__opt_recv", innerT)
-						let synCall = &ExprNode.Call(&ExprNode.Field(&ExprNode.Ident("__opt_recv"), mname), targs, args)
+						let synCall = new ExprNode.Call(new ExprNode.Field(new ExprNode.Ident("__opt_recv"), mname), targs, args)
 						self.CheckExpr(synCall, locals, mutLocals, curRet)
 						if hadOpt { locals.Set("__opt_recv", prevOpt) } else { _ = locals.Delete("__opt_recv") }
 						_ = self.InferExpr(e, locals)
@@ -7937,6 +9360,7 @@ def TypeEnv {
 			.Block(stmts, hasTail, tail) => {
 				self.CheckBlock(e, locals, mutLocals, curRet, false)
 			}
+
 			.If(cond, tb, he, eb) => {
 				self.CheckExpr(cond, locals, mutLocals, curRet)
 				let ct = self.InferExpr(cond, locals)
@@ -7948,17 +9372,34 @@ def TypeEnv {
 					self.CheckBlock(eb, locals, mutLocals, curRet, false)
 				}
 			}
-			.For(label, vname, hi, ie, hc, ce, body) => {
+			.IfLet(pat, scrut, tb, he, eb) => {
+				self.CheckIfLetExpr(pat, scrut, tb, he, eb, locals, mutLocals, curRet, "")
+			}
+			.For(label, vname, valName, hi, ie, hc, ce, body) => {
 				if hi {
 					self.CheckExpr(ie, locals, mutLocals, curRet)
-					let it = self.InferExpr(ie, locals)
-					var et = "I64"
-					if IsListType(it) {
-						et = ListElemType(it)
-					} else if IsSliceType(it) {
-						et = SliceElemType(it)
+					let it = self.ResolveTypeStr(self.InferExpr(ie, locals))
+					if IsMapType(it) {
+						if valName == "" {
+							self.AddError("error[SEM010]: 遍历 Map 请使用 for k, v in map")
+						} else {
+							let kt = MapKeyType(it)
+							let vt = MapValType(it)
+							if vname != "" && vname != "_" { locals.Set(vname, kt); _ = mutLocals.Delete(vname) }
+							if valName != "" && valName != "_" { locals.Set(valName, vt); _ = mutLocals.Delete(valName) }
+						}
+					} else {
+						if valName != "" {
+							self.AddError("error[SEM010]: 双变量 for k, v in 仅支持 Map[K, V]，实际为 " + it)
+						}
+						let et = self.ResolveForElemType(it, ie)
+						if et == "" {
+							self.AddError("error[SEM010]: 类型 \"" + it + "\" 不支持 for ... in 迭代")
+						} else if vname != "" && vname != "_" {
+							locals.Set(vname, et)
+							_ = mutLocals.Delete(vname)
+						}
 					}
-					if vname != "" && vname != "_" { locals.Set(vname, et) }
 				}
 				if hc {
 					self.CheckExpr(ce, locals, mutLocals, curRet)
@@ -7980,13 +9421,44 @@ def TypeEnv {
 				if self.inRecover { self.recoverLoopDepth -= 1 }
 				if self.inDefer { self.deferLoopDepth -= 1 }
 			}
-			.Match(scrut, arms) => {
+			.ForLet(label, pat, scrut, body) => {
 				self.CheckExpr(scrut, locals, mutLocals, curRet)
 				let st = self.ResolveTypeStr(self.InferExpr(scrut, locals))
-				for arm in arms {
-					self.BindPatternLocals(arm.pat, st, locals)
-					self.CheckExpr(arm.body, locals, mutLocals, curRet)
+				self.CheckPatternDupNames(pat, List[String].New())
+				self.CheckPattern(pat, st, locals, mutLocals, curRet)
+				let patNames = List[String].New()
+				let savedHas = List[Bool].New()
+				let savedVals = List[String].New()
+				let savedMut = List[Bool].New()
+				self.CollectPatternBoundNames(pat, patNames)
+				self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+				for pn in patNames {
+					let hm = mutLocals.Has(pn)
+					savedMut.Push(hm)
+					if hm { _ = mutLocals.Delete(pn) }
 				}
+				self.BindPatternLocals(pat, st, locals)
+				if self.inRecover { self.recoverLoopDepth += 1 }
+				if self.inDefer { self.deferLoopDepth += 1 }
+				let prevLabels = self.loopLabels
+				let nextLabels = List[String].New()
+				for lb in prevLabels { nextLabels.Push(lb) }
+				nextLabels.Push(label)
+				self.loopLabels = nextLabels
+				self.CheckBlock(body, locals, mutLocals, curRet, false)
+				self.CheckUnitBlockTail(body, locals, true)
+				self.loopLabels = prevLabels
+				if self.inRecover { self.recoverLoopDepth -= 1 }
+				if self.inDefer { self.deferLoopDepth -= 1 }
+				var mi = patNames.Len() - 1
+				for mi >= 0 {
+					if savedMut[mi] { mutLocals.Add(patNames[mi]) }
+					mi -= 1
+				}
+				self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+			}
+			.Match(scrut, arms) => {
+				self.CheckMatchExpr(scrut, arms, locals, mutLocals, curRet, "")
 			}
 			.Lambda(ps, body) => {
 				self.CheckLambdaExpr(ps, body, locals, mutLocals, curRet, "")

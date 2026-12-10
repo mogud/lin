@@ -151,6 +151,8 @@ bool lin_map_get(lin_T_RtMap * v_mPtr, void * v_key, void * v_outVal);
 bool lin_map_has(lin_T_RtMap * v_mPtr, void * v_key);
 bool lin_map_delete(lin_T_RtMap * v_mPtr, void * v_key);
 int64_t lin_map_len(lin_T_RtMap * v_mPtr);
+int64_t lin_map_cap(lin_T_RtMap * v_mPtr);
+bool lin_map_entry_at(lin_T_RtMap * v_mPtr, int64_t v_idx, void * v_outKey, void * v_outVal);
 size_t lin_defer_mark(void);
 void lin_defer_push(lin_CF_CFn__Fn_RawPtr__CVoid__Unit v_fn, lin_CF_CFn__Fn_RawPtr__CVoid__Unit v_trace, void * v_env, size_t v_envSize);
 void lin_defer_run_until(size_t v_mark);
@@ -782,6 +784,16 @@ void lin_map_set(lin_T_RtMap * v_mPtr, void * v_key, void * v_val) {
             }
             v_step += ((int64_t)1);
         }
+        if ((v_firstTomb >= ((int64_t)0))) {
+            ((*((((v_m).f_states) + (v_firstTomb)))) = (((uint8_t)(((int64_t)1)))));
+            memcpy(((void *)((((v_m).f_keys) + ((v_ksz * v_firstTomb))))), v_key, (v_m).f_keySize);
+            if (((v_vsz > ((int64_t)0)) && (!(((v_val) == NULL))))) {
+                memcpy(((void *)((((v_m).f_vals) + ((v_vsz * v_firstTomb))))), v_val, (v_m).f_valSize);
+            }
+            (v_m).f_len += ((int64_t)1);
+            ((*(v_mPtr)) = (v_m));
+            lin_fn_MapRehash(v_mPtr, (v_m).f_cap);
+        }
     }
 }
 
@@ -829,6 +841,37 @@ bool lin_map_delete(lin_T_RtMap * v_mPtr, void * v_key) {
 
 int64_t lin_map_len(lin_T_RtMap * v_mPtr) {
     int64_t _lin_ret = ((*(v_mPtr))).f_len;
+    return _lin_ret;
+}
+
+int64_t lin_map_cap(lin_T_RtMap * v_mPtr) {
+    int64_t _lin_ret = ((*(v_mPtr))).f_cap;
+    return _lin_ret;
+}
+
+bool lin_map_entry_at(lin_T_RtMap * v_mPtr, int64_t v_idx, void * v_outKey, void * v_outVal) {
+    bool _lin_b1 = {0};
+    {
+        lin_T_RtMap v_m = (*(v_mPtr));
+        if (((v_idx < ((int64_t)0)) || (v_idx >= (v_m).f_cap))) {
+            bool _lin_ret = false;
+            return _lin_ret;
+        }
+        if (((*((((v_m).f_states) + (v_idx)))) != ((uint8_t)(((int64_t)1))))) {
+            bool _lin_ret = false;
+            return _lin_ret;
+        }
+        int64_t v_ksz = ((int64_t)((v_m).f_keySize));
+        int64_t v_vsz = ((int64_t)((v_m).f_valSize));
+        if (((v_ksz > ((int64_t)0)) && (!(((v_outKey) == NULL))))) {
+            memcpy(v_outKey, ((void *)((((v_m).f_keys) + ((v_ksz * v_idx))))), (v_m).f_keySize);
+        }
+        if (((v_vsz > ((int64_t)0)) && (!(((v_outVal) == NULL))))) {
+            memcpy(v_outVal, ((void *)((((v_m).f_vals) + ((v_vsz * v_idx))))), (v_m).f_valSize);
+        }
+        _lin_b1 = true;
+    }
+    bool _lin_ret = _lin_b1;
     return _lin_ret;
 }
 

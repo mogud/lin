@@ -286,6 +286,16 @@ pub fun LinMapSet(mPtr: RawPtr[RtMap], key: RawPtr[CVoid], val: RawPtr[CVoid]) {
 			}
 			step += 1
 		}
+		if firstTomb >= 0 {
+			m.states.Add(firstTomb).Write(1 as U8)
+			_ = c_memcpy(m.keys.Add(ksz * firstTomb).Cast[CVoid](), key, m.keySize)
+			if vsz > 0 && !val.IsNull() {
+				c_memcpy(m.vals.Add(vsz * firstTomb).Cast[CVoid](), val, m.valSize)
+			}
+			m.len += 1
+			mPtr.Write(m)
+			MapRehash(mPtr, m.cap)
+		}
 	}
 }
 
@@ -349,4 +359,29 @@ pub fun LinMapDelete(mPtr: RawPtr[RtMap], key: RawPtr[CVoid]) -> Bool {
 @Export("lin_map_len")
 pub fun LinMapLen(mPtr: RawPtr[RtMap]) -> I64 {
 	unsafe mPtr.Read().len
+}
+
+@NoGC
+@Export("lin_map_cap")
+pub fun LinMapCap(mPtr: RawPtr[RtMap]) -> I64 {
+	unsafe mPtr.Read().cap
+}
+
+@NoGC
+@Export("lin_map_entry_at")
+pub fun LinMapEntryAt(mPtr: RawPtr[RtMap], idx: I64, outKey: RawPtr[CVoid], outVal: RawPtr[CVoid]) -> Bool {
+	unsafe {
+		let m = mPtr.Read()
+		if idx < 0 || idx >= m.cap { return false }
+		if m.states.Add(idx).Read() != 1 as U8 { return false }
+		let ksz = m.keySize as I64
+		let vsz = m.valSize as I64
+		if ksz > 0 && !outKey.IsNull() {
+			_ = c_memcpy(outKey, m.keys.Add(ksz * idx).Cast[CVoid](), m.keySize)
+		}
+		if vsz > 0 && !outVal.IsNull() {
+			_ = c_memcpy(outVal, m.vals.Add(vsz * idx).Cast[CVoid](), m.valSize)
+		}
+		true
+	}
 }

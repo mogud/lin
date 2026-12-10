@@ -70,10 +70,16 @@ pub enum PatternNode {
 	Lit(*ExprNode)
 	Variant(String, String, List[*PatternNode])
 	VariantNamed(String, String, List[String], List[*PatternNode])
+	Tuple(List[*PatternNode], Bool)
+	Struct(List[String], List[*PatternNode], Bool)
+	Seq(List[*PatternNode], Bool, String)
+	Or(List[*PatternNode])
 }
 
 pub struct MatchArmNode {
 	pub pat: *PatternNode
+	pub hasGuard: Bool
+	pub guard: *ExprNode
 	pub body: *ExprNode
 }
 
@@ -110,7 +116,9 @@ pub enum ExprNode {
 	MapLit(List[*ExprNode], List[*ExprNode])
 	Block(List[*StmtNode], Bool, *ExprNode)
 	If(*ExprNode, *ExprNode, Bool, *ExprNode)
-	For(String, String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode)
+	IfLet(*PatternNode, *ExprNode, *ExprNode, Bool, *ExprNode)
+	For(String, String, String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode)
+	ForLet(String, *PatternNode, *ExprNode, *ExprNode)
 	Match(*ExprNode, List[MatchArmNode])
 	Lambda(List[ParamNode], *ExprNode)
 	Unsafe(*ExprNode)
@@ -124,6 +132,7 @@ pub enum ExprNode {
 
 pub enum StmtNode {
 	Binding(Bool, String, Bool, *TypeNode, *ExprNode)
+	Destruct(*PatternNode, *ExprNode)
 	Const(String, Bool, *TypeNode, *ExprNode)
 	Discard(*ExprNode)
 	Assign(String, *ExprNode, *ExprNode)

@@ -41,30 +41,30 @@ def JsonParser {
 		let b = self.Peek()
 		if b == ('n' as I64) { return self.ParseNull() }
 		if b == ('t' as I64) || b == ('f' as I64) { return self.ParseBool() }
-		if b == ('"' as I64) { return &JsonValue.Str(self.ParseString()) }
+		if b == ('"' as I64) { return new JsonValue.Str(self.ParseString()) }
 		if b == ('[' as I64) { return self.ParseArray() }
 		if b == ('{' as I64) { return self.ParseObject() }
 		if b == ('-' as I64) || (b >= ('0' as I64) && b <= ('9' as I64)) { return self.ParseInt() }
-		&JsonValue.Null
+		new JsonValue.Null
 	}
 
 	fun ParseNull(var self) -> *JsonValue {
 		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "null" {
 			self.pos += 4
 		}
-		&JsonValue.Null
+		new JsonValue.Null
 	}
 
 	fun ParseBool(var self) -> *JsonValue {
 		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "true" {
 			self.pos += 4
-			return &JsonValue.Bool(true)
+			return new JsonValue.Bool(true)
 		}
 		if self.pos + 5 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 5) == "false" {
 			self.pos += 5
-			return &JsonValue.Bool(false)
+			return new JsonValue.Bool(false)
 		}
-		&JsonValue.Bool(false)
+		new JsonValue.Bool(false)
 	}
 
 	fun ParseInt(var self) -> *JsonValue {
@@ -84,7 +84,7 @@ def JsonParser {
 			}
 		}
 		if neg { n = 0 - n }
-		&JsonValue.Int(n)
+		new JsonValue.Int(n)
 	}
 
 	fun ParseString(var self) -> String {
@@ -127,7 +127,7 @@ def JsonParser {
 		self.SkipWS()
 		if self.Peek() == (']' as I64) {
 			self.pos += 1
-			return &JsonValue.Arr(items)
+			return new JsonValue.Arr(items)
 		}
 		for self.pos < self.src.Len() {
 			items.Push(self.ParseValue())
@@ -139,7 +139,7 @@ def JsonParser {
 				break
 			}
 		}
-		&JsonValue.Arr(items)
+		new JsonValue.Arr(items)
 	}
 
 	fun ParseObject(var self) -> *JsonValue {
@@ -148,7 +148,7 @@ def JsonParser {
 		self.SkipWS()
 		if self.Peek() == ('}' as I64) {
 			self.pos += 1
-			return &JsonValue.Obj(entries)
+			return new JsonValue.Obj(entries)
 		}
 		for self.pos < self.src.Len() {
 			self.SkipWS()
@@ -165,7 +165,7 @@ def JsonParser {
 				break
 			}
 		}
-		&JsonValue.Obj(entries)
+		new JsonValue.Obj(entries)
 	}
 }
 
@@ -248,9 +248,9 @@ def JsonValue {
 				for e in entries {
 					if e.key == key { return e.val }
 				}
-				&JsonValue.Null
+				new JsonValue.Null
 			}
-			_ => &JsonValue.Null
+			_ => new JsonValue.Null
 		}
 	}
 }

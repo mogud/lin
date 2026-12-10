@@ -153,6 +153,10 @@ pub trait BitNot {
 	fun BitNot(self) -> Self
 }
 
+pub trait Iter[T] {
+	fun Next(var self) -> ?T
+}
+
 // --- Built-in Primitive Scalar Types ---
 
 @Intrinsic

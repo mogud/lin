@@ -129,7 +129,7 @@ fun TestControlFlowAndContainers(t: *testing.Test) {
 
 @Test
 fun TestRecursiveEnumAndGC(t: *testing.Test) {
-	let tree = Expr.Add(&Expr.Num(19), &Expr.Num(23))
+	let tree = Expr.Add(new Expr.Num(19), new Expr.Num(23))
 	ffi.GcCollect()
 	t.Equal(tree.Eval(), 42)
 }
@@ -140,7 +140,7 @@ fun TestClosuresDeferAndTypeName(t: *testing.Test) {
 	let add = (x: I64) => x + base
 	t.Equal(add(32), 42)
 
-	let c = &Counter{ val: 5 }
+	let c = new Counter{ val: 5 }
 	let mid = BumpWithDefer(c)
 	t.Equal(mid, 6)
 	t.Equal(c.val, 16)
@@ -382,7 +382,7 @@ fun PinAndBarrierNoGC(s: String, p: *Vec2) -> I64 {
 
 @Test
 fun TestPinAndInlineAsm(t: *testing.Test) {
-	let box = &Vec2{ x: 40; y: 2 }
+	let box = new Vec2{ x: 40; y: 2 }
 	let sum = PinAndBarrierNoGC("A", box)
 	t.Equal(sum, 105)
 
@@ -733,7 +733,7 @@ fun TestNoReturnPanicAndDivergence(t: *testing.Test) {
 
 @Test
 fun TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
-	let c = &Counter{ val: 0 }
+	let c = new Counter{ val: 0 }
 	let log = List[String].New()
 	let r1 = recover OuterCallWithDefer(c, log, 0)
 	let msg1 = match r1 {
@@ -1638,7 +1638,7 @@ fun HelperChainResult(flag: Bool) -> I64 ! String {
 @Test
 fun TestOptionalResultSugarAndTryControlFlowE2E(t: *testing.Test) {
 	// 1. ?T, ??T, T ! E, ?T ! E type syntax & ?. / ?[i] / auto-flatten
-	let leaf = &OptProfile{ name: "leaf"; nick: .Some("mini"); tags: ["t0", "t1"]; next: .None }
+	let leaf = new OptProfile{ name: "leaf"; nick: .Some("mini"); tags: ["t0", "t1"]; next: .None }
 	let root = OptProfile{ name: "root"; nick: .None; tags: ["alpha", "beta", "gamma"]; next: .Some(leaf) }
 	let optRoot: ?OptProfile = .Some(root)
 	let emptyRoot: ?OptProfile = .None
@@ -1657,7 +1657,7 @@ fun TestOptionalResultSugarAndTryControlFlowE2E(t: *testing.Test) {
 	t.Equal(slicedLen, 2)
 
 	// 2. Short-circuit laziness on ?. and ??
-	let sideHits = &OptProfile{ name: "hits"; nick: .None; tags: []; next: .None }
+	let sideHits = new OptProfile{ name: "hits"; nick: .None; tags: []; next: .None }
 	let bumpStr = () => {
 		sideHits.tags.Push("str")
 		"bumped"
@@ -2087,7 +2087,7 @@ fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntE2E(t: *testing.Test) {
 	let idFn: (I64) -> I64 = Identity[I64]
 	t.Equal(idFn(77), 77)
 
-	let n2 = &ChainNode[I64]{ head: 20; tail: .None }
+	let n2 = new ChainNode[I64]{ head: 20; tail: .None }
 	let n1 = ChainNode[I64]{ head: 10; tail: .Some(n2) }
 	let tailHead = match n1.tail {
 		.Some(p) => p.head
@@ -2160,4 +2160,261 @@ fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntE2E(t: *testing.Test) {
 	t.Assert(okPerm == .Some(FilePerm2.Write))
 	let badPerm = FilePerm2.FromRaw(99 as U32)
 	t.Assert(badPerm == .None)
+}
+
+struct Pt3AE2E {
+	pub x: I64
+	pub y: I64
+}
+
+def Pt3AE2E {
+	fun Sum(self) -> I64 { self.x + self.y }
+}
+
+@Test
+fun TestBatch3ANewAndUnsafeRawPtrE2E(t: *testing.Test) {
+	// 1. new Expr heap allocation + expected-type pushdown to *Array[T, N] + (*managed).Method()
+	let gp = new Pt3AE2E{ x: 10; y: 32 }
+	t.Equal(gp.x + gp.y, 42)
+	t.Equal((*gp).Sum(), 42)
+
+	let gArr: *Array[I64, 3] = new [11, 22, 33]
+	t.Equal((*gArr)[0] + (*gArr)[2], 44)
+
+	// 2. unsafe &lvalue physical address-of (let, var, value struct field, stack Array) & RawPtr arithmetic
+	let imm = 7
+	var mutV = 100
+	var st = Pt3AE2E{ x: 5; y: 8 }
+	var arr: Array[I64, 4] = [10, 20, 30, 40]
+	unsafe {
+		let pImm: RawPtr[I64] = &imm
+		t.Equal(*pImm, 7)
+
+		let pMut: RawPtr[I64] = &mutV
+		*pMut = *pMut + 23
+		t.Equal(mutV, 123)
+
+		let pFld = &st.y
+		*pFld = 50
+		t.Equal(st.y, 50)
+
+		let p0: RawPtr[I64] = &arr[0]
+		let p2 = p0 + 2
+		t.Equal(*p2, 30)
+		t.Equal(*(p2 - 1), 20)
+		t.Equal(p2 - p0, 2 as ISize)
+		t.Equal(p0[3], 40)
+		p0[1] = 99
+	}
+	t.Equal(arr[1], 99)
+}
+
+struct Pair3B {
+	pub k: String
+	pub v: I64
+}
+
+enum Event3B {
+	Quit
+	Move(I64, I64)
+	Click {
+		x: I64
+		y: I64
+		btn: I64
+	}
+}
+
+fun ClassifySeq(xs: List[I64]) -> I64 {
+	match xs {
+		[] => 0
+		[single] => single
+		[a, b, ...rest] if a == b => a * 100 + rest.Len()
+		[a, b, ...rest] => a + b + rest.Len() + (if rest.Len() > 0 { rest[0] } else { 0 })
+	}
+}
+
+@Test
+fun TestBatch3BPatternMatchIfLetForLetE2E(t: *testing.Test) {
+	// 1. Guards + or-patterns + nested named/tuple/struct patterns
+	let evs = [
+		Event3B.Move(10, 3),
+		Event3B.Move(2, 5),
+		Event3B.Click{ x: 4; y: 6; btn: 1 },
+		Event3B.Click{ x: 7; y: 8; btn: 3 },
+		Event3B.Quit
+	]
+	var sum = 0
+	for ev in evs {
+		sum += match ev {
+			.Move(a, b) if a > b => a * 10 + b
+			.Move(a, b) | .Click{ x: a; y: b; btn: 1 | 2 } => a + b
+			.Click{ x; ... } => x
+			.Quit => 1000
+		}
+	}
+	// 103 + (2+5) + (4+6) + 7 + 1000 = 1127
+	t.Equal(sum, 1127)
+
+	// 2. Tuple & Bool exhaustiveness without `_`
+	let o42: ?I64 = .Some(42)
+	let pairCheck = match .(true, o42) {
+		.(true, .Some(42)) => 1
+		.(true, .Some(_)) => 2
+		.(true, .None) => 3
+		.(false, _) => 4
+	}
+	t.Equal(pairCheck, 1)
+
+	let rec = Pair3B{ k: "ok"; v: 55 }
+	let recVal = match rec {
+		.{ k: "no"; ... } => -1
+		.{ k: "ok" | "yes"; v } => v + 1
+		.{ k: _; v: _ } => 0
+	}
+	t.Equal(recVal, 56)
+
+	// 3. Seq patterns [a, b, ...rest] on List, Slice, and Array
+	let emptyL: List[I64] = []
+	t.Equal(ClassifySeq(emptyL), 0)
+	t.Equal(ClassifySeq([9]), 9)
+	t.Equal(ClassifySeq([5, 5, 1, 2]), 502)
+	t.Equal(ClassifySeq([3, 4, 10, 20]), 19)
+
+	let arr3: Array[I64, 4] = [10, 20, 30, 40]
+	let arrRes = match arr3 {
+		[10, x, ...rest] => x + rest.Len() + rest[1]
+		[_, ..._] => 0
+	}
+	t.Equal(arrRes, 62)
+
+	// 4. if let / else if let as expression and statement
+	let optA: ?I64 = .None
+	let optB: ?Pair3B = .Some(Pair3B{ k: "hit"; v: 77 })
+	let picked = if let .Some(a) = optA {
+		a
+	} else if let .Some(.{ k: "hit"; v }) = optB {
+		v
+	} else {
+		-1
+	}
+	t.Equal(picked, 77)
+
+	// 5. for let with label, break, and continue
+	var idx = 0
+	let inputs: List[?I64] = [.Some(1), .Some(2), .Some(10), .Some(3), .None]
+	var total = 0
+	let noneOpt: ?I64 = .None
+	loopLabel: for let .Some(v) = if idx < inputs.Len() { let cur = inputs[idx]; idx += 1; cur } else { noneOpt } {
+		if v == 2 { continue loopLabel }
+		if v == 10 { break loopLabel }
+		total += v
+	}
+	t.Equal(total, 1)
+}
+
+struct Rec3C {
+	pub x: I64
+	pub y: I64
+	pub z: String
+}
+
+struct RangeIter3C {
+	pub cur: I64
+	pub stop: I64
+}
+
+def RangeIter3C: Iter[I64] {
+	fun Next(var self) -> ?I64 {
+		if self.cur >= self.stop { return .None }
+		let out = self.cur
+		self.cur += 1
+		.Some(out)
+	}
+}
+
+fun SumIter3CE2E[I](it: I) -> I64 where I: Iter[I64] {
+	var acc = 0
+	for x in it {
+		acc += x
+	}
+	acc
+}
+
+fun SumSlice3CE2E(s: Slice[I64]) -> I64 {
+	var total = 0
+	for v in s { total += v }
+	total
+}
+
+@Test
+fun TestBatch3CDestructuringForExtAndStackSliceE2E(t: *testing.Test) {
+	// 1. let destructuring: tuple .(a, b), struct .{...}, and fixed Array [a, b, ...]
+	let .(ti, .(ts, _)) = .(40, .("lin", true))
+	t.Equal(ti, 40)
+	t.Equal(ts, "lin")
+
+	let rec = Rec3C{ x: 10; y: 20; z: "tag" }
+	let .{ x; y; z } = rec
+	t.Equal(x + y, 30)
+	t.Equal(z, "tag")
+	let .{ x: rx; ... } = rec
+	let .{ y: ry; _; _ } = rec
+	t.Equal(rx + ry, 30)
+
+	let arr4: Array[I64, 4] = [3, 5, 7, 9]
+	let [a0, a1, a2, a3] = arr4
+	t.Equal(a0 + a1 + a2 + a3, 24)
+	let [head, ...tail] = arr4
+	t.Equal(head, 3)
+	t.Equal(tail.Len(), 3)
+	t.Equal(SumSlice3CE2E(tail), 21)
+
+	// 2. for over Array[T, N], Set[T], Map[K, V], concrete Iter[T], and generic I: Iter[T]
+	var arrSum = 0
+	for n in arr4 {
+		if n == 5 { continue }
+		arrSum += n
+	}
+	t.Equal(arrSum, 19)
+
+	let st = Set[String].New()
+	st.Add("aa")
+	st.Add("bbb")
+	var lenSum = 0
+	for s in st {
+		lenSum += s.Len()
+	}
+	t.Equal(lenSum, 5)
+
+	let mp = Map[String, I64].New()
+	mp.Set("one", 1)
+	mp.Set("two", 2)
+	mp.Set("ten", 10)
+	var kLen = 0
+	var vSum = 0
+	for k, v in mp {
+		kLen += k.Len()
+		vSum += v
+	}
+	t.Equal(kLen, 9)
+	t.Equal(vSum, 13)
+
+	var iterSum = 0
+	let it1 = RangeIter3C{ cur: 1; stop: 5 }
+	for v in it1 {
+		iterSum += v
+	}
+	t.Equal(iterSum, 10)
+	t.Equal(SumIter3CE2E(RangeIter3C{ cur: 2; stop: 6 }), 14)
+
+	// 3. Array and Slice slicing [a..b], [a..=b], [..] & downward stack Slice passing
+	let sAll = arr4.AsSlice()
+	let sSub = arr4[1..3]
+	let sInc = arr4[1..=2]
+	let sFull = sAll[..]
+	t.Equal(SumSlice3CE2E(sSub), 12)
+	t.Equal(SumSlice3CE2E(sInc), 12)
+	t.Equal(SumSlice3CE2E(sFull), 24)
+	t.Equal(sSub[1..=1].Len(), 1)
+	t.Equal(sSub[1..=1][0], 7)
 }

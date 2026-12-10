@@ -1307,6 +1307,23 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 							})
 						}
 					}
+					.Destruct(pat, val) => {
+						if curLn == 0 || curLn <= targetLine1 {
+							let st = env.ResolveTypeStr(env.InferExpr(val, localsMap))
+							let pns = List[String].New()
+							env.CollectPatternBoundNames(pat, pns)
+							env.BindPatternLocals(pat, st, localsMap)
+							for pn in pns {
+								out.Push(LspLocalVar{
+									name: pn
+									typ: localsMap.GetOr(pn, "I64")
+									line: if curLn > 0 { curLn } else { 1 }
+									isMut: false
+									isParam: false
+								})
+							}
+						}
+					}
 					.Expr(sub) => {
 						if curLn == 0 || curLn <= targetLine1 {
 							LspCollectLocalsBeforeLine(sub, targetLine1, env, localsMap, out)
@@ -1325,23 +1342,31 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 				LspCollectLocalsBeforeLine(eb, targetLine1, env, localsMap, out)
 			}
 		}
-		.For(_, vname, hi, ie, _, _, body) => {
-			if hi && vname != "" && vname != "_" {
-				let it = env.InferExpr(ie, localsMap)
-				var et = "I64"
-				if IsListType(it) {
-					et = ListElemType(it)
-				} else if IsSliceType(it) {
-					et = SliceElemType(it)
+		.For(_, vname, valName, hi, ie, _, _, body) => {
+			if hi {
+				let it = env.ResolveTypeStr(env.InferExpr(ie, localsMap))
+				if IsMapType(it) {
+					let kt = MapKeyType(it)
+					let vt = MapValType(it)
+					if vname != "" && vname != "_" {
+						localsMap.Set(vname, kt)
+						out.Push(LspLocalVar{ name: vname; typ: kt; line: targetLine1; isMut: false; isParam: false })
+					}
+					if valName != "" && valName != "_" {
+						localsMap.Set(valName, vt)
+						out.Push(LspLocalVar{ name: valName; typ: vt; line: targetLine1; isMut: false; isParam: false })
+					}
+				} else if vname != "" && vname != "_" {
+					let et = env.ResolveForElemType(it, ie)
+					localsMap.Set(vname, et)
+					out.Push(LspLocalVar{
+						name: vname
+						typ: et
+						line: targetLine1
+						isMut: false
+						isParam: false
+					})
 				}
-				localsMap.Set(vname, et)
-				out.Push(LspLocalVar{
-					name: vname
-					typ: et
-					line: targetLine1
-					isMut: false
-					isParam: false
-				})
 			}
 			LspCollectLocalsBeforeLine(body, targetLine1, env, localsMap, out)
 		}
@@ -1351,6 +1376,17 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 				env.BindPatternLocals(arm.pat, st, localsMap)
 				LspCollectLocalsBeforeLine(arm.body, targetLine1, env, localsMap, out)
 			}
+		}
+		.IfLet(pat, scrut, tb, he, eb) => {
+			let st = env.ResolveTypeStr(env.InferExpr(scrut, localsMap))
+			env.BindPatternLocals(pat, st, localsMap)
+			LspCollectLocalsBeforeLine(tb, targetLine1, env, localsMap, out)
+			if he { LspCollectLocalsBeforeLine(eb, targetLine1, env, localsMap, out) }
+		}
+		.ForLet(_, pat, scrut, body) => {
+			let st = env.ResolveTypeStr(env.InferExpr(scrut, localsMap))
+			env.BindPatternLocals(pat, st, localsMap)
+			LspCollectLocalsBeforeLine(body, targetLine1, env, localsMap, out)
 		}
 		.Unsafe(blk) => LspCollectLocalsBeforeLine(blk, targetLine1, env, localsMap, out)
 		.Pin(_, blk) => LspCollectLocalsBeforeLine(blk, targetLine1, env, localsMap, out)
@@ -2053,7 +2089,7 @@ fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64
 	if preludeEnt.uri != "" {
 		LspAddTopDeclCompletionsFromEntry(preludeEnt, true, items, seen)
 	}
-	let kws = ["fun", "struct", "enum", "trait", "def", "const", "let", "var", "pub", "import", "if", "else", "for", "in", "match", "return", "break", "continue", "defer", "unsafe", "pin", "panic", "recover", "dyn", "as", "self", "true", "false"]
+	let kws = ["fun", "struct", "enum", "trait", "def", "const", "let", "var", "pub", "import", "if", "else", "for", "in", "match", "return", "break", "continue", "defer", "unsafe", "pin", "panic", "recover", "try", "new", "dyn", "as", "self", "true", "false"]
 	for kw in kws {
 		LspAddCompletion(items, seen, kw, 14, "keyword")
 	}

@@ -178,6 +178,8 @@ bool lin_map_get(LinMap *m, const void *key, void *out_val);
 bool lin_map_has(LinMap *m, const void *key);
 bool lin_map_delete(LinMap *m, const void *key);
 int64_t lin_map_len(LinMap *m);
+int64_t lin_map_cap(LinMap *m);
+bool lin_map_entry_at(LinMap *m, int64_t idx, void *out_key, void *out_val);
 
 void lin_set_args(int argc, char **argv);
 LinList *lin_os_args(void);
