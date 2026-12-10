@@ -86,3 +86,44 @@ fun TestStringsCharAndIntConversions(t: *testing.Test) {
 	}
 	t.Assert(!fBad)
 }
+
+@Test
+fun TestStringsUtf8AndByteCharHelpers(t: *testing.Test) {
+	t.Assert("".IsValidUtf8())
+	t.Assert("hello world".IsValidUtf8())
+	t.Assert("你好世界 🚀".IsValidUtf8())
+	t.Assert(!"abc\xFF".IsValidUtf8())
+	t.Assert(!"\x80".IsValidUtf8())
+	t.Assert(!"\xC0\xAF".IsValidUtf8())
+	t.Assert(!"\xE0\x80\xAF".IsValidUtf8())
+	t.Assert(!"\xED\xA0\x80".IsValidUtf8())
+	t.Assert(!"\xF4\x90\x80\x80".IsValidUtf8())
+	t.Assert(!"\xE4\xBD".IsValidUtf8())
+
+	t.Assert(b' '.IsAsciiSpace())
+	t.Assert(b'\t'.IsAsciiSpace())
+	t.Assert(!b'a'.IsAsciiSpace())
+	t.Assert(b'5'.IsAsciiDigit())
+	t.Assert(!b'x'.IsAsciiDigit())
+	t.Assert(b'f'.IsAsciiHexDigit())
+	t.Assert(b'A'.IsAsciiHexDigit())
+	t.Assert(!b'g'.IsAsciiHexDigit())
+	t.Assert(b'z'.IsAsciiAlpha())
+	t.Assert(b'Z'.IsAsciiAlpha())
+	t.Assert(!b'0'.IsAsciiAlpha())
+	t.Assert(b'9'.IsAsciiAlnum())
+	t.Assert(b'k'.IsAsciiAlnum())
+	t.Assert(!b'_'.IsAsciiAlnum())
+	t.Equal(b'Q'.ToAsciiLower(), b'q')
+	t.Equal(b'q'.ToAsciiLower(), b'q')
+	t.Equal(b'q'.ToAsciiUpper(), b'Q')
+	t.Equal(b'Q'.ToAsciiUpper(), b'Q')
+	t.Equal(b'7'.DigitVal() ?? -1, 7)
+	t.Assert((b'x'.DigitVal() ?? -1) == -1)
+	t.Equal(b'A'.AsChar(), 'A')
+
+	t.Assert('A'.Code() == 65)
+	t.Assert('中'.Code() == 0x4E2D)
+	t.Assert('A'.IsAscii())
+	t.Assert(!'中'.IsAscii())
+}

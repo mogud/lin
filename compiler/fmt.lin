@@ -38,7 +38,7 @@ fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 	let interpHashes = List[I64].New()
 	for i < n {
 		let b = src.ByteAt(i)
-		if b == '\n' as I64 {
+		if b == b'\n' {
 			blanks.Push(!hasCodeOnLine && !hasCommentOnLine)
 			line += 1
 			hasCodeOnLine = false
@@ -46,20 +46,20 @@ fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 			i += 1
 			continue
 		}
-		if b == ' ' as I64 || b == '\t' as I64 || b == '\r' as I64 {
+		if b == b' ' || b == b'\t' || b == b'\r' {
 			i += 1
 			continue
 		}
 		// Inside string interpolation expression: track `{` / `}` until matching closing `}`
 		if interpBraces.Len() > 0 {
-			if b == '{' as I64 {
+			if b == b'{' {
 				let topIdx = interpBraces.Len() - 1
 				interpBraces[topIdx] = interpBraces[topIdx] + 1
 				hasCodeOnLine = true
 				i += 1
 				continue
 			}
-			if b == '}' as I64 {
+			if b == b'}' {
 				let topIdx = interpBraces.Len() - 1
 				if interpBraces[topIdx] == 0 {
 					let hashes = interpHashes[topIdx]
@@ -85,10 +85,10 @@ fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 			}
 		}
 		// `//` line comment
-		if b == '/' as I64 && i + 1 < n && src.ByteAt(i + 1) == '/' as I64 {
+		if b == b'/' && i + 1 < n && src.ByteAt(i + 1) == b'/' {
 			let start = i
 			i += 2
-			for i < n && src.ByteAt(i) != '\n' as I64 && src.ByteAt(i) != '\r' as I64 {
+			for i < n && src.ByteAt(i) != b'\n' && src.ByteAt(i) != b'\r' {
 				i += 1
 			}
 			out.Push(FmtComment{
@@ -101,24 +101,24 @@ fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 			continue
 		}
 		// `/* ... */` nested block comment
-		if b == '/' as I64 && i + 1 < n && src.ByteAt(i + 1) == '*' as I64 {
+		if b == b'/' && i + 1 < n && src.ByteAt(i + 1) == b'*' {
 			let start = i
 			let startLine = line
 			let wasTrailing = hasCodeOnLine
 			i += 2
 			var depth = 1
 			for i < n && depth > 0 {
-				if src.ByteAt(i) == '/' as I64 && i + 1 < n && src.ByteAt(i + 1) == '*' as I64 {
+				if src.ByteAt(i) == b'/' && i + 1 < n && src.ByteAt(i + 1) == b'*' {
 					i += 2
 					depth += 1
 					continue
 				}
-				if src.ByteAt(i) == '*' as I64 && i + 1 < n && src.ByteAt(i + 1) == '/' as I64 {
+				if src.ByteAt(i) == b'*' && i + 1 < n && src.ByteAt(i + 1) == b'/' {
 					i += 2
 					depth -= 1
 					continue
 				}
-				if src.ByteAt(i) == '\n' as I64 {
+				if src.ByteAt(i) == b'\n' {
 					blanks.Push(false)
 					line += 1
 				}
@@ -137,15 +137,15 @@ fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 			continue
 		}
 		// Raw/extended string `#+"..."#` or `#"""..."""#`
-		if b == '#' as I64 {
+		if b == b'#' {
 			var hc = 0
 			var j = i
-			for j < n && src.ByteAt(j) == '#' as I64 {
+			for j < n && src.ByteAt(j) == b'#' {
 				hc += 1
 				j += 1
 			}
-			if j < n && src.ByteAt(j) == '"' as I64 {
-				let isMulti = j + 2 < n && src.ByteAt(j + 1) == '"' as I64 && src.ByteAt(j + 2) == '"' as I64
+			if j < n && src.ByteAt(j) == b'"' {
+				let isMulti = j + 2 < n && src.ByteAt(j + 1) == b'"' && src.ByteAt(j + 2) == b'"'
 				let bodyStart = if isMulti { j + 3 } else { j + 1 }
 				let res = ScanStringBody(src, bodyStart, line, hc, isMulti, blanks)
 				i = res.nextPos
@@ -159,8 +159,8 @@ fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 			}
 		}
 		// Standard string `"..."` or `"""..."""`
-		if b == '"' as I64 {
-			let isMulti = i + 2 < n && src.ByteAt(i + 1) == '"' as I64 && src.ByteAt(i + 2) == '"' as I64
+		if b == b'"' {
+			let isMulti = i + 2 < n && src.ByteAt(i + 1) == b'"' && src.ByteAt(i + 2) == b'"'
 			let bodyStart = if isMulti { i + 3 } else { i + 1 }
 			let res = ScanStringBody(src, bodyStart, line, 0, isMulti, blanks)
 			i = res.nextPos
@@ -173,19 +173,19 @@ fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
 			continue
 		}
 		// Char literal `'...'`
-		if b == '\'' as I64 {
+		if b == b'\'' {
 			i += 1
 			for i < n {
 				let cb = src.ByteAt(i)
-				if cb == '\\' as I64 && i + 1 < n {
+				if cb == b'\\' && i + 1 < n {
 					i += 2
 					continue
 				}
-				if cb == '\'' as I64 {
+				if cb == b'\'' {
 					i += 1
 					break
 				}
-				if cb == '\n' as I64 {
+				if cb == b'\n' {
 					blanks.Push(false)
 					line += 1
 					i += 1
@@ -215,18 +215,18 @@ fun ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti
 	var line = startLine
 	for i < n {
 		let b = src.ByteAt(i)
-		if b == '\n' as I64 {
+		if b == b'\n' {
 			blanks.Push(false)
 			line += 1
 			i += 1
 			continue
 		}
 		// Escape sequence: `\` when hashes == 0, or `\` + hashes `#` when hashes > 0
-		if b == '\\' as I64 {
+		if b == b'\\' {
 			var matchEscape = true
 			var k = 0
 			for k < hashes {
-				if i + 1 + k >= n || src.ByteAt(i + 1 + k) != '#' as I64 {
+				if i + 1 + k >= n || src.ByteAt(i + 1 + k) != b'#' {
 					matchEscape = false
 					break
 				}
@@ -235,7 +235,7 @@ fun ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti
 			if matchEscape {
 				i += 1 + hashes
 				if i < n {
-					if src.ByteAt(i) == '\n' as I64 {
+					if src.ByteAt(i) == b'\n' {
 						blanks.Push(false)
 						line += 1
 					}
@@ -245,24 +245,24 @@ fun ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti
 			}
 		}
 		// Interpolation opener `$` + hashes `#` + `{`
-		if b == '$' as I64 {
+		if b == b'$' {
 			var k = 0
 			var ok = true
 			for k < hashes {
-				if i + 1 + k >= n || src.ByteAt(i + 1 + k) != '#' as I64 {
+				if i + 1 + k >= n || src.ByteAt(i + 1 + k) != b'#' {
 					ok = false
 					break
 				}
 				k += 1
 			}
-			if ok && i + 1 + hashes < n && src.ByteAt(i + 1 + hashes) == '{' as I64 {
+			if ok && i + 1 + hashes < n && src.ByteAt(i + 1 + hashes) == b'{' {
 				return StrScanRes{ nextPos: i + 2 + hashes; nextLine: line; enteredInterp: true }
 			}
 		}
 		// Closing quote(s) + hashes `#`
-		if b == '"' as I64 {
+		if b == b'"' {
 			let quoteLen = if isMulti {
-				if i + 2 < n && src.ByteAt(i + 1) == '"' as I64 && src.ByteAt(i + 2) == '"' as I64 {
+				if i + 2 < n && src.ByteAt(i + 1) == b'"' && src.ByteAt(i + 2) == b'"' {
 					3
 				} else {
 					0
@@ -274,7 +274,7 @@ fun ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti
 				var k = 0
 				var ok = true
 				for k < hashes {
-					if i + quoteLen + k >= n || src.ByteAt(i + quoteLen + k) != '#' as I64 {
+					if i + quoteLen + k >= n || src.ByteAt(i + quoteLen + k) != b'#' {
 						ok = false
 						break
 					}
@@ -600,14 +600,32 @@ def LinFormatter {
 				sb.Append("]")
 				sb.Build()
 			}
-			.Ptr(el) => "*" + self.FormatType(el)
-			.Optional(el) => "?" + self.FormatType(el)
+			.Ptr(el) => {
+				let es = match *el {
+					.Result(_, _) => "(" + self.FormatType(el) + ")"
+					.Func(_, _, _) => "(" + self.FormatType(el) + ")"
+					_ => self.FormatType(el)
+				}
+				"*" + es
+			}
+			.Optional(el) => {
+				let es = match *el {
+					.Result(_, _) => "(" + self.FormatType(el) + ")"
+					.Func(_, _, _) => "(" + self.FormatType(el) + ")"
+					_ => self.FormatType(el)
+				}
+				"?" + es
+			}
 			.Result(ok, err) => {
 				let os = match *ok {
 					.Result(_, _) => "(" + self.FormatType(ok) + ")"
 					_ => self.FormatType(ok)
 				}
-				os + " ! " + self.FormatType(err)
+				let es = match *err {
+					.Result(_, _) => "(" + self.FormatType(err) + ")"
+					_ => self.FormatType(err)
+				}
+				os + " ! " + es
 			}
 			.Dyn(tr, targs) => {
 				if targs.Len() == 0 { return "dyn " + tr }
@@ -2012,12 +2030,12 @@ def LinFormatter {
 fun TrimFormattedBlock(raw: String, indent: I64) -> String {
 	var start = 0
 	var ti = 0
-	for ti < indent && start < raw.Len() && raw.ByteAt(start) == '\t' as I64 {
+	for ti < indent && start < raw.Len() && raw.ByteAt(start) == b'\t' {
 		start += 1
 		ti += 1
 	}
 	var end = raw.Len()
-	if end > start && raw.ByteAt(end - 1) == '\n' as I64 {
+	if end > start && raw.ByteAt(end - 1) == b'\n' {
 		end -= 1
 	}
 	raw.Slice(start, end)
@@ -2026,16 +2044,16 @@ fun TrimFormattedBlock(raw: String, indent: I64) -> String {
 fun FormatCharLit(v: String) -> String {
 	if v.Len() == 1 {
 		let b = v.ByteAt(0)
-		if b == '\n' as I64 { return "'\\n'" }
-		if b == '\r' as I64 { return "'\\r'" }
-		if b == '\t' as I64 { return "'\\t'" }
-		if b == '\\' as I64 { return "'\\\\'" }
-		if b == '\'' as I64 { return "'\\''" }
-		if b == '\0' as I64 { return "'\\0'" }
-		if b < ' ' as I64 || b == 0x7F {
+		if b == b'\n' { return "'\\n'" }
+		if b == b'\r' { return "'\\r'" }
+		if b == b'\t' { return "'\\t'" }
+		if b == b'\\' { return "'\\\\'" }
+		if b == b'\'' { return "'\\''" }
+		if b == b'\0' { return "'\\0'" }
+		if b < b' ' || b == 0x7F {
 			let hex = "0123456789abcdef"
-			let hi = b / 16
-			let lo = b % 16
+			let hi = (b as I64) / 16
+			let lo = (b as I64) % 16
 			return "'\\x" + hex.Slice(hi, hi + 1) + hex.Slice(lo, lo + 1) + "'"
 		}
 	}
@@ -2044,7 +2062,7 @@ fun FormatCharLit(v: String) -> String {
 
 fun ShouldFormatMultilineStr(v: String) -> Bool {
 	if v.Contains("\r") || v.Contains("\0") { return false }
-	if v.Len() > 0 && v.ByteAt(v.Len() - 1) == '\n' as I64 { return false }
+	if v.Len() > 0 && v.ByteAt(v.Len() - 1) == b'\n' { return false }
 	let nl = CountNewlines(v)
 	nl >= 2 || nl >= 1 && v.Len() >= 60
 }
@@ -2053,7 +2071,7 @@ fun CountNewlines(s: String) -> I64 {
 	var c = 0
 	var i = 0
 	for i < s.Len() {
-		if s.ByteAt(i) == '\n' as I64 {
+		if s.ByteAt(i) == b'\n' {
 			c += 1
 		}
 		i += 1
@@ -2076,24 +2094,24 @@ fun EscapeInterpInlinePart(s: String) -> String {
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == '\n' as I64 {
+		if b == b'\n' {
 			sb.Append("\\n")
-		} else if b == '\r' as I64 {
+		} else if b == b'\r' {
 			sb.Append("\\r")
-		} else if b == '\t' as I64 {
+		} else if b == b'\t' {
 			sb.Append("\\t")
-		} else if b == '\\' as I64 {
+		} else if b == b'\\' {
 			sb.Append("\\\\")
-		} else if b == '"' as I64 {
+		} else if b == b'"' {
 			sb.Append("\\\"")
-		} else if b == '\0' as I64 {
+		} else if b == b'\0' {
 			sb.Append("\\0")
-		} else if b == '$' as I64 && i + 1 < s.Len() && s.ByteAt(i + 1) == '{' as I64 {
+		} else if b == b'$' && i + 1 < s.Len() && s.ByteAt(i + 1) == b'{' {
 			sb.Append("\\$")
-		} else if b >= 0 && (b < ' ' as I64 || b == 0x7F) {
+		} else if b < b' ' || b == 0x7F {
 			let hex = "0123456789abcdef"
-			let hi = b / 16
-			let lo = b % 16
+			let hi = (b as I64) / 16
+			let lo = (b as I64) % 16
 			sb.Append("\\x" + hex.Slice(hi, hi + 1) + hex.Slice(lo, lo + 1))
 		} else {
 			sb.Append(s.Slice(i, i + 1))
@@ -2104,26 +2122,26 @@ fun EscapeInterpInlinePart(s: String) -> String {
 }
 
 fun AppendMultilineText(sb: StringBuilder, s: String, indentTabs: String, isFirstPart: Bool, isLastPart: Bool) {
-	if isFirstPart && (s.Len() == 0 || s.ByteAt(0) != '\n' as I64) {
+	if isFirstPart && (s.Len() == 0 || s.ByteAt(0) != b'\n') {
 		sb.Append(indentTabs)
 	}
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == '\n' as I64 {
+		if b == b'\n' {
 			sb.Append("\n")
 			if i + 1 < s.Len() {
-				if s.ByteAt(i + 1) != '\n' as I64 {
+				if s.ByteAt(i + 1) != b'\n' {
 					sb.Append(indentTabs)
 				}
 			} else if !isLastPart {
 				sb.Append(indentTabs)
 			}
-		} else if b == '\\' as I64 {
+		} else if b == b'\\' {
 			sb.Append("\\\\")
-		} else if b == '$' as I64 && i + 1 < s.Len() && s.ByteAt(i + 1) == '{' as I64 {
+		} else if b == b'$' && i + 1 < s.Len() && s.ByteAt(i + 1) == b'{' {
 			sb.Append("\\$")
-		} else if b == '"' as I64 && i + 2 < s.Len() && s.ByteAt(i + 1) == '"' as I64 && s.ByteAt(i + 2) == '"' as I64 {
+		} else if b == b'"' && i + 2 < s.Len() && s.ByteAt(i + 1) == b'"' && s.ByteAt(i + 2) == b'"' {
 			sb.Append("\\\"\\\"\\\"")
 			i += 2
 		} else {

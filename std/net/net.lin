@@ -279,7 +279,7 @@ fun RawLocalPort(h: I64) -> I64 {
 
 // --- Pure Lin IPv4 Parsing & High-Level TCP API ---
 
-fun ParseIPv4Host(host: String) -> Option[U32] {
+fun ParseIPv4Host(host: String) -> ?U32 {
 	if host == "localhost" {
 		return .Some(((127 << 24) | 1) as U32)
 	}
@@ -293,8 +293,8 @@ fun ParseIPv4Host(host: String) -> Option[U32] {
 	var i = 0
 	for i <= host.Len() {
 		let atEnd = i == host.Len()
-		let b = if atEnd { '.' as I64 } else { host.ByteAt(i) }
-		if b == ('.' as I64) {
+		let b = if atEnd { b'.' } else { host.ByteAt(i) }
+		if b == b'.' {
 			if digits == 0 || octet > 255 { return .None }
 			if !atEnd {
 				dots += 1
@@ -304,8 +304,8 @@ fun ParseIPv4Host(host: String) -> Option[U32] {
 			octet = 0
 			digits = 0
 		} else {
-			let d = b - ('0' as I64)
-			if d < 0 || d > 9 { return .None }
+			if b < b'0' || b > b'9' { return .None }
+			let d = (b - b'0') as I64
 			octet = octet * 10 + d
 			digits += 1
 		}
@@ -320,7 +320,7 @@ pub struct TcpStream {
 }
 
 def TcpStream {
-	pub fun Connect(host: String, port: I64) -> Result[TcpStream, String] {
+	pub fun Connect(host: String, port: I64) -> TcpStream ! String {
 		if !EnsureNetInit() {
 			return .Err("network initialization failed")
 		}
@@ -340,7 +340,7 @@ def TcpStream {
 		.Ok(TcpStream{ handle: fd })
 	}
 
-	pub fun Send(self, data: String) -> Result[I64, String] {
+	pub fun Send(self, data: String) -> I64 ! String {
 		if self.handle < 0 && self.handle == -1 {
 			return .Err("socket is closed")
 		}
@@ -354,7 +354,7 @@ def TcpStream {
 		.Ok(sent)
 	}
 
-	pub fun Recv(self, maxBytes: I64) -> Result[String, String] {
+	pub fun Recv(self, maxBytes: I64) -> String ! String {
 		if maxBytes <= 0 { return .Ok("") }
 		if maxBytes <= 4096 {
 			var buf = Array[U8, 4096].Zero()
@@ -390,7 +390,7 @@ pub struct TcpListener {
 }
 
 def TcpListener {
-	pub fun Listen(host: String, port: I64) -> Result[TcpListener, String] {
+	pub fun Listen(host: String, port: I64) -> TcpListener ! String {
 		if !EnsureNetInit() {
 			return .Err("network initialization failed")
 		}
@@ -419,7 +419,7 @@ def TcpListener {
 		self.port
 	}
 
-	pub fun Accept(self) -> Result[TcpStream, String] {
+	pub fun Accept(self) -> TcpStream ! String {
 		let client = RawAccept(self.handle)
 		if client == -1 {
 			return .Err("tcp accept failed")

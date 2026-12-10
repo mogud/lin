@@ -876,6 +876,7 @@ def Parser {
 		} else if self.MatchPunct("(") {
 			let ps = List[*TypeNode].New()
 			let isVars = List[Bool].New()
+			var hadComma = false
 			for !self.IsPunct(")") && !self.AtEOF() {
 				let isV = if self.IsKw("var") {
 					_ = self.Next()
@@ -888,8 +889,12 @@ def Parser {
 				if !self.MatchPunct(",") {
 					break
 				}
+				hadComma = true
 			}
 			self.ExpectPunct(")", "expected ')'")
+			if !hadComma && ps.Len() == 1 && !isVars[0] && !self.IsOp("->") {
+				return ps[0]
+			}
 			self.ExpectOp("->", "expected '->'")
 			let ret = self.ParseType()
 			base = new TypeNode.Func(ps, isVars, ret)
@@ -1128,10 +1133,10 @@ def Parser {
 						var fi = 0
 						for fi < ftxt.Len() {
 							let ch = ftxt.ByteAt(fi)
-							if ch == ('.' as I64) {
+							if ch == b'.' {
 								if dotIdx >= 0 { okChain = false }
 								dotIdx = fi
-							} else if ch < ('0' as I64) || ch > ('9' as I64) {
+							} else if ch < b'0' || ch > b'9' {
 								okChain = false
 							}
 							fi += 1
@@ -1159,10 +1164,10 @@ def Parser {
 						var fi = 0
 						for fi < ftxt.Len() {
 							let ch = ftxt.ByteAt(fi)
-							if ch == ('.' as I64) {
+							if ch == b'.' {
 								if dotIdx >= 0 { okChain = false }
 								dotIdx = fi
-							} else if ch < ('0' as I64) || ch > ('9' as I64) {
+							} else if ch < b'0' || ch > b'9' {
 								okChain = false
 							}
 							fi += 1

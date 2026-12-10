@@ -214,7 +214,7 @@ lin_T_RtString lin_test_temp_dir(lin_T_RtString v_testName);
 void lin_bench_keep(void * v_p);
 static char * lin_fn_GcAllocRawBytes(int64_t v_sz);
 lin_T_RtString lin_str_concat(lin_T_RtString v_a, lin_T_RtString v_b);
-int64_t lin_str_byte_at(lin_T_RtString v_s, int64_t v_idx);
+uint8_t lin_str_byte_at(lin_T_RtString v_s, int64_t v_idx);
 lin_T_RtString lin_str_slice(lin_T_RtString v_s, int64_t v_startIn, int64_t v_endIn);
 bool lin_str_contains(lin_T_RtString v_s, lin_T_RtString v_sub);
 lin_T_RtString lin_i64_to_str(int64_t v_n);
@@ -455,22 +455,22 @@ extern bool lin_os_mkdir_all(lin_T_RtString);
 static lin_T_RtString lin_fn_RtStrLit(char * v_p, int64_t v_len);
 static lin_T_RtString lin_fn_RtStrHeap(char * v_p, int64_t v_len);
 static bool lin_fn_RtStrEq(lin_T_RtString v_a, lin_T_RtString v_b);
-static const int lin_c_ELEM_RAW = ((int64_t)0);
-static const int lin_c_ELEM_PTR = ((int64_t)1);
-static const int lin_c_ELEM_STR = ((int64_t)2);
-static const int lin_c_ELEM_STRUCT = ((int64_t)3);
+static const int lin_c_ELEM_RAW = ((int)0);
+static const int lin_c_ELEM_PTR = ((int)1);
+static const int lin_c_ELEM_STR = ((int)2);
+static const int lin_c_ELEM_STRUCT = ((int)3);
 static _Thread_local lin_Arr_U8_4096 lin_g_gDeferInline = ((lin_Arr_U8_4096){0});
 static _Thread_local uint8_t * lin_g_gDeferBuf = ((uint8_t *)NULL);
 static _Thread_local size_t lin_g_gDeferCap = ((uint64_t)0ULL);
 static _Thread_local size_t lin_g_gDeferUsed = ((uint64_t)0ULL);
 static _Thread_local size_t lin_g_gDeferTopOff = ((uint64_t)0ULL);
 _Thread_local lin_T_RtGcRootFrame * lin_gc_top_frame = ((lin_T_RtGcRootFrame *)NULL);
-static _Thread_local int lin_g_gGcInhibit = ((int64_t)0);
+static _Thread_local int lin_g_gGcInhibit = ((int)0);
 static lin_T_RtGcHeader * lin_g_gGcHead = ((lin_T_RtGcHeader *)NULL);
 static size_t lin_g_gGcLiveBytes = ((uint64_t)0ULL);
 static size_t lin_g_gGcLiveCount = ((uint64_t)0ULL);
 static size_t lin_g_gGcThreshold = (((int64_t)512) * ((int64_t)1024));
-static int lin_g_gActiveThreads = ((int64_t)0);
+static int lin_g_gActiveThreads = ((int)0);
 static lin_T_RtTypeDesc lin_g_gRawBytesDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"Bytes"), .f_size = ((size_t)(((int64_t)0))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)NULL) });
 static lin_T_RtTypeDesc lin_g_gSbDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"StringBuilder"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtStringBuilder)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceStringBuilder) });
 static lin_T_RtTypeDesc lin_g_gListDesc = ((lin_T_RtTypeDesc){ .f_name = ((char *)"List"), .f_size = ((size_t)(((int64_t)sizeof(lin_T_RtList)))), .f_ptrCount = ((size_t)(((int64_t)0))), .f_ptrOffsets = ((size_t *)NULL), .f_trace = ((lin_CF_CFunc_Fn_RawPtr__CVoid__Unit)lin_fn_TraceList) });
@@ -693,7 +693,7 @@ uint64_t lin_hash_i64(void * v_key) {
         uint64_t v_x = ((uint64_t)0ULL);
         memcpy(((void *)((&(v_x)))), v_key, ((size_t)(((int64_t)sizeof(int64_t)))));
         v_x = (v_x ^ (v_x >> ((int64_t)33)));
-        v_x = (v_x * ((int64_t)0xff51afd7ed558ccd));
+        v_x = (v_x * ((uint64_t)0xff51afd7ed558ccdULL));
         v_x = (v_x ^ (v_x >> ((int64_t)33)));
         _lin_b1 = v_x;
     }
@@ -717,14 +717,14 @@ bool lin_eq_i64_ptr(void * v_a, void * v_b) {
 uint64_t lin_hash_str(void * v_key) {
     uint64_t _lin_b1 = {0};
     {
-        lin_T_RtString v_s = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((int64_t)0) });
+        lin_T_RtString v_s = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((uint8_t)0) });
         memcpy(((void *)((&(v_s)))), v_key, ((size_t)(((int64_t)sizeof(lin_T_RtString)))));
         uint64_t v_h = ((uint64_t)14695981039346656037ULL);
         uint8_t * v_p = ((uint8_t *)((v_s).f_data));
         int64_t v_i = ((int64_t)0);
         while ((v_i < (v_s).f_len)) {
             v_h = (v_h ^ ((uint64_t)((*(((v_p) + (v_i)))))));
-            v_h = (v_h * ((int64_t)1099511628211));
+            v_h = (v_h * ((uint64_t)1099511628211ULL));
             v_i += ((int64_t)1);
         }
         _lin_b1 = v_h;
@@ -736,8 +736,8 @@ uint64_t lin_hash_str(void * v_key) {
 bool lin_eq_str_ptr(void * v_a, void * v_b) {
     bool _lin_b1 = {0};
     {
-        lin_T_RtString v_x = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((int64_t)0) });
-        lin_T_RtString v_y = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((int64_t)0) });
+        lin_T_RtString v_x = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((uint8_t)0) });
+        lin_T_RtString v_y = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((uint8_t)0) });
         memcpy(((void *)((&(v_x)))), v_a, ((size_t)(((int64_t)sizeof(lin_T_RtString)))));
         memcpy(((void *)((&(v_y)))), v_b, ((size_t)(((int64_t)sizeof(lin_T_RtString)))));
         _lin_b1 = lin_fn_RtStrEq(v_x, v_y);
@@ -788,7 +788,7 @@ void lin_map_set(lin_T_RtMap * v_mPtr, void * v_key, void * v_val) {
         uint64_t v_idx = (((v_m).f_hash)(v_key) & v_mask);
         int64_t v_ksz = ((int64_t)((v_m).f_keySize));
         int64_t v_vsz = ((int64_t)((v_m).f_valSize));
-        int64_t v_firstTomb = (-(((int64_t)1)));
+        int64_t v_firstTomb = (-((int64_t)1));
         int64_t v_step = ((int64_t)0);
         while ((v_step < (v_m).f_cap)) {
             int64_t v_slot = ((int64_t)(((v_idx + ((uint64_t)(v_step))) & v_mask)));
@@ -1338,8 +1338,8 @@ lin_T_RtString lin_str_concat(lin_T_RtString v_a, lin_T_RtString v_b) {
     return _lin_ret;
 }
 
-int64_t lin_str_byte_at(lin_T_RtString v_s, int64_t v_idx) {
-    int64_t _lin_b1 = {0};
+uint8_t lin_str_byte_at(lin_T_RtString v_s, int64_t v_idx) {
+    uint8_t _lin_b1 = {0};
     {
         if (((v_idx < ((int64_t)0)) || (v_idx >= (v_s).f_len))) {
             lin_Arr_CChar_128 v_buf = ((lin_Arr_CChar_128){0});
@@ -1347,9 +1347,9 @@ int64_t lin_str_byte_at(lin_T_RtString v_s, int64_t v_idx) {
             int v_n = snprintf(v_p, ((size_t)(((int64_t)128))), ((char *)"string index %lld out of bounds (len %lld)"), ((long long)(v_idx)), ((long long)((v_s).f_len)));
             lin_panic(lin_fn_RtStrLit(v_p, ((int64_t)(v_n))));
         }
-        _lin_b1 = ((int64_t)((*(((uint8_t *)((((v_s).f_data) + (v_idx))))))));
+        _lin_b1 = (*(((uint8_t *)((((v_s).f_data) + (v_idx))))));
     }
-    int64_t _lin_ret = _lin_b1;
+    uint8_t _lin_ret = _lin_b1;
     return _lin_ret;
 }
 
@@ -1580,26 +1580,26 @@ void lin_sb_append_rune(lin_T_RtStringBuilder * v_sbPtr, uint32_t v_cp) {
         char * v_p = ((char *)((v_buf).data));
         uint64_t v_v = ((uint64_t)(v_cp));
         int64_t v_len = ((int64_t)0);
-        if ((v_v <= ((int64_t)0x7F))) {
+        if ((v_v <= ((uint64_t)0x7FULL))) {
             ((*(v_p)) = (((char)(((uint8_t)(v_v))))));
             v_len = ((int64_t)1);
         } else {
-            if ((v_v <= ((int64_t)0x7FF))) {
-                ((*(v_p)) = (((char)(((uint8_t)((((int64_t)0xC0) | (v_v >> ((int64_t)6)))))))));
-                ((*(((v_p) + (((int64_t)1))))) = (((char)(((uint8_t)((((int64_t)0x80) | (v_v & ((int64_t)0x3F)))))))));
+            if ((v_v <= ((uint64_t)0x7FFULL))) {
+                ((*(v_p)) = (((char)(((uint8_t)((((uint64_t)0xC0ULL) | (v_v >> ((int64_t)6)))))))));
+                ((*(((v_p) + (((int64_t)1))))) = (((char)(((uint8_t)((((uint64_t)0x80ULL) | (v_v & ((uint64_t)0x3FULL)))))))));
                 v_len = ((int64_t)2);
             } else {
-                if ((v_v <= ((int64_t)0xFFFF))) {
-                    ((*(v_p)) = (((char)(((uint8_t)((((int64_t)0xE0) | (v_v >> ((int64_t)12)))))))));
-                    ((*(((v_p) + (((int64_t)1))))) = (((char)(((uint8_t)((((int64_t)0x80) | ((v_v >> ((int64_t)6)) & ((int64_t)0x3F)))))))));
-                    ((*(((v_p) + (((int64_t)2))))) = (((char)(((uint8_t)((((int64_t)0x80) | (v_v & ((int64_t)0x3F)))))))));
+                if ((v_v <= ((uint64_t)0xFFFFULL))) {
+                    ((*(v_p)) = (((char)(((uint8_t)((((uint64_t)0xE0ULL) | (v_v >> ((int64_t)12)))))))));
+                    ((*(((v_p) + (((int64_t)1))))) = (((char)(((uint8_t)((((uint64_t)0x80ULL) | ((v_v >> ((int64_t)6)) & ((uint64_t)0x3FULL)))))))));
+                    ((*(((v_p) + (((int64_t)2))))) = (((char)(((uint8_t)((((uint64_t)0x80ULL) | (v_v & ((uint64_t)0x3FULL)))))))));
                     v_len = ((int64_t)3);
                 } else {
-                    if ((v_v <= ((int64_t)0x10FFFF))) {
-                        ((*(v_p)) = (((char)(((uint8_t)((((int64_t)0xF0) | (v_v >> ((int64_t)18)))))))));
-                        ((*(((v_p) + (((int64_t)1))))) = (((char)(((uint8_t)((((int64_t)0x80) | ((v_v >> ((int64_t)12)) & ((int64_t)0x3F)))))))));
-                        ((*(((v_p) + (((int64_t)2))))) = (((char)(((uint8_t)((((int64_t)0x80) | ((v_v >> ((int64_t)6)) & ((int64_t)0x3F)))))))));
-                        ((*(((v_p) + (((int64_t)3))))) = (((char)(((uint8_t)((((int64_t)0x80) | (v_v & ((int64_t)0x3F)))))))));
+                    if ((v_v <= ((uint64_t)0x10FFFFULL))) {
+                        ((*(v_p)) = (((char)(((uint8_t)((((uint64_t)0xF0ULL) | (v_v >> ((int64_t)18)))))))));
+                        ((*(((v_p) + (((int64_t)1))))) = (((char)(((uint8_t)((((uint64_t)0x80ULL) | ((v_v >> ((int64_t)12)) & ((uint64_t)0x3FULL)))))))));
+                        ((*(((v_p) + (((int64_t)2))))) = (((char)(((uint8_t)((((uint64_t)0x80ULL) | ((v_v >> ((int64_t)6)) & ((uint64_t)0x3FULL)))))))));
+                        ((*(((v_p) + (((int64_t)3))))) = (((char)(((uint8_t)((((uint64_t)0x80ULL) | (v_v & ((uint64_t)0x3FULL)))))))));
                         v_len = ((int64_t)4);
                     } else {
                         ((*(v_p)) = (((char)(((int64_t)63)))));
@@ -2047,7 +2047,7 @@ static void lin_fn_GcMarkElem(uint8_t * v_elem, int v_kind, lin_T_RtTypeDesc * v
             lin_fn_GcMarkPtr(v_child);
         } else {
             if ((v_kind == lin_c_ELEM_STR)) {
-                lin_T_RtString v_s = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((int64_t)0) });
+                lin_T_RtString v_s = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((uint8_t)0) });
                 memcpy(((void *)((&(v_s)))), ((void *)(v_elem)), ((size_t)(((int64_t)sizeof(lin_T_RtString)))));
                 lin_gc_mark_str(v_s);
             } else {
@@ -2100,7 +2100,7 @@ static void * lin_fn_GcAllocRaw(lin_T_RtTypeDesc * v_desc, size_t v_payloadSize)
 }
 
 static lin_T_RtString lin_fn_RtStrLit(char * v_p, int64_t v_len) {
-    lin_T_RtString _lin_ret = ((lin_T_RtString){ .f_data = v_p, .f_len = v_len, .f_heap = ((int64_t)0) });
+    lin_T_RtString _lin_ret = ((lin_T_RtString){ .f_data = v_p, .f_len = v_len, .f_heap = ((uint8_t)0) });
     return _lin_ret;
 }
 
@@ -2115,7 +2115,7 @@ static bool lin_fn_RtStrEq(lin_T_RtString v_a, lin_T_RtString v_b) {
     }
     bool _lin_b1 = {0};
     {
-        _lin_b1 = (memcmp(((void *)((v_a).f_data)), ((void *)((v_b).f_data)), ((size_t)((v_a).f_len))) == ((int64_t)0));
+        _lin_b1 = (memcmp(((void *)((v_a).f_data)), ((void *)((v_b).f_data)), ((size_t)((v_a).f_len))) == ((int)0));
     }
     bool _lin_ret = _lin_b1;
     return _lin_ret;
@@ -2181,7 +2181,7 @@ static int64_t lin_fn_MapFind(lin_T_RtMap * v_mPtr, void * v_key) {
             int64_t v_slot = ((int64_t)(((v_idx + ((uint64_t)(v_step))) & v_mask)));
             uint8_t v_st = (*((((v_m).f_states) + (v_slot))));
             if ((v_st == ((uint8_t)(((int64_t)0))))) {
-                int64_t _lin_ret = (-(((int64_t)1)));
+                int64_t _lin_ret = (-((int64_t)1));
                 return _lin_ret;
             }
             if (((v_st == ((uint8_t)(((int64_t)1)))) && ((v_m).f_eq)(((void *)((((v_m).f_keys) + ((v_ksz * v_slot))))), v_key))) {
@@ -2190,7 +2190,7 @@ static int64_t lin_fn_MapFind(lin_T_RtMap * v_mPtr, void * v_key) {
             }
             v_step += ((int64_t)1);
         }
-        _lin_b1 = (-(((int64_t)1)));
+        _lin_b1 = (-((int64_t)1));
     }
     int64_t _lin_ret = _lin_b1;
     return _lin_ret;
@@ -2273,7 +2273,7 @@ static char * lin_fn_GcAllocRawBytes(int64_t v_sz) {
 }
 
 static lin_T_RtString lin_fn_RtStrHeap(char * v_p, int64_t v_len) {
-    lin_T_RtString _lin_ret = ((lin_T_RtString){ .f_data = v_p, .f_len = v_len, .f_heap = ((int64_t)1) });
+    lin_T_RtString _lin_ret = ((lin_T_RtString){ .f_data = v_p, .f_len = v_len, .f_heap = ((uint8_t)1) });
     return _lin_ret;
 }
 

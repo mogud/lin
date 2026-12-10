@@ -143,6 +143,15 @@ static inline bool lin_str_starts_with(LinString s, LinString prefix) {
     return true;
 }
 
+static inline bool lin_str_ends_with(LinString s, LinString suffix) {
+    if (suffix.len > s.len) return false;
+    int64_t off = s.len - suffix.len;
+    for (int64_t i = 0; i < suffix.len; i++) {
+        if (s.data[off + i] != suffix.data[i]) return false;
+    }
+    return true;
+}
+
 static inline int lin_str_cmp(LinString a, LinString b) {
     int64_t n = a.len < b.len ? a.len : b.len;
     for (int64_t i = 0; i < n; i++) {
@@ -154,7 +163,7 @@ static inline int lin_str_cmp(LinString a, LinString b) {
 }
 
 LinString lin_str_concat(LinString a, LinString b);
-int64_t lin_str_byte_at(LinString s, int64_t idx);
+uint8_t lin_str_byte_at(LinString s, int64_t idx);
 LinString lin_str_slice(LinString s, int64_t start, int64_t end);
 bool lin_str_contains(LinString s, LinString sub);
 LinString lin_i64_to_str(int64_t n);

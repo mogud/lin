@@ -71,7 +71,7 @@ pub struct File {
 }
 
 def File {
-	pub fun Open(path: String, mode: String) -> Result[File, String] {
+	pub fun Open(path: String, mode: String) -> File ! String {
 		let fp = unsafe raw_fs_open(path, mode)
 		if fp.IsNull() {
 			return .Err("failed to open file: " + path)
@@ -79,14 +79,14 @@ def File {
 		.Ok(File{ handle: fp })
 	}
 
-	pub fun WriteString(var self, content: String) -> Result[I64, String] {
+	pub fun WriteString(var self, content: String) -> I64 ! String {
 		if self.handle.IsNull() { return .Err("file already closed") }
 		let wrote = unsafe raw_fs_write(self.handle, content)
 		if wrote != content.Len() { return .Err("short write") }
 		.Ok(wrote)
 	}
 
-	pub fun ReadAll(var self) -> Result[String, String] {
+	pub fun ReadAll(var self) -> String ! String {
 		if self.handle.IsNull() { return .Err("file already closed") }
 		let sb = StringBuilder.New()
 		for true {

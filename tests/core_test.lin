@@ -2564,7 +2564,7 @@ fun TestBatch4AContainersHashSeqMutSeqSortRangeE2E(t: *testing.Test) {
 	t.Equal(arr[0], 20)
 	t.Equal(arr[3], 50)
 
-	// 3. Lazy Seq[T], Enumerate, String.Runes, Slice.Get/Seq, MutListView & custom MutSeq[T]
+	// 3. Lazy Seq[T], Enumerate, String.Chars, Slice.Get/Seq, MutListView & custom MutSeq[T]
 	let sqRes = nums.Seq().Filter((n) => n >= 3).Map[I64]((n) => n * 2).Skip(1).Take(2).ToList()
 	t.Equal(sqRes.Len(), 2)
 	t.Equal(sqRes[0], 10)
@@ -2597,12 +2597,12 @@ fun TestBatch4AContainersHashSeqMutSeqSortRangeE2E(t: *testing.Test) {
 	t.Assert(slNone)
 	t.Equal(sl.Seq().Fold[I64](0, (a, b) => a + b), 145)
 
-	let runes = "A\u{4F60}\u{1F680}B".Runes().ToList()
-	t.Equal(runes.Len(), 4)
-	t.Equal(runes[0] as I64, 65)
-	t.Equal(runes[1] as I64, 0x4F60)
-	t.Equal(runes[2] as I64, 0x1F680)
-	t.Equal(runes[3] as I64, 66)
+	let chars = "A\u{4F60}\u{1F680}B".Chars().ToList()
+	t.Equal(chars.Len(), 4)
+	t.Equal(chars[0] as I64, 65)
+	t.Equal(chars[1] as I64, 0x4F60)
+	t.Equal(chars[2] as I64, 0x1F680)
+	t.Equal(chars[3] as I64, 66)
 
 	let subTarget = [100, 9, 4, 7, 1, 200]
 	var view = subTarget.SubMut(1, 5)
@@ -2764,4 +2764,63 @@ fun TestBatch4CSpawnTaskResultPanicAndChannelE2E(t: *testing.Test) {
 	var ch2 = Channel[I64].New(1)
 	CloseResource4C[Channel[I64]](var ch2)
 	t.Assert(ch2.IsClosed())
+}
+
+@Test
+fun CustomNamedTestExecution(t: *testing.Test) {
+	t.Equal(21 * 2, 42)
+	t.Run("subcase") { st =>
+		st.Assert(true)
+	}
+
+	let sb = StringBuilder.New()
+	sb.AppendByte(65)
+	sb.AppendChar('\u{4F60}')
+	t.Equal(sb.Build(), "A\u{4F60}")
+
+	let optRes: ?(I64 ! String) = .Some(.Ok(99))
+	let extracted = match optRes {
+		.Some(r) => match r {
+			.Ok(v) => v
+			.Err(_) => -1
+		}
+		.None => -2
+	}
+	t.Equal(extracted, 99)
+}
+
+@Test
+fun StringByteApiAndBinaryUntypedIntLiterals(t: *testing.Test) {
+	t.Assert("AB".ByteAt(0) == b'A')
+	t.Assert("AB".ByteAt(1) == 66)
+	t.Equal("AB".GetByte(0) ?? 0, b'A')
+	t.Assert("AB".GetByte(-1) == .None)
+	t.Assert("AB".GetByte(2) == .None)
+
+	t.Assert("hello.lin".EndsWith(".lin"))
+	t.Assert(!"hello.lin".EndsWith(".txt"))
+	t.Assert("hi".EndsWith(""))
+	t.Assert(!"hi".EndsWith("longer"))
+
+	let sb = StringBuilder.New()
+	sb.AppendByte(b'H')
+	sb.AppendByte(105)
+	t.Equal(sb.Build(), "Hi")
+
+	let u8v: U8 = 250
+	t.Assert(u8v == 250 && 250 == u8v)
+	t.Assert((u8v + 5) == 255)
+	t.Assert((u8v & 0x0F) == 10)
+
+	let u64v: U64 = 10000000000
+	t.Assert(u64v != 0 && 0 < u64v)
+	t.Assert((u64v - 10) == 9999999990)
+
+	let i8v: I8 = -100
+	t.Assert(i8v == -100 && (-20) + i8v == -120)
+
+	let badCut = "你".Slice(0, 1)
+	let badChars = badCut.Chars().ToList()
+	t.Equal(badChars.Len(), 1)
+	t.Equal(badChars[0], '\u{FFFD}')
 }

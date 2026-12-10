@@ -7,34 +7,34 @@ struct Lexer {
 	docs: List[DocEntry]
 }
 
-fun AppendHexByte(sb: StringBuilder, b: I64) {
+fun AppendHexByte(sb: StringBuilder, b: U8) {
 	let hex = "0123456789abcdef"
-	let hi = (b / 16) % 16
-	let lo = b % 16
+	let hi = (b as I64) / 16
+	let lo = (b as I64) % 16
 	sb.Append(hex.Slice(hi, hi + 1))
 	sb.Append(hex.Slice(lo, lo + 1))
 }
 
-fun IsDigit(b: I64) -> Bool {
-	b >= ('0' as I64) && b <= ('9' as I64)
+fun IsDigit(b: U8) -> Bool {
+	b >= b'0' && b <= b'9'
 }
 
-fun IsHexDigit(b: I64) -> Bool {
-	(b >= ('0' as I64) && b <= ('9' as I64)) || (b >= ('A' as I64) && b <= ('F' as I64)) || (b >= ('a' as I64) && b <= ('f' as I64))
+fun IsHexDigit(b: U8) -> Bool {
+	(b >= b'0' && b <= b'9') || (b >= b'A' && b <= b'F') || (b >= b'a' && b <= b'f')
 }
 
-fun HexDigitVal(b: I64) -> I64 {
-	if b >= ('0' as I64) && b <= ('9' as I64) { return b - ('0' as I64) }
-	if b >= ('A' as I64) && b <= ('F' as I64) { return b - ('A' as I64) + 10 }
-	if b >= ('a' as I64) && b <= ('f' as I64) { return b - ('a' as I64) + 10 }
-	-1
+fun HexDigitVal(b: U8) -> ?I64 {
+	if b >= b'0' && b <= b'9' { return .Some((b - b'0') as I64) }
+	if b >= b'A' && b <= b'F' { return .Some((b - b'A') as I64 + 10) }
+	if b >= b'a' && b <= b'f' { return .Some((b - b'a') as I64 + 10) }
+	.None
 }
 
 fun StripUnderscores(s: String) -> String {
 	var hasUs = false
 	var i = 0
 	for i < s.Len() {
-		if s.ByteAt(i) == ('_' as I64) {
+		if s.ByteAt(i) == b'_' {
 			hasUs = true
 			break
 		}
@@ -45,8 +45,8 @@ fun StripUnderscores(s: String) -> String {
 	i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b != ('_' as I64) {
-			sb.AppendChar(b)
+		if b != b'_' {
+			sb.AppendByte(b)
 		}
 		i += 1
 	}
@@ -54,110 +54,126 @@ fun StripUnderscores(s: String) -> String {
 }
 
 fun U64ToDecStr(n: U64) -> String {
-	if n == (0 as U64) { return "0" }
+	if n == 0 { return "0" }
 	var x = n
 	let digits = List[I64].New()
-	for x > (0 as U64) {
-		let rem = (x % (10 as U64)) as I64
+	for x > 0 {
+		let rem = (x % 10) as I64
 		digits.Push(rem)
-		x = x / (10 as U64)
+		x = x / 10
 	}
 	let sb = StringBuilder.New()
 	var i = digits.Len() - 1
 	for i >= 0 {
-		sb.AppendChar(('0' as I64) + digits[i])
+		sb.AppendByte((48 + digits[i]) as U8)
 		i -= 1
 	}
 	sb.Build()
 }
 
-fun AppendUTF8Rune(sb: StringBuilder, cp: I64) {
+fun AppendUTF8Char(sb: StringBuilder, cp: I64) {
 	if cp <= 0x7F {
-		sb.AppendChar(cp)
+		sb.AppendByte(cp as U8)
 	} else if cp <= 0x7FF {
-		sb.AppendChar(0xC0 + (cp / 64))
-		sb.AppendChar(0x80 + (cp % 64))
+		sb.AppendByte((0xC0 + (cp / 64)) as U8)
+		sb.AppendByte((0x80 + (cp % 64)) as U8)
 	} else if cp <= 0xFFFF {
-		sb.AppendChar(0xE0 + (cp / 4096))
-		sb.AppendChar(0x80 + ((cp / 64) % 64))
-		sb.AppendChar(0x80 + (cp % 64))
+		sb.AppendByte((0xE0 + (cp / 4096)) as U8)
+		sb.AppendByte((0x80 + ((cp / 64) % 64)) as U8)
+		sb.AppendByte((0x80 + (cp % 64)) as U8)
 	} else {
-		sb.AppendChar(0xF0 + (cp / 262144))
-		sb.AppendChar(0x80 + ((cp / 4096) % 64))
-		sb.AppendChar(0x80 + ((cp / 64) % 64))
-		sb.AppendChar(0x80 + (cp % 64))
+		sb.AppendByte((0xF0 + (cp / 262144)) as U8)
+		sb.AppendByte((0x80 + ((cp / 4096) % 64)) as U8)
+		sb.AppendByte((0x80 + ((cp / 64) % 64)) as U8)
+		sb.AppendByte((0x80 + (cp % 64)) as U8)
 	}
 }
 
-fun IsIdentStart(b: I64) -> Bool {
-	b == ('_' as I64) || (b >= ('A' as I64) && b <= ('Z' as I64)) || (b >= ('a' as I64) && b <= ('z' as I64)) || b >= 0x80
+fun IsIdentStart(b: U8) -> Bool {
+	b == b'_' || (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z') || b >= 0x80
 }
 
-fun IsIdentCont(b: I64) -> Bool {
+fun IsIdentCont(b: U8) -> Bool {
 	IsIdentStart(b) || IsDigit(b)
 }
 
-fun IsPunctByte(b: I64) -> Bool {
-	b == ('(' as I64) || b == (')' as I64) || b == ('{' as I64) || b == ('}' as I64) || b == ('[' as I64) || b == (']' as I64) || b == (',' as I64) || b == (':' as I64) || b == ('@' as I64)
+fun IsPunctByte(b: U8) -> Bool {
+	b == b'(' || b == b')' || b == b'{' || b == b'}' || b == b'[' || b == b']' || b == b',' || b == b':' || b == b'@'
 }
 
-fun IsSingleOpByte(b: I64) -> Bool {
-	b == ('+' as I64) || b == ('-' as I64) || b == ('*' as I64) || b == ('/' as I64) || b == ('%' as I64) || b == ('=' as I64) || b == ('<' as I64) || b == ('>' as I64) || b == ('!' as I64) || b == ('&' as I64) || b == ('|' as I64) || b == ('^' as I64) || b == ('~' as I64) || b == ('.' as I64) || b == ('?' as I64)
+fun IsSingleOpByte(b: U8) -> Bool {
+	b == b'+' || b == b'-' || b == b'*' || b == b'/' || b == b'%' || b == b'=' || b == b'<' || b == b'>' || b == b'!' || b == b'&' || b == b'|' || b == b'^' || b == b'~' || b == b'.' || b == b'?'
 }
 
-fun StaticByteStr(b: I64) -> String {
-	if b == ('(' as I64) { return "(" }
-	if b == (')' as I64) { return ")" }
-	if b == ('{' as I64) { return "{" }
-	if b == ('}' as I64) { return "}" }
-	if b == ('[' as I64) { return "[" }
-	if b == (']' as I64) { return "]" }
-	if b == (',' as I64) { return "," }
-	if b == (':' as I64) { return ":" }
-	if b == ('@' as I64) { return "@" }
-	if b == ('+' as I64) { return "+" }
-	if b == ('-' as I64) { return "-" }
-	if b == ('*' as I64) { return "*" }
-	if b == ('/' as I64) { return "/" }
-	if b == ('%' as I64) { return "%" }
-	if b == ('=' as I64) { return "=" }
-	if b == ('<' as I64) { return "<" }
-	if b == ('>' as I64) { return ">" }
-	if b == ('!' as I64) { return "!" }
-	if b == ('&' as I64) { return "&" }
-	if b == ('|' as I64) { return "|" }
-	if b == ('^' as I64) { return "^" }
-	if b == ('~' as I64) { return "~" }
-	if b == ('.' as I64) { return "." }
-	if b == ('?' as I64) { return "?" }
+fun StaticByteStr(b: U8) -> String {
+	if b == b'(' { return "(" }
+	if b == b')' { return ")" }
+	if b == b'{' { return "{" }
+	if b == b'}' { return "}" }
+	if b == b'[' { return "[" }
+	if b == b']' { return "]" }
+	if b == b',' { return "," }
+	if b == b':' { return ":" }
+	if b == b'@' { return "@" }
+	if b == b'+' { return "+" }
+	if b == b'-' { return "-" }
+	if b == b'*' { return "*" }
+	if b == b'/' { return "/" }
+	if b == b'%' { return "%" }
+	if b == b'=' { return "=" }
+	if b == b'<' { return "<" }
+	if b == b'>' { return ">" }
+	if b == b'!' { return "!" }
+	if b == b'&' { return "&" }
+	if b == b'|' { return "|" }
+	if b == b'^' { return "^" }
+	if b == b'~' { return "~" }
+	if b == b'.' { return "." }
+	if b == b'?' { return "?" }
 	""
 }
 
 def Lexer {
-	fun Peek(self) -> I64 {
-		if self.pos >= self.src.Len() {
-			return -1
-		}
-		self.src.ByteAt(self.pos)
+	fun Peek(self) -> ?U8 {
+		self.src.GetByte(self.pos)
 	}
 
-	fun PeekAt(self, delta: I64) -> I64 {
-		let idx = self.pos + delta
-		if idx < 0 || idx >= self.src.Len() {
-			return -1
-		}
-		self.src.ByteAt(idx)
+	fun PeekAt(self, delta: I64) -> ?U8 {
+		self.src.GetByte(self.pos + delta)
 	}
 
-	fun Advance(var self) -> I64 {
-		let b = self.Peek()
-		if b >= 0 {
+	fun Advance(var self) -> ?U8 {
+		if let .Some(b) = self.Peek() {
 			self.pos += 1
-			if b == 10 {
+			if b == b'\n' {
 				self.line += 1
 			}
+			return .Some(b)
 		}
-		b
+		.None
+	}
+
+	fun PeekIsDigit(self, delta: I64) -> Bool {
+		if let .Some(b) = self.PeekAt(delta) { IsDigit(b) } else { false }
+	}
+
+	fun PeekIsHexDigit(self, delta: I64) -> Bool {
+		if let .Some(b) = self.PeekAt(delta) { IsHexDigit(b) } else { false }
+	}
+
+	fun PeekIsOctDigit(self) -> Bool {
+		if let .Some(b) = self.Peek() { b >= b'0' && b <= b'7' } else { false }
+	}
+
+	fun PeekIsIdentCont(self) -> Bool {
+		if let .Some(b) = self.Peek() { IsIdentCont(b) } else { false }
+	}
+
+	fun ReadHexDigit(var self) -> ?I64 {
+		if let .Some(b) = self.Advance() {
+			return HexDigitVal(b)
+		}
+		.None
 	}
 
 	fun CanEndStmt(self) -> Bool {
@@ -192,50 +208,50 @@ def Lexer {
 		let slen = self.src.Len()
 		for self.pos < slen {
 			let b = self.src.ByteAt(self.pos)
-			if b == (' ' as I64) || b == ('\t' as I64) || b == ('\r' as I64) {
+			if b == b' ' || b == b'\t' || b == b'\r' {
 				_ = self.Advance()
 				continue
 			}
 			// `//` line comment (including `///` and `//!` doc comments)
-			if b == ('/' as I64) && self.PeekAt(1) == ('/' as I64) {
+			if b == b'/' && self.PeekAt(1) == .Some(b'/') {
 				let docLn = self.line
 				_ = self.Advance()
 				_ = self.Advance()
-				if self.pos < slen && ((self.Peek() == ('/' as I64) && self.PeekAt(1) != ('/' as I64)) || self.Peek() == ('!' as I64)) {
-					let kind = if self.Peek() == ('!' as I64) { 1 } else { 0 }
+				if self.pos < slen && ((self.Peek() == .Some(b'/') && self.PeekAt(1) != .Some(b'/')) || self.Peek() == .Some(b'!')) {
+					let kind = if self.Peek() == .Some(b'!') { 1 } else { 0 }
 					_ = self.Advance()
-					if self.pos < slen && self.Peek() == (' ' as I64) {
+					if self.pos < slen && self.Peek() == .Some(b' ') {
 						_ = self.Advance()
 					}
 					let dStart = self.pos
-					for self.pos < slen && self.src.ByteAt(self.pos) != ('\n' as I64) {
+					for self.pos < slen && self.src.ByteAt(self.pos) != b'\n' {
 						_ = self.Advance()
 					}
 					var dEnd = self.pos
-					if dEnd > dStart && self.src.ByteAt(dEnd - 1) == ('\r' as I64) {
+					if dEnd > dStart && self.src.ByteAt(dEnd - 1) == b'\r' {
 						dEnd -= 1
 					}
 					self.docs.Push(DocEntry{ kind: kind; line: docLn; text: self.src.Slice(dStart, dEnd) })
 				} else {
-					for self.pos < slen && self.src.ByteAt(self.pos) != ('\n' as I64) {
+					for self.pos < slen && self.src.ByteAt(self.pos) != b'\n' {
 						_ = self.Advance()
 					}
 				}
 				continue
 			}
 			// `/* ... */` nested block comment
-			if b == ('/' as I64) && self.PeekAt(1) == ('*' as I64) {
+			if b == b'/' && self.PeekAt(1) == .Some(b'*') {
 				_ = self.Advance()
 				_ = self.Advance()
 				var depth = 1
 				for self.pos < slen && depth > 0 {
-					if self.src.ByteAt(self.pos) == ('/' as I64) && self.PeekAt(1) == ('*' as I64) {
+					if self.src.ByteAt(self.pos) == b'/' && self.PeekAt(1) == .Some(b'*') {
 						_ = self.Advance()
 						_ = self.Advance()
 						depth += 1
 						continue
 					}
-					if self.src.ByteAt(self.pos) == ('*' as I64) && self.PeekAt(1) == ('/' as I64) {
+					if self.src.ByteAt(self.pos) == b'*' && self.PeekAt(1) == .Some(b'/') {
 						_ = self.Advance()
 						_ = self.Advance()
 						depth -= 1
@@ -277,34 +293,35 @@ def Lexer {
 		var isOct = false
 		var isHex = false
 		var valStr = ""
-		if self.Peek() == ('0' as I64) && (self.PeekAt(1) == ('B' as I64) || self.PeekAt(1) == ('O' as I64) || self.PeekAt(1) == ('X' as I64)) {
+		if self.Peek() == .Some(b'0') && (self.PeekAt(1) == .Some(b'B') || self.PeekAt(1) == .Some(b'O') || self.PeekAt(1) == .Some(b'X')) {
 			_ = self.Advance()
 			_ = self.Advance()
-			for self.pos < slen && IsIdentCont(self.Peek()) {
+			for self.pos < slen && self.PeekIsIdentCont() {
 				_ = self.Advance()
 			}
 			self.errors.Push("use lowercase '0b'/'0o'/'0x' prefix in numeric literal at line " + I64ToString(ln))
 			self.tokens.Push(Token{ kind: TOK_INT; text: self.src.Slice(start, self.pos); val: "0"; line: ln })
 			return
-		} else if self.Peek() == ('0' as I64) && self.PeekAt(1) == ('b' as I64) {
+		} else if self.Peek() == .Some(b'0') && self.PeekAt(1) == .Some(b'b') {
 			isBin = true
 			_ = self.Advance()
 			_ = self.Advance()
-			var acc = 0 as U64
+			var acc: U64 = 0
 			var hasDigit = false
 			var overflow = false
 			let maxDiv2 = 0x7FFF_FFFF_FFFF_FFFF as U64
-			for self.pos < slen && (self.Peek() == ('0' as I64) || self.Peek() == ('1' as I64) || self.Peek() == ('_' as I64)) {
-				let b = self.Advance()
-				if b != ('_' as I64) {
-					hasDigit = true
-					if acc > maxDiv2 { overflow = true }
-					acc = acc * (2 as U64) + ((b - ('0' as I64)) as U64)
+			for self.pos < slen && (self.Peek() == .Some(b'0') || self.Peek() == .Some(b'1') || self.Peek() == .Some(b'_')) {
+				if let .Some(b) = self.Advance() {
+					if b != b'_' {
+						hasDigit = true
+						if acc > maxDiv2 { overflow = true }
+						acc = acc * 2 + ((b - b'0') as U64)
+					}
 				}
 			}
-			if self.pos < slen && IsDigit(self.Peek()) {
+			if self.pos < slen && self.PeekIsDigit(0) {
 				self.errors.Push("invalid digit in binary integer literal at line " + I64ToString(ln))
-				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == ('_' as I64)) { _ = self.Advance() }
+				for self.pos < slen && (self.PeekIsDigit(0) || self.Peek() == .Some(b'_')) { _ = self.Advance() }
 			}
 			if !hasDigit {
 				self.errors.Push("invalid binary integer literal at line " + I64ToString(ln))
@@ -312,25 +329,26 @@ def Lexer {
 				self.errors.Push("binary integer literal overflows 64-bit integer at line " + I64ToString(ln))
 			}
 			valStr = U64ToDecStr(acc)
-		} else if self.Peek() == ('0' as I64) && self.PeekAt(1) == ('o' as I64) {
+		} else if self.Peek() == .Some(b'0') && self.PeekAt(1) == .Some(b'o') {
 			isOct = true
 			_ = self.Advance()
 			_ = self.Advance()
-			var acc = 0 as U64
+			var acc: U64 = 0
 			var hasDigit = false
 			var overflow = false
 			let maxDiv8 = 0x1FFF_FFFF_FFFF_FFFF as U64
-			for self.pos < slen && ((self.Peek() >= ('0' as I64) && self.Peek() <= ('7' as I64)) || self.Peek() == ('_' as I64)) {
-				let b = self.Advance()
-				if b != ('_' as I64) {
-					hasDigit = true
-					if acc > maxDiv8 { overflow = true }
-					acc = acc * (8 as U64) + ((b - ('0' as I64)) as U64)
+			for self.pos < slen && (self.PeekIsOctDigit() || self.Peek() == .Some(b'_')) {
+				if let .Some(b) = self.Advance() {
+					if b != b'_' {
+						hasDigit = true
+						if acc > maxDiv8 { overflow = true }
+						acc = acc * 8 + ((b - b'0') as U64)
+					}
 				}
 			}
-			if self.pos < slen && IsDigit(self.Peek()) {
+			if self.pos < slen && self.PeekIsDigit(0) {
 				self.errors.Push("invalid digit in octal integer literal at line " + I64ToString(ln))
-				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == ('_' as I64)) { _ = self.Advance() }
+				for self.pos < slen && (self.PeekIsDigit(0) || self.Peek() == .Some(b'_')) { _ = self.Advance() }
 			}
 			if !hasDigit {
 				self.errors.Push("invalid octal integer literal at line " + I64ToString(ln))
@@ -338,30 +356,30 @@ def Lexer {
 				self.errors.Push("octal integer literal overflows 64-bit integer at line " + I64ToString(ln))
 			}
 			valStr = U64ToDecStr(acc)
-		} else if self.Peek() == ('0' as I64) && self.PeekAt(1) == ('x' as I64) {
+		} else if self.Peek() == .Some(b'0') && self.PeekAt(1) == .Some(b'x') {
 			isHex = true
 			_ = self.Advance()
 			_ = self.Advance()
 			var hasDigit = false
-			for self.pos < slen && (IsHexDigit(self.Peek()) || self.Peek() == ('_' as I64)) {
-				if self.Advance() != ('_' as I64) { hasDigit = true }
+			for self.pos < slen && (self.PeekIsHexDigit(0) || self.Peek() == .Some(b'_')) {
+				if self.Advance() != .Some(b'_') { hasDigit = true }
 			}
-			if self.Peek() == ('.' as I64) && IsHexDigit(self.PeekAt(1)) {
+			if self.Peek() == .Some(b'.') && self.PeekIsHexDigit(1) {
 				isFloat = true
 				_ = self.Advance()
-				for self.pos < slen && (IsHexDigit(self.Peek()) || self.Peek() == ('_' as I64)) {
+				for self.pos < slen && (self.PeekIsHexDigit(0) || self.Peek() == .Some(b'_')) {
 					_ = self.Advance()
 				}
 			}
-			if self.Peek() == ('p' as I64) || self.Peek() == ('P' as I64) {
+			if self.Peek() == .Some(b'p') || self.Peek() == .Some(b'P') {
 				isFloat = true
 				_ = self.Advance()
-				if self.Peek() == ('+' as I64) || self.Peek() == ('-' as I64) {
+				if self.Peek() == .Some(b'+') || self.Peek() == .Some(b'-') {
 					_ = self.Advance()
 				}
 				var expDigits = 0
-				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == ('_' as I64)) {
-					if self.Advance() != ('_' as I64) { expDigits += 1 }
+				for self.pos < slen && (self.PeekIsDigit(0) || self.Peek() == .Some(b'_')) {
+					if self.Advance() != .Some(b'_') { expDigits += 1 }
 				}
 				if expDigits == 0 {
 					self.errors.Push("expected exponent digits in hex float literal at line " + I64ToString(ln))
@@ -374,25 +392,25 @@ def Lexer {
 			}
 			valStr = StripUnderscores(self.src.Slice(start, self.pos))
 		} else {
-			for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == ('_' as I64)) {
+			for self.pos < slen && (self.PeekIsDigit(0) || self.Peek() == .Some(b'_')) {
 				_ = self.Advance()
 			}
-			if self.Peek() == ('.' as I64) && IsDigit(self.PeekAt(1)) {
+			if self.Peek() == .Some(b'.') && self.PeekIsDigit(1) {
 				isFloat = true
 				_ = self.Advance()
-				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == ('_' as I64)) {
+				for self.pos < slen && (self.PeekIsDigit(0) || self.Peek() == .Some(b'_')) {
 					_ = self.Advance()
 				}
 			}
-			if self.Peek() == ('e' as I64) || self.Peek() == ('E' as I64) {
+			if self.Peek() == .Some(b'e') || self.Peek() == .Some(b'E') {
 				isFloat = true
 				_ = self.Advance()
-				if self.Peek() == ('+' as I64) || self.Peek() == ('-' as I64) {
+				if self.Peek() == .Some(b'+') || self.Peek() == .Some(b'-') {
 					_ = self.Advance()
 				}
 				var expDigits = 0
-				for self.pos < slen && (IsDigit(self.Peek()) || self.Peek() == ('_' as I64)) {
-					if self.Advance() != ('_' as I64) { expDigits += 1 }
+				for self.pos < slen && (self.PeekIsDigit(0) || self.Peek() == .Some(b'_')) {
+					if self.Advance() != .Some(b'_') { expDigits += 1 }
 				}
 				if expDigits == 0 {
 					self.errors.Push("expected exponent digits in float literal at line " + I64ToString(ln))
@@ -401,7 +419,7 @@ def Lexer {
 			valStr = StripUnderscores(self.src.Slice(start, self.pos))
 		}
 		let sfxStart = self.pos
-		for self.pos < slen && IsIdentCont(self.Peek()) {
+		for self.pos < slen && self.PeekIsIdentCont() {
 			_ = self.Advance()
 		}
 		let sfx = self.src.Slice(sfxStart, self.pos)
@@ -422,7 +440,7 @@ def Lexer {
 		if pos + n > self.src.Len() { return false }
 		var i = 0
 		for i < n {
-			if self.src.ByteAt(pos + i) != ('#' as I64) { return false }
+			if self.src.ByteAt(pos + i) != b'#' { return false }
 			i += 1
 		}
 		true
@@ -433,7 +451,7 @@ def Lexer {
 		if pos + qLen + hashCount > self.src.Len() { return false }
 		var i = 0
 		for i < qLen {
-			if self.src.ByteAt(pos + i) != ('"' as I64) { return false }
+			if self.src.ByteAt(pos + i) != b'"' { return false }
 			i += 1
 		}
 		self.MatchesHashesAt(pos + qLen, hashCount)
@@ -441,68 +459,78 @@ def Lexer {
 
 	fun AppendDecodedEscape(var self, sb: StringBuilder, isCharLit: Bool, ln: I64) {
 		let escPos = self.pos
-		let esc = self.Advance()
-		if esc == ('n' as I64) {
-			sb.Append("\n")
-		} else if esc == ('r' as I64) {
-			sb.Append("\r")
-		} else if esc == ('t' as I64) {
-			sb.Append("\t")
-		} else if esc == ('\\' as I64) {
-			sb.Append("\\")
-		} else if esc == ('"' as I64) {
-			sb.Append("\"")
-		} else if esc == ('\'' as I64) {
-			sb.Append("'")
-		} else if esc == ('$' as I64) {
-			sb.Append("$")
-		} else if esc == ('0' as I64) {
-			sb.AppendChar(0)
-		} else if esc == ('x' as I64) {
-			let h1 = HexDigitVal(self.Advance())
-			let h2 = HexDigitVal(self.Advance())
-			if h1 < 0 || h2 < 0 {
-				self.errors.Push("invalid \\x escape sequence at line " + I64ToString(ln))
-				return
-			}
-			let bv = h1 * 16 + h2
-			if isCharLit {
-				AppendUTF8Rune(sb, bv)
-			} else {
-				sb.AppendChar(bv)
-			}
-		} else if esc == ('u' as I64) {
-			if self.Peek() != ('{' as I64) {
-				self.errors.Push("expected '{' after \\u escape at line " + I64ToString(ln))
-				return
-			}
-			_ = self.Advance()
-			var cp = 0
-			var digits = 0
-			var bad = false
-			for self.pos < self.src.Len() && self.Peek() != ('}' as I64) && self.Peek() != ('\n' as I64) {
-				let hv = HexDigitVal(self.Advance())
-				if hv < 0 {
-					bad = true
-					break
+		let escOpt = self.Advance()
+		if let .Some(esc) = escOpt {
+			if esc == b'n' {
+				sb.Append("\n")
+			} else if esc == b'r' {
+				sb.Append("\r")
+			} else if esc == b't' {
+				sb.Append("\t")
+			} else if esc == b'\\' {
+				sb.Append("\\")
+			} else if esc == b'"' {
+				sb.Append("\"")
+			} else if esc == b'\'' {
+				sb.Append("'")
+			} else if esc == b'$' {
+				sb.Append("$")
+			} else if esc == b'0' {
+				sb.AppendByte(0)
+			} else if esc == b'x' {
+				let d1 = self.ReadHexDigit()
+				let d2 = self.ReadHexDigit()
+				var okHex = false
+				if let .Some(h1) = d1 {
+					if let .Some(h2) = d2 {
+						let bv = h1 * 16 + h2
+						if isCharLit {
+							AppendUTF8Char(sb, bv)
+						} else {
+							sb.AppendByte(bv as U8)
+						}
+						okHex = true
+					}
 				}
-				digits += 1
-				if digits <= 6 {
-					cp = cp * 16 + hv
+				if !okHex {
+					self.errors.Push("invalid \\x escape sequence at line " + I64ToString(ln))
 				}
-			}
-			if self.Peek() == ('}' as I64) {
+			} else if esc == b'u' {
+				if self.Peek() != .Some(b'{') {
+					self.errors.Push("expected '{' after \\u escape at line " + I64ToString(ln))
+					return
+				}
 				_ = self.Advance()
+				var cp = 0
+				var digits = 0
+				var bad = false
+				for self.pos < self.src.Len() {
+					let cb = self.src.ByteAt(self.pos)
+					if cb == b'}' || cb == b'\n' { break }
+					_ = self.Advance()
+					if let .Some(hv) = HexDigitVal(cb) {
+						digits += 1
+						if digits <= 6 {
+							cp = cp * 16 + hv
+						}
+					} else {
+						bad = true
+						break
+					}
+				}
+				if self.Peek() == .Some(b'}') {
+					_ = self.Advance()
+				} else {
+					bad = true
+				}
+				if bad || digits == 0 || digits > 6 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+					self.errors.Push("invalid \\u{...} unicode escape sequence at line " + I64ToString(ln))
+					return
+				}
+				AppendUTF8Char(sb, cp)
 			} else {
-				bad = true
+				sb.Append(self.src.Slice(escPos, self.pos))
 			}
-			if bad || digits == 0 || digits > 6 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
-				self.errors.Push("invalid \\u{...} unicode escape sequence at line " + I64ToString(ln))
-				return
-			}
-			AppendUTF8Rune(sb, cp)
-		} else if esc >= 0 {
-			sb.Append(self.src.Slice(escPos, self.pos))
 		}
 	}
 
@@ -511,22 +539,22 @@ def Lexer {
 		let innerMulti = self.MatchesCloseAt(self.pos, true, 0)
 		self.pos += if innerMulti { 3 } else { 1 }
 		for self.pos < slen {
-			let b = self.Peek()
-			if !innerMulti && (b == ('\n' as I64) || (b == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64))) {
+			let b = self.src.ByteAt(self.pos)
+			if !innerMulti && (b == b'\n' || (b == b'\r' && self.PeekAt(1) == .Some(b'\n'))) {
 				return
 			}
 			if self.MatchesCloseAt(self.pos, innerMulti, innerHashes) {
 				self.pos += (if innerMulti { 3 } else { 1 }) + innerHashes
 				return
 			}
-			if b == ('\\' as I64) && self.MatchesHashesAt(self.pos + 1, innerHashes) {
+			if b == b'\\' && self.MatchesHashesAt(self.pos + 1, innerHashes) {
 				self.pos += 1 + innerHashes
 				if self.pos < slen {
 					_ = self.Advance()
 				}
 				continue
 			}
-			if b == ('$' as I64) && self.MatchesHashesAt(self.pos + 1, innerHashes) && self.PeekAt(1 + innerHashes) == ('{' as I64) {
+			if b == b'$' && self.MatchesHashesAt(self.pos + 1, innerHashes) && self.PeekAt(1 + innerHashes) == .Some(b'{') {
 				self.pos += 1 + innerHashes + 1
 				_ = self.ScanInterpExpr()
 				continue
@@ -541,11 +569,11 @@ def Lexer {
 		let startLine = self.line
 		var depth = 1
 		for self.pos < slen && depth > 0 {
-			let b = self.Peek()
-			if b == ('{' as I64) {
+			let b = self.src.ByteAt(self.pos)
+			if b == b'{' {
 				depth += 1
 				_ = self.Advance()
-			} else if b == ('}' as I64) {
+			} else if b == b'}' {
 				depth -= 1
 				if depth == 0 {
 					let exprSrc = self.src.Slice(start, self.pos)
@@ -553,22 +581,22 @@ def Lexer {
 					return exprSrc
 				}
 				_ = self.Advance()
-			} else if b == ('/' as I64) && self.PeekAt(1) == ('/' as I64) {
+			} else if b == b'/' && self.PeekAt(1) == .Some(b'/') {
 				_ = self.Advance()
 				_ = self.Advance()
-				for self.pos < slen && self.Peek() != ('\n' as I64) {
+				for self.pos < slen && self.src.ByteAt(self.pos) != b'\n' {
 					_ = self.Advance()
 				}
-			} else if b == ('/' as I64) && self.PeekAt(1) == ('*' as I64) {
+			} else if b == b'/' && self.PeekAt(1) == .Some(b'*') {
 				_ = self.Advance()
 				_ = self.Advance()
 				var cdepth = 1
 				for self.pos < slen && cdepth > 0 {
-					if self.Peek() == ('/' as I64) && self.PeekAt(1) == ('*' as I64) {
+					if self.src.ByteAt(self.pos) == b'/' && self.PeekAt(1) == .Some(b'*') {
 						_ = self.Advance()
 						_ = self.Advance()
 						cdepth += 1
-					} else if self.Peek() == ('*' as I64) && self.PeekAt(1) == ('/' as I64) {
+					} else if self.src.ByteAt(self.pos) == b'*' && self.PeekAt(1) == .Some(b'/') {
 						_ = self.Advance()
 						_ = self.Advance()
 						cdepth -= 1
@@ -576,27 +604,27 @@ def Lexer {
 						_ = self.Advance()
 					}
 				}
-			} else if b == ('\'' as I64) {
+			} else if b == b'\'' {
 				_ = self.Advance()
-				for self.pos < slen && self.Peek() != ('\'' as I64) && self.Peek() != ('\n' as I64) {
-					if self.Peek() == ('\\' as I64) {
+				for self.pos < slen && self.src.ByteAt(self.pos) != b'\'' && self.src.ByteAt(self.pos) != b'\n' {
+					if self.src.ByteAt(self.pos) == b'\\' {
 						_ = self.Advance()
-						if self.pos < slen && self.Peek() != ('\n' as I64) { _ = self.Advance() }
+						if self.pos < slen && self.src.ByteAt(self.pos) != b'\n' { _ = self.Advance() }
 					} else {
 						_ = self.Advance()
 					}
 				}
-				if self.Peek() == ('\'' as I64) {
+				if self.Peek() == .Some(b'\'') {
 					_ = self.Advance()
 				}
-			} else if b == ('"' as I64) {
+			} else if b == b'"' {
 				self.SkipInnerStringForInterp(0)
-			} else if b == ('#' as I64) {
+			} else if b == b'#' {
 				var hc = 0
-				for self.pos + hc < slen && self.src.ByteAt(self.pos + hc) == ('#' as I64) {
+				for self.pos + hc < slen && self.src.ByteAt(self.pos + hc) == b'#' {
 					hc += 1
 				}
-				if self.pos + hc < slen && self.src.ByteAt(self.pos + hc) == ('"' as I64) {
+				if self.pos + hc < slen && self.src.ByteAt(self.pos + hc) == b'"' {
 					self.pos += hc
 					self.SkipInnerStringForInterp(hc)
 				} else {
@@ -649,8 +677,8 @@ def Lexer {
 		let exprSrcs = List[String].New()
 		let exprLines = List[I64].New()
 		for self.pos < slen {
-			let b = self.Peek()
-			if b == ('\n' as I64) || (b == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64)) {
+			let b = self.src.ByteAt(self.pos)
+			if b == b'\n' || (b == b'\r' && self.PeekAt(1) == .Some(b'\n')) {
 				self.errors.Push("unterminated string at line " + I64ToString(ln))
 				return
 			}
@@ -660,16 +688,16 @@ def Lexer {
 				self.EmitInterpOrLiteral(startPos, ln, parts, exprSrcs, exprLines)
 				return
 			}
-			if b == ('\\' as I64) && self.MatchesHashesAt(self.pos + 1, hashCount) {
+			if b == b'\\' && self.MatchesHashesAt(self.pos + 1, hashCount) {
 				self.pos += 1 + hashCount
-				if self.pos >= slen || self.Peek() == ('\n' as I64) || (self.Peek() == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64)) {
+				if self.pos >= slen || self.Peek() == .Some(b'\n') || (self.Peek() == .Some(b'\r') && self.PeekAt(1) == .Some(b'\n')) {
 					self.errors.Push("unterminated string at line " + I64ToString(ln))
 					return
 				}
 				self.AppendDecodedEscape(curSb, false, ln)
 				continue
 			}
-			if b == ('$' as I64) && self.MatchesHashesAt(self.pos + 1, hashCount) && self.PeekAt(1 + hashCount) == ('{' as I64) {
+			if b == b'$' && self.MatchesHashesAt(self.pos + 1, hashCount) && self.PeekAt(1 + hashCount) == .Some(b'{') {
 				parts.Push(curSb.Build())
 				curSb = StringBuilder.New()
 				let exprLn = self.line
@@ -681,7 +709,7 @@ def Lexer {
 			let segStart = self.pos
 			for self.pos < slen {
 				let nb = self.src.ByteAt(self.pos)
-				if nb == ('\n' as I64) || nb == ('\r' as I64) || nb == ('"' as I64) || nb == ('\\' as I64) || nb == ('$' as I64) { break }
+				if nb == b'\n' || nb == b'\r' || nb == b'"' || nb == b'\\' || nb == b'$' { break }
 				self.pos += 1
 			}
 			if self.pos > segStart {
@@ -697,10 +725,10 @@ def Lexer {
 	fun LexMultilineString(var self, startPos: I64, ln: I64, hashCount: I64) {
 		let slen = self.src.Len()
 		self.pos += 3 // opening '"""'
-		if self.Peek() == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64) {
+		if self.Peek() == .Some(b'\r') && self.PeekAt(1) == .Some(b'\n') {
 			self.pos += 2
 			self.line += 1
-		} else if self.Peek() == ('\n' as I64) {
+		} else if self.Peek() == .Some(b'\n') {
 			_ = self.Advance()
 		} else {
 			self.errors.Push("multiline string literal content must begin on a new line at line " + I64ToString(ln))
@@ -713,7 +741,7 @@ def Lexer {
 		for self.pos < slen {
 			let lineNum = self.line
 			let wsStart = self.pos
-			for self.pos < slen && (self.Peek() == (' ' as I64) || self.Peek() == ('\t' as I64)) {
+			for self.pos < slen && (self.src.ByteAt(self.pos) == b' ' || self.src.ByteAt(self.pos) == b'\t') {
 				self.pos += 1
 			}
 			let ws = self.src.Slice(wsStart, self.pos)
@@ -728,7 +756,7 @@ def Lexer {
 				closed = true
 				break
 			}
-			if self.Peek() == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64) {
+			if self.Peek() == .Some(b'\r') && self.PeekAt(1) == .Some(b'\n') {
 				self.pos += 2
 				self.line += 1
 				segKinds.Push(2)
@@ -736,7 +764,7 @@ def Lexer {
 				segLines.Push(lineNum)
 				continue
 			}
-			if self.Peek() == ('\n' as I64) {
+			if self.Peek() == .Some(b'\n') {
 				_ = self.Advance()
 				segKinds.Push(2)
 				segTexts.Push("\n")
@@ -748,8 +776,8 @@ def Lexer {
 			segLines.Push(lineNum)
 			var lineSb = StringBuilder.New()
 			for self.pos < slen {
-				let c = self.Peek()
-				if c == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64) {
+				let c = self.src.ByteAt(self.pos)
+				if c == b'\r' && self.PeekAt(1) == .Some(b'\n') {
 					if lineSb.Len() > 0 {
 						segKinds.Push(1)
 						segTexts.Push(lineSb.Build())
@@ -762,7 +790,7 @@ def Lexer {
 					segLines.Push(lineNum)
 					break
 				}
-				if c == ('\n' as I64) {
+				if c == b'\n' {
 					if lineSb.Len() > 0 {
 						segKinds.Push(1)
 						segTexts.Push(lineSb.Build())
@@ -774,7 +802,7 @@ def Lexer {
 					segLines.Push(lineNum)
 					break
 				}
-				if c == ('"' as I64) && self.MatchesCloseAt(self.pos, true, hashCount) {
+				if c == b'"' && self.MatchesCloseAt(self.pos, true, hashCount) {
 					if lineSb.Len() > 0 {
 						segKinds.Push(1)
 						segTexts.Push(lineSb.Build())
@@ -785,13 +813,13 @@ def Lexer {
 					closed = true
 					break
 				}
-				if c == ('\\' as I64) && self.MatchesHashesAt(self.pos + 1, hashCount) {
+				if c == b'\\' && self.MatchesHashesAt(self.pos + 1, hashCount) {
 					self.pos += 1 + hashCount
 					var look = self.pos
-					for look < slen && (self.src.ByteAt(look) == (' ' as I64) || self.src.ByteAt(look) == ('\t' as I64)) {
+					for look < slen && (self.src.ByteAt(look) == b' ' || self.src.ByteAt(look) == b'\t') {
 						look += 1
 					}
-					if look < slen && self.src.ByteAt(look) == ('\r' as I64) && look + 1 < slen && self.src.ByteAt(look + 1) == ('\n' as I64) {
+					if look < slen && self.src.ByteAt(look) == b'\r' && look + 1 < slen && self.src.ByteAt(look + 1) == b'\n' {
 						if lineSb.Len() > 0 {
 							segKinds.Push(1)
 							segTexts.Push(lineSb.Build())
@@ -801,7 +829,7 @@ def Lexer {
 						self.line += 1
 						break
 					}
-					if look < slen && self.src.ByteAt(look) == ('\n' as I64) {
+					if look < slen && self.src.ByteAt(look) == b'\n' {
 						if lineSb.Len() > 0 {
 							segKinds.Push(1)
 							segTexts.Push(lineSb.Build())
@@ -816,7 +844,7 @@ def Lexer {
 					}
 					continue
 				}
-				if c == ('$' as I64) && self.MatchesHashesAt(self.pos + 1, hashCount) && self.PeekAt(1 + hashCount) == ('{' as I64) {
+				if c == b'$' && self.MatchesHashesAt(self.pos + 1, hashCount) && self.PeekAt(1 + hashCount) == .Some(b'{') {
 					if lineSb.Len() > 0 {
 						segKinds.Push(1)
 						segTexts.Push(lineSb.Build())
@@ -833,7 +861,7 @@ def Lexer {
 				let segStart = self.pos
 				for self.pos < slen {
 					let nb = self.src.ByteAt(self.pos)
-					if nb == ('\n' as I64) || nb == ('\r' as I64) || nb == ('"' as I64) || nb == ('\\' as I64) || nb == ('$' as I64) { break }
+					if nb == b'\n' || nb == b'\r' || nb == b'"' || nb == b'\\' || nb == b'$' { break }
 					self.pos += 1
 				}
 				if self.pos > segStart {
@@ -906,24 +934,25 @@ def Lexer {
 		let ln = self.line
 		_ = self.Advance() // '\''
 		let sb = StringBuilder.New()
-		if self.Peek() == ('\'' as I64) {
+		if self.Peek() == .Some(b'\'') {
 			_ = self.Advance()
 			self.errors.Push("empty character literal at line " + I64ToString(ln))
 			self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: ""; line: ln })
 			return
 		}
-		if self.pos >= slen || self.Peek() == ('\n' as I64) || self.Peek() == ('\r' as I64) {
+		if self.pos >= slen || self.Peek() == .Some(b'\n') || self.Peek() == .Some(b'\r') {
 			self.errors.Push("unterminated character literal at line " + I64ToString(ln))
 			self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: ""; line: ln })
 			return
 		}
-		if self.Peek() == ('\\' as I64) {
+		if self.Peek() == .Some(b'\\') {
 			_ = self.Advance()
 			self.AppendDecodedEscape(sb, true, ln)
-		} else {
-			let b0 = self.Peek()
+		} else if let .Some(b0) = self.Peek() {
 			if b0 < 0x80 {
-				sb.AppendChar(self.Advance())
+				if let .Some(ab) = self.Advance() {
+					sb.AppendByte(ab)
+				}
 			} else {
 				var need = 1
 				if b0 >= 0xC0 && b0 < 0xE0 {
@@ -936,53 +965,59 @@ def Lexer {
 					self.errors.Push("invalid UTF-8 character literal at line " + I64ToString(ln))
 				}
 				var k = 0
-				for k < need && self.pos < slen && self.Peek() != ('\n' as I64) && self.Peek() != ('\r' as I64) {
-					let cb = self.Advance()
-					if k > 0 && (cb < 0x80 || cb >= 0xC0) {
-						self.errors.Push("invalid UTF-8 character literal at line " + I64ToString(ln))
+				for k < need && self.pos < slen && self.src.ByteAt(self.pos) != b'\n' && self.src.ByteAt(self.pos) != b'\r' {
+					if let .Some(cb) = self.Advance() {
+						if k > 0 && (cb < 0x80 || cb >= 0xC0) {
+							self.errors.Push("invalid UTF-8 character literal at line " + I64ToString(ln))
+						}
+						sb.AppendByte(cb)
 					}
-					sb.AppendChar(cb)
 					k += 1
 				}
 			}
 		}
-		if self.Peek() == ('\'' as I64) {
+		if self.Peek() == .Some(b'\'') {
 			_ = self.Advance()
 		} else {
 			self.errors.Push("unterminated character literal at line " + I64ToString(ln))
-			for self.pos < slen && self.Peek() != ('\'' as I64) && self.Peek() != ('\n' as I64) {
+			for self.pos < slen && self.src.ByteAt(self.pos) != b'\'' && self.src.ByteAt(self.pos) != b'\n' {
 				_ = self.Advance()
 			}
-			if self.Peek() == ('\'' as I64) { _ = self.Advance() }
+			if self.Peek() == .Some(b'\'') { _ = self.Advance() }
 		}
 		self.tokens.Push(Token{ kind: TOK_CHAR; text: self.src.Slice(start, self.pos); val: sb.Build(); line: ln })
 	}
 
-	fun DecodeByteEscape(var self, ln: I64) -> I64 {
-		let esc = self.Advance()
-		if esc == ('n' as I64) { return 10 }
-		if esc == ('r' as I64) { return 13 }
-		if esc == ('t' as I64) { return 9 }
-		if esc == ('\\' as I64) { return 92 }
-		if esc == ('"' as I64) { return 34 }
-		if esc == ('\'' as I64) { return 39 }
-		if esc == ('$' as I64) { return 36 }
-		if esc == ('0' as I64) { return 0 }
-		if esc == ('x' as I64) {
-			let h1 = HexDigitVal(self.Advance())
-			let h2 = HexDigitVal(self.Advance())
-			if h1 < 0 || h2 < 0 {
+	fun DecodeByteEscape(var self, ln: I64) -> U8 {
+		let escOpt = self.Advance()
+		if let .Some(esc) = escOpt {
+			if esc == b'n' { return b'\n' }
+			if esc == b'r' { return b'\r' }
+			if esc == b't' { return b'\t' }
+			if esc == b'\\' { return b'\\' }
+			if esc == b'"' { return b'"' }
+			if esc == b'\'' { return b'\'' }
+			if esc == b'$' { return b'$' }
+			if esc == b'0' { return 0 }
+			if esc == b'x' {
+				let d1 = self.ReadHexDigit()
+				let d2 = self.ReadHexDigit()
+				if let .Some(h1) = d1 {
+					if let .Some(h2) = d2 {
+						return (h1 * 16 + h2) as U8
+					}
+				}
 				self.errors.Push("invalid \\x escape sequence in byte literal at line " + I64ToString(ln))
 				return 0
 			}
-			return h1 * 16 + h2
-		}
-		if esc == ('u' as I64) {
-			self.errors.Push("\\u{...} unicode escape is not allowed in byte literal at line " + I64ToString(ln))
-			return 0
+			if esc == b'u' {
+				self.errors.Push("\\u{...} unicode escape is not allowed in byte literal at line " + I64ToString(ln))
+				return 0
+			}
+			self.errors.Push("invalid escape in byte literal at line " + I64ToString(ln))
+			return esc
 		}
 		self.errors.Push("invalid escape in byte literal at line " + I64ToString(ln))
-		if esc >= 0 { return esc }
 		0
 	}
 
@@ -992,42 +1027,41 @@ def Lexer {
 		let ln = self.line
 		_ = self.Advance() // 'b'
 		_ = self.Advance() // '\''
-		if self.Peek() == ('\'' as I64) {
+		if self.Peek() == .Some(b'\'') {
 			_ = self.Advance()
 			self.errors.Push("empty byte literal at line " + I64ToString(ln))
 			self.tokens.Push(Token{ kind: TOK_BYTE; text: self.src.Slice(start, self.pos); val: "0"; line: ln })
 			return
 		}
-		if self.pos >= slen || self.Peek() == ('\n' as I64) || self.Peek() == ('\r' as I64) {
+		if self.pos >= slen || self.Peek() == .Some(b'\n') || self.Peek() == .Some(b'\r') {
 			self.errors.Push("unterminated byte literal at line " + I64ToString(ln))
 			self.tokens.Push(Token{ kind: TOK_BYTE; text: self.src.Slice(start, self.pos); val: "0"; line: ln })
 			return
 		}
-		var bval = 0
-		if self.Peek() == ('\\' as I64) {
+		var bval: U8 = 0
+		if self.Peek() == .Some(b'\\') {
 			_ = self.Advance()
 			bval = self.DecodeByteEscape(ln)
-		} else {
-			let b0 = self.Peek()
+		} else if let .Some(b0) = self.Peek() {
 			if b0 >= 0x80 {
 				self.errors.Push("non-ASCII character in byte literal at line " + I64ToString(ln))
-				for self.pos < slen && self.Peek() != ('\'' as I64) && self.Peek() != ('\n' as I64) {
+				for self.pos < slen && self.src.ByteAt(self.pos) != b'\'' && self.src.ByteAt(self.pos) != b'\n' {
 					_ = self.Advance()
 				}
-			} else {
-				bval = self.Advance()
+			} else if let .Some(ab) = self.Advance() {
+				bval = ab
 			}
 		}
-		if self.Peek() == ('\'' as I64) {
+		if self.Peek() == .Some(b'\'') {
 			_ = self.Advance()
 		} else {
 			self.errors.Push("unterminated byte literal at line " + I64ToString(ln))
-			for self.pos < slen && self.Peek() != ('\'' as I64) && self.Peek() != ('\n' as I64) {
+			for self.pos < slen && self.src.ByteAt(self.pos) != b'\'' && self.src.ByteAt(self.pos) != b'\n' {
 				_ = self.Advance()
 			}
-			if self.Peek() == ('\'' as I64) { _ = self.Advance() }
+			if self.Peek() == .Some(b'\'') { _ = self.Advance() }
 		}
-		self.tokens.Push(Token{ kind: TOK_BYTE; text: self.src.Slice(start, self.pos); val: I64ToString(bval); line: ln })
+		self.tokens.Push(Token{ kind: TOK_BYTE; text: self.src.Slice(start, self.pos); val: I64ToString(bval as I64); line: ln })
 	}
 
 	fun LexByteStr(var self, startPos: I64, hashCount: I64) {
@@ -1039,8 +1073,8 @@ def Lexer {
 		let sb = StringBuilder.New()
 		var closed = false
 		for self.pos < slen {
-			let b = self.Peek()
-			if hashCount == 0 && (b == ('\n' as I64) || (b == ('\r' as I64) && self.PeekAt(1) == ('\n' as I64))) {
+			let b = self.src.ByteAt(self.pos)
+			if hashCount == 0 && (b == b'\n' || (b == b'\r' && self.PeekAt(1) == .Some(b'\n'))) {
 				break
 			}
 			if self.MatchesCloseAt(self.pos, false, hashCount) {
@@ -1048,21 +1082,22 @@ def Lexer {
 				closed = true
 				break
 			}
-			if hashCount == 0 && b == ('\\' as I64) {
+			if hashCount == 0 && b == b'\\' {
 				_ = self.Advance()
 				AppendHexByte(sb, self.DecodeByteEscape(ln))
 				continue
 			}
-			if hashCount > 0 && b == ('\\' as I64) && self.MatchesHashesAt(self.pos + 1, hashCount) {
+			if hashCount > 0 && b == b'\\' && self.MatchesHashesAt(self.pos + 1, hashCount) {
 				self.pos += 1 + hashCount
 				AppendHexByte(sb, self.DecodeByteEscape(ln))
 				continue
 			}
-			let cb = self.Advance()
-			if cb >= 0x80 {
-				self.errors.Push("non-ASCII byte in byte string literal at line " + I64ToString(ln))
-			} else {
-				AppendHexByte(sb, cb)
+			if let .Some(cb) = self.Advance() {
+				if cb >= 0x80 {
+					self.errors.Push("non-ASCII byte in byte string literal at line " + I64ToString(ln))
+				} else {
+					AppendHexByte(sb, cb)
+				}
 			}
 		}
 		if !closed {
@@ -1077,25 +1112,25 @@ def Lexer {
 		if rem < 2 { return false }
 		let b0 = self.src.ByteAt(self.pos)
 		let b1 = self.src.ByteAt(self.pos + 1)
-		if rem >= 3 && self.src.ByteAt(self.pos + 2) == ('=' as I64) {
-			if b0 == ('<' as I64) && b1 == ('<' as I64) {
+		if rem >= 3 && self.src.ByteAt(self.pos + 2) == b'=' {
+			if b0 == b'<' && b1 == b'<' {
 				self.pos += 3
 				self.tokens.Push(Token{ kind: TOK_OP; text: "<<="; val: "<<="; line: ln })
 				return true
 			}
-			if b0 == ('>' as I64) && b1 == ('>' as I64) {
+			if b0 == b'>' && b1 == b'>' {
 				self.pos += 3
 				self.tokens.Push(Token{ kind: TOK_OP; text: ">>="; val: ">>="; line: ln })
 				return true
 			}
 		}
-		if b0 == ('.' as I64) && b1 == ('.' as I64) {
-			if rem >= 3 && self.src.ByteAt(self.pos + 2) == ('.' as I64) {
+		if b0 == b'.' && b1 == b'.' {
+			if rem >= 3 && self.src.ByteAt(self.pos + 2) == b'.' {
 				self.pos += 3
 				self.tokens.Push(Token{ kind: TOK_OP; text: "..."; val: "..."; line: ln })
 				return true
 			}
-			if rem >= 3 && self.src.ByteAt(self.pos + 2) == ('=' as I64) {
+			if rem >= 3 && self.src.ByteAt(self.pos + 2) == b'=' {
 				self.pos += 3
 				self.tokens.Push(Token{ kind: TOK_OP; text: "..="; val: "..="; line: ln })
 				return true
@@ -1105,24 +1140,24 @@ def Lexer {
 			return true
 		}
 		var s2 = ""
-		if b0 == ('=' as I64) {
-			if b1 == ('>' as I64) { s2 = "=>" } else if b1 == ('=' as I64) { s2 = "==" }
-		} else if b0 == ('-' as I64) {
-			if b1 == ('>' as I64) { s2 = "->" } else if b1 == ('=' as I64) { s2 = "-=" }
-		} else if b0 == ('!' as I64) && b1 == ('=' as I64) {
+		if b0 == b'=' {
+			if b1 == b'>' { s2 = "=>" } else if b1 == b'=' { s2 = "==" }
+		} else if b0 == b'-' {
+			if b1 == b'>' { s2 = "->" } else if b1 == b'=' { s2 = "-=" }
+		} else if b0 == b'!' && b1 == b'=' {
 			s2 = "!="
-		} else if b0 == ('<' as I64) {
-			if b1 == ('=' as I64) { s2 = "<=" } else if b1 == ('<' as I64) { s2 = "<<" } else if b1 == ('-' as I64) { s2 = "<-" }
-		} else if b0 == ('>' as I64) {
-			if b1 == ('=' as I64) { s2 = ">=" } else if b1 == ('>' as I64) { s2 = ">>" }
-		} else if b0 == ('&' as I64) && b1 == ('&' as I64) {
+		} else if b0 == b'<' {
+			if b1 == b'=' { s2 = "<=" } else if b1 == b'<' { s2 = "<<" } else if b1 == b'-' { s2 = "<-" }
+		} else if b0 == b'>' {
+			if b1 == b'=' { s2 = ">=" } else if b1 == b'>' { s2 = ">>" }
+		} else if b0 == b'&' && b1 == b'&' {
 			s2 = "&&"
-		} else if b0 == ('|' as I64) && b1 == ('|' as I64) {
+		} else if b0 == b'|' && b1 == b'|' {
 			s2 = "||"
-		} else if b0 == ('?' as I64) {
-			if b1 == ('?' as I64) { s2 = "??" } else if b1 == ('.' as I64) { s2 = "?." } else if b1 == ('[' as I64) { s2 = "?[" }
-		} else if b1 == ('=' as I64) {
-			if b0 == ('+' as I64) { s2 = "+=" } else if b0 == ('*' as I64) { s2 = "*=" } else if b0 == ('/' as I64) { s2 = "/=" } else if b0 == ('%' as I64) { s2 = "%=" } else if b0 == ('&' as I64) { s2 = "&=" } else if b0 == ('|' as I64) { s2 = "|=" } else if b0 == ('^' as I64) { s2 = "^=" }
+		} else if b0 == b'?' {
+			if b1 == b'?' { s2 = "??" } else if b1 == b'.' { s2 = "?." } else if b1 == b'[' { s2 = "?[" }
+		} else if b1 == b'=' {
+			if b0 == b'+' { s2 = "+=" } else if b0 == b'*' { s2 = "*=" } else if b0 == b'/' { s2 = "/=" } else if b0 == b'%' { s2 = "%=" } else if b0 == b'&' { s2 = "&=" } else if b0 == b'|' { s2 = "|=" } else if b0 == b'^' { s2 = "^=" }
 		}
 		if s2 != "" {
 			self.pos += 2
@@ -1141,23 +1176,23 @@ def Lexer {
 			}
 			let b = self.src.ByteAt(self.pos)
 			let ln = self.line
-			if b == ('\n' as I64) {
+			if b == b'\n' {
 				_ = self.Advance()
 				if self.CanEndStmt() {
 					self.EmitSep("\n", ln)
 				}
 				continue
 			}
-			if b == (';' as I64) {
+			if b == b';' {
 				_ = self.Advance()
 				self.EmitSep(";", ln)
 				continue
 			}
-			if b == ('"' as I64) {
+			if b == b'"' {
 				self.LexStringWithHashes(self.pos, 0)
 				continue
 			}
-			if b == ('\'' as I64) {
+			if b == b'\'' {
 				self.LexChar()
 				continue
 			}
@@ -1165,21 +1200,21 @@ def Lexer {
 				self.LexNumber()
 				continue
 			}
-			if b == ('b' as I64) {
-				if self.PeekAt(1) == ('\'' as I64) {
+			if b == b'b' {
+				if self.PeekAt(1) == .Some(b'\'') {
 					self.LexByteLit()
 					continue
 				}
-				if self.PeekAt(1) == ('"' as I64) {
+				if self.PeekAt(1) == .Some(b'"') {
 					self.LexByteStr(self.pos, 0)
 					continue
 				}
-				if self.PeekAt(1) == ('#' as I64) {
+				if self.PeekAt(1) == .Some(b'#') {
 					var hc = 0
-					for self.pos + 1 + hc < slen && self.src.ByteAt(self.pos + 1 + hc) == ('#' as I64) {
+					for self.pos + 1 + hc < slen && self.src.ByteAt(self.pos + 1 + hc) == b'#' {
 						hc += 1
 					}
-					if self.pos + 1 + hc < slen && self.src.ByteAt(self.pos + 1 + hc) == ('"' as I64) {
+					if self.pos + 1 + hc < slen && self.src.ByteAt(self.pos + 1 + hc) == b'"' {
 						self.LexByteStr(self.pos, hc)
 						continue
 					}
@@ -1204,21 +1239,21 @@ def Lexer {
 				self.tokens.Push(Token{ kind: TOK_OP; text: s; val: s; line: ln })
 				continue
 			}
-			if b == ('#' as I64) {
+			if b == b'#' {
 				let sPos = self.pos
 				var hc = 0
-				for self.pos < slen && self.Peek() == ('#' as I64) {
+				for self.pos < slen && self.src.ByteAt(self.pos) == b'#' {
 					self.pos += 1
 					hc += 1
 				}
-				if self.Peek() == ('"' as I64) {
+				if self.Peek() == .Some(b'"') {
 					self.LexStringWithHashes(sPos, hc)
 				} else {
 					self.errors.Push("unexpected byte 35 at line " + I64ToString(ln))
 				}
 				continue
 			}
-			self.errors.Push("unexpected byte " + I64ToString(b) + " at line " + I64ToString(ln))
+			self.errors.Push("unexpected byte " + I64ToString(b as I64) + " at line " + I64ToString(ln))
 			_ = self.Advance()
 		}
 		self.tokens.Push(Token{ kind: TOK_EOF; text: ""; val: ""; line: self.line })

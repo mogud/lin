@@ -180,7 +180,7 @@ fun TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 	if fs.IsDirectory("d:/Projects/lin/std/ffi") {
 		var testHits = 0
 		for ent in winEntries {
-			if EndsWith(ent.path, "/ffi_test.lin") {
+			if ent.path.EndsWith("/ffi_test.lin") {
 				testHits += 1
 			}
 		}

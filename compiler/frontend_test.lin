@@ -2297,7 +2297,7 @@ fun TestBatch4AHashSortMutSeqAndPreludeSemFmt(t: *testing.Test) {
 			let _sum = xs.Seq().Map[I64]((s) => s.val).Filter((v) => v > 0).Take(2).Skip(0).Fold[I64](0, (a, b) => a + b)
 			let _set = xs.Seq().Map[I64]((s) => s.val).ToSet()
 			let _enum = xs.Enumerate().ToList()
-			let _runes = text.Runes().ToList()
+			let _chars = text.Chars().ToList()
 			let _sub = xs.SubMut(0, xs.Len())
 			SortRange(var xs, 0, xs.Len())
 			var arr: Array[I64, 3] = [3, 1, 2]
@@ -2418,6 +2418,124 @@ fun TestBatch4CSpawnAndChannelFrontend(t: *testing.Test) {
 	t.Assert(badErrs.Contains("error[SEM071]"), "expected SEM071 for bare spawn: " + badErrs)
 	t.Assert(badErrs.Contains("error[SEM010]"), "expected SEM010 for directional arrow mismatch: " + badErrs)
 	t.Assert(badErrs.Contains("error[SEM015]"), "expected SEM015 for removed Send/Recv: " + badErrs)
+}
+
+@Test
+fun NonPrefixedTestAndBenchDiscovery(t: *testing.Test) {
+	let testingParse = ParseSource(fs.ReadText("std/testing/testing.lin"))
+	t.Equal(testingParse.errors.Len(), 0)
+	var testingFile = testingParse.file
+	testingFile.modAlias = "testing"
+	testingFile.pkgName = "std"
+
+	let src = """
+		import std.testing
+		@Test
+		fun CustomCheck(t: *testing.Test) {
+			t.Equal(1 + 1, 2)
+		}
+		@Test
+		fun BareCheck() {
+		}
+		@Bench
+		fun CustomThroughput(b: *testing.Bench) {
+			b.Iter(() => {})
+		}
+		fun Main() {}
+		"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(testingFile)
+	files.Push(pr.file)
+	let testC = EmitCTestProgram(files, "")
+	t.Assert(testC.Contains("CustomCheck"), "expected non-prefixed @Test CustomCheck in test C")
+	t.Assert(testC.Contains("BareCheck"), "expected non-prefixed zero-arg @Test BareCheck in test C")
+	let benchC = EmitCBenchProgram(files, "")
+	t.Assert(benchC.Contains("CustomThroughput"), "expected non-prefixed @Bench CustomThroughput in bench C")
+	let normalC = EmitCProgram(files)
+	t.Assert(!normalC.Contains("CustomCheck") && !normalC.Contains("CustomThroughput"), "non-test/bench build should strip @Test/@Bench")
+}
+
+@Test
+fun GroupedTypesAndCharByteBuilderSemFmt(t: *testing.Test) {
+	let src = """
+		fun WrapFn(f: ?((I64) -> String), nested: ?(I64 ! String), ptrRes: *(I64 ! String), leftRes: (I64 ! String) ! Bool, rightRes: Bool ! (I64 ! String), argOpt: (?I64) -> String) -> ?(I64 ! String) {
+			let sb = StringBuilder.New()
+			sb.AppendByte(65)
+			sb.AppendChar('B')
+			let _chars = sb.Build().Chars().ToList()
+			nested
+		}
+		"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let formatted = FormatSource(src)
+	t.Assert(formatted.Contains("?((I64) -> String)"), "formatted optional func: " + formatted)
+	t.Assert(formatted.Contains("?(I64 ! String)"), "formatted optional result: " + formatted)
+	t.Assert(formatted.Contains("*(I64 ! String)"), "formatted ptr result: " + formatted)
+	t.Assert(formatted.Contains("(I64 ! String) ! Bool"), "formatted left nested result: " + formatted)
+	t.Assert(formatted.Contains("Bool ! (I64 ! String)"), "formatted right nested result: " + formatted)
+	t.Assert(formatted.Contains("(?I64) -> String"), "formatted optional param func: " + formatted)
+
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	t.Equal(env.errors.Len(), 0)
+}
+
+@Test
+fun BinaryUntypedIntLiteralsAndStringByteApi(t: *testing.Test) {
+	let src = """
+		fun CheckAll(s: String, u8v: U8, u64v: U64) -> Bool {
+			let b: U8 = s.ByteAt(0)
+			let g: ?U8 = s.GetByte(1)
+			let ew: Bool = s.EndsWith(".lin")
+			let sb = StringBuilder.New()
+			sb.AppendByte(b)
+			sb.AppendByte(66)
+			let built = sb.Build()
+			let ok8 = u8v == 42 && 42 == u8v && (u8v & 0x3F) == 42 && (u8v + 1) == 43
+			let ok64 = u64v == 10000000000 && 0 < u64v && (u64v / 10) == 1000000000
+			let _g = g
+			ew && built.Len() >= 0 && ok8 && ok64
+		}
+		"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	t.Equal(env.errors.Len(), 0)
+
+	let c = EmitCProgram(files)
+	t.Assert(c.Contains("lin_str_byte_at"), "expected lin_str_byte_at in emitted C")
+	t.Assert(c.Contains("lin_str_ends_with"), "expected lin_str_ends_with in emitted C")
+	t.Assert(c.Contains("lin_slice_get_U8"), "expected lin_slice_get_U8 in emitted C")
+	t.Assert(c.Contains("((uint8_t)42)"), "expected uint8_t fitted literal in emitted C")
+	t.Assert(c.Contains("((uint64_t)10000000000ULL)"), "expected uint64_t fitted literal in emitted C")
+
+	let badSrc = """
+		fun Bad(s: String, u: U8) {
+			let _over = u == 300
+			let _neg = u == -1
+			let _mix = s.ByteAt(0) + 1i64
+		}
+		"""
+	let badPr = ParseSource(badSrc)
+	t.Equal(badPr.errors.Len(), 0)
+	let badFiles = List[FileNode].New()
+	badFiles.Push(badPr.file)
+	let badEnv = BuildTypeEnv(badFiles)
+	badEnv.CheckAll()
+	let badSb = StringBuilder.New()
+	for er in badEnv.errors { badSb.Append(er + "\n") }
+	let badErrs = badSb.Build()
+	t.Assert(badErrs.Contains("300") && badErrs.Contains("U8"), "expected U8 overflow error for 300: " + badErrs)
+	t.Assert(badErrs.Contains("-1") && badErrs.Contains("U8"), "expected negative literal error for U8: " + badErrs)
+	t.Assert(badErrs.Contains("error[SEM010]"), "expected type mismatch for ByteAt + 1i64: " + badErrs)
 }
 
 @Bench

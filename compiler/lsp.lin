@@ -67,21 +67,21 @@ pub fun LspEscapeJson(s: String) -> String {
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == '"' as I64 {
+		if b == b'"' {
 			sb.Append("\\\"")
-		} else if b == '\\' as I64 {
+		} else if b == b'\\' {
 			sb.Append("\\\\")
-		} else if b == '\n' as I64 {
+		} else if b == b'\n' {
 			sb.Append("\\n")
-		} else if b == '\r' as I64 {
+		} else if b == b'\r' {
 			sb.Append("\\r")
-		} else if b == '\t' as I64 {
+		} else if b == b'\t' {
 			sb.Append("\\t")
 		} else if b == 8 {
 			sb.Append("\\b")
 		} else if b == 12 {
 			sb.Append("\\f")
-		} else if b >= 0 && b < ' ' as I64 {
+		} else if b < b' ' {
 			sb.Append(" ")
 		} else {
 			sb.Append(s.Slice(i, i + 1))
@@ -95,7 +95,7 @@ fun LspSkipWs(s: String, start: I64) -> I64 {
 	var i = start
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == ' ' as I64 || b == '\t' as I64 || b == '\n' as I64 || b == '\r' as I64 {
+		if b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' {
 			i += 1
 		} else {
 			break
@@ -106,19 +106,19 @@ fun LspSkipWs(s: String, start: I64) -> I64 {
 
 fun LspAppendUtf8(sb: StringBuilder, cp: I64) {
 	if cp <= 0x7F {
-		sb.AppendChar(cp)
+		sb.AppendByte(cp as U8)
 	} else if cp <= 0x7FF {
-		sb.AppendChar(0xC0 + cp / 64)
-		sb.AppendChar(0x80 + cp % 64)
+		sb.AppendByte((0xC0 + cp / 64) as U8)
+		sb.AppendByte((0x80 + cp % 64) as U8)
 	} else if cp <= 0xFFFF {
-		sb.AppendChar(0xE0 + cp / 4096)
-		sb.AppendChar(0x80 + cp / 64 % 64)
-		sb.AppendChar(0x80 + cp % 64)
+		sb.AppendByte((0xE0 + cp / 4096) as U8)
+		sb.AppendByte((0x80 + cp / 64 % 64) as U8)
+		sb.AppendByte((0x80 + cp % 64) as U8)
 	} else if cp <= 0x10FFFF {
-		sb.AppendChar(0xF0 + cp / 262144)
-		sb.AppendChar(0x80 + cp / 4096 % 64)
-		sb.AppendChar(0x80 + cp / 64 % 64)
-		sb.AppendChar(0x80 + cp % 64)
+		sb.AppendByte((0xF0 + cp / 262144) as U8)
+		sb.AppendByte((0x80 + cp / 4096 % 64) as U8)
+		sb.AppendByte((0x80 + cp / 64 % 64) as U8)
+		sb.AppendByte((0x80 + cp % 64) as U8)
 	}
 }
 
@@ -137,45 +137,45 @@ fun LspReadQuotedAt(s: String, quotePos: I64) -> String {
 	var i = quotePos + 1
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == '"' as I64 { break }
-		if b == '\\' as I64 && i + 1 < s.Len() {
+		if b == b'"' { break }
+		if b == b'\\' && i + 1 < s.Len() {
 			let n = s.ByteAt(i + 1)
-			if n == 'n' as I64 {
+			if n == b'n' {
 				sb.Append("\n")
 				i += 2
 				continue
-			} else if n == 'r' as I64 {
+			} else if n == b'r' {
 				sb.Append("\r")
 				i += 2
 				continue
-			} else if n == 't' as I64 {
+			} else if n == b't' {
 				sb.Append("\t")
 				i += 2
 				continue
-			} else if n == 'b' as I64 {
-				sb.AppendChar(8)
+			} else if n == b'b' {
+				sb.AppendByte(8)
 				i += 2
 				continue
-			} else if n == 'f' as I64 {
-				sb.AppendChar(12)
+			} else if n == b'f' {
+				sb.AppendByte(12)
 				i += 2
 				continue
-			} else if n == '"' as I64 {
+			} else if n == b'"' {
 				sb.Append("\"")
 				i += 2
 				continue
-			} else if n == '\\' as I64 {
+			} else if n == b'\\' {
 				sb.Append("\\")
 				i += 2
 				continue
-			} else if n == '/' as I64 {
+			} else if n == b'/' {
 				sb.Append("/")
 				i += 2
 				continue
-			} else if n == 'u' as I64 && i + 5 < s.Len() {
+			} else if n == b'u' && i + 5 < s.Len() {
 				let code = LspReadHex4(s, i + 2)
 				if code >= 0 {
-					if code >= 0xD800 && code <= 0xDBFF && i + 11 < s.Len() && s.ByteAt(i + 6) == '\\' as I64 && s.ByteAt(i + 7) == 'u' as I64 {
+					if code >= 0xD800 && code <= 0xDBFF && i + 11 < s.Len() && s.ByteAt(i + 6) == b'\\' && s.ByteAt(i + 7) == b'u' {
 						let low = LspReadHex4(s, i + 8)
 						if low >= 0xDC00 && low <= 0xDFFF {
 							let full = 0x10000 + (code - 0xD800) * 1024 + (low - 0xDC00)
@@ -196,10 +196,10 @@ fun LspReadQuotedAt(s: String, quotePos: I64) -> String {
 	sb.Build()
 }
 
-fun LspHexVal(b: I64) -> I64 {
-	if b >= 48 && b <= 57 { return b - 48 }
-	if b >= 65 && b <= 70 { return b - 65 + 10 }
-	if b >= 97 && b <= 102 { return b - 97 + 10 }
+fun LspHexVal(b: U8) -> I64 {
+	if b >= b'0' && b <= b'9' { return (b - b'0') as I64 }
+	if b >= b'A' && b <= b'F' { return (b - b'A') as I64 + 10 }
+	if b >= b'a' && b <= b'f' { return (b - b'a') as I64 + 10 }
 	-1
 }
 
@@ -207,38 +207,38 @@ fun LspSkipJsonValueEnd(json: String, start: I64) -> I64 {
 	var i = LspSkipWs(json, start)
 	if i >= json.Len() { return i }
 	let first = json.ByteAt(i)
-	if first == '"' as I64 {
+	if first == b'"' {
 		i += 1
 		for i < json.Len() {
 			let b = json.ByteAt(i)
-			if b == '\\' as I64 && i + 1 < json.Len() {
+			if b == b'\\' && i + 1 < json.Len() {
 				i += 2
 				continue
 			}
-			if b == '"' as I64 { return i + 1 }
+			if b == b'"' { return i + 1 }
 			i += 1
 		}
 		return i
 	}
-	if first == '{' as I64 || first == '[' as I64 {
+	if first == b'{' || first == b'[' {
 		var depth = 0
 		var inStr = false
 		for i < json.Len() {
 			let b = json.ByteAt(i)
 			if inStr {
-				if b == '\\' as I64 && i + 1 < json.Len() {
+				if b == b'\\' && i + 1 < json.Len() {
 					i += 2
 					continue
 				}
-				if b == '"' as I64 {
+				if b == b'"' {
 					inStr = false
 				}
 			} else {
-				if b == '"' as I64 {
+				if b == b'"' {
 					inStr = true
-				} else if b == '{' as I64 || b == '[' as I64 {
+				} else if b == b'{' || b == b'[' {
 					depth += 1
-				} else if b == '}' as I64 || b == ']' as I64 {
+				} else if b == b'}' || b == b']' {
 					depth -= 1
 					if depth == 0 { return i + 1 }
 				}
@@ -249,7 +249,7 @@ fun LspSkipJsonValueEnd(json: String, start: I64) -> I64 {
 	}
 	for i < json.Len() {
 		let b = json.ByteAt(i)
-		if b == ',' as I64 || b == '}' as I64 || b == ']' as I64 || b == ' ' as I64 || b == '\t' as I64 || b == '\r' as I64 || b == '\n' as I64 {
+		if b == b',' || b == b'}' || b == b']' || b == b' ' || b == b'\t' || b == b'\r' || b == b'\n' {
 			break
 		}
 		i += 1
@@ -265,23 +265,23 @@ fun LspFindKeyValuePosInSlice(json: String, startPos: I64, endPos: I64, key: Str
 	for i < endPos && i < json.Len() {
 		let b = json.ByteAt(i)
 		if !inStr {
-			if b == '{' as I64 || b == '[' as I64 {
+			if b == b'{' || b == b'[' {
 				depth += 1
 				i += 1
 				continue
 			}
-			if b == '}' as I64 || b == ']' as I64 {
+			if b == b'}' || b == b']' {
 				if depth > 0 {
 					depth -= 1
 				}
 				i += 1
 				continue
 			}
-			if b == '"' as I64 {
+			if b == b'"' {
 				let matchDepth = if directOnly { depth == 1 } else { true }
 				if matchDepth && i + needle.Len() <= endPos && json.Slice(i, i + needle.Len()) == needle {
 					let afterKey = LspSkipWs(json, i + needle.Len())
-					if afterKey < endPos && json.ByteAt(afterKey) == ':' as I64 {
+					if afterKey < endPos && json.ByteAt(afterKey) == b':' {
 						return LspSkipWs(json, afterKey + 1)
 					}
 				}
@@ -290,11 +290,11 @@ fun LspFindKeyValuePosInSlice(json: String, startPos: I64, endPos: I64, key: Str
 				continue
 			}
 		} else {
-			if b == '\\' as I64 && i + 1 < endPos {
+			if b == b'\\' && i + 1 < endPos {
 				i += 2
 				continue
 			}
-			if b == '"' as I64 {
+			if b == b'"' {
 				inStr = false
 			}
 		}
@@ -311,9 +311,9 @@ fun LspFindScopedKeyValuePos(json: String, scopeKey: String, key: String) -> I64
 	let scopeStart = LspFindKeyValuePos(json, scopeKey)
 	if scopeStart >= 0 && scopeStart < json.Len() {
 		let fb = json.ByteAt(scopeStart)
-		if fb == '{' as I64 || fb == '[' as I64 {
+		if fb == b'{' || fb == b'[' {
 			let scopeEnd = LspSkipJsonValueEnd(json, scopeStart)
-			let inner = LspFindKeyValuePosInSlice(json, scopeStart, scopeEnd, key, fb == '{' as I64)
+			let inner = LspFindKeyValuePosInSlice(json, scopeStart, scopeEnd, key, fb == b'{')
 			if inner >= 0 { return inner }
 		}
 	}
@@ -336,7 +336,7 @@ pub fun LspJsonExtractString(json: String, key: String) -> String {
 		pos = LspFindKeyValuePos(json, key)
 	}
 	if pos < 0 || pos >= json.Len() { return "" }
-	if json.ByteAt(pos) != '"' as I64 { return "" }
+	if json.ByteAt(pos) != b'"' { return "" }
 	LspReadQuotedAt(json, pos)
 }
 
@@ -351,7 +351,7 @@ pub fun LspJsonExtractInt(json: String, key: String, fallback: I64) -> I64 {
 	if pos < 0 || pos >= json.Len() { return fallback }
 	var i = pos
 	var neg = false
-	if json.ByteAt(i) == '-' as I64 {
+	if json.ByteAt(i) == b'-' {
 		neg = true
 		i += 1
 	}
@@ -359,8 +359,8 @@ pub fun LspJsonExtractInt(json: String, key: String, fallback: I64) -> I64 {
 	var digits = 0
 	for i < json.Len() {
 		let b = json.ByteAt(i)
-		if b >= '0' as I64 && b <= '9' as I64 {
-			val = val * 10 + (b - '0' as I64)
+		if b >= b'0' && b <= b'9' {
+			val = val * 10 + ((b - b'0') as I64)
 			digits += 1
 			i += 1
 		} else {
@@ -378,15 +378,15 @@ pub fun LspJsonExtractId(json: String) -> String {
 		pos = LspFindKeyValuePos(json, "id")
 	}
 	if pos < 0 || pos >= json.Len() { return "" }
-	if json.ByteAt(pos) == '"' as I64 {
+	if json.ByteAt(pos) == b'"' {
 		var j = pos + 1
 		for j < json.Len() {
 			let b = json.ByteAt(j)
-			if b == '\\' as I64 && j + 1 < json.Len() {
+			if b == b'\\' && j + 1 < json.Len() {
 				j += 2
 				continue
 			}
-			if b == '"' as I64 { return json.Slice(pos, j + 1) }
+			if b == b'"' { return json.Slice(pos, j + 1) }
 			j += 1
 		}
 		return ""
@@ -394,7 +394,7 @@ pub fun LspJsonExtractId(json: String) -> String {
 	var j = pos
 	for j < json.Len() {
 		let b = json.ByteAt(j)
-		if b >= '0' as I64 && b <= '9' as I64 || b == '-' as I64 {
+		if b >= b'0' && b <= b'9' || b == b'-' {
 			j += 1
 		} else {
 			break
@@ -420,11 +420,11 @@ pub fun LspUriToPath(uri: String) -> String {
 	var i = 0
 	for i < raw.Len() {
 		let b = raw.ByteAt(i)
-		if b == '%' as I64 && i + 2 < raw.Len() {
+		if b == b'%' && i + 2 < raw.Len() {
 			let hi = LspHexVal(raw.ByteAt(i + 1))
 			let lo = LspHexVal(raw.ByteAt(i + 2))
 			if hi >= 0 && lo >= 0 {
-				sb.AppendChar(hi * 16 + lo)
+				sb.AppendByte((hi * 16 + lo) as U8)
 				i += 3
 				continue
 			}
@@ -433,7 +433,7 @@ pub fun LspUriToPath(uri: String) -> String {
 		i += 1
 	}
 	let decoded = sb.Build()
-	if uri.StartsWith("file:///") && !(decoded.Len() >= 2 && decoded.ByteAt(1) == ':' as I64) {
+	if uri.StartsWith("file:///") && !(decoded.Len() >= 2 && decoded.ByteAt(1) == b':') {
 		return "/" + decoded
 	}
 	decoded
@@ -442,26 +442,26 @@ pub fun LspUriToPath(uri: String) -> String {
 fun LspIsAbsPath(p: String) -> Bool {
 	if p.Len() == 0 { return false }
 	if p.StartsWith("/") || p.StartsWith("\\") { return true }
-	p.Len() >= 2 && p.ByteAt(1) == ':' as I64
+	p.Len() >= 2 && p.ByteAt(1) == b':'
 }
 
 fun LspCleanPath(p: String) -> String {
 	if p.Len() == 0 { return "" }
 	var prefix = ""
 	var start = 0
-	let isUnc = (p.Len() >= 2 && (p.ByteAt(0) == '/' as I64 || p.ByteAt(0) == '\\' as I64) && (p.ByteAt(1) == '/' as I64 || p.ByteAt(1) == '\\' as I64))
+	let isUnc = (p.Len() >= 2 && (p.ByteAt(0) == b'/' || p.ByteAt(0) == b'\\') && (p.ByteAt(1) == b'/' || p.ByteAt(1) == b'\\'))
 	if isUnc {
 		prefix = "//"
 		start = 2
-	} else if p.Len() >= 2 && p.ByteAt(1) == ':' as I64 {
-		if p.Len() >= 3 && (p.ByteAt(2) == '/' as I64 || p.ByteAt(2) == '\\' as I64) {
+	} else if p.Len() >= 2 && p.ByteAt(1) == b':' {
+		if p.Len() >= 3 && (p.ByteAt(2) == b'/' || p.ByteAt(2) == b'\\') {
 			prefix = p.Slice(0, 2) + "/"
 			start = 3
 		} else {
 			prefix = p.Slice(0, 2)
 			start = 2
 		}
-	} else if p.ByteAt(0) == '/' as I64 || p.ByteAt(0) == '\\' as I64 {
+	} else if p.ByteAt(0) == b'/' || p.ByteAt(0) == b'\\' {
 		prefix = "/"
 		start = 1
 	}
@@ -469,7 +469,7 @@ fun LspCleanPath(p: String) -> String {
 	var i = start
 	for i <= p.Len() {
 		let atEnd = i == p.Len()
-		let isSep = if atEnd { true } else { p.ByteAt(i) == '/' as I64 || p.ByteAt(i) == '\\' as I64 }
+		let isSep = if atEnd { true } else { p.ByteAt(i) == b'/' || p.ByteAt(i) == b'\\' }
 		if isSep {
 			if i > start {
 				let seg = p.Slice(start, i)
@@ -508,9 +508,9 @@ pub fun LspPathToUri(p: String) -> String {
 	var i = 0
 	for i < cleaned.Len() {
 		let b = cleaned.ByteAt(i)
-		if b == '\\' as I64 {
+		if b == b'\\' {
 			sb.Append("/")
-		} else if b == ' ' as I64 {
+		} else if b == b' ' {
 			sb.Append("%20")
 		} else {
 			sb.Append(cleaned.Slice(i, i + 1))
@@ -527,10 +527,10 @@ fun LspPathKey(p: String) -> String {
 	var i = 0
 	for i < p.Len() {
 		let b = p.ByteAt(i)
-		if b == '\\' as I64 {
+		if b == b'\\' {
 			sb.Append("/")
-		} else if i == 0 && p.Len() >= 2 && p.ByteAt(1) == ':' as I64 && b >= 'A' as I64 && b <= 'Z' as I64 {
-			sb.AppendChar(b + 32)
+		} else if i == 0 && p.Len() >= 2 && p.ByteAt(1) == b':' && b >= b'A' && b <= b'Z' {
+			sb.AppendByte(b + 32)
 		} else {
 			sb.Append(p.Slice(i, i + 1))
 		}
@@ -561,7 +561,7 @@ fun LspParseHeaderContentLength(line: String) -> I64 {
 	var i = prefix.Len()
 	for i < line.Len() {
 		let b = line.ByteAt(i)
-		if b == ' ' as I64 || b == '\t' as I64 {
+		if b == b' ' || b == b'\t' {
 			i += 1
 		} else {
 			break
@@ -571,8 +571,8 @@ fun LspParseHeaderContentLength(line: String) -> I64 {
 	var digits = 0
 	for i < line.Len() {
 		let b = line.ByteAt(i)
-		if b >= '0' as I64 && b <= '9' as I64 {
-			n = n * 10 + (b - '0' as I64)
+		if b >= b'0' && b <= b'9' {
+			n = n * 10 + ((b - b'0') as I64)
 			digits += 1
 			i += 1
 		} else {
@@ -588,8 +588,8 @@ fun LspAsciiLower(s: String) -> String {
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b >= 'A' as I64 && b <= 'Z' as I64 {
-			sb.AppendChar(b + ('a' as I64 - 'A' as I64))
+		if b >= b'A' && b <= b'Z' {
+			sb.AppendByte(b + 32)
 		} else {
 			sb.Append(s.Slice(i, i + 1))
 		}
@@ -624,8 +624,8 @@ fun LspParseIntAt(s: String, start: I64) -> I64 {
 	var digits = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b >= '0' as I64 && b <= '9' as I64 {
-			n = n * 10 + (b - '0' as I64)
+		if b >= b'0' && b <= b'9' {
+			n = n * 10 + ((b - b'0') as I64)
 			digits += 1
 			i += 1
 		} else {
@@ -660,10 +660,10 @@ fun LspEndPos(text: String) -> LspLineCol {
 	var i = 0
 	for i < text.Len() {
 		let b = text.ByteAt(i)
-		if b == '\n' as I64 {
+		if b == b'\n' {
 			line += 1
 			col = 0
-		} else if b != '\r' as I64 {
+		} else if b != b'\r' {
 			col += 1
 		}
 		i += 1
@@ -679,7 +679,7 @@ fun LspWordContextAt(text: String, targetLine: I64, targetCol: I64) -> LspWordCo
 	var line = 0
 	var i = 0
 	for i < text.Len() && line < targetLine {
-		if text.ByteAt(i) == '\n' as I64 {
+		if text.ByteAt(i) == b'\n' {
 			line += 1
 		}
 		i += 1
@@ -689,7 +689,7 @@ fun LspWordContextAt(text: String, targetLine: I64, targetCol: I64) -> LspWordCo
 	}
 	let lineStart = i
 	var lineEnd = lineStart
-	for lineEnd < text.Len() && text.ByteAt(lineEnd) != '\n' as I64 && text.ByteAt(lineEnd) != '\r' as I64 {
+	for lineEnd < text.Len() && text.ByteAt(lineEnd) != b'\n' && text.ByteAt(lineEnd) != b'\r' {
 		lineEnd += 1
 	}
 	var pos = lineStart + targetCol
@@ -697,7 +697,7 @@ fun LspWordContextAt(text: String, targetLine: I64, targetCol: I64) -> LspWordCo
 		pos = lineEnd
 	}
 	// Completion right after `<ident>.` or `.`
-	if (pos == lineEnd || !IsIdentCont(text.ByteAt(pos))) && pos > lineStart && text.ByteAt(pos - 1) == '.' as I64 {
+	if (pos == lineEnd || !IsIdentCont(text.ByteAt(pos))) && pos > lineStart && text.ByteAt(pos - 1) == b'.' {
 		var qual = ""
 		var qEnd = pos - 1
 		if qEnd > lineStart && IsIdentCont(text.ByteAt(qEnd - 1)) {
@@ -733,7 +733,7 @@ fun LspWordContextAt(text: String, targetLine: I64, targetCol: I64) -> LspWordCo
 	let word = text.Slice(start, end)
 	var isDot = false
 	var qual = ""
-	if start > lineStart && text.ByteAt(start - 1) == '.' as I64 {
+	if start > lineStart && text.ByteAt(start - 1) == b'.' {
 		isDot = true
 		let qEnd = start - 1
 		if qEnd > lineStart && IsIdentCont(text.ByteAt(qEnd - 1)) {
@@ -752,7 +752,7 @@ fun LspFindLineOfTokenPattern(text: String, prefix1: String, word: String) -> I6
 	var pos = 0
 	for pos < text.Len() {
 		var nl = pos
-		for nl < text.Len() && text.ByteAt(nl) != '\n' as I64 {
+		for nl < text.Len() && text.ByteAt(nl) != b'\n' {
 			nl += 1
 		}
 		let rawLine = text.Slice(pos, nl)
@@ -775,7 +775,7 @@ fun LspScanDeclInText(word: String, uri: String, text: String) -> LspSymbolMatch
 	var pos = 0
 	for pos < text.Len() {
 		var nl = pos
-		for nl < text.Len() && text.ByteAt(nl) != '\n' as I64 {
+		for nl < text.Len() && text.ByteAt(nl) != b'\n' {
 			nl += 1
 		}
 		let rawLine = text.Slice(pos, nl)
@@ -803,7 +803,7 @@ fun LspScanDeclInText(word: String, uri: String, text: String) -> LspSymbolMatch
 
 fun LspCleanSignature(line: String) -> String {
 	var end = line.Len()
-	if end > 0 && line.ByteAt(end - 1) == '{' as I64 {
+	if end > 0 && line.ByteAt(end - 1) == b'{' {
 		end -= 1
 	}
 	TrimSpaces(line.Slice(0, end))
@@ -941,12 +941,12 @@ fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], r
 		file: selfRes.file
 	})
 	let dir = if filePath != "" { DirOfPath(filePath) } else { "" }
-	let selfIsTest = EndsWith(filePath, "_test.lin")
+	let selfIsTest = filePath.EndsWith("_test.lin")
 	if dir != "" && fs.IsDirectory(dir) {
 		let dirEntries = fs.ListEntries(dir)
 		for name in dirEntries {
-			if !EndsWith(name, ".lin") { continue }
-			if !selfIsTest && EndsWith(name, "_test.lin") { continue }
+			if !name.EndsWith(".lin") { continue }
+			if !selfIsTest && name.EndsWith("_test.lin") { continue }
 			let sibPath = LspCleanPath(dir + "/" + name)
 			let sibKey = LspPathKey(sibPath)
 			if seenPaths.Has(sibKey) { continue }
@@ -1040,7 +1040,7 @@ fun LspLineForDeclText(text: String, kw: String, name: String) -> I64 {
 	var pos = 0
 	for pos < text.Len() {
 		var nl = pos
-		for nl < text.Len() && text.ByteAt(nl) != '\n' as I64 {
+		for nl < text.Len() && text.ByteAt(nl) != b'\n' {
 			nl += 1
 		}
 		let trimmed = TrimSpaces(text.Slice(pos, nl))
@@ -1068,7 +1068,7 @@ fun LspFindLineInRange(text: String, startLine0: I64, word: String, colonAfter: 
 	var pos = 0
 	for pos < text.Len() {
 		var nl = pos
-		for nl < text.Len() && text.ByteAt(nl) != '\n' as I64 {
+		for nl < text.Len() && text.ByteAt(nl) != b'\n' {
 			nl += 1
 		}
 		let raw = text.Slice(pos, nl)
@@ -2160,7 +2160,7 @@ fun LspExtractDocForSymbol(uri: String, declLine0: I64, docs: Map[String, String
 	var lineNum = 0
 	for pos < text.Len() && lineNum < declLine0 {
 		var nl = pos
-		for nl < text.Len() && text.ByteAt(nl) != '\n' as I64 {
+		for nl < text.Len() && text.ByteAt(nl) != b'\n' {
 			nl += 1
 		}
 		lines.Push(text.Slice(pos, nl))

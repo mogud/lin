@@ -264,7 +264,7 @@ pub fun DummyFuncDecl() -> FuncDeclNode {
 	}
 }
 
-fun IndexOfByte(s: String, ch: I64) -> I64 {
+fun IndexOfByte(s: String, ch: U8) -> I64 {
 	var i = 0
 	for i < s.Len() {
 		if s.ByteAt(i) == ch { return i }
@@ -278,7 +278,7 @@ fun SafeCIdent(s: String) -> String {
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		let ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+		let ok = (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z') || (b >= b'0' && b <= b'9') || b == b'_'
 		if ok {
 			sb.Append(s.Slice(i, i + 1))
 		} else {
@@ -435,7 +435,7 @@ pub fun IsPtrType(t: String) -> Bool {
 }
 
 pub fun IsListType(t: String) -> Bool {
-	t.StartsWith("List[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("List[") && t.EndsWith("]")
 }
 
 pub fun ListElemType(t: String) -> String {
@@ -443,11 +443,11 @@ pub fun ListElemType(t: String) -> String {
 }
 
 pub fun IsRawPtrType(t: String) -> Bool {
-	t.StartsWith("RawPtr[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("RawPtr[") && t.EndsWith("]")
 }
 
 pub fun IsCFuncType(t: String) -> Bool {
-	t.StartsWith("CFunc[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("CFunc[") && t.EndsWith("]")
 }
 
 pub fun CFuncInnerType(t: String) -> String {
@@ -455,7 +455,7 @@ pub fun CFuncInnerType(t: String) -> String {
 }
 
 pub fun IsAtomicPtrType(t: String) -> Bool {
-	t.StartsWith("AtomicPtr[") && t.ByteAt(t.Len() - 1) == 93
+	t.StartsWith("AtomicPtr[") && t.EndsWith("]")
 }
 
 pub fun AtomicPtrElemType(t: String) -> String {
@@ -523,7 +523,7 @@ pub fun ResolveGenericTypeRef(base: *ExprNode) -> String {
 			if gname == "RawPtr" && targs.Len() == 1 {
 				return "RawPtr[" + TypeNodeToStr(targs[0]) + "]"
 			}
-			if (gname == "CFunc" || (modPfx != "" && EndsWith(gname, ".CFunc"))) && targs.Len() == 1 {
+			if (gname == "CFunc" || (modPfx != "" && gname.EndsWith(".CFunc"))) && targs.Len() == 1 {
 				return gname + "[" + TypeNodeToStr(targs[0]) + "]"
 			}
 			if gname == "AtomicPtr" && targs.Len() == 1 {
@@ -1217,7 +1217,7 @@ fun BuiltinPreludeSource() -> String {
 	sb.Append("pub fun __LinListSeq[T](xs: List[T]) -> Seq[T] {\n\tlet idx = new 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n")
 	sb.Append("pub fun __LinSliceSeq[T](xs: Slice[T]) -> Seq[T] {\n\tlet idx = new 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n")
 	sb.Append("pub fun __LinListSubMut[T](xs: List[T], from: I64, to: I64) -> MutListView[T] {\n\tAssert(from >= 0 && from <= to && to <= xs.Len(), \"List.SubMut: range out of bounds\")\n\tMutListView[T]{ list: xs; offset: from; length: to - from }\n}\n")
-	sb.Append("pub fun __LinStrRunes(s: String) -> Seq[Char] {\n\tlet idx = new 0\n\tlet n = s.Len()\n\tSeq[Char]{\n\t\tnextFn: () => {\n\t\t\tvar i = *idx\n\t\t\tif i >= n { return Option[Char].None }\n\t\t\tlet b0 = s.ByteAt(i)\n\t\t\tvar cp = 65533\n\t\t\tif b0 < 128 {\n\t\t\t\tcp = b0\n\t\t\t\ti += 1\n\t\t\t} else if (b0 & 224) == 192 && i + 1 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tif (b1 & 192) == 128 {\n\t\t\t\t\tcp = ((b0 & 31) << 6) | (b1 & 63)\n\t\t\t\t\ti += 2\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 240) == 224 && i + 2 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 {\n\t\t\t\t\tcp = ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)\n\t\t\t\t\ti += 3\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 248) == 240 && i + 3 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tlet b3 = s.ByteAt(i + 3)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 && (b3 & 192) == 128 {\n\t\t\t\t\tcp = ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)\n\t\t\t\t\ti += 4\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\ti += 1\n\t\t\t}\n\t\t\t*idx = i\n\t\t\tunsafe { Option[Char].Some(Char.FromCodeUnchecked(cp as U32)) }\n\t\t}\n\t}\n}\n")
+	sb.Append("pub fun __LinStrChars(s: String) -> Seq[Char] {\n\tlet idx = new 0\n\tlet n = s.Len()\n\tSeq[Char]{\n\t\tnextFn: () => {\n\t\t\tvar i = *idx\n\t\t\tif i >= n { return Option[Char].None }\n\t\t\tlet b0 = s.ByteAt(i)\n\t\t\tvar cp = 65533\n\t\t\tif b0 < 128 {\n\t\t\t\tcp = b0 as I64\n\t\t\t\ti += 1\n\t\t\t} else if (b0 & 224) == 192 && i + 1 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tif (b1 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 31) as I64) << 6) | ((b1 & 63) as I64)\n\t\t\t\t\ti += 2\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 240) == 224 && i + 2 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 15) as I64) << 12) | (((b1 & 63) as I64) << 6) | ((b2 & 63) as I64)\n\t\t\t\t\ti += 3\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 248) == 240 && i + 3 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tlet b3 = s.ByteAt(i + 3)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 && (b3 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 7) as I64) << 18) | (((b1 & 63) as I64) << 12) | (((b2 & 63) as I64) << 6) | ((b3 & 63) as I64)\n\t\t\t\t\ti += 4\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\ti += 1\n\t\t\t}\n\t\t\t*idx = i\n\t\t\tunsafe { Option[Char].Some(Char.FromCodeUnchecked(cp as U32)) }\n\t\t}\n\t}\n}\n")
 	sb.Append("pub fun SortRange[C, T](var c: C, start: I64, end: I64) where C: MutSeq[T], T: Ord {\n\tAssert(start >= 0 && start <= end && end <= c.Len(), \"SortRange: range out of bounds\")\n\tlet n = end - start\n\tif n <= 1 { return }\n\tvar gap = 1\n\tfor gap < n / 3 { gap = gap * 3 + 1 }\n\tfor gap >= 1 {\n\t\tvar i = start + gap\n\t\tfor i < end {\n\t\t\tvar j = i\n\t\t\tfor j >= start + gap {\n\t\t\t\tlet a = match c.Get(j) {\n\t\t\t\t\t.Some(v) => v\n\t\t\t\t\t.None => { break }\n\t\t\t\t}\n\t\t\t\tlet b = match c.Get(j - gap) {\n\t\t\t\t\t.Some(v) => v\n\t\t\t\t\t.None => { break }\n\t\t\t\t}\n\t\t\t\tif a < b {\n\t\t\t\t\tc.Swap(j - gap, j)\n\t\t\t\t\tj -= gap\n\t\t\t\t} else {\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t\ti += 1\n\t\t}\n\t\tgap = gap / 3\n\t}\n}\n")
 	sb.Build()
 }
@@ -1316,9 +1316,9 @@ pub fun FindTopLevelComma(inner: String) -> I64 {
 	var i = 0
 	for i < inner.Len() {
 		let b = inner.ByteAt(i)
-		if b == ('[' as I64) || b == ('(' as I64) { depth += 1 }
-		if b == (']' as I64) || b == (')' as I64) { depth -= 1 }
-		if b == (',' as I64) && depth == 0 {
+		if b == b'[' || b == b'(' { depth += 1 }
+		if b == b']' || b == b')' { depth -= 1 }
+		if b == b',' && depth == 0 {
 			return i
 		}
 		i += 1
@@ -1327,7 +1327,7 @@ pub fun FindTopLevelComma(inner: String) -> I64 {
 }
 
 pub fun IsArrayType(t: String) -> Bool {
-	t.StartsWith("Array[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Array[") && t.EndsWith("]")
 }
 
 pub fun ArrayElemType(t: String) -> String {
@@ -1345,7 +1345,7 @@ pub fun ArrayLenStr(t: String) -> String {
 }
 
 pub fun IsSliceType(t: String) -> Bool {
-	t.StartsWith("Slice[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Slice[") && t.EndsWith("]")
 }
 
 pub fun SliceElemType(t: String) -> String {
@@ -1353,7 +1353,7 @@ pub fun SliceElemType(t: String) -> String {
 }
 
 pub fun IsMapType(t: String) -> Bool {
-	t.StartsWith("Map[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Map[") && t.EndsWith("]")
 }
 
 pub fun MapKeyType(t: String) -> String {
@@ -1371,7 +1371,7 @@ pub fun MapValType(t: String) -> String {
 }
 
 pub fun IsSetType(t: String) -> Bool {
-	t.StartsWith("Set[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Set[") && t.EndsWith("]")
 }
 
 pub fun SetElemType(t: String) -> String {
@@ -1379,7 +1379,7 @@ pub fun SetElemType(t: String) -> String {
 }
 
 pub fun IsChannelType(t: String) -> Bool {
-	t.StartsWith("Channel[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Channel[") && t.EndsWith("]")
 }
 
 pub fun ChannelElemType(t: String) -> String {
@@ -1387,7 +1387,7 @@ pub fun ChannelElemType(t: String) -> String {
 }
 
 pub fun IsSenderType(t: String) -> Bool {
-	t.StartsWith("Sender[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Sender[") && t.EndsWith("]")
 }
 
 pub fun SenderElemType(t: String) -> String {
@@ -1395,7 +1395,7 @@ pub fun SenderElemType(t: String) -> String {
 }
 
 pub fun IsReceiverType(t: String) -> Bool {
-	t.StartsWith("Receiver[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Receiver[") && t.EndsWith("]")
 }
 
 pub fun ReceiverElemType(t: String) -> String {
@@ -1403,7 +1403,7 @@ pub fun ReceiverElemType(t: String) -> String {
 }
 
 pub fun IsTaskType(t: String) -> Bool {
-	t.StartsWith("Task[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Task[") && t.EndsWith("]")
 }
 
 pub fun TaskElemType(t: String) -> String {
@@ -1411,7 +1411,7 @@ pub fun TaskElemType(t: String) -> String {
 }
 
 pub fun IsMutexType(t: String) -> Bool {
-	t.StartsWith("Mutex[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.StartsWith("Mutex[") && t.EndsWith("]")
 }
 
 pub fun MutexElemType(t: String) -> String {
@@ -1427,7 +1427,7 @@ pub fun IsDynType(t: String) -> Bool {
 }
 
 pub fun IsAnonStructType(t: String) -> Bool {
-	(t.StartsWith("AnonPos(") || t.StartsWith("AnonRec(")) && t.ByteAt(t.Len() - 1) == (')' as I64)
+	(t.StartsWith("AnonPos(") || t.StartsWith("AnonRec(")) && t.EndsWith(")")
 }
 
 pub fun SplitTopLevelItems(inner: String) -> List[String] {
@@ -1438,9 +1438,9 @@ pub fun SplitTopLevelItems(inner: String) -> List[String] {
 	var j = 0
 	for j < inner.Len() {
 		let b = inner.ByteAt(j)
-		if b == ('(' as I64) || b == ('[' as I64) { depth += 1 }
-		if b == (')' as I64) || b == (']' as I64) { depth -= 1 }
-		if b == (',' as I64) && depth == 0 {
+		if b == b'(' || b == b'[' { depth += 1 }
+		if b == b')' || b == b']' { depth -= 1 }
+		if b == b',' && depth == 0 {
 			out.Push(inner.Slice(start, j))
 			start = j + 1
 		}
@@ -1477,13 +1477,13 @@ pub fun IsGenericNamedType(t: String) -> Bool {
 	if IsPtrType(t) || IsListType(t) || IsSliceType(t) || IsMapType(t) || IsSetType(t) || IsChannelType(t) || IsSenderType(t) || IsReceiverType(t) || IsTaskType(t) || IsMutexType(t) || IsFuncType(t) || IsCFuncType(t) || IsDynType(t) {
 		return false
 	}
-	t.Contains("[") && t.ByteAt(t.Len() - 1) == (']' as I64)
+	t.Contains("[") && t.EndsWith("]")
 }
 
 pub fun GenericBaseName(t: String) -> String {
 	var i = 0
 	for i < t.Len() {
-		if t.ByteAt(i) == ('[' as I64) {
+		if t.ByteAt(i) == b'[' {
 			return t.Slice(0, i)
 		}
 		i += 1
@@ -1495,7 +1495,7 @@ pub fun GenericTypeArgs(t: String) -> List[String] {
 	var start = -1
 	var i = 0
 	for i < t.Len() {
-		if t.ByteAt(i) == ('[' as I64) {
+		if t.ByteAt(i) == b'[' {
 			start = i + 1
 			break
 		}
@@ -1603,9 +1603,9 @@ pub fun FuncParamTypes(t: String) -> List[String] {
 	var i = 5
 	for i < t.Len() {
 		let b = t.ByteAt(i)
-		if b == ('(' as I64) || b == ('[' as I64) { depth += 1 }
-		if b == (')' as I64) || b == (']' as I64) {
-			if depth == 0 && b == (')' as I64) {
+		if b == b'(' || b == b'[' { depth += 1 }
+		if b == b')' || b == b']' {
+			if depth == 0 && b == b')' {
 				closeIdx = i
 				break
 			}
@@ -1623,9 +1623,9 @@ pub fun FuncRetType(t: String) -> String {
 	var i = 5
 	for i < t.Len() {
 		let b = t.ByteAt(i)
-		if b == ('(' as I64) || b == ('[' as I64) { depth += 1 }
-		if b == (')' as I64) || b == (']' as I64) {
-			if depth == 0 && b == (')' as I64) {
+		if b == b'(' || b == b'[' { depth += 1 }
+		if b == b')' || b == b']' {
+			if depth == 0 && b == b')' {
 				if i + 3 <= t.Len() {
 					return t.Slice(i + 3, t.Len())
 				}
@@ -2908,8 +2908,8 @@ def TypeEnv {
 				var i = 0
 				for i < v.Len() {
 					let b = v.ByteAt(i)
-					if b < 48 || b > 57 { return ConstEvalRes{ ok: false; val: 0 } }
-					acc = acc * 10 + (b - 48)
+					if b < b'0' || b > b'9' { return ConstEvalRes{ ok: false; val: 0 } }
+					acc = acc * 10 + ((b - b'0') as I64)
 					i += 1
 				}
 				ConstEvalRes{ ok: true; val: acc }
@@ -2958,7 +2958,7 @@ def TypeEnv {
 			var dotIdx = -1
 			var di = fstr.Len() - 1
 			for di >= 0 {
-				if fstr.ByteAt(di) == 46 {
+				if fstr.ByteAt(di) == b'.' {
 					dotIdx = di
 					break
 				}
@@ -2969,9 +2969,9 @@ def TypeEnv {
 			}
 			return ConstEvalRes{ ok: false; val: 0 }
 		}
-		if s.StartsWith("(") && s.ByteAt(s.Len() - 1) == 41 {
+		if s.StartsWith("(") && s.EndsWith(")") {
 			let inner = s.Slice(1, s.Len() - 1)
-			let sp1 = IndexOfByte(inner, 32)
+			let sp1 = IndexOfByte(inner, b' ')
 			if sp1 <= 0 { return ConstEvalRes{ ok: false; val: 0 } }
 			let op = inner.Slice(0, sp1)
 			var depth = 0
@@ -2979,9 +2979,9 @@ def TypeEnv {
 			var i = sp1 + 1
 			for i < inner.Len() {
 				let ch = inner.ByteAt(i)
-				if ch == 40 { depth += 1 }
-				if ch == 41 { depth -= 1 }
-				if ch == 32 && depth == 0 {
+				if ch == b'(' { depth += 1 }
+				if ch == b')' { depth -= 1 }
+				if ch == b' ' && depth == 0 {
 					sp2 = i
 					break
 				}
@@ -4046,6 +4046,10 @@ def TypeEnv {
 					let rt = self.ResolveTypeStr(self.InferExpr(r, locals))
 					if IsRawPtrType(rt) { return "ISize" }
 				}
+				if op != "<<" && op != ">>" && IsUntypedIntLit(l) && !IsUntypedIntLit(r) {
+					let rt = self.ResolveTypeStr(self.InferExpr(r, locals))
+					if IsIntType(rt) { return rt }
+				}
 				lt
 			}
 			.Cast(sub, typ) => self.ResolveTypeStr(TypeNodeToStr(typ))
@@ -4877,12 +4881,14 @@ def TypeEnv {
 					return "Unit"
 				}
 				if rt == "String" {
-					if mname == "Len" || mname == "ByteAt" { return "I64" }
+					if mname == "Len" { return "I64" }
+					if mname == "ByteAt" { return "U8" }
+					if mname == "GetByte" { return self.WrapOption("U8") }
 					if mname == "Bytes" { return "Slice[U8]" }
 					if mname == "AsRawPtr" { return "RawPtr[U8]" }
 					if mname == "Slice" { return "String" }
-					if mname == "Contains" || mname == "StartsWith" { return "Bool" }
-					if mname == "Runes" { return self.EnsureStructInst("Seq", ["Char"]) }
+					if mname == "Contains" || mname == "StartsWith" || mname == "EndsWith" { return "Bool" }
+					if mname == "Chars" { return self.EnsureStructInst("Seq", ["Char"]) }
 				}
 				if mname == "AsRawPtr" {
 					if IsPtrType(rt) { return "RawPtr[" + StripPtr(rt) + "]" }
@@ -5126,6 +5132,11 @@ def TypeEnv {
 			return self.InferExpr(e, locals)
 		}
 		match *e {
+			.IntLit(_, _, litTyp) => {
+				if litTyp != "" { return litTyp }
+				if IsIntType(exp) { return exp }
+				"I64"
+			}
 			.ByteStrLit(_, _) => {
 				if IsArrayType(exp) && ArrayElemType(exp) == "U8" {
 					return exp
@@ -5133,8 +5144,17 @@ def TypeEnv {
 				"Slice[U8]"
 			}
 			.Unary(op, sub) => {
+				if op == "-" && IsUntypedIntLit(e) && IsIntType(exp) {
+					return exp
+				}
 				if op == "new" && IsPtrType(exp) {
 					return "*" + self.ResolveTypeStr(self.InferExprExpected(sub, locals, StripPtr(exp)))
+				}
+				self.InferExpr(e, locals)
+			}
+			.Binary(op, l, r) => {
+				if op != "==" && op != "!=" && op != "<" && op != "<=" && op != ">" && op != ">=" && op != "&&" && op != "||" && op != "<-" && IsIntType(exp) && IsUntypedIntLit(l) && IsUntypedIntLit(r) {
+					return exp
 				}
 				self.InferExpr(e, locals)
 			}
@@ -5966,7 +5986,7 @@ def TypeEnv {
 		if self.activeWhereBounds.Has(rit) {
 			let bs = self.activeWhereBounds.GetOr(rit, List[String].New())
 			for b in bs {
-				if b.StartsWith("Iter[") && b.ByteAt(b.Len() - 1) == (']' as I64) {
+				if b.StartsWith("Iter[") && b.EndsWith("]") {
 					let targs = GenericTypeArgs(b)
 					if targs.Len() > 0 { return self.ResolveTypeStr(targs[0]) }
 				}
@@ -7459,7 +7479,7 @@ def TypeEnv {
 					self.sliceLitAllowed = prevSA
 					let vt = self.ResolveTypeStr(self.InferExprExpected(val, locals, bt))
 					let recDivCompat = match *val {
-						.Recover(rblk) => bt.StartsWith("Result__") && EndsWith(bt, "__String") && self.ExprDiverges(rblk)
+						.Recover(rblk) => bt.StartsWith("Result__") && bt.EndsWith("__String") && self.ExprDiverges(rblk)
 						_ => false
 					}
 					if !recDivCompat && !self.ExprDiverges(val) && !self.TypesCompatible(bt, vt) {
@@ -7616,7 +7636,7 @@ def TypeEnv {
 		if hasVal {
 			if curRet != "Unit" {
 				let recDivCompat = match *val {
-					.Recover(rblk) => curRet.StartsWith("Result__") && EndsWith(curRet, "__String") && self.ExprDiverges(rblk)
+					.Recover(rblk) => curRet.StartsWith("Result__") && curRet.EndsWith("__String") && self.ExprDiverges(rblk)
 					_ => false
 				}
 				if self.ExprDiverges(val) {
@@ -7850,6 +7870,10 @@ def TypeEnv {
 	}
 
 	fun CheckExprExpected(var self, e: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
+		if IsUntypedIntLit(e) && IsIntType(expected) && expected != "I64" {
+			self.CheckUntypedIntFitsTarget(e, expected)
+			return
+		}
 		match *e {
 			.ImplicitVariant(vName, posArgs, namedFields, isNamed) => {
 				let exp = self.ResolveTypeStr(expected)
@@ -9107,6 +9131,15 @@ def TypeEnv {
 					self.CheckExpr(r, locals, mutLocals, curRet)
 					lt = self.ResolveTypeStr(self.InferExpr(l, locals))
 					rt = self.ResolveTypeStr(self.InferExpr(r, locals))
+					if op != "<<" && op != ">>" {
+						if IsUntypedIntLit(r) && !IsUntypedIntLit(l) && IsIntType(lt) && lt != "I64" {
+							self.CheckUntypedIntFitsTarget(r, lt)
+							rt = lt
+						} else if IsUntypedIntLit(l) && !IsUntypedIntLit(r) && IsIntType(rt) && rt != "I64" {
+							self.CheckUntypedIntFitsTarget(l, rt)
+							lt = rt
+						}
+					}
 				}
 				self.CheckBinaryOpTypes(op, lt, rt)
 			}
@@ -10249,8 +10282,14 @@ def TypeEnv {
 								return
 							}
 						}
-						if recvT == "String" && mname == "Runes" {
-							if args.Len() != 0 { self.AddError("error[SEM026]: String.Runes 不接受参数") }
+						if recvT == "String" && mname == "GetByte" {
+							if args.Len() != 1 { self.AddError("error[SEM026]: String.GetByte 期望 1 个下标参数") }
+							_ = self.WrapOption("U8")
+							self.RejectUnexpectedSpecialArgs(args)
+							return
+						}
+						if recvT == "String" && mname == "Chars" {
+							if args.Len() != 0 { self.AddError("error[SEM026]: String.Chars 不接受参数") }
 							_ = self.EnsureStructInst("Seq", ["Char"])
 							self.RejectUnexpectedSpecialArgs(args)
 							return
@@ -10565,6 +10604,52 @@ def TypeEnv {
 			self.AddError("error[SEM010]: ?? 右侧备选值类型不匹配：期望 " + rhsTarget + "，实际 " + rt)
 		}
 	}
+	fun CheckUntypedIntFitsTarget(var self, e: *ExprNode, targetT: String) {
+		match *e {
+			.IntLit(_, v, "") => {
+				if v.Len() == 0 { return }
+				if targetT == "U64" || targetT == "USize" || targetT == "CULong" || targetT == "CULongLong" || targetT == "CSize" {
+					return
+				}
+				if targetT == "I8" || targetT == "U8" || targetT == "I16" || targetT == "U16" || targetT == "I32" || targetT == "U32" || targetT == "CChar" || targetT == "CShort" || targetT == "CUShort" || targetT == "CInt" || targetT == "CUInt" {
+					if v.Len() > 10 {
+						self.AddError("error[SEM010]: 整数字面量 " + v + " 超出目标整数类型 \"" + targetT + "\" 范围")
+						return
+					}
+					let res = self.EvalConstI64Ast(e, Set[String].New())
+					if res.ok && !IntTypeFits(targetT, res.val) {
+						self.AddError("error[SEM010]: 整数字面量 " + v + " 超出目标整数类型 \"" + targetT + "\" 范围")
+					}
+				}
+			}
+			.Unary(op, sub) => {
+				if op == "-" {
+					match *sub {
+						.IntLit(_, v, "") => {
+							if targetT == "U8" || targetT == "U16" || targetT == "U32" || targetT == "U64" || targetT == "USize" || targetT == "CUShort" || targetT == "CUInt" || targetT == "CULong" || targetT == "CULongLong" || targetT == "CSize" {
+								if v != "0" {
+									self.AddError("error[SEM010]: 负整数字面量 -" + v + " 不能赋值给无符号类型 \"" + targetT + "\"")
+								}
+								return
+							}
+							if targetT == "I8" || targetT == "I16" || targetT == "I32" || targetT == "CChar" || targetT == "CShort" || targetT == "CInt" {
+								if v.Len() > 10 {
+									self.AddError("error[SEM010]: 整数字面量 -" + v + " 超出目标整数类型 \"" + targetT + "\" 范围")
+									return
+								}
+								let res = self.EvalConstI64Ast(e, Set[String].New())
+								if res.ok && !IntTypeFits(targetT, res.val) {
+									self.AddError("error[SEM010]: 整数字面量 -" + v + " 超出目标整数类型 \"" + targetT + "\" 范围")
+								}
+							}
+						}
+						_ => {}
+					}
+				}
+			}
+			_ => {}
+		}
+	}
 }
 
 fun IsCIntType(t: String) -> Bool {
@@ -10578,6 +10663,20 @@ fun IsIntType(t: String) -> Bool {
 
 fun IsFloatType(t: String) -> Bool {
 	t == "F32" || t == "F64"
+}
+
+pub fun IsUntypedIntLit(e: *ExprNode) -> Bool {
+	match *e {
+		.IntLit(_, _, typ) => typ == ""
+		.Unary(op, sub) => {
+			if op != "-" { return false }
+			match *sub {
+				.IntLit(_, _, typ) => typ == ""
+				_ => false
+			}
+		}
+		_ => false
+	}
 }
 
 fun IsNumType(t: String) -> Bool {
@@ -10608,8 +10707,8 @@ fun ContainsWordIdent(s: String, w: String) -> Bool {
 	false
 }
 
-fun IsWordByte(b: I64) -> Bool {
-	(b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+fun IsWordByte(b: U8) -> Bool {
+	(b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z') || (b >= b'0' && b <= b'9') || b == b'_'
 }
 
 fun IsBuiltinFuncName(name: String) -> Bool {

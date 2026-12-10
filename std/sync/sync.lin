@@ -2,14 +2,14 @@
 
 pub struct Once[T] {
 	state: *AtomicI64
-	mu: Mutex[Option[T]]
+	mu: Mutex[?T]
 }
 
 def[T] Once[T] {
 	pub fun New() -> Once[T] {
 		Once[T]{
 			state: new AtomicI64.New(0)
-			mu: Mutex[Option[T]].New(Option[T].None)
+			mu: Mutex[?T].New(Option[T].None)
 		}
 	}
 
@@ -18,7 +18,7 @@ def[T] Once[T] {
 		(*st).Load() == 2
 	}
 
-	pub fun Get(self) -> Option[T] {
+	pub fun Get(self) -> ?T {
 		let st = self.state
 		if (*st).Load() != 2 {
 			return Option[T].None

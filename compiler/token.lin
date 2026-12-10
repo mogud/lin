@@ -56,34 +56,27 @@ pub fun SuffixToLinType(sfx: String, isFloat: Bool) -> String {
 	""
 }
 
-fun EndsWithStr(s: String, suf: String) -> Bool {
-	let sl = s.Len()
-	let tl = suf.Len()
-	if sl < tl { return false }
-	s.Slice(sl - tl, sl) == suf
-}
-
 pub fun ExtractNumLitType(raw: String, isFloat: Bool) -> String {
 	let n = raw.Len()
 	if n < 2 { return "" }
 	let last = raw.ByteAt(n - 1)
-	if last != ('2' as I64) && last != ('4' as I64) && last != ('6' as I64) && last != ('8' as I64) && last != ('e' as I64) {
+	if last != b'2' && last != b'4' && last != b'6' && last != b'8' && last != b'e' {
 		return ""
 	}
 	if isFloat {
-		if EndsWithStr(raw, "f32") { return "F32" }
-		if EndsWithStr(raw, "f64") { return "F64" }
+		if raw.EndsWith("f32") { return "F32" }
+		if raw.EndsWith("f64") { return "F64" }
 		return ""
 	}
-	if EndsWithStr(raw, "isize") { return "ISize" }
-	if EndsWithStr(raw, "usize") { return "USize" }
-	if EndsWithStr(raw, "i16") { return "I16" }
-	if EndsWithStr(raw, "i32") { return "I32" }
-	if EndsWithStr(raw, "i64") { return "I64" }
-	if EndsWithStr(raw, "u16") { return "U16" }
-	if EndsWithStr(raw, "u32") { return "U32" }
-	if EndsWithStr(raw, "u64") { return "U64" }
-	if EndsWithStr(raw, "i8") { return "I8" }
-	if EndsWithStr(raw, "u8") { return "U8" }
+	if raw.EndsWith("isize") { return "ISize" }
+	if raw.EndsWith("usize") { return "USize" }
+	if raw.EndsWith("i16") { return "I16" }
+	if raw.EndsWith("i32") { return "I32" }
+	if raw.EndsWith("i64") { return "I64" }
+	if raw.EndsWith("u16") { return "U16" }
+	if raw.EndsWith("u32") { return "U32" }
+	if raw.EndsWith("u64") { return "U64" }
+	if raw.EndsWith("i8") { return "I8" }
+	if raw.EndsWith("u8") { return "U8" }
 	""
 }

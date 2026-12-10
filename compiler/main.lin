@@ -23,7 +23,7 @@ fun ToExecPath(p: String) -> String {
 	let sb = StringBuilder.New()
 	var i = 0
 	for i < p.Len() {
-		if p.ByteAt(i) == ('/' as I64) {
+		if p.ByteAt(i) == b'/' {
 			sb.Append("\\")
 		} else {
 			sb.Append(p.Slice(i, i + 1))
@@ -33,17 +33,12 @@ fun ToExecPath(p: String) -> String {
 	sb.Build()
 }
 
-fun EndsWith(s: String, suf: String) -> Bool {
-	if suf.Len() > s.Len() { return false }
-	s.Slice(s.Len() - suf.Len(), s.Len()) == suf
-}
-
 fun DirOfPath(p: String) -> String {
 	var lastSep = -1
 	var i = 0
 	for i < p.Len() {
 		let b = p.ByteAt(i)
-		if b == ('/' as I64) || b == ('\\' as I64) {
+		if b == b'/' || b == b'\\' {
 			lastSep = i
 		}
 		i += 1
@@ -53,7 +48,7 @@ fun DirOfPath(p: String) -> String {
 }
 
 fun StripExt(p: String) -> String {
-	if EndsWith(p, ".lin") {
+	if p.EndsWith(".lin") {
 		return p.Slice(0, p.Len() - 4)
 	}
 	p
@@ -64,7 +59,7 @@ fun ImportRelDir(impPath: String) -> String {
 	var i = 0
 	for i < impPath.Len() {
 		let b = impPath.ByteAt(i)
-		if b == ('.' as I64) {
+		if b == b'.' {
 			sb.Append("/")
 		} else {
 			sb.Append(impPath.Slice(i, i + 1))
@@ -78,7 +73,7 @@ fun DefaultImportAlias(impPath: String) -> String {
 	var lastDot = -1
 	var i = 0
 	for i < impPath.Len() {
-		if impPath.ByteAt(i) == ('.' as I64) {
+		if impPath.ByteAt(i) == b'.' {
 			lastDot = i
 		}
 		i += 1
@@ -175,8 +170,8 @@ fun ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 	if fs.IsDirectory(entry) {
 		let entries = fs.ListEntries(entry)
 		for name in entries {
-			if EndsWith(name, ".lin") {
-				if !includeTests && EndsWith(name, "_test.lin") {
+			if name.EndsWith(".lin") {
+				if !includeTests && name.EndsWith("_test.lin") {
 					continue
 				}
 				out.Push(entry + "/" + name)
@@ -239,9 +234,9 @@ fun TempWorkDir(entry: String) -> String {
 	var i = 0
 	for i < baseDir.Len() {
 		let b = baseDir.ByteAt(i)
-		if b == ('\\' as I64) {
+		if b == b'\\' {
 			sb.Append("/")
-		} else if b == (':' as I64) {
+		} else if b == b':' {
 			sb.Append("_")
 		} else {
 			sb.Append(baseDir.Slice(i, i + 1))

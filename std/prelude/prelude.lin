@@ -306,7 +306,10 @@ def String {
 	pub fun Len(self) -> I64
 
 	@Intrinsic
-	pub fun ByteAt(self, idx: I64) -> I64
+	pub fun ByteAt(self, idx: I64) -> U8
+
+	@Intrinsic
+	pub fun GetByte(self, idx: I64) -> ?U8
 
 	@Intrinsic
 	@NoGC
@@ -322,10 +325,13 @@ def String {
 	pub fun StartsWith(self, prefix: String) -> Bool
 
 	@Intrinsic
+	pub fun EndsWith(self, suffix: String) -> Bool
+
+	@Intrinsic
 	pub fun AsRawPtr(self) -> RawPtr[U8]
 
 	@Intrinsic
-	pub fun Runes(self) -> Seq[Char]
+	pub fun Chars(self) -> Seq[Char]
 }
 
 @Intrinsic
@@ -351,10 +357,10 @@ def StringBuilder {
 	pub fun AppendBool(var self, b: Bool)
 
 	@Intrinsic
-	pub fun AppendChar(var self, c: I64)
+	pub fun AppendByte(var self, b: U8)
 
 	@Intrinsic
-	pub fun AppendRune(var self, c: Char)
+	pub fun AppendChar(var self, c: Char)
 
 	@Intrinsic
 	pub fun Len(self) -> I64

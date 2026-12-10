@@ -92,10 +92,10 @@ struct CEmitter {
 	scopeRootCounts: List[I64]
 }
 
-fun HexNibbleVal(ch: I64) -> I64 {
-	if ch >= 48 && ch <= 57 { return ch - 48 }
-	if ch >= 97 && ch <= 102 { return ch - 97 + 10 }
-	if ch >= 65 && ch <= 70 { return ch - 65 + 10 }
+fun HexNibbleVal(ch: U8) -> I64 {
+	if ch >= b'0' && ch <= b'9' { return (ch - b'0') as I64 }
+	if ch >= b'a' && ch <= b'f' { return ((ch - b'a') as I64) + 10 }
+	if ch >= b'A' && ch <= b'F' { return ((ch - b'A') as I64) + 10 }
 	0
 }
 
@@ -106,16 +106,16 @@ fun EncodeHexByteStrToCOctalLit(hexVal: String) -> String {
 	for i + 1 < hexVal.Len() {
 		let bv = HexNibbleVal(hexVal.ByteAt(i)) * 16 + HexNibbleVal(hexVal.ByteAt(i + 1))
 		if bv >= 32 && bv <= 126 && bv != 34 && bv != 92 && bv != 63 {
-			sb.AppendChar(bv)
+			sb.AppendByte(bv as U8)
 		} else {
 			let d2 = bv / 64
 			let rem = bv % 64
 			let d1 = rem / 8
 			let d0 = rem % 8
-			sb.AppendChar(92)
-			sb.AppendChar(48 + d2)
-			sb.AppendChar(48 + d1)
-			sb.AppendChar(48 + d0)
+			sb.AppendByte(b'\\')
+			sb.AppendByte((48 + d2) as U8)
+			sb.AppendByte((48 + d1) as U8)
+			sb.AppendByte((48 + d0) as U8)
 		}
 		i += 2
 	}
@@ -249,17 +249,17 @@ fun QuoteCString(s: String) -> String {
 	var i = 0
 	for i < s.Len() {
 		let b = s.ByteAt(i)
-		if b == '\n' as I64 {
+		if b == b'\n' {
 			sb.Append("\\n")
-		} else if b == '\r' as I64 {
+		} else if b == b'\r' {
 			sb.Append("\\r")
-		} else if b == '\t' as I64 {
+		} else if b == b'\t' {
 			sb.Append("\\t")
-		} else if b == '\\' as I64 {
+		} else if b == b'\\' {
 			sb.Append("\\\\")
-		} else if b == '"' as I64 {
+		} else if b == b'"' {
 			sb.Append("\\\"")
-		} else if b == '\0' as I64 {
+		} else if b == b'\0' {
 			sb.Append("\\0")
 		} else {
 			sb.Append(s.Slice(i, i + 1))
@@ -409,7 +409,7 @@ def CEmitter {
 						true
 					}
 					.Field(base, mname) => {
-						if mname == "Len" || mname == "Cap" || mname == "IsClosed" || mname == "ByteAt" || mname == "Contains" || mname == "StartsWith" || mname == "IsNull" || mname == "Addr" || mname == "Has" {
+						if mname == "Len" || mname == "Cap" || mname == "IsClosed" || mname == "ByteAt" || mname == "Contains" || mname == "StartsWith" || mname == "EndsWith" || mname == "IsNull" || mname == "Addr" || mname == "Has" {
 							let rt = self.env.ResolveTypeStr(self.env.InferExpr(base, locals))
 							if self.IsBuiltinNoAllocMethodTarget(rt) {
 								if self.ExprMayAllocate(base, locals) { return true }
@@ -1213,10 +1213,12 @@ def CEmitter {
 								} else if mname == "Values" {
 									self.RegisterMapVals(rt)
 								}
-							} else if rt == "String" && mname == "Runes" {
+							} else if rt == "String" && mname == "GetByte" {
+								self.RegisterSliceGet("U8")
+							} else if rt == "String" && mname == "Chars" {
 								_ = self.env.EnsureStructInst("Seq", ["Char"])
 								self.RegisterType("Seq[Char]")
-								self.MarkFuncReachable(self.env.funcs.GetOr("__LinStrRunes", self.env.LookupMethod("", "")))
+								self.MarkFuncReachable(self.env.funcs.GetOr("__LinStrChars", self.env.LookupMethod("", "")))
 							} else if rt.StartsWith("Seq__") && (mname == "Enumerate" || mname == "ToSet") {
 								let seqSm = self.env.structs.GetOr(rt, DummyStructMeta())
 								if seqSm.name != "" && seqSm.fieldTypes.Len() > 0 && IsFuncType(seqSm.fieldTypes[0]) {
@@ -4478,7 +4480,7 @@ def CEmitter {
 		if eff == "U64" || eff == "USize" || eff == "CULong" || eff == "CULongLong" || eff == "CSize" {
 			return "((uint64_t)" + v + "ULL)"
 		}
-		if litTyp != "" { return "((" + CTypeOf(self.env, litTyp) + ")" + v + ")" }
+		if IsIntType(eff) { return "((" + CTypeOf(self.env, eff) + ")" + v + ")" }
 		"((int64_t)" + v + ")"
 	}
 
@@ -4639,12 +4641,27 @@ def CEmitter {
 					ls = self.EmitExprExpected(l, locals, lt)
 					rs = self.EmitExpr(r, locals)
 				} else {
-					lt = self.env.ResolveTypeStr(self.env.InferExpr(l, locals))
-					ls = self.EmitExpr(l, locals)
-					if lt == "String" && !self.IsStaticOrRootedExpr(l, locals) && self.ExprMayAllocate(r, locals) {
-						ls = self.SpillGC(ls, "String")
+					let rawLt = self.env.ResolveTypeStr(self.env.InferExpr(l, locals))
+					let rawRt = self.env.ResolveTypeStr(self.env.InferExpr(r, locals))
+					if op != "<<" && op != ">>" && IsUntypedIntLit(l) && !IsUntypedIntLit(r) && IsIntType(rawRt) {
+						lt = rawRt
+						ls = self.EmitExprExpected(l, locals, rawRt)
+						rs = self.EmitExpr(r, locals)
+					} else if op != "<<" && op != ">>" && IsUntypedIntLit(r) && !IsUntypedIntLit(l) && IsIntType(rawLt) {
+						lt = rawLt
+						ls = self.EmitExpr(l, locals)
+						if lt == "String" && !self.IsStaticOrRootedExpr(l, locals) && self.ExprMayAllocate(r, locals) {
+							ls = self.SpillGC(ls, "String")
+						}
+						rs = self.EmitExprExpected(r, locals, rawLt)
+					} else {
+						lt = rawLt
+						ls = self.EmitExpr(l, locals)
+						if lt == "String" && !self.IsStaticOrRootedExpr(l, locals) && self.ExprMayAllocate(r, locals) {
+							ls = self.SpillGC(ls, "String")
+						}
+						rs = self.EmitExpr(r, locals)
 					}
-					rs = self.EmitExpr(r, locals)
 				}
 				if (op == "+" || op == "-") && IsRawPtrType(lt) {
 					let rt = self.env.ResolveTypeStr(self.env.InferExpr(r, locals))
@@ -5333,6 +5350,9 @@ def CEmitter {
 				self.EmitExpr(e, locals)
 			}
 			.Unary(op, sub) => {
+				if op == "-" && IsUntypedIntLit(e) && IsIntType(resolvedExp) {
+					return "(-" + self.EmitExprExpected(sub, locals, resolvedExp) + ")"
+				}
 				if op == "new" {
 					let expInner = if IsPtrType(resolvedExp) {
 						StripPtr(resolvedExp)
@@ -5397,7 +5417,7 @@ def CEmitter {
 			}
 			.Recover(blk) => {
 				let resolvedExp = self.env.ResolveTypeStr(expected)
-				if resolvedExp.StartsWith("Result__") && EndsWith(resolvedExp, "__String") {
+				if resolvedExp.StartsWith("Result__") && resolvedExp.EndsWith("__String") {
 					return self.EmitRecoverExpr(blk, locals, resolvedExp)
 				}
 				let resType = self.env.ResolveTypeStr(self.env.InferExpr(e, locals))
@@ -6674,7 +6694,13 @@ def CEmitter {
 				if rt == "String" {
 					if mname == "Len" { return "lin_str_len(" + rv + ")" }
 					if mname == "ByteAt" {
-						return "lin_str_byte_at(" + rv + ", " + self.EmitExpr(args[0], locals) + ")"
+						return "lin_str_byte_at(" + rv + ", " + self.EmitExprExpected(args[0], locals, "I64") + ")"
+					}
+					if mname == "GetByte" {
+						self.RegisterSliceGet("U8")
+						let stmp = self.NextRes()
+						self.Line("LinString " + stmp + " = " + rv + ";")
+						return "lin_slice_get_U8(((LinSlice){ .data = (void *)lin_str_as_raw_ptr(" + stmp + "), .len = lin_str_len(" + stmp + ") }), " + self.EmitExprExpected(args[0], locals, "I64") + ")"
 					}
 					if mname == "Bytes" {
 						self.RegisterType("Slice[U8]")
@@ -6691,11 +6717,14 @@ def CEmitter {
 					if mname == "StartsWith" {
 						return "lin_str_starts_with(" + rv + ", " + self.EmitExpr(args[0], locals) + ")"
 					}
+					if mname == "EndsWith" {
+						return "lin_str_ends_with(" + rv + ", " + self.EmitExpr(args[0], locals) + ")"
+					}
 					if mname == "AsRawPtr" { return "lin_str_as_raw_ptr(" + rv + ")" }
-					if mname == "Runes" {
+					if mname == "Chars" {
 						_ = self.env.EnsureStructInst("Seq", ["Char"])
 						self.RegisterType("Seq[Char]")
-						let rfm = self.env.funcs.GetOr("__LinStrRunes", self.env.LookupMethod("", ""))
+						let rfm = self.env.funcs.GetOr("__LinStrChars", self.env.LookupMethod("", ""))
 						self.MarkFuncReachable(rfm)
 						return rfm.mangled + "(" + rv + ")"
 					}
@@ -6809,10 +6838,10 @@ def CEmitter {
 					if mname == "AppendBool" {
 						return "lin_sb_append_bool(" + rv + ", " + self.EmitExpr(args[0], locals) + ")"
 					}
-					if mname == "AppendChar" {
-						return "lin_sb_append_char(" + rv + ", " + self.EmitExpr(args[0], locals) + ")"
+					if mname == "AppendByte" {
+						return "lin_sb_append_char(" + rv + ", " + self.EmitExprExpected(args[0], locals, "U8") + ")"
 					}
-					if mname == "AppendRune" {
+					if mname == "AppendChar" {
 						return "lin_sb_append_rune(" + rv + ", " + self.EmitExpr(args[0], locals) + ")"
 					}
 					if mname == "Len" { return "lin_sb_len(" + rv + ")" }
@@ -7300,14 +7329,14 @@ def CEmitter {
 
 fun DecodeUTF8CharCodepoint(v: String) -> I64 {
 	if v.Len() == 0 { return 0 }
-	let b0 = v.ByteAt(0)
+	let b0 = v.ByteAt(0) as I64
 	if b0 < 0x80 { return b0 }
-	if b0 < 0xE0 && v.Len() >= 2 { return (b0 - 0xC0) * 64 + (v.ByteAt(1) - 0x80) }
+	if b0 < 0xE0 && v.Len() >= 2 { return (b0 - 0xC0) * 64 + ((v.ByteAt(1) as I64) - 0x80) }
 	if b0 < 0xF0 && v.Len() >= 3 {
-		return (b0 - 0xE0) * 4096 + (v.ByteAt(1) - 0x80) * 64 + (v.ByteAt(2) - 0x80)
+		return (b0 - 0xE0) * 4096 + ((v.ByteAt(1) as I64) - 0x80) * 64 + ((v.ByteAt(2) as I64) - 0x80)
 	}
 	if v.Len() >= 4 {
-		return (b0 - 0xF0) * 262144 + (v.ByteAt(1) - 0x80) * 4096 + (v.ByteAt(2) - 0x80) * 64 + (v.ByteAt(3) - 0x80)
+		return (b0 - 0xF0) * 262144 + ((v.ByteAt(1) as I64) - 0x80) * 4096 + ((v.ByteAt(2) as I64) - 0x80) * 64 + ((v.ByteAt(3) as I64) - 0x80)
 	}
 	b0
 }
