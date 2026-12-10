@@ -282,7 +282,16 @@ fun CollectExternLinkFlags(files: List[FileNode]) -> String {
 	sb.Build()
 }
 
-fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, skipIfEmpty: Bool) -> I64 {
+fun LoadPureRuntimeFiles(rtDirArg: String) -> List[FileNode] {
+	let pureRtDir = if fs.ReadText("runtime/types.lin").Len() > 0 {
+		"runtime"
+	} else {
+		DirOfPath(FindRuntimeDir(rtDirArg))
+	}
+	LoadAndParseEntry(pureRtDir, false)
+}
+
+fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, rtDirArg: String, useNative: Bool, skipIfEmpty: Bool) -> I64 {
 	let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, true)
 	let attrName = if isBench { "Bench" } else { "Test" }
 	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
@@ -290,6 +299,17 @@ fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDi
 	}
 	let tmpDir = TempWorkDir(ctx.entry)
 	let outExe = tmpDir + "/" + (if isBench { "lin_bench_tmp" } else { "lin_test_tmp" }) + ExeSuffix()
+	if useNative {
+		let rtFiles = LoadPureRuntimeFiles(rtDirArg)
+		let natErrs = CompileNativePE64(files, rtFiles, outExe, !isBench, isBench, filter)
+		if natErrs.Len() > 0 {
+			for ne in natErrs { Println(ne) }
+			return 1
+		}
+		let runRc = os.RunCmd(ToExecPath(outExe))
+		_ = fs.Remove(outExe)
+		return runRc
+	}
 	let tmpC = outExe + ".c"
 	let csrc = if isBench { EmitCBenchProgram(files, filter) } else { EmitCTestProgram(files, filter) }
 	if !fs.WriteText(tmpC, csrc) {
@@ -656,12 +676,7 @@ pub fun Main() -> I64 {
 		if outDir != "." { fs.EnsureDir(outDir) }
 		let files = LoadAndParseEntryWithDeps(ctx.entry, ctx.projectDir, ctx.manifest.deps, false)
 		if useNative {
-			let pureRtDir = if fs.ReadText("runtime/types.lin").Len() > 0 {
-				"runtime"
-			} else {
-				DirOfPath(FindRuntimeDir(rtDirArg))
-			}
-			let rtFiles = LoadAndParseEntry(pureRtDir, false)
+			let rtFiles = LoadPureRuntimeFiles(rtDirArg)
 			let natErrs = CompileNativePE64(files, rtFiles, outExe, false, false, "")
 			if natErrs.Len() > 0 {
 				for ne in natErrs { Println(ne) }
@@ -700,6 +715,7 @@ pub fun Main() -> I64 {
 		var target = ""
 		var filter = ""
 		var rtDirArg = ""
+		var useNative = false
 		var i = 2
 		for i < args.Len() {
 			if (args[i] == "-f" || args[i] == "--filter") && i + 1 < args.Len() {
@@ -708,27 +724,30 @@ pub fun Main() -> I64 {
 			} else if args[i] == "--runtime" && i + 1 < args.Len() {
 				rtDirArg = args[i + 1]
 				i += 2
+			} else if args[i] == "--native" {
+				useNative = true
+				i += 1
 			} else {
 				target = args[i]
 				i += 1
 			}
 		}
 		let ctx = ResolveTargetContext(target)
-		let rtDir = FindRuntimeDir(rtDirArg)
+		let rtDir = if useNative { "" } else { FindRuntimeDir(rtDirArg) }
 		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
 			for member in ctx.manifest.members {
 				let mctx = ResolveTargetContext(JoinRel(ctx.projectDir, member))
 				if mctx.entry == "" { continue }
-				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, true)
+				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, rtDirArg, useNative, true)
 				if rc != 0 { return rc }
 			}
 			return 0
 		}
 		if ctx.entry == "" {
-			Println("用法: lin " + cmd + " [file.lin | dir] [-f <filter>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--native] [-f <filter>]")
 			return 2
 		}
-		return RunTestOrBenchTarget(ctx, isBench, filter, rtDir, false)
+		return RunTestOrBenchTarget(ctx, isBench, filter, rtDir, rtDirArg, useNative, false)
 	}
 	Println("lin: 未知子命令 " + cmd)
 	PrintUsage()

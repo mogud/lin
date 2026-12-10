@@ -542,6 +542,83 @@ def X64Asm {
 		self.code.Emit8(0xC0 | ((dstGpr & 7) << 3) | (srcXmm & 7))
 	}
 
+	fun Ucomisd(var self, aXmm: I64, bXmm: I64) {
+		self.code.Emit8(0x66)
+		self.EmitRex(false, aXmm, 0, bXmm, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x2E)
+		self.code.Emit8(0xC0 | ((aXmm & 7) << 3) | (bXmm & 7))
+	}
+
+	fun Ucomiss(var self, aXmm: I64, bXmm: I64) {
+		self.EmitRex(false, aXmm, 0, bXmm, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x2E)
+		self.code.Emit8(0xC0 | ((aXmm & 7) << 3) | (bXmm & 7))
+	}
+
+	fun Cvtsi2ss(var self, dstXmm: I64, srcGpr: I64) {
+		self.code.Emit8(0xF3)
+		self.EmitRex(true, dstXmm, 0, srcGpr, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x2A)
+		self.code.Emit8(0xC0 | ((dstXmm & 7) << 3) | (srcGpr & 7))
+	}
+
+	fun Cvttss2si(var self, dstGpr: I64, srcXmm: I64) {
+		self.code.Emit8(0xF3)
+		self.EmitRex(true, dstGpr, 0, srcXmm, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x2C)
+		self.code.Emit8(0xC0 | ((dstGpr & 7) << 3) | (srcXmm & 7))
+	}
+
+	fun Cvtss2sd(var self, dstXmm: I64, srcXmm: I64) {
+		self.code.Emit8(0xF3)
+		self.EmitRex(false, dstXmm, 0, srcXmm, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x5A)
+		self.code.Emit8(0xC0 | ((dstXmm & 7) << 3) | (srcXmm & 7))
+	}
+
+	fun Cvtsd2ss(var self, dstXmm: I64, srcXmm: I64) {
+		self.code.Emit8(0xF2)
+		self.EmitRex(false, dstXmm, 0, srcXmm, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x5A)
+		self.code.Emit8(0xC0 | ((dstXmm & 7) << 3) | (srcXmm & 7))
+	}
+
+	fun MovdquStoreXmm(var self, base: I64, disp: I64, xmm: I64) {
+		self.code.Emit8(0xF3)
+		self.EmitRex(false, xmm, 0, base, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x7F)
+		self.EmitModRMDisp(xmm, base, disp)
+	}
+
+	fun MovdquLoadXmm(var self, xmm: I64, base: I64, disp: I64) {
+		self.code.Emit8(0xF3)
+		self.EmitRex(false, xmm, 0, base, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0x6F)
+		self.EmitModRMDisp(xmm, base, disp)
+	}
+
+	fun LockXchgMemReg(var self, ptrReg: I64, valReg: I64) {
+		self.EmitRex(true, valReg, 0, ptrReg, false)
+		self.code.Emit8(0x87)
+		self.EmitModRMDisp(valReg, ptrReg, 0)
+	}
+
+	fun LockCmpxchgMemReg(var self, ptrReg: I64, newReg: I64) {
+		self.code.Emit8(0xF0)
+		self.EmitRex(true, newReg, 0, ptrReg, false)
+		self.code.Emit8(0x0F)
+		self.code.Emit8(0xB1)
+		self.EmitModRMDisp(newReg, ptrReg, 0)
+	}
+
 	fun Mfence(var self) {
 		self.code.Emit8(0x0F)
 		self.code.Emit8(0xAE)
@@ -551,6 +628,23 @@ def X64Asm {
 	/// Copies `sizeBytes` from `[srcReg]` to `[dstReg]` using a non-aliasing scratch register.
 	fun EmitCopyMemRegs(var self, dstReg: I64, srcRegIn: I64, sizeBytes: I64) {
 		if sizeBytes <= 0 || dstReg == srcRegIn { return }
+		if sizeBytes > 128 {
+			self.PushR(REG_RDI)
+			self.PushR(REG_RSI)
+			self.PushR(REG_RCX)
+			self.PushR(srcRegIn)
+			self.PushR(dstReg)
+			self.PopR(REG_RDI)
+			self.PopR(REG_RSI)
+			self.MovRI64(REG_RCX, sizeBytes)
+			self.code.Emit8(0xFC) // CLD
+			self.code.Emit8(0xF3) // REP
+			self.code.Emit8(0xA4) // MOVSB
+			self.PopR(REG_RCX)
+			self.PopR(REG_RSI)
+			self.PopR(REG_RDI)
+			return
+		}
 		var srcReg = srcRegIn
 		var tmp = REG_RAX
 		if dstReg == REG_RAX || srcReg == REG_RAX {
@@ -588,6 +682,21 @@ def X64Asm {
 
 	fun EmitZeroMemReg(var self, dstReg: I64, sizeBytes: I64) {
 		if sizeBytes <= 0 { return }
+		if sizeBytes > 128 {
+			self.PushR(REG_RDI)
+			self.PushR(REG_RCX)
+			self.PushR(REG_RAX)
+			self.MovRR(REG_RDI, dstReg)
+			self.MovRI64(REG_RCX, sizeBytes)
+			self.XorR32(REG_RAX, REG_RAX)
+			self.code.Emit8(0xFC) // CLD
+			self.code.Emit8(0xF3) // REP
+			self.code.Emit8(0xAA) // STOSB
+			self.PopR(REG_RAX)
+			self.PopR(REG_RCX)
+			self.PopR(REG_RDI)
+			return
+		}
 		self.XorR32(REG_RAX, REG_RAX)
 		var off = 0
 		for off + 8 <= sizeBytes {
@@ -632,6 +741,152 @@ fun NatIsSretType(kind: IrValKind, size: I64) -> Bool {
 	}
 }
 
+/// Parses decimal or hex floating-point literal text into raw IEEE-754 bit pattern.
+fun NatParseFloatBits(s: String, isF32: Bool) -> I64 {
+	var i = 0
+	var neg = false
+	if i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == b'-' { neg = true; i += 1 } else if b == b'+' { i += 1 }
+	}
+	var val: F64 = 0.0
+	if i + 2 <= s.Len() && s.ByteAt(i) == b'0' && (s.ByteAt(i + 1) == b'x' || s.ByteAt(i + 1) == b'X') {
+		i += 2
+		for i < s.Len() {
+			let b = s.ByteAt(i)
+			if b == b'_' { i += 1; continue }
+			var d: I64 = -1
+			if b >= b'0' && b <= b'9' { d = (b - b'0') as I64 } else if b >= b'a' && b <= b'f' { d = (b - b'a') as I64 + 10 } else if b >= b'A' && b <= b'F' { d = (b - b'A') as I64 + 10 }
+			if d >= 0 {
+				val = val * 16.0 + d as F64
+				i += 1
+			} else {
+				break
+			}
+		}
+		var exp2: I64 = 0
+		if i < s.Len() && s.ByteAt(i) == b'.' {
+			i += 1
+			for i < s.Len() {
+				let b = s.ByteAt(i)
+				if b == b'_' { i += 1; continue }
+				var d: I64 = -1
+				if b >= b'0' && b <= b'9' { d = (b - b'0') as I64 } else if b >= b'a' && b <= b'f' { d = (b - b'a') as I64 + 10 } else if b >= b'A' && b <= b'F' { d = (b - b'A') as I64 + 10 }
+				if d >= 0 {
+					val = val * 16.0 + d as F64
+					exp2 -= 4
+					i += 1
+				} else {
+					break
+				}
+			}
+		}
+		if i < s.Len() && (s.ByteAt(i) == b'p' || s.ByteAt(i) == b'P') {
+			i += 1
+			var eneg = false
+			if i < s.Len() {
+				let eb = s.ByteAt(i)
+				if eb == b'-' { eneg = true; i += 1 } else if eb == b'+' { i += 1 }
+			}
+			var eval: I64 = 0
+			for i < s.Len() {
+				let eb = s.ByteAt(i)
+				if eb == b'_' { i += 1; continue }
+				if eb >= b'0' && eb <= b'9' {
+					eval = eval * 10 + (eb - b'0') as I64
+					i += 1
+				} else {
+					break
+				}
+			}
+			if eneg { exp2 -= eval } else { exp2 += eval }
+		}
+		var p = if exp2 < 0 { 0 - exp2 } else { exp2 }
+		var pow2: F64 = 1.0
+		var base2: F64 = 2.0
+		for p > 0 {
+			if (p & 1) != 0 { pow2 = pow2 * base2 }
+			base2 = base2 * base2
+			p = p >> 1
+		}
+		if exp2 < 0 {
+			val = val / pow2
+		} else if exp2 > 0 {
+			val = val * pow2
+		}
+	} else {
+		for i < s.Len() {
+			let b = s.ByteAt(i)
+			if b == b'_' { i += 1; continue }
+			if b >= b'0' && b <= b'9' {
+				val = val * 10.0 + ((b - b'0') as I64) as F64
+				i += 1
+			} else {
+				break
+			}
+		}
+		var exp10: I64 = 0
+		if i < s.Len() && s.ByteAt(i) == b'.' {
+			i += 1
+			for i < s.Len() {
+				let b = s.ByteAt(i)
+				if b == b'_' { i += 1; continue }
+				if b >= b'0' && b <= b'9' {
+					val = val * 10.0 + ((b - b'0') as I64) as F64
+					exp10 -= 1
+					i += 1
+				} else {
+					break
+				}
+			}
+		}
+		if i < s.Len() && (s.ByteAt(i) == b'e' || s.ByteAt(i) == b'E') {
+			i += 1
+			var eneg = false
+			if i < s.Len() {
+				let eb = s.ByteAt(i)
+				if eb == b'-' { eneg = true; i += 1 } else if eb == b'+' { i += 1 }
+			}
+			var eval: I64 = 0
+			for i < s.Len() {
+				let eb = s.ByteAt(i)
+				if eb == b'_' { i += 1; continue }
+				if eb >= b'0' && eb <= b'9' {
+					eval = eval * 10 + (eb - b'0') as I64
+					i += 1
+				} else {
+					break
+				}
+			}
+			if eneg { exp10 -= eval } else { exp10 += eval }
+		}
+		var p = if exp10 < 0 { 0 - exp10 } else { exp10 }
+		var pow10: F64 = 1.0
+		var base10: F64 = 10.0
+		for p > 0 {
+			if (p & 1) != 0 { pow10 = pow10 * base10 }
+			base10 = base10 * base10
+			p = p >> 1
+		}
+		if exp10 < 0 {
+			val = val / pow10
+		} else if exp10 > 0 {
+			val = val * pow10
+		}
+	}
+	if neg { val = 0.0 - val }
+	if isF32 {
+		unsafe {
+			var f32v: F32 = val as F32
+			return (*(&f32v).Cast[U32]()) as I64
+		}
+	}
+	unsafe {
+		var f64v: F64 = val
+		(*(&f64v).Cast[I64]())
+	}
+}
+
 /// Allocates virtual registers via Linear Scan over callee-saved GPRs and computes frame layout.
 struct NatFuncPlan {
 	pub vregLocs: List[NatVRegLoc]
@@ -641,7 +896,14 @@ struct NatFuncPlan {
 	pub maxOutArgs: I64         // in bytes (>= 32)
 	pub sretSlotOff: I64        // negative RBP offset if function itself uses sret
 	pub isSretFunc: Bool
-	pub discardSretOff: I64     // safe scratch slot for discarded sret calls
+	pub discardSretOff: I64     // safe scratch slot for discarded sret calls / recover wrapper
+	pub gcFrameOff: I64         // 40-byte RtGcRootFrame on stack (0 if none)
+	pub gcPtrArrOff: I64        // pointer table for RtGcRootFrame.slots
+	pub gcPtrSlotOffs: List[I64]
+	pub gcTraceSlotOffs: List[I64]
+	pub gcTraceSlotSyms: List[String]
+	pub gcZeroOffs: List[I64]
+	pub gcZeroSizes: List[I64]
 }
 
 fun RecordIntervalUse(starts: List[I64], ends: List[I64], v: I64, pos: I64) {
@@ -650,7 +912,7 @@ fun RecordIntervalUse(starts: List[I64], ends: List[I64], v: I64, pos: I64) {
 	if pos > ends[v] { ends[v] = pos }
 }
 
-fun PlanFunctionFrameAndRegs(fn: *IrFunc) -> NatFuncPlan {
+fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 	let nV = fn.vregs.Len()
 	let starts = List[I64].New()
 	let ends = List[I64].New()
@@ -989,6 +1251,13 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc) -> NatFuncPlan {
 					nArgs = args.Len() + 1 + (if sr { 1 } else { 0 })
 					if d < 0 && sr && rsz > maxDiscardSret { maxDiscardSret = rsz }
 				}
+				.RecoverCall(_, _, _, _, _) => {
+					nArgs = 4
+					if maxDiscardSret < 128 { maxDiscardSret = 128 }
+				}
+				.AtomicOp(_, _, _, _, _, _) => {
+					nArgs = 4
+				}
 				_ => {}
 			}
 			let need = NatAlignUp((if nArgs < 4 { 4 } else { nArgs }) * 8, 16)
@@ -1002,6 +1271,49 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc) -> NatFuncPlan {
 		discardSretOff = 0 - stackCursor
 	}
 
+	// Plan GC root frame (direct pointer slots & String/Enum trace slots) for non-NoGC functions
+	let gcPtrSlotOffs = List[I64].New()
+	let gcTraceSlotOffs = List[I64].New()
+	let gcTraceSlotSyms = List[String].New()
+	let gcZeroOffs = List[I64].New()
+	let gcZeroSizes = List[I64].New()
+	if !fn.isNoGC && fn.slots.Len() > 0 {
+		let paramSlotSet = Set[I64].New()
+		for prm in fn.params {
+			if prm.slotId >= 0 { paramSlotSet.Add(prm.slotId) }
+		}
+		var si = 0
+		for si < fn.slots.Len() {
+			let sl = fn.slots[si]
+			if sl.isGcRoot && !sl.isVarParam && sl.layoutId >= 0 && sl.layoutId < prog.layouts.Len() {
+				let soff = slotOffs[si]
+				if !paramSlotSet.Has(si) {
+					gcZeroOffs.Push(soff)
+					gcZeroSizes.Push(sl.size)
+				}
+				let lay = prog.layouts[sl.layoutId]
+				for goff in lay.gcPtrOffsets {
+					gcPtrSlotOffs.Push(soff + goff)
+				}
+				if lay.traceSym != "" {
+					gcTraceSlotOffs.Push(soff)
+					gcTraceSlotSyms.Push(lay.traceSym)
+				}
+			}
+			si += 1
+		}
+	}
+	var gcPtrArrOff: I64 = 0
+	if gcPtrSlotOffs.Len() > 0 {
+		stackCursor = NatAlignUp(stackCursor + gcPtrSlotOffs.Len() * 8, 8)
+		gcPtrArrOff = 0 - stackCursor
+	}
+	var gcFrameOff: I64 = 0
+	if gcPtrSlotOffs.Len() > 0 || gcTraceSlotOffs.Len() > 0 {
+		stackCursor = NatAlignUp(stackCursor + 40, 8)
+		gcFrameOff = 0 - stackCursor
+	}
+
 	let totalFrame = NatAlignUp(stackCursor + maxOutArgs + 16, 16)
 	NatFuncPlan{
 		vregLocs: locs
@@ -1012,6 +1324,13 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc) -> NatFuncPlan {
 		sretSlotOff: sretOff
 		isSretFunc: isSret
 		discardSretOff: discardSretOff
+		gcFrameOff: gcFrameOff
+		gcPtrArrOff: gcPtrArrOff
+		gcPtrSlotOffs: gcPtrSlotOffs
+		gcTraceSlotOffs: gcTraceSlotOffs
+		gcTraceSlotSyms: gcTraceSlotSyms
+		gcZeroOffs: gcZeroOffs
+		gcZeroSizes: gcZeroSizes
 	}
 }
 
@@ -1031,6 +1350,7 @@ struct NatLinker {
 	pub definedSyms: Set[String]
 	pub allFuncs: Map[String, *IrFunc]
 	pub errors: List[String]
+	pub traceHelperSeq: I64
 }
 
 fun NatAsciiLower(s: String) -> String {
@@ -1078,10 +1398,14 @@ def NatLinker {
 			definedSyms: Set[String].New()
 			allFuncs: Map[String, *IrFunc].New()
 			errors: List[String].New()
+			traceHelperSeq: 0
 		}
 	}
 
 	fun RequireExtern(var self, sym: String, libHint: String) -> String {
+		if self.allFuncs.Has(sym) || self.definedSyms.Has(sym) {
+			return sym
+		}
 		// Map stdio inline wrappers and native runtime hooks directly to internal .text stubs
 		if sym == "printf" || sym == "snprintf" || sym == "atexit" || sym == "lin_plat_try_recover_unwind" || sym == "lin_plat_recover_longjmp" || sym == "lin_plat_test_active" || sym == "lin_test_fail" || sym == "lin_recover_run" {
 			return sym
@@ -1273,14 +1597,14 @@ def NatLinker {
 		self.StoreGprToVReg(plan, dstVReg, REG_RAX)
 	}
 
-	fun EmitIrFunc(var self, fn: *IrFunc) {
+	fun EmitIrFunc(var self, fn: *IrFunc, prog: *IrProgram) {
 		if !fn.isBodyLowered || fn.blocks.Len() == 0 { return }
 		if self.definedSyms.Has(fn.name) { return }
 		self.definedSyms.Add(fn.name)
 		let fnStart = self.asm.code.Len()
 		self.fnAddrs.Set(fn.name, fnStart)
 
-		let plan = PlanFunctionFrameAndRegs(fn)
+		let plan = PlanFunctionFrameAndRegs(fn, prog)
 		let saveRegs = [REG_RBX, REG_R12, REG_R13, REG_R14, REG_R15, REG_RSI, REG_RDI]
 
 		// Prologue
@@ -1291,6 +1615,13 @@ def NatLinker {
 		for si < saveRegs.Len() {
 			self.asm.StoreMem(REG_RBP, -8 - si * 8, saveRegs[si], 8)
 			si += 1
+		}
+
+		var zi = 0
+		for zi < plan.gcZeroOffs.Len() {
+			self.asm.LeaRM(REG_R11, REG_RBP, plan.gcZeroOffs[zi])
+			self.asm.EmitZeroMemReg(REG_R11, plan.gcZeroSizes[zi])
+			zi += 1
 		}
 
 		// Store incoming Win64 arguments into their slots
@@ -1327,6 +1658,45 @@ def NatLinker {
 			pi += 1
 		}
 
+		let useGcFrame = plan.gcFrameOff != 0 && self.tlsOffsets.Has("lin_gc_top_frame")
+		var ftraceSym = ""
+		if useGcFrame {
+			if plan.gcTraceSlotOffs.Len() > 0 {
+				ftraceSym = "__lin_ftrace_" + I64ToString(self.traceHelperSeq)
+				self.traceHelperSeq += 1
+			}
+			var gpi = 0
+			for gpi < plan.gcPtrSlotOffs.Len() {
+				self.asm.LeaRM(REG_RAX, REG_RBP, plan.gcPtrSlotOffs[gpi])
+				self.asm.StoreMem(REG_RBP, plan.gcPtrArrOff + gpi * 8, REG_RAX, 8)
+				gpi += 1
+			}
+			let toff = self.tlsOffsets.GetOr("lin_gc_top_frame", 0)
+			self.asm.CallRel32("__lin_tls_get")
+			self.asm.AddRI32(REG_RAX, toff)
+			self.asm.LoadMem(REG_R10, REG_RAX, 0, 8, false)
+			self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 0, REG_R10, 8)
+			self.asm.MovRI64(REG_R10, plan.gcPtrSlotOffs.Len())
+			self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 8, REG_R10, 8)
+			if plan.gcPtrSlotOffs.Len() > 0 {
+				self.asm.LeaRM(REG_R10, REG_RBP, plan.gcPtrArrOff)
+			} else {
+				self.asm.XorR32(REG_R10, REG_R10)
+			}
+			self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 16, REG_R10, 8)
+			if ftraceSym != "" {
+				self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 24, REG_RBP, 8)
+				self.asm.LeaRip(REG_R10, ftraceSym, 0)
+				self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 32, REG_R10, 8)
+			} else {
+				self.asm.XorR32(REG_R10, REG_R10)
+				self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 24, REG_R10, 8)
+				self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 32, REG_R10, 8)
+			}
+			self.asm.LeaRM(REG_R10, REG_RBP, plan.gcFrameOff)
+			self.asm.StoreMem(REG_RAX, 0, REG_R10, 8)
+		}
+
 		let blockOffsets = List[I64].New()
 		let jumpPatches = List[NatJumpPatch].New()
 
@@ -1338,13 +1708,23 @@ def NatLinker {
 						self.asm.MovRI64(REG_RAX, v)
 						self.StoreGprToVReg(plan, d, REG_RAX)
 					}
+					.ConstFloat(d, numText, k) => {
+						let isF32 = match k { .F32 => true; _ => false }
+						self.asm.MovRI64(REG_RAX, NatParseFloatBits(numText, isF32))
+						self.StoreGprToVReg(plan, d, REG_RAX)
+					}
 					.ConstBool(d, b) => {
 						self.asm.MovRI64(REG_RAX, if b { 1 } else { 0 })
 						self.StoreGprToVReg(plan, d, REG_RAX)
 					}
 					.ConstNull(d, _) => {
-						self.asm.XorR32(REG_RAX, REG_RAX)
-						self.StoreGprToVReg(plan, d, REG_RAX)
+						if d >= 0 && d < plan.vregLocs.Len() && plan.vregLocs[d].isAgg {
+							self.asm.LeaRM(REG_R11, REG_RBP, plan.vregLocs[d].spillOff)
+							self.asm.EmitZeroMemReg(REG_R11, plan.vregLocs[d].size)
+						} else {
+							self.asm.XorR32(REG_RAX, REG_RAX)
+							self.StoreGprToVReg(plan, d, REG_RAX)
+						}
 					}
 					.ConstStr(d, sym, len) => {
 						if d >= 0 && d < plan.vregLocs.Len() {
@@ -1452,10 +1832,20 @@ def NatLinker {
 					}
 					.Move(d, s, _, _) => {
 						if d >= 0 && s >= 0 {
-							if plan.vregLocs[d].isAgg && plan.vregLocs[s].isAgg {
-								self.asm.LeaRM(REG_R11, REG_RBP, plan.vregLocs[d].spillOff)
-								self.asm.LeaRM(REG_R10, REG_RBP, plan.vregLocs[s].spillOff)
-								self.asm.EmitCopyMemRegs(REG_R11, REG_R10, plan.vregLocs[d].size)
+							let dl = plan.vregLocs[d]
+							let sl = plan.vregLocs[s]
+							if dl.isAgg && sl.isAgg {
+								self.asm.LeaRM(REG_R11, REG_RBP, dl.spillOff)
+								self.asm.LeaRM(REG_R10, REG_RBP, sl.spillOff)
+								self.asm.EmitCopyMemRegs(REG_R11, REG_R10, dl.size)
+							} else if dl.isAgg && !sl.isAgg {
+								self.LoadVRegForced(plan, s, REG_RAX)
+								self.asm.LeaRM(REG_R11, REG_RBP, dl.spillOff)
+								self.asm.StoreMem(REG_R11, 0, REG_RAX, if dl.size > 0 && dl.size <= 8 { dl.size } else { 8 })
+							} else if !dl.isAgg && sl.isAgg {
+								let sz = if sl.size > 0 && sl.size <= 8 { sl.size } else { 8 }
+								self.asm.LoadMem(REG_RAX, REG_RBP, sl.spillOff, sz, IrKindIsSigned(dl.kind))
+								self.StoreGprToVReg(plan, d, REG_RAX)
 							} else {
 								self.LoadVRegForced(plan, s, REG_RAX)
 								self.StoreGprToVReg(plan, d, REG_RAX)
@@ -1464,7 +1854,16 @@ def NatLinker {
 					}
 					.UnaryOp(d, op, s, k) => {
 						self.LoadVRegForced(plan, s, REG_RAX)
-						if op == "-" {
+						if IrKindIsFloat(k) {
+							if op == "-" {
+								let mask = match k {
+									.F32 => 0x80000000
+									_ => -9223372036854775807 - 1
+								}
+								self.asm.MovRI64(REG_R10, mask)
+								self.asm.XorRR(REG_RAX, REG_R10)
+							}
+						} else if op == "-" {
 							self.asm.NegR(REG_RAX)
 						} else if op == "!" {
 							self.asm.CmpRI32(REG_RAX, 0)
@@ -1477,6 +1876,38 @@ def NatLinker {
 					.Cast(d, s, fk, tk) => {
 						self.LoadVRegForced(plan, s, REG_RAX)
 						if !IrKindIsFloat(fk) && !IrKindIsFloat(tk) {
+							let fromSz = IrKindScalarSize(fk)
+							if fromSz == 1 {
+								if IrKindIsSigned(fk) {
+									self.asm.EmitRex(true, REG_RAX, 0, REG_RAX, false)
+									self.asm.code.Emit8(0x0F)
+									self.asm.code.Emit8(0xBE)
+									self.asm.code.Emit8(0xC0)
+								} else {
+									self.asm.MovRI64(REG_R10, 0xFF)
+									self.asm.AndRR(REG_RAX, REG_R10)
+								}
+							} else if fromSz == 2 {
+								if IrKindIsSigned(fk) {
+									self.asm.EmitRex(true, REG_RAX, 0, REG_RAX, false)
+									self.asm.code.Emit8(0x0F)
+									self.asm.code.Emit8(0xBF)
+									self.asm.code.Emit8(0xC0)
+								} else {
+									self.asm.MovRI64(REG_R10, 0xFFFF)
+									self.asm.AndRR(REG_RAX, REG_R10)
+								}
+							} else if fromSz == 4 {
+								if IrKindIsSigned(fk) {
+									self.asm.EmitRex(true, REG_RAX, 0, REG_RAX, false)
+									self.asm.code.Emit8(0x63)
+									self.asm.code.Emit8(0xC0)
+								} else {
+									self.asm.EmitRex(false, REG_RAX, 0, REG_RAX, false)
+									self.asm.code.Emit8(0x89)
+									self.asm.code.Emit8(0xC0)
+								}
+							}
 							let toSz = IrKindScalarSize(tk)
 							if toSz == 1 {
 								if IrKindIsSigned(tk) {
@@ -1487,6 +1918,17 @@ def NatLinker {
 									self.asm.code.Emit8(0xC0 | ((REG_RAX & 7) << 3) | (REG_R10 & 7))
 								} else {
 									self.asm.MovRI64(REG_R10, 0xFF)
+									self.asm.AndRR(REG_RAX, REG_R10)
+								}
+							} else if toSz == 2 {
+								if IrKindIsSigned(tk) {
+									self.asm.MovRR(REG_R10, REG_RAX)
+									self.asm.EmitRex(true, REG_RAX, 0, REG_R10, false)
+									self.asm.code.Emit8(0x0F)
+									self.asm.code.Emit8(0xBF)
+									self.asm.code.Emit8(0xC0 | ((REG_RAX & 7) << 3) | (REG_R10 & 7))
+								} else {
+									self.asm.MovRI64(REG_R10, 0xFFFF)
 									self.asm.AndRR(REG_RAX, REG_R10)
 								}
 							} else if toSz == 4 {
@@ -1501,11 +1943,45 @@ def NatLinker {
 								}
 							}
 						} else if !IrKindIsFloat(fk) && IrKindIsFloat(tk) {
-							self.asm.Cvtsi2sd(0, REG_RAX)
+							let isToF32 = match tk { .F32 => true; _ => false }
+							if isToF32 {
+								self.asm.Cvtsi2ss(0, REG_RAX)
+							} else {
+								self.asm.Cvtsi2sd(0, REG_RAX)
+							}
 							self.asm.MovqGprFromXmm(REG_RAX, 0)
 						} else if IrKindIsFloat(fk) && !IrKindIsFloat(tk) {
+							let isFromF32 = match fk { .F32 => true; _ => false }
 							self.asm.MovqXmmFromGpr(0, REG_RAX)
-							self.asm.Cvttsd2si(REG_RAX, 0)
+							if isFromF32 {
+								self.asm.Cvttss2si(REG_RAX, 0)
+							} else {
+								self.asm.Cvttsd2si(REG_RAX, 0)
+							}
+							let toSz = IrKindScalarSize(tk)
+							if toSz == 1 {
+								self.asm.MovRI64(REG_R10, 0xFF)
+								self.asm.AndRR(REG_RAX, REG_R10)
+							} else if toSz == 2 {
+								self.asm.MovRI64(REG_R10, 0xFFFF)
+								self.asm.AndRR(REG_RAX, REG_R10)
+							} else if toSz == 4 && !IrKindIsSigned(tk) {
+								self.asm.EmitRex(false, REG_RAX, 0, REG_RAX, false)
+								self.asm.code.Emit8(0x89)
+								self.asm.code.Emit8(0xC0)
+							}
+						} else if IrKindIsFloat(fk) && IrKindIsFloat(tk) {
+							let isFromF32 = match fk { .F32 => true; _ => false }
+							let isToF32 = match tk { .F32 => true; _ => false }
+							if isFromF32 != isToF32 {
+								self.asm.MovqXmmFromGpr(0, REG_RAX)
+								if isFromF32 {
+									self.asm.Cvtss2sd(0, 0)
+								} else {
+									self.asm.Cvtsd2ss(0, 0)
+								}
+								self.asm.MovqGprFromXmm(REG_RAX, 0)
+							}
 						}
 						self.StoreGprToVReg(plan, d, REG_RAX)
 					}
@@ -1537,6 +2013,10 @@ def NatLinker {
 							} else if op == "^" {
 								self.asm.XorRR(REG_RAX, REG_R10)
 							} else if op == "/" || op == "%" {
+								self.asm.TestRR(REG_R10, REG_R10)
+								let pNz = self.asm.JccRel32Placeholder(5)
+								self.asm.CallRel32(if op == "/" { "__lin_nat_panic_div0" } else { "__lin_nat_panic_mod0" })
+								self.asm.code.Patch32LE(pNz, self.asm.code.Len() - (pNz + 4))
 								if IrKindIsUnsigned(k) {
 									self.asm.XorR32(REG_RDX, REG_RDX)
 									self.asm.DivR(REG_R10)
@@ -1554,12 +2034,38 @@ def NatLinker {
 						}
 					}
 					.Cmp(d, op, l, r, k) => {
-						self.LoadVRegForced(plan, l, REG_RAX)
-						let rhs = self.LoadVRegToGpr(plan, r, REG_R10)
-						self.asm.CmpRR(REG_RAX, rhs)
-						let cc = CcCodeForCmp(op, IrKindIsUnsigned(k) || IrKindIsPtr(k))
-						self.asm.Setcc(cc, REG_RAX)
-						self.StoreGprToVReg(plan, d, REG_RAX)
+						if IrKindIsFloat(k) {
+							let isF32 = match k { .F32 => true; _ => false }
+							self.LoadVRegForced(plan, l, REG_RAX)
+							self.asm.MovqXmmFromGpr(0, REG_RAX)
+							self.LoadVRegForced(plan, r, REG_RAX)
+							self.asm.MovqXmmFromGpr(1, REG_RAX)
+							if op == "<" || op == "<=" {
+								if isF32 { self.asm.Ucomiss(1, 0) } else { self.asm.Ucomisd(1, 0) }
+								self.asm.Setcc(if op == "<" { 7 } else { 3 }, REG_RAX)
+							} else if op == ">" || op == ">=" {
+								if isF32 { self.asm.Ucomiss(0, 1) } else { self.asm.Ucomisd(0, 1) }
+								self.asm.Setcc(if op == ">" { 7 } else { 3 }, REG_RAX)
+							} else if op == "==" {
+								if isF32 { self.asm.Ucomiss(0, 1) } else { self.asm.Ucomisd(0, 1) }
+								self.asm.Setcc(4, REG_RAX)
+								self.asm.Setcc(11, REG_R10) // SETNP
+								self.asm.AndRR(REG_RAX, REG_R10)
+							} else {
+								if isF32 { self.asm.Ucomiss(0, 1) } else { self.asm.Ucomisd(0, 1) }
+								self.asm.Setcc(5, REG_RAX)
+								self.asm.Setcc(10, REG_R10) // SETP
+								self.asm.OrRR(REG_RAX, REG_R10)
+							}
+							self.StoreGprToVReg(plan, d, REG_RAX)
+						} else {
+							self.LoadVRegForced(plan, l, REG_RAX)
+							let rhs = self.LoadVRegToGpr(plan, r, REG_R10)
+							self.asm.CmpRR(REG_RAX, rhs)
+							let cc = CcCodeForCmp(op, IrKindIsUnsigned(k) || IrKindIsPtr(k))
+							self.asm.Setcc(cc, REG_RAX)
+							self.StoreGprToVReg(plan, d, REG_RAX)
+						}
 					}
 					.CallDirect(d, fnSym, args, rk, rsz) => {
 						let useSret = NatIsSretType(rk, rsz)
@@ -1662,7 +2168,85 @@ def NatLinker {
 						self.LoadVRegForced(plan, mr, REG_RCX)
 						self.asm.CallRel32("lin_panic")
 					}
-					.AtomicOp(d, op, ptrR, valR, _, _) => {
+					.DynIsType(d, dv, typeIdHex) => {
+						let expId = IrParseIntDigits(typeIdHex)
+						self.asm.LeaRM(REG_R10, REG_RBP, plan.vregLocs[dv].spillOff)
+						self.asm.LoadMem(REG_R10, REG_R10, 8, 8, false)
+						self.asm.TestRR(REG_R10, REG_R10)
+						let pNull = self.asm.JccRel32Placeholder(4) // JE
+						self.asm.LoadMem(REG_RAX, REG_R10, 0, 8, false)
+						self.asm.MovRI64(REG_R10, expId)
+						self.asm.CmpRR(REG_RAX, REG_R10)
+						self.asm.Setcc(4, REG_RAX)
+						let pDone = self.asm.JmpRel32Placeholder()
+						self.asm.code.Patch32LE(pNull, self.asm.code.Len() - (pNull + 4))
+						self.asm.XorR32(REG_RAX, REG_RAX)
+						self.asm.code.Patch32LE(pDone, self.asm.code.Len() - (pDone + 4))
+						self.StoreGprToVReg(plan, d, REG_RAX)
+					}
+					.DynDowncast(d, dv, typeIdHex, _, _) => {
+						let expId = IrParseIntDigits(typeIdHex)
+						self.asm.LeaRM(REG_R11, REG_RBP, plan.vregLocs[d].spillOff)
+						self.asm.LeaRM(REG_R10, REG_RBP, plan.vregLocs[dv].spillOff)
+						self.asm.LoadMem(REG_RCX, REG_R10, 0, 8, false)
+						self.asm.LoadMem(REG_R10, REG_R10, 8, 8, false)
+						self.asm.TestRR(REG_R10, REG_R10)
+						let pMiss1 = self.asm.JccRel32Placeholder(4)
+						self.asm.LoadMem(REG_RAX, REG_R10, 0, 8, false)
+						self.asm.MovRI64(REG_R10, expId)
+						self.asm.CmpRR(REG_RAX, REG_R10)
+						let pMiss2 = self.asm.JccRel32Placeholder(5) // JNE
+						self.asm.MovRI64(REG_RAX, 1) // Option.Some = 1
+						self.asm.StoreMem(REG_R11, 0, REG_RAX, 4)
+						self.asm.StoreMem(REG_R11, 8, REG_RCX, 8)
+						let pDone = self.asm.JmpRel32Placeholder()
+						let missOff = self.asm.code.Len()
+						self.asm.code.Patch32LE(pMiss1, missOff - (pMiss1 + 4))
+						self.asm.code.Patch32LE(pMiss2, missOff - (pMiss2 + 4))
+						self.asm.XorR32(REG_RAX, REG_RAX) // Option.None = 0
+						self.asm.StoreMem(REG_R11, 0, REG_RAX, 4)
+						self.asm.StoreMem(REG_R11, 8, REG_RAX, 8)
+						self.asm.code.Patch32LE(pDone, self.asm.code.Len() - (pDone + 4))
+					}
+					.RecoverCall(d, thunkName, envAddr, okKind, okSize) => {
+						let resOff = if d >= 0 && plan.vregLocs[d].isAgg { plan.vregLocs[d].spillOff } else { plan.discardSretOff + 64 }
+						let wrapOff = plan.discardSretOff
+						self.asm.LeaRM(REG_R11, REG_RBP, wrapOff)
+						self.asm.LeaRip(REG_RAX, thunkName, 0)
+						self.asm.StoreMem(REG_R11, 0, REG_RAX, 8)
+						self.LoadVRegForced(plan, envAddr, REG_RAX)
+						self.asm.StoreMem(REG_R11, 8, REG_RAX, 8)
+						let mode = if okSize == 0 || match okKind { .Void => true; _ => false } {
+							3
+						} else if NatIsSretType(okKind, okSize) {
+							1
+						} else if IrKindIsFloat(okKind) {
+							2
+						} else {
+							0
+						}
+						self.asm.MovRI64(REG_RAX, mode)
+						self.asm.StoreMem(REG_R11, 16, REG_RAX, 8)
+						self.asm.LeaRM(REG_RAX, REG_RBP, resOff + 8)
+						self.asm.StoreMem(REG_R11, 24, REG_RAX, 8)
+
+						self.asm.LeaRip(REG_RCX, "lin_nat_recover_tramp", 0)
+						self.asm.MovRR(REG_RDX, REG_R11)
+						self.asm.MovRR(REG_R8, REG_RAX)
+						self.asm.CallRel32("lin_recover_run")
+						self.asm.TestRR(REG_RAX, REG_RAX)
+						let pErr = self.asm.JccRel32Placeholder(4) // JE
+						self.asm.LeaRM(REG_R11, REG_RBP, resOff)
+						self.asm.XorR32(REG_RAX, REG_RAX) // Result.Ok = 0
+						self.asm.StoreMem(REG_R11, 0, REG_RAX, 4)
+						let pDone = self.asm.JmpRel32Placeholder()
+						self.asm.code.Patch32LE(pErr, self.asm.code.Len() - (pErr + 4))
+						self.asm.LeaRM(REG_R11, REG_RBP, resOff)
+						self.asm.MovRI64(REG_RAX, 1) // Result.Err = 1
+						self.asm.StoreMem(REG_R11, 0, REG_RAX, 4)
+						self.asm.code.Patch32LE(pDone, self.asm.code.Len() - (pDone + 4))
+					}
+					.AtomicOp(d, op, ptrR, valR, expR, _) => {
 						if op == "fence" {
 							self.asm.Mfence()
 						} else if op == "load" {
@@ -1674,6 +2258,11 @@ def NatLinker {
 							self.LoadVRegForced(plan, valR, REG_RAX)
 							self.asm.StoreMem(REG_R10, 0, REG_RAX, 8)
 							self.asm.Mfence()
+						} else if op == "swap" {
+							self.LoadVRegForced(plan, ptrR, REG_R10)
+							self.LoadVRegForced(plan, valR, REG_RAX)
+							self.asm.LockXchgMemReg(REG_R10, REG_RAX)
+							self.StoreGprToVReg(plan, d, REG_RAX)
 						} else if op == "fetch_add" {
 							self.LoadVRegForced(plan, ptrR, REG_R10)
 							self.LoadVRegForced(plan, valR, REG_RAX)
@@ -1682,6 +2271,13 @@ def NatLinker {
 							self.asm.code.Emit8(0x0F)
 							self.asm.code.Emit8(0xC1)
 							self.asm.EmitModRMDisp(REG_RAX, REG_R10, 0)
+							self.StoreGprToVReg(plan, d, REG_RAX)
+						} else if op == "cas" {
+							self.LoadVRegForced(plan, ptrR, REG_R10)
+							self.LoadVRegForced(plan, valR, REG_R11)
+							self.LoadVRegForced(plan, expR, REG_RAX)
+							self.asm.LockCmpxchgMemReg(REG_R10, REG_R11)
+							self.asm.Setcc(4, REG_RAX)
 							self.StoreGprToVReg(plan, d, REG_RAX)
 						}
 					}
@@ -1719,6 +2315,13 @@ def NatLinker {
 					jumpPatches.Push(NatJumpPatch{ patchOff: pDef; targetBlock: defB })
 				}
 				.Ret(hv, vr) => {
+					if useGcFrame {
+						let toff = self.tlsOffsets.GetOr("lin_gc_top_frame", 0)
+						self.asm.CallRel32("__lin_tls_get")
+						self.asm.AddRI32(REG_RAX, toff)
+						self.asm.LoadMem(REG_R10, REG_RBP, plan.gcFrameOff + 0, 8, false)
+						self.asm.StoreMem(REG_RAX, 0, REG_R10, 8)
+					}
 					if hv && vr >= 0 {
 						if plan.isSretFunc {
 							self.asm.LoadMem(REG_R11, REG_RBP, plan.sretSlotOff, 8, false)
@@ -1767,10 +2370,28 @@ def NatLinker {
 			}
 		}
 		self.asm.code.AlignTo(16, 0xCC)
+
+		if ftraceSym != "" {
+			self.fnAddrs.Set(ftraceSym, self.asm.code.Len())
+			self.definedSyms.Add(ftraceSym)
+			self.asm.PushR(REG_RBX)
+			self.asm.SubRI32(REG_RSP, 32)
+			self.asm.MovRR(REG_RBX, REG_RCX)
+			var ti = 0
+			for ti < plan.gcTraceSlotOffs.Len() {
+				self.asm.LeaRM(REG_RCX, REG_RBX, plan.gcTraceSlotOffs[ti])
+				self.asm.CallRel32(plan.gcTraceSlotSyms[ti])
+				ti += 1
+			}
+			self.asm.AddRI32(REG_RSP, 32)
+			self.asm.PopR(REG_RBX)
+			self.asm.Ret()
+			self.asm.code.AlignTo(16, 0xCC)
+		}
 	}
 
 	/// Emits Windows x64 entry point `_start`, TLS slot allocator, setjmp/longjmp, and UCRT stdio shims.
-	fun EmitNativeCoreStubs(var self, entryMainSym: String) {
+	fun EmitNativeCoreStubs(var self, entryMainSym: String, entryRetNonVoid: Bool) {
 		_ = self.RequireExtern("ExitProcess", "kernel32")
 		_ = self.RequireExtern("TlsAlloc", "kernel32")
 		_ = self.RequireExtern("TlsGetValue", "kernel32")
@@ -1792,18 +2413,30 @@ def NatLinker {
 		self.asm.SubRI32(REG_RSP, 40) // 32B shadow + 8B alignment
 		self.asm.CallRipInd("__imp_TlsAlloc")
 		self.asm.MovRipStore32("__lin_tls_slot_var", REG_RAX)
-		if self.allFuncs.Has("lin_set_args") {
+		if self.allFuncs.Has("__lin_rt_init_globals") {
+			self.asm.CallRel32("__lin_rt_init_globals")
+		}
+		if self.allFuncs.Has("__lin_user_init_globals") {
+			self.asm.CallRel32("__lin_user_init_globals")
+		}
+		if self.allFuncs.Has("lin_nat_init_args") {
+			self.asm.CallRel32("lin_nat_init_args")
+		} else if self.allFuncs.Has("lin_set_args") {
 			self.asm.XorR32(REG_RCX, REG_RCX)
 			self.asm.XorR32(REG_RDX, REG_RDX)
 			self.asm.CallRel32("lin_set_args")
 		}
+		self.asm.XorR32(REG_RBX, REG_RBX)
 		if entryMainSym != "" {
 			self.asm.CallRel32(entryMainSym)
+			if entryRetNonVoid {
+				self.asm.MovRR(REG_RBX, REG_RAX)
+			}
 		}
 		if self.allFuncs.Has("lin_gc_shutdown") {
 			self.asm.CallRel32("lin_gc_shutdown")
 		}
-		self.asm.XorR32(REG_RCX, REG_RCX)
+		self.asm.MovRR(REG_RCX, REG_RBX)
 		self.asm.CallRipInd("__imp_ExitProcess")
 		self.asm.Int3()
 
@@ -1824,13 +2457,16 @@ def NatLinker {
 		self.asm.StoreMem(REG_RSP, 32, REG_RAX, 8)
 		self.asm.MovRipLoad32(REG_RCX, "__lin_tls_slot_var")
 		self.asm.CallRipInd("__imp_TlsSetValue")
+		if self.allFuncs.Has("__lin_user_tls_init") {
+			self.asm.CallRel32("__lin_user_tls_init")
+		}
 		self.asm.LoadMem(REG_RAX, REG_RSP, 32, 8, false)
 		let doneOff = self.asm.code.Len()
 		self.asm.code.Patch32LE(pDone, doneOff - (pDone + 4))
 		self.asm.AddRI32(REG_RSP, 40)
 		self.asm.Ret()
 
-		// lin_nat_setjmp(rcx = buf*): pure register-context setjmp without .pdata unwinding
+		// lin_nat_setjmp(rcx = buf*): pure register-context setjmp without .pdata unwinding (saves GPRs + XMM6..15)
 		self.asm.code.AlignTo(16, 0xCC)
 		self.fnAddrs.Set("lin_nat_setjmp", self.asm.code.Len())
 		self.definedSyms.Add("lin_nat_setjmp")
@@ -1846,6 +2482,11 @@ def NatLinker {
 		self.asm.StoreMem(REG_RCX, 64, REG_RAX, 8) // caller RSP
 		self.asm.LoadMem(REG_RAX, REG_RSP, 0, 8, false)
 		self.asm.StoreMem(REG_RCX, 72, REG_RAX, 8) // return RIP
+		var xi = 6
+		for xi <= 15 {
+			self.asm.MovdquStoreXmm(REG_RCX, 80 + (xi - 6) * 16, xi)
+			xi += 1
+		}
 		self.asm.XorR32(REG_RAX, REG_RAX)
 		self.asm.Ret()
 
@@ -1863,6 +2504,11 @@ def NatLinker {
 		self.asm.LoadMem(REG_R15, REG_RCX, 56, 8, false)
 		self.asm.LoadMem(REG_RSP, REG_RCX, 64, 8, false)
 		self.asm.LoadMem(REG_R10, REG_RCX, 72, 8, false)
+		xi = 6
+		for xi <= 15 {
+			self.asm.MovdquLoadXmm(xi, REG_RCX, 80 + (xi - 6) * 16)
+			xi += 1
+		}
 		self.asm.MovRR(REG_RAX, REG_RDX)
 		self.asm.CmpRI32(REG_RAX, 0)
 		let pNz = self.asm.JccRel32Placeholder(5)
@@ -1873,6 +2519,85 @@ def NatLinker {
 		self.asm.code.Emit8(0x41)
 		self.asm.code.Emit8(0xFF)
 		self.asm.code.Emit8(0xE2)
+
+		// lin_nat_recover_tramp(wrapper in RCX): dispatches recover thunk + captures result at *outPtr
+		self.asm.code.AlignTo(16, 0xCC)
+		self.fnAddrs.Set("lin_nat_recover_tramp", self.asm.code.Len())
+		self.definedSyms.Add("lin_nat_recover_tramp")
+		self.asm.PushR(REG_RBX)
+		self.asm.SubRI32(REG_RSP, 32)
+		self.asm.MovRR(REG_RBX, REG_RCX)
+		self.asm.LoadMem(REG_RAX, REG_RBX, 16, 8, false)
+		self.asm.CmpRI32(REG_RAX, 1) // mode == 1 (sret)?
+		let pNotSret = self.asm.JccRel32Placeholder(5)
+		self.asm.LoadMem(REG_RCX, REG_RBX, 24, 8, false)
+		self.asm.LoadMem(REG_RDX, REG_RBX, 8, 8, false)
+		self.asm.LoadMem(REG_RAX, REG_RBX, 0, 8, false)
+		self.asm.CallReg(REG_RAX)
+		let pRecDone = self.asm.JmpRel32Placeholder()
+		self.asm.code.Patch32LE(pNotSret, self.asm.code.Len() - (pNotSret + 4))
+		self.asm.LoadMem(REG_RCX, REG_RBX, 8, 8, false)
+		self.asm.LoadMem(REG_RAX, REG_RBX, 0, 8, false)
+		self.asm.CallReg(REG_RAX)
+		self.asm.LoadMem(REG_R10, REG_RBX, 16, 8, false)
+		self.asm.CmpRI32(REG_R10, 3) // Void?
+		let pRecVoid = self.asm.JccRel32Placeholder(4)
+		self.asm.CmpRI32(REG_R10, 2) // Float?
+		let pNotFlt = self.asm.JccRel32Placeholder(5)
+		self.asm.MovqGprFromXmm(REG_RAX, 0)
+		self.asm.code.Patch32LE(pNotFlt, self.asm.code.Len() - (pNotFlt + 4))
+		self.asm.LoadMem(REG_R10, REG_RBX, 24, 8, false)
+		self.asm.StoreMem(REG_R10, 0, REG_RAX, 8)
+		let rDoneOff = self.asm.code.Len()
+		self.asm.code.Patch32LE(pRecDone, rDoneOff - (pRecDone + 4))
+		self.asm.code.Patch32LE(pRecVoid, rDoneOff - (pRecVoid + 4))
+		self.asm.AddRI32(REG_RSP, 32)
+		self.asm.PopR(REG_RBX)
+		self.asm.Ret()
+
+		// __lin_nat_panic_div0 / __lin_nat_panic_mod0
+		self.rdataAddrs.Set("__nat_msg_div0", self.rdata.Len())
+		self.rdata.EmitCStr("division by zero")
+		self.rdataAddrs.Set("__nat_msg_mod0", self.rdata.Len())
+		self.rdata.EmitCStr("modulo by zero")
+
+		self.asm.code.AlignTo(16, 0xCC)
+		self.fnAddrs.Set("__lin_nat_panic_div0", self.asm.code.Len())
+		self.definedSyms.Add("__lin_nat_panic_div0")
+		self.asm.SubRI32(REG_RSP, 64)
+		self.asm.LeaRip(REG_RAX, "__nat_msg_div0", 0)
+		self.asm.StoreMem(REG_RSP, 32, REG_RAX, 8)
+		self.asm.MovRI64(REG_RAX, 16)
+		self.asm.StoreMem(REG_RSP, 40, REG_RAX, 8)
+		self.asm.XorR32(REG_RAX, REG_RAX)
+		self.asm.StoreMem(REG_RSP, 48, REG_RAX, 8)
+		self.asm.LeaRM(REG_RCX, REG_RSP, 32)
+		if self.allFuncs.Has("lin_panic") {
+			self.asm.CallRel32("lin_panic")
+		} else {
+			self.asm.MovRI64(REG_RCX, 1)
+			self.asm.CallRipInd("__imp_ExitProcess")
+		}
+		self.asm.Int3()
+
+		self.asm.code.AlignTo(16, 0xCC)
+		self.fnAddrs.Set("__lin_nat_panic_mod0", self.asm.code.Len())
+		self.definedSyms.Add("__lin_nat_panic_mod0")
+		self.asm.SubRI32(REG_RSP, 64)
+		self.asm.LeaRip(REG_RAX, "__nat_msg_mod0", 0)
+		self.asm.StoreMem(REG_RSP, 32, REG_RAX, 8)
+		self.asm.MovRI64(REG_RAX, 14)
+		self.asm.StoreMem(REG_RSP, 40, REG_RAX, 8)
+		self.asm.XorR32(REG_RAX, REG_RAX)
+		self.asm.StoreMem(REG_RSP, 48, REG_RAX, 8)
+		self.asm.LeaRM(REG_RCX, REG_RSP, 32)
+		if self.allFuncs.Has("lin_panic") {
+			self.asm.CallRel32("lin_panic")
+		} else {
+			self.asm.MovRI64(REG_RCX, 1)
+			self.asm.CallRipInd("__imp_ExitProcess")
+		}
+		self.asm.Int3()
 
 		// printf(fmt, ...) trampoline wrapping ucrtbase.dll!__stdio_common_vfprintf
 		self.asm.code.AlignTo(16, 0xCC)
@@ -1928,74 +2653,77 @@ def NatLinker {
 	}
 
 	fun EmitNativeRuntimeHelpers(var self) {
-		// lin_str_len(s: *RtString in RCX) -> RAX = len ([RCX + 8])
-		self.asm.code.AlignTo(16, 0xCC)
-		self.fnAddrs.Set("lin_str_len", self.asm.code.Len())
-		self.definedSyms.Add("lin_str_len")
-		self.asm.LoadMem(REG_RAX, REG_RCX, 8, 8, false)
-		self.asm.Ret()
+		if !self.allFuncs.Has("lin_str_len") {
+			self.asm.code.AlignTo(16, 0xCC)
+			self.fnAddrs.Set("lin_str_len", self.asm.code.Len())
+			self.definedSyms.Add("lin_str_len")
+			self.asm.LoadMem(REG_RAX, REG_RCX, 8, 8, false)
+			self.asm.Ret()
+		}
 
-		// lin_str_eq(a: *RtString in RCX, b: *RtString in RDX) -> Bool
-		_ = self.RequireExtern("memcmp", "ucrtbase")
-		self.asm.code.AlignTo(16, 0xCC)
-		self.fnAddrs.Set("lin_str_eq", self.asm.code.Len())
-		self.definedSyms.Add("lin_str_eq")
-		self.asm.SubRI32(REG_RSP, 40)
-		self.asm.LoadMem(REG_R8, REG_RCX, 8, 8, false)
-		self.asm.LoadMem(REG_R9, REG_RDX, 8, 8, false)
-		self.asm.CmpRR(REG_R8, REG_R9)
-		let pEqLen = self.asm.JccRel32Placeholder(4) // JE
-		self.asm.XorR32(REG_RAX, REG_RAX)
-		self.asm.AddRI32(REG_RSP, 40)
-		self.asm.Ret()
-		let eqLenOff = self.asm.code.Len()
-		self.asm.code.Patch32LE(pEqLen, eqLenOff - (pEqLen + 4))
-		self.asm.TestRR(REG_R8, REG_R8)
-		let pNonZero = self.asm.JccRel32Placeholder(5)
-		self.asm.MovRI64(REG_RAX, 1)
-		self.asm.AddRI32(REG_RSP, 40)
-		self.asm.Ret()
-		let nzOff = self.asm.code.Len()
-		self.asm.code.Patch32LE(pNonZero, nzOff - (pNonZero + 4))
-		self.asm.LoadMem(REG_RCX, REG_RCX, 0, 8, false)
-		self.asm.LoadMem(REG_RDX, REG_RDX, 0, 8, false)
-		self.asm.CallRipInd("__imp_memcmp")
-		self.asm.CmpRI32(REG_RAX, 0)
-		self.asm.Setcc(4, REG_RAX)
-		self.asm.AddRI32(REG_RSP, 40)
-		self.asm.Ret()
+		if !self.allFuncs.Has("lin_str_eq") {
+			_ = self.RequireExtern("memcmp", "ucrtbase")
+			self.asm.code.AlignTo(16, 0xCC)
+			self.fnAddrs.Set("lin_str_eq", self.asm.code.Len())
+			self.definedSyms.Add("lin_str_eq")
+			self.asm.SubRI32(REG_RSP, 40)
+			self.asm.LoadMem(REG_R8, REG_RCX, 8, 8, false)
+			self.asm.LoadMem(REG_R9, REG_RDX, 8, 8, false)
+			self.asm.CmpRR(REG_R8, REG_R9)
+			let pEqLen = self.asm.JccRel32Placeholder(4) // JE
+			self.asm.XorR32(REG_RAX, REG_RAX)
+			self.asm.AddRI32(REG_RSP, 40)
+			self.asm.Ret()
+			let eqLenOff = self.asm.code.Len()
+			self.asm.code.Patch32LE(pEqLen, eqLenOff - (pEqLen + 4))
+			self.asm.TestRR(REG_R8, REG_R8)
+			let pNonZero = self.asm.JccRel32Placeholder(5)
+			self.asm.MovRI64(REG_RAX, 1)
+			self.asm.AddRI32(REG_RSP, 40)
+			self.asm.Ret()
+			let nzOff = self.asm.code.Len()
+			self.asm.code.Patch32LE(pNonZero, nzOff - (pNonZero + 4))
+			self.asm.LoadMem(REG_RCX, REG_RCX, 0, 8, false)
+			self.asm.LoadMem(REG_RDX, REG_RDX, 0, 8, false)
+			self.asm.CallRipInd("__imp_memcmp")
+			self.asm.CmpRI32(REG_RAX, 0)
+			self.asm.Setcc(4, REG_RAX)
+			self.asm.AddRI32(REG_RSP, 40)
+			self.asm.Ret()
+		}
 
-		// lin_list_len(l: *RtList in RCX) -> RAX = [RCX + 8]
-		self.asm.code.AlignTo(16, 0xCC)
-		self.fnAddrs.Set("lin_list_len", self.asm.code.Len())
-		self.definedSyms.Add("lin_list_len")
-		self.asm.LoadMem(REG_RAX, REG_RCX, 8, 8, false)
-		self.asm.Ret()
+		if !self.allFuncs.Has("lin_list_len") {
+			self.asm.code.AlignTo(16, 0xCC)
+			self.fnAddrs.Set("lin_list_len", self.asm.code.Len())
+			self.definedSyms.Add("lin_list_len")
+			self.asm.LoadMem(REG_RAX, REG_RCX, 8, 8, false)
+			self.asm.Ret()
+		}
 
-		// lin_list_clear(l: *RtList in RCX)
-		self.asm.code.AlignTo(16, 0xCC)
-		self.fnAddrs.Set("lin_list_clear", self.asm.code.Len())
-		self.definedSyms.Add("lin_list_clear")
-		self.asm.XorR32(REG_RAX, REG_RAX)
-		self.asm.StoreMem(REG_RCX, 8, REG_RAX, 8)
-		self.asm.Ret()
+		if !self.allFuncs.Has("lin_list_clear") {
+			self.asm.code.AlignTo(16, 0xCC)
+			self.fnAddrs.Set("lin_list_clear", self.asm.code.Len())
+			self.definedSyms.Add("lin_list_clear")
+			self.asm.XorR32(REG_RAX, REG_RAX)
+			self.asm.StoreMem(REG_RCX, 8, REG_RAX, 8)
+			self.asm.Ret()
+		}
 
-		// Recover/Test stubs when minimal binaries omit lin_shim.c
-		if !self.definedSyms.Has("lin_plat_test_active") {
+		if !self.allFuncs.Has("lin_plat_test_active") {
 			self.asm.code.AlignTo(16, 0xCC)
 			self.fnAddrs.Set("lin_plat_test_active", self.asm.code.Len())
 			self.definedSyms.Add("lin_plat_test_active")
 			self.asm.XorR32(REG_RAX, REG_RAX)
 			self.asm.Ret()
 		}
-		if !self.definedSyms.Has("lin_plat_try_recover_unwind") {
+		if !self.allFuncs.Has("lin_plat_try_recover_unwind") {
 			self.asm.code.AlignTo(16, 0xCC)
 			self.fnAddrs.Set("lin_plat_try_recover_unwind", self.asm.code.Len())
 			self.definedSyms.Add("lin_plat_try_recover_unwind")
 			self.asm.XorR32(REG_RAX, REG_RAX)
 			self.asm.Ret()
 		}
-		if !self.definedSyms.Has("lin_plat_recover_longjmp") {
+		if !self.allFuncs.Has("lin_plat_recover_longjmp") {
 			self.asm.code.AlignTo(16, 0xCC)
 			self.fnAddrs.Set("lin_plat_recover_longjmp", self.asm.code.Len())
 			self.definedSyms.Add("lin_plat_recover_longjmp")
@@ -2003,7 +2731,7 @@ def NatLinker {
 			self.asm.CallRel32("lin_nat_longjmp")
 			self.asm.Ret()
 		}
-		if !self.definedSyms.Has("lin_test_fail") {
+		if !self.allFuncs.Has("lin_test_fail") {
 			self.asm.code.AlignTo(16, 0xCC)
 			self.fnAddrs.Set("lin_test_fail", self.asm.code.Len())
 			self.definedSyms.Add("lin_test_fail")
@@ -2011,11 +2739,10 @@ def NatLinker {
 			self.asm.CallRipInd("__imp_ExitProcess")
 			self.asm.Int3()
 		}
-		if !self.definedSyms.Has("lin_recover_run") {
+		if !self.allFuncs.Has("lin_recover_run") {
 			self.asm.code.AlignTo(16, 0xCC)
 			self.fnAddrs.Set("lin_recover_run", self.asm.code.Len())
 			self.definedSyms.Add("lin_recover_run")
-			// rc = fn(env); returns true
 			self.asm.SubRI32(REG_RSP, 40)
 			self.asm.MovRR(REG_RAX, REG_RCX)
 			self.asm.MovRR(REG_RCX, REG_RDX)
@@ -2028,7 +2755,7 @@ def NatLinker {
 
 	fun EmitProgramDataAndFuncs(var self, prog: *IrProgram) {
 		for ext in prog.externs {
-			if !self.externLibs.Has(ext.sym) {
+			if !self.allFuncs.Has(ext.sym) && !self.definedSyms.Has(ext.sym) && !self.externLibs.Has(ext.sym) {
 				self.externLibs.Set(ext.sym, CanonicalDllName(ext.lib, ext.sym))
 			}
 		}
@@ -2067,6 +2794,22 @@ def NatLinker {
 					let nameSym = "__tdn_" + g.sym
 					self.rdataAddrs.Set(nameSym, nameOff)
 					self.rdata.EmitCStr(g.strVal)
+					var ptrCount = 0
+					var offsSym = ""
+					var traceFnSym = ""
+					if g.layoutId >= 0 && g.layoutId < prog.layouts.Len() {
+						let lay = prog.layouts[g.layoutId]
+						ptrCount = lay.gcPtrOffsets.Len()
+						if ptrCount > 0 {
+							self.rdata.AlignTo(8, 0)
+							offsSym = "__tdo_" + g.sym
+							self.rdataAddrs.Set(offsSym, self.rdata.Len())
+							for goff in lay.gcPtrOffsets {
+								self.rdata.Emit64LE(goff)
+							}
+						}
+						traceFnSym = lay.traceSym
+					}
 					self.rdata.AlignTo(8, 0)
 					let tdOff = self.rdata.Len()
 					self.rdataAddrs.Set(g.sym, tdOff)
@@ -2074,9 +2817,17 @@ def NatLinker {
 					self.rdata.Emit64LE(0)
 					self.asm.relocs.Push(NatReloc{ sec: 1; off: nOff; sym: nameSym; isAbs64: true; addend: 0 })
 					self.rdata.Emit64LE(g.size)
+					self.rdata.Emit64LE(ptrCount)
+					let pOffPos = self.rdata.Len()
 					self.rdata.Emit64LE(0)
+					if offsSym != "" {
+						self.asm.relocs.Push(NatReloc{ sec: 1; off: pOffPos; sym: offsSym; isAbs64: true; addend: 0 })
+					}
+					let trPos = self.rdata.Len()
 					self.rdata.Emit64LE(0)
-					self.rdata.Emit64LE(0)
+					if traceFnSym != "" && self.allFuncs.Has(traceFnSym) {
+						self.asm.relocs.Push(NatReloc{ sec: 1; off: trPos; sym: traceFnSym; isAbs64: true; addend: 0 })
+					}
 				}
 			} else {
 				if !self.dataAddrs.Has(g.sym) {
@@ -2115,7 +2866,7 @@ def NatLinker {
 		}
 
 		for fn in prog.funcs {
-			self.EmitIrFunc(fn)
+			self.EmitIrFunc(fn, prog)
 		}
 	}
 
@@ -2443,6 +3194,19 @@ fun NamespaceAnonymousSymbols(prog: *IrProgram, pfx: String) {
 		i += 1
 	}
 	if renames.Len() == 0 { return }
+	for lay in prog.layouts {
+		if renames.Has(lay.descSym) {
+			lay.descSym = renames.GetOr(lay.descSym, lay.descSym)
+		}
+	}
+	var vi = 0
+	for vi < prog.vtables.Len() {
+		let ds = prog.vtables[vi].targetDescSym
+		if renames.Has(ds) {
+			prog.vtables[vi].targetDescSym = renames.GetOr(ds, ds)
+		}
+		vi += 1
+	}
 	for fn in prog.funcs {
 		for blk in fn.blocks {
 			var ii = 0
@@ -2485,12 +3249,26 @@ fun NamespaceAnonymousSymbols(prog: *IrProgram, pfx: String) {
 }
 
 /// Compiles Lin AST + optional pure-Lin runtime AST directly into a standalone Windows PE64 `.exe` without calling gcc/ld.
-pub fun CompileNativePE64(files: List[FileNode], rtFiles: List[FileNode], outExe: String, testMode: Bool, benchMode: Bool, filter: String) -> List[String] {
+pub fun CompileNativePE64(files: List[FileNode], rtFilesIn: List[FileNode], outExe: String, testMode: Bool, benchMode: Bool, filter: String) -> List[String] {
 	let errs = List[String].New()
 	let userIr = LowerProgramToIR(files, testMode, benchMode, filter, false)
 	if userIr.errors.Len() > 0 {
 		for e in userIr.errors { errs.Push(e) }
 		return errs
+	}
+
+	let rtFiles = List[FileNode].New()
+	for rf in rtFilesIn { rtFiles.Push(rf) }
+	if rtFiles.Len() > 0 {
+		let shimSrc = fs.ReadText("runtime/native/native_shim.lin")
+		if shimSrc.Len() > 0 {
+			let sr = ParseSource(shimSrc)
+			if sr.errors.Len() > 0 {
+				for e in sr.errors { errs.Push("runtime/native/native_shim.lin: " + e) }
+				return errs
+			}
+			rtFiles.Push(sr.file)
+		}
 	}
 
 	var lk = NatLinker.New()
@@ -2530,9 +3308,11 @@ pub fun CompileNativePE64(files: List[FileNode], rtFiles: List[FileNode], outExe
 	}
 
 	var entrySym = ""
+	var entryRetNonVoid = false
 	for fn in userIr.funcs {
 		if fn.isEntryMain {
 			entrySym = fn.name
+			entryRetNonVoid = match fn.retKind { .Void => false; _ => true }
 			break
 		}
 	}
@@ -2553,7 +3333,7 @@ pub fun CompileNativePE64(files: List[FileNode], rtFiles: List[FileNode], outExe
 		}
 	}
 
-	lk.EmitNativeCoreStubs(entrySym)
+	lk.EmitNativeCoreStubs(entrySym, entryRetNonVoid)
 	if rtFiles.Len() > 0 {
 		lk.EmitProgramDataAndFuncs(rtIr)
 	}
