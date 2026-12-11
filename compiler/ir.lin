@@ -1691,6 +1691,21 @@ def IrLowerer {
 					self.CollectFreeExpr(arm.body, inner, out, seen)
 				}
 			}
+			.Select(arms) => {
+				for arm in arms {
+					if arm.hasGuard { self.CollectFreeExpr(arm.guard, bound, out, seen) }
+					if arm.kind != 0 { self.CollectFreeExpr(arm.chan, bound, out, seen) }
+					if arm.hasVal { self.CollectFreeExpr(arm.val, bound, out, seen) }
+					let inner = Set[String].New()
+					for k in bound { inner.Add(k) }
+					if arm.hasBind {
+						let bns = List[String].New()
+						self.env.CollectPatternBoundNames(arm.pat, bns)
+						for bn in bns { inner.Add(bn) }
+					}
+					self.CollectFreeExpr(arm.body, inner, out, seen)
+				}
+			}
 			.Lambda(ps, body) => {
 				let inner = Set[String].New()
 				for k in bound { inner.Add(k) }
@@ -3265,6 +3280,9 @@ def IrLowerer {
 			.Match(scrut, arms) => {
 				return self.LowerMatchExpr(e, scrut, arms, expected)
 			}
+			.Select(arms) => {
+				return self.LowerSelectExpr(e, arms, expected)
+			}
 			.For(label, vname, valName, hasIter, iterExpr, hasCond, condExpr, body) => {
 				self.LowerForExpr(label, vname, valName, hasIter, iterExpr, hasCond, condExpr, body)
 				return -1
@@ -4630,6 +4648,267 @@ def IrLowerer {
 		let sA = self.NewVReg("RawPtr[CVoid]")
 		self.Emit(IrInst.SlotAddr(sA, slot))
 		self.Emit(IrInst.Load(out, sA, 0, lay.kind, lay.size))
+		out
+	}
+
+	fun LowerSelectExpr(var self, fullExpr: *ExprNode, arms: List[SelectArmNode], expected: String) -> I64 {
+		let n = arms.Len()
+		if n == 0 { return -1 }
+		let resT = if expected != "" && expected != "Unit" { expected } else { self.InferT(fullExpr) }
+		let hasRes = resT != "Unit"
+		let resSlot = if hasRes { self.NewSlot("__sel_res_" + I64ToString(self.seqCounter), resT, false) } else { -1 }
+		if hasRes {
+			self.seqCounter += 1
+			let resLay = self.prog.layouts[self.EnsureLayout(resT)]
+			let rA = self.NewVReg("RawPtr[U8]")
+			self.Emit(IrInst.SlotAddr(rA, resSlot))
+			self.Emit(IrInst.ZeroMem(rA, resLay.size))
+		}
+
+		let casesT = "Array[U64," + I64ToString(n * 3) + "]"
+		let casesSlot = self.NewSlot("__sel_cases_" + I64ToString(self.seqCounter), casesT, false)
+		self.seqCounter += 1
+		let cInitA = self.NewVReg("RawPtr[U8]")
+		self.Emit(IrInst.SlotAddr(cInitA, casesSlot))
+		self.Emit(IrInst.ZeroMem(cInitA, n * 24))
+
+		let okSlot = self.NewSlot("__sel_ok_" + I64ToString(self.seqCounter), "Bool", false)
+		self.seqCounter += 1
+		let okInitA = self.NewVReg("RawPtr[U8]")
+		self.Emit(IrInst.SlotAddr(okInitA, okSlot))
+		self.Emit(IrInst.ZeroMem(okInitA, 1))
+
+		var hasDefault = false
+		var defaultIdx: I64 = -1
+		let armChTypes = List[String].New()
+		let armElemTypes = List[String].New()
+		let armValSlots = List[I64].New()
+		let armBlocks = List[I64].New()
+
+		var ai = 0
+		for ai < n {
+			let arm = arms[ai]
+			armBlocks.Push(self.NewBlock("sel_arm_" + I64ToString(ai)))
+			if arm.kind == 0 {
+				hasDefault = true
+				defaultIdx = ai
+				armChTypes.Push("")
+				armElemTypes.Push("")
+				armValSlots.Push(-1)
+			} else {
+				let chT = self.InferT(arm.chan)
+				let et = self.ResolveT(if IsChannelType(chT) { ChannelElemType(chT) } else if IsReceiverType(chT) { ReceiverElemType(chT) } else { SenderElemType(chT) })
+				let chSlot = self.NewSlot("__sel_ch_" + I64ToString(self.seqCounter), chT, false)
+				self.seqCounter += 1
+				let chInitA = self.NewVReg("RawPtr[U8]")
+				self.Emit(IrInst.SlotAddr(chInitA, chSlot))
+				self.Emit(IrInst.ZeroMem(chInitA, 8))
+
+				let valSlot = self.NewSlot("__sel_val_" + I64ToString(self.seqCounter), et, false)
+				self.seqCounter += 1
+				let valLay = self.prog.layouts[self.EnsureLayout(et)]
+				let valInitA = self.NewVReg("RawPtr[U8]")
+				self.Emit(IrInst.SlotAddr(valInitA, valSlot))
+				self.Emit(IrInst.ZeroMem(valInitA, if valLay.size > 0 { valLay.size } else { 1 }))
+
+				armChTypes.Push(chT)
+				armElemTypes.Push(et)
+				armValSlots.Push(valSlot)
+
+				var nextPrepB: I64 = -1
+				if arm.hasGuard {
+					let gv = self.LowerExpr(arm.guard, "Bool")
+					let evalB = self.NewBlock("sel_prep_" + I64ToString(ai))
+					nextPrepB = self.NewBlock("sel_prep_next_" + I64ToString(ai))
+					self.Terminate(IrTerm.CondBr(gv, evalB, nextPrepB))
+					self.SwitchBlock(evalB)
+				}
+
+				let cv = self.LowerExpr(arm.chan, chT)
+				if !self.IsCurTerminated() {
+					let chKeepA = self.NewVReg("RawPtr[CVoid]")
+					self.Emit(IrInst.SlotAddr(chKeepA, chSlot))
+					self.Emit(IrInst.Store(chKeepA, 0, cv, .Ptr, 8))
+
+					if arm.kind == 2 && arm.hasVal {
+						let vv = self.LowerExpr(arm.val, et)
+						if !self.IsCurTerminated() && vv >= 0 && valLay.size > 0 {
+							let vKeepA = self.NewVReg("RawPtr[CVoid]")
+							self.Emit(IrInst.SlotAddr(vKeepA, valSlot))
+							self.Emit(IrInst.Store(vKeepA, 0, vv, valLay.kind, valLay.size))
+						}
+					}
+
+					if !self.IsCurTerminated() {
+						let baseOff = ai * 24
+						let casesA = self.NewVReg("RawPtr[U8]")
+						self.Emit(IrInst.SlotAddr(casesA, casesSlot))
+						self.Emit(IrInst.Store(casesA, baseOff + 0, cv, .Ptr, 8))
+						let kReg = self.NewVReg("I32")
+						self.Emit(IrInst.ConstInt(kReg, arm.kind, .I32))
+						self.Emit(IrInst.Store(casesA, baseOff + 8, kReg, .I32, 4))
+						let vPtr = self.NewVReg("RawPtr[CVoid]")
+						self.Emit(IrInst.SlotAddr(vPtr, valSlot))
+						self.Emit(IrInst.Store(casesA, baseOff + 16, vPtr, .RawPtr, 8))
+					}
+				}
+
+				if nextPrepB >= 0 {
+					if !self.IsCurTerminated() {
+						self.Terminate(IrTerm.Br(nextPrepB))
+					}
+					self.SwitchBlock(nextPrepB)
+				}
+			}
+			ai += 1
+		}
+
+		let caseVals = List[I64].New()
+		let caseBlks = List[I64].New()
+		ai = 0
+		for ai < n {
+			if arms[ai].kind != 0 {
+				caseVals.Push(ai)
+				caseBlks.Push(armBlocks[ai])
+			}
+			ai += 1
+		}
+		var defTargetB: I64 = -1
+		var trapB: I64 = -1
+		if hasDefault && defaultIdx >= 0 {
+			defTargetB = armBlocks[defaultIdx]
+		} else {
+			trapB = self.NewBlock("sel_trap")
+			defTargetB = trapB
+		}
+
+		let cCallA = self.NewVReg("RawPtr[CVoid]")
+		self.Emit(IrInst.SlotAddr(cCallA, casesSlot))
+		let nReg = self.NewVReg("I64")
+		self.Emit(IrInst.ConstInt(nReg, n, .I64))
+		let hdReg = self.NewVReg("Bool")
+		self.Emit(IrInst.ConstBool(hdReg, hasDefault))
+		let okCallA = self.NewVReg("RawPtr[Bool]")
+		self.Emit(IrInst.SlotAddr(okCallA, okSlot))
+		let chosenReg = self.NewVReg("I64")
+		self.Emit(IrInst.CallDirect(chosenReg, "lin_chan_select", [cCallA, nReg, hdReg, okCallA], .I64, 8))
+		self.Terminate(IrTerm.Switch(chosenReg, caseVals, caseBlks, defTargetB))
+
+		let mergeB = self.NewBlock("sel_merge")
+		var patTrapB: I64 = -1
+		ai = 0
+		for ai < n {
+			let arm = arms[ai]
+			self.SwitchBlock(armBlocks[ai])
+			let savedScope = self.PushLocalScope()
+			if arm.hasBind {
+				let et = armElemTypes[ai]
+				let valSlot = armValSlots[ai]
+				let valLay = self.prog.layouts[self.EnsureLayout(et)]
+				let bindT = if arm.kind == 1 {
+					self.ResolveT(self.env.WrapOption(et))
+				} else {
+					self.ResolveT(self.env.WrapResult("Unit", "ChanSendError"))
+				}
+				let bindSlot = self.NewSlot("__sel_bind_" + I64ToString(self.seqCounter), bindT, false)
+				self.seqCounter += 1
+				let bindLay = self.prog.layouts[self.EnsureLayout(bindT)]
+				let okReadA = self.NewVReg("RawPtr[Bool]")
+				self.Emit(IrInst.SlotAddr(okReadA, okSlot))
+				let okReg = self.NewVReg("Bool")
+				self.Emit(IrInst.Load(okReg, okReadA, 0, .Bool, 1))
+				let okB = self.NewBlock("sel_ok_" + I64ToString(ai))
+				let errB = self.NewBlock("sel_err_" + I64ToString(ai))
+				let bodyPrepB = self.NewBlock("sel_body_" + I64ToString(ai))
+				self.Terminate(IrTerm.CondBr(okReg, okB, errB))
+
+				self.SwitchBlock(okB)
+				if arm.kind == 1 {
+					var elV = -1
+					if valLay.size > 0 {
+						let vA = self.NewVReg("RawPtr[CVoid]")
+						self.Emit(IrInst.SlotAddr(vA, valSlot))
+						elV = self.NewVReg(et)
+						self.Emit(IrInst.Load(elV, vA, 0, valLay.kind, valLay.size))
+					} else {
+						elV = self.NewVReg("I64")
+						self.Emit(IrInst.ConstInt(elV, 0, .I64))
+					}
+					let someV = self.BuildEnumValue(bindT, self.env.VariantIndex(bindT, "Some"), [elV], [et])
+					let bA1 = self.NewVReg("RawPtr[CVoid]")
+					self.Emit(IrInst.SlotAddr(bA1, bindSlot))
+					self.Emit(IrInst.Store(bA1, 0, someV, bindLay.kind, bindLay.size))
+				} else {
+					let zeroU = self.NewVReg("I64")
+					self.Emit(IrInst.ConstInt(zeroU, 0, .I64))
+					let okV = self.BuildEnumValue(bindT, self.env.VariantIndex(bindT, "Ok"), [zeroU], ["Unit"])
+					let bA1 = self.NewVReg("RawPtr[CVoid]")
+					self.Emit(IrInst.SlotAddr(bA1, bindSlot))
+					self.Emit(IrInst.Store(bA1, 0, okV, bindLay.kind, bindLay.size))
+				}
+				self.Terminate(IrTerm.Br(bodyPrepB))
+
+				self.SwitchBlock(errB)
+				if arm.kind == 1 {
+					let noneV = self.BuildEnumValue(bindT, self.env.VariantIndex(bindT, "None"), List[I64].New(), List[String].New())
+					let bA2 = self.NewVReg("RawPtr[CVoid]")
+					self.Emit(IrInst.SlotAddr(bA2, bindSlot))
+					self.Emit(IrInst.Store(bA2, 0, noneV, bindLay.kind, bindLay.size))
+				} else {
+					let errCode = self.BuildEnumValue("ChanSendError", self.env.VariantIndex("ChanSendError", "Closed"), List[I64].New(), List[String].New())
+					let errV = self.BuildEnumValue(bindT, self.env.VariantIndex(bindT, "Err"), [errCode], ["ChanSendError"])
+					let bA2 = self.NewVReg("RawPtr[CVoid]")
+					self.Emit(IrInst.SlotAddr(bA2, bindSlot))
+					self.Emit(IrInst.Store(bA2, 0, errV, bindLay.kind, bindLay.size))
+				}
+				self.Terminate(IrTerm.Br(bodyPrepB))
+
+				self.SwitchBlock(bodyPrepB)
+				let bReadA = self.NewVReg("RawPtr[CVoid]")
+				self.Emit(IrInst.SlotAddr(bReadA, bindSlot))
+				let bindVal = self.NewVReg(bindT)
+				self.Emit(IrInst.Load(bindVal, bReadA, 0, bindLay.kind, bindLay.size))
+				if patTrapB < 0 { patTrapB = self.NewBlock("sel_pat_trap") }
+				self.EmitPatternMatch(arm.pat, bindVal, bindT, patTrapB)
+			}
+
+			let av = self.LowerBlock(arm.body, if hasRes { resT } else { "" })
+			if !self.IsCurTerminated() {
+				if hasRes && av >= 0 {
+					let resLay = self.prog.layouts[self.EnsureLayout(resT)]
+					let rA = self.NewVReg("RawPtr[CVoid]")
+					self.Emit(IrInst.SlotAddr(rA, resSlot))
+					self.Emit(IrInst.Store(rA, 0, av, resLay.kind, resLay.size))
+				}
+				self.Terminate(IrTerm.Br(mergeB))
+			}
+			self.PopLocalScope(savedScope)
+			ai += 1
+		}
+
+		if trapB >= 0 {
+			self.SwitchBlock(trapB)
+			let pSym = self.InternStr("unreachable select arm")
+			let mReg = self.NewVReg("String")
+			self.Emit(IrInst.ConstStr(mReg, pSym, 22))
+			self.Emit(IrInst.Panic(mReg))
+			self.Terminate(IrTerm.Unreachable)
+		}
+		if patTrapB >= 0 {
+			self.SwitchBlock(patTrapB)
+			let pSym = self.InternStr("unreachable select pattern")
+			let mReg = self.NewVReg("String")
+			self.Emit(IrInst.ConstStr(mReg, pSym, 26))
+			self.Emit(IrInst.Panic(mReg))
+			self.Terminate(IrTerm.Unreachable)
+		}
+		self.SwitchBlock(mergeB)
+		if !hasRes { return -1 }
+		let outLay = self.prog.layouts[self.EnsureLayout(resT)]
+		let out = self.NewVReg(resT)
+		let sA = self.NewVReg("RawPtr[CVoid]")
+		self.Emit(IrInst.SlotAddr(sA, resSlot))
+		self.Emit(IrInst.Load(out, sA, 0, outLay.kind, outLay.size))
 		out
 	}
 

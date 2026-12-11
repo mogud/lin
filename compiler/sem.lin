@@ -4708,6 +4708,30 @@ def TypeEnv {
 				}
 				"Unit"
 			}
+			.Select(arms) => {
+				if arms.Len() == 0 { return "Unit" }
+				var i = 0
+				for i < arms.Len() {
+					let arm = arms[i]
+					if !self.ExprDiverges(arm.body) || i + 1 == arms.Len() {
+						if arm.hasBind {
+							let bindT = self.SelectArmBindType(arm, locals)
+							let patNames = List[String].New()
+							let savedHas = List[Bool].New()
+							let savedVals = List[String].New()
+							self.CollectPatternBoundNames(arm.pat, patNames)
+							self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+							self.BindPatternLocals(arm.pat, bindT, locals)
+							let resT = self.InferExpr(arm.body, locals)
+							self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+							return resT
+						}
+						return self.InferExpr(arm.body, locals)
+					}
+					i += 1
+				}
+				"Unit"
+			}
 			.GenericRef(_, _) => {
 				let gfm = self.TryResolveGenericFuncValue(e, locals)
 				if gfm.name != "" { return FuncMetaTypeStr(gfm) }
@@ -5567,6 +5591,30 @@ def TypeEnv {
 				self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
 				resT
 			}
+			.Select(arms) => {
+				if arms.Len() == 0 { return "Unit" }
+				var i = 0
+				for i < arms.Len() {
+					let arm = arms[i]
+					if !self.ExprDiverges(arm.body) || i + 1 == arms.Len() {
+						if arm.hasBind {
+							let bindT = self.SelectArmBindType(arm, locals)
+							let patNames = List[String].New()
+							let savedHas = List[Bool].New()
+							let savedVals = List[String].New()
+							self.CollectPatternBoundNames(arm.pat, patNames)
+							self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+							self.BindPatternLocals(arm.pat, bindT, locals)
+							let resT = self.InferExprExpected(arm.body, locals, exp)
+							self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+							return resT
+						}
+						return self.InferExprExpected(arm.body, locals, exp)
+					}
+					i += 1
+				}
+				"Unit"
+			}
 			.Block(stmts, hasTail, tail) => {
 				if !hasTail { return "Unit" }
 				for st in stmts {
@@ -6064,6 +6112,21 @@ def TypeEnv {
 					for bound.Len() > mark { _ = bound.Pop() }
 				}
 			}
+			.Select(arms) => {
+				for arm in arms {
+					if arm.hasGuard { self.CheckClosureVarCapExpr(arm.guard, bound) }
+					if arm.kind != 0 { self.CheckClosureVarCapExpr(arm.chan, bound) }
+					if arm.hasVal { self.CheckClosureVarCapExpr(arm.val, bound) }
+					let mark = bound.Len()
+					if arm.hasBind {
+						let pns = List[String].New()
+						self.CollectPatternBoundNames(arm.pat, pns)
+						for pn in pns { bound.Push(pn) }
+					}
+					self.CheckClosureVarCapExpr(arm.body, bound)
+					for bound.Len() > mark { _ = bound.Pop() }
+				}
+			}
 			.Lambda(lps, lbody) => {
 				let mark = bound.Len()
 				for lp in lps { bound.Push(lp.name) }
@@ -6111,6 +6174,12 @@ def TypeEnv {
 			.Block(_, true, tail) => self.ExprIsStackSliceWithExpected(tail, exp, locals)
 			.If(_, tb, true, eb) => self.ExprIsStackSliceWithExpected(tb, exp, locals) || self.ExprIsStackSliceWithExpected(eb, exp, locals)
 			.IfLet(_, _, tb, true, eb) => self.ExprIsStackSliceWithExpected(tb, exp, locals) || self.ExprIsStackSliceWithExpected(eb, exp, locals)
+			.Select(arms) => {
+				for arm in arms {
+					if self.ExprIsStackSliceWithExpected(arm.body, exp, locals) { return true }
+				}
+				false
+			}
 			.Unsafe(blk) => self.ExprIsStackSliceWithExpected(blk, exp, locals)
 			_ => false
 		}
@@ -6276,6 +6345,21 @@ def TypeEnv {
 					self.CollectPatternBoundNames(arm.pat, pns)
 					for pn in pns { bound.Push(pn) }
 					if arm.hasGuard { self.CheckStackSliceClosureCaptureExpr(arm.guard, bound) }
+					self.CheckStackSliceClosureCaptureExpr(arm.body, bound)
+					for bound.Len() > mark { _ = bound.Pop() }
+				}
+			}
+			.Select(arms) => {
+				for arm in arms {
+					if arm.hasGuard { self.CheckStackSliceClosureCaptureExpr(arm.guard, bound) }
+					if arm.kind != 0 { self.CheckStackSliceClosureCaptureExpr(arm.chan, bound) }
+					if arm.hasVal { self.CheckStackSliceClosureCaptureExpr(arm.val, bound) }
+					let mark = bound.Len()
+					if arm.hasBind {
+						let pns = List[String].New()
+						self.CollectPatternBoundNames(arm.pat, pns)
+						for pn in pns { bound.Push(pn) }
+					}
 					self.CheckStackSliceClosureCaptureExpr(arm.body, bound)
 					for bound.Len() > mark { _ = bound.Pop() }
 				}
@@ -6917,6 +7001,13 @@ def TypeEnv {
 			.If(_, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
 			.IfLet(_, _, tb, he, eb) => he && self.ExprDiverges(tb) && self.ExprDiverges(eb)
 			.Match(_, arms) => {
+				if arms.Len() == 0 { return false }
+				for arm in arms {
+					if !self.ExprDiverges(arm.body) { return false }
+				}
+				true
+			}
+			.Select(arms) => {
 				if arms.Len() == 0 { return false }
 				for arm in arms {
 					if !self.ExprDiverges(arm.body) { return false }
@@ -8308,6 +8399,9 @@ def TypeEnv {
 			.Match(scrut, arms) => {
 				self.CheckMatchExpr(scrut, arms, locals, mutLocals, curRet, expected)
 			}
+			.Select(arms) => {
+				self.CheckSelectExpr(arms, locals, mutLocals, curRet, expected)
+			}
 			.Block(stmts, hasTail, tail) => {
 				for st in stmts {
 					self.CheckStmt(st, locals, mutLocals, curRet)
@@ -9533,6 +9627,126 @@ def TypeEnv {
 			let missing = self.FindMissingMatchWitness(st, unguardedPats, 0)
 			if missing != "" {
 				self.AddError("error[SEM076]: match 表达式未穷尽所有分支，缺少对 " + missing + " 的覆盖")
+			}
+		}
+	}
+
+	pub fun SelectArmBindType(self, arm: SelectArmNode, locals: Map[String, String]) -> String {
+		if !arm.hasBind || arm.kind == 0 { return "Unit" }
+		let chT = self.ResolveTypeStr(self.InferExpr(arm.chan, locals))
+		if arm.kind == 1 {
+			if IsChannelType(chT) { return self.WrapOption(ChannelElemType(chT)) }
+			if IsReceiverType(chT) { return self.WrapOption(ReceiverElemType(chT)) }
+			return "Unit"
+		}
+		if arm.kind == 2 {
+			return self.WrapResult("Unit", "ChanSendError")
+		}
+		"Unit"
+	}
+
+	fun CheckSelectExpr(var self, arms: List[SelectArmNode], locals: Map[String, String], mutLocals: Set[String], curRet: String, expected: String) {
+		if arms.Len() == 0 {
+			self.AddError("error[SEM060]: select 至少需要一个分支")
+			return
+		}
+		var defaultCount = 0
+		let armTypes = List[String].New()
+		for arm in arms {
+			if arm.hasGuard {
+				self.CheckExprExpected(arm.guard, locals, mutLocals, curRet, "Bool")
+				let gt = self.ResolveTypeStr(self.InferExprExpected(arm.guard, locals, "Bool"))
+				if !self.ExprDiverges(arm.guard) && gt != "Bool" {
+					self.AddError("error[SEM010]: select 分支守卫条件必须是 Bool 类型，实际为 " + gt)
+				}
+			}
+			var bindT = "Unit"
+			if arm.kind == 0 {
+				defaultCount += 1
+				if defaultCount > 1 {
+					self.AddError("error[SEM060]: select 最多只能有一个默认 '_' 分支")
+				}
+			} else if arm.kind == 1 {
+				self.CheckExpr(arm.chan, locals, mutLocals, curRet)
+				let chT = self.ResolveTypeStr(self.InferExpr(arm.chan, locals))
+				if !IsChannelType(chT) && !IsReceiverType(chT) {
+					self.AddError("error[SEM010]: select 接收分支左侧必须是 Channel[T] 或 Receiver[T]，实际为 " + chT)
+				} else {
+					let et = if IsChannelType(chT) { ChannelElemType(chT) } else { ReceiverElemType(chT) }
+					bindT = self.WrapOption(et)
+				}
+			} else if arm.kind == 2 {
+				self.CheckExpr(arm.chan, locals, mutLocals, curRet)
+				let chT = self.ResolveTypeStr(self.InferExpr(arm.chan, locals))
+				var elemT = ""
+				if !IsChannelType(chT) && !IsSenderType(chT) {
+					self.AddError("error[SEM010]: select 发送分支左侧必须是 Channel[T] 或 Sender[T]，实际为 " + chT)
+				} else {
+					elemT = if IsChannelType(chT) { ChannelElemType(chT) } else { SenderElemType(chT) }
+				}
+				if arm.hasVal {
+					if elemT != "" {
+						self.CheckExprExpected(arm.val, locals, mutLocals, curRet, elemT)
+						let vt = self.ResolveTypeStr(self.InferExprExpected(arm.val, locals, elemT))
+						self.CheckNoGCImplicitDynBox(elemT, vt)
+						if !self.ExprDiverges(arm.val) && !self.TypesCompatible(elemT, vt) {
+							self.AddError("error[SEM010]: select 发送值类型不匹配：期望 " + elemT + "，实际 " + vt)
+						}
+					} else {
+						self.CheckExpr(arm.val, locals, mutLocals, curRet)
+					}
+				}
+				bindT = self.WrapResult("Unit", "ChanSendError")
+			}
+
+			let patNames = List[String].New()
+			let savedHas = List[Bool].New()
+			let savedVals = List[String].New()
+			let savedMut = List[Bool].New()
+			if arm.hasBind {
+				self.CheckLetDestructPattern(arm.pat, bindT)
+				self.CollectPatternBoundNames(arm.pat, patNames)
+				self.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+				for pn in patNames {
+					savedMut.Push(mutLocals.Has(pn))
+					if mutLocals.Has(pn) { mutLocals.Remove(pn) }
+				}
+				self.BindPatternLocals(arm.pat, bindT, locals)
+			}
+			if expected != "" && expected != "Unit" {
+				self.CheckExprExpected(arm.body, locals, mutLocals, curRet, expected)
+				let bt = self.ResolveTypeStr(self.InferExprExpected(arm.body, locals, expected))
+				if !self.ExprDiverges(arm.body) {
+					self.CheckNoGCImplicitDynBox(expected, bt)
+					if !self.TypesCompatible(expected, bt) {
+						self.AddError("error[SEM010]: select 分支返回类型不匹配：期望 " + expected + "，实际 " + bt)
+					}
+				}
+			} else {
+				self.CheckExpr(arm.body, locals, mutLocals, curRet)
+				let bt = self.ResolveTypeStr(self.InferExpr(arm.body, locals))
+				if !self.ExprDiverges(arm.body) {
+					armTypes.Push(bt)
+				}
+			}
+			if arm.hasBind {
+				var mi = patNames.Len() - 1
+				for mi >= 0 {
+					if savedMut[mi] { mutLocals.Add(patNames[mi]) }
+					mi -= 1
+				}
+				self.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+			}
+		}
+		if expected == "" && armTypes.Len() > 1 {
+			let firstT = armTypes[0]
+			var i = 1
+			for i < armTypes.Len() {
+				if !self.TypesCompatible(firstT, armTypes[i]) && !self.TypesCompatible(armTypes[i], firstT) {
+					self.AddError("error[SEM010]: select 各分支返回类型不一致：首个分支为 " + firstT + "，第 " + I64ToString(i + 1) + " 个分支为 " + armTypes[i])
+					break
+				}
+				i += 1
 			}
 		}
 	}
@@ -11038,6 +11252,9 @@ def TypeEnv {
 			}
 			.Match(scrut, arms) => {
 				self.CheckMatchExpr(scrut, arms, locals, mutLocals, curRet, "")
+			}
+			.Select(arms) => {
+				self.CheckSelectExpr(arms, locals, mutLocals, curRet, "")
 			}
 			.Lambda(ps, body) => {
 				self.CheckLambdaExpr(ps, body, locals, mutLocals, curRet, "")

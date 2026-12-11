@@ -23,7 +23,7 @@ pub struct Token {
 }
 
 pub fun IsKeyword(s: String) -> Bool {
-	if s == "if" || s == "else" || s == "for" || s == "in" || s == "match" {
+	if s == "if" || s == "else" || s == "for" || s == "in" || s == "match" || s == "select" {
 		return true
 	}
 	if s == "fun" || s == "return" || s == "break" || s == "continue" || s == "defer" {

@@ -1417,6 +1417,15 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 				LspCollectLocalsBeforeLine(arm.body, targetLine1, env, localsMap, out)
 			}
 		}
+		.Select(arms) => {
+			for arm in arms {
+				if arm.hasBind {
+					let st = env.SelectArmBindType(arm, localsMap)
+					env.BindPatternLocals(arm.pat, st, localsMap)
+				}
+				LspCollectLocalsBeforeLine(arm.body, targetLine1, env, localsMap, out)
+			}
+		}
 		.IfLet(pat, scrut, tb, he, eb) => {
 			let st = env.ResolveTypeStr(env.InferExpr(scrut, localsMap))
 			env.BindPatternLocals(pat, st, localsMap)

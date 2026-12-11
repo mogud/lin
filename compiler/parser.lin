@@ -6,6 +6,7 @@ struct Parser {
 	suppressArrowLambda: Bool
 	dummyType: *TypeNode
 	dummyExpr: *ExprNode
+	dummyPat: *PatternNode
 }
 
 fun DummyType() -> *TypeNode {
@@ -14,6 +15,10 @@ fun DummyType() -> *TypeNode {
 
 fun DummyExpr() -> *ExprNode {
 	new ExprNode.IntLit("0", "0", "")
+}
+
+fun DummyPat() -> *PatternNode {
+	new PatternNode.Wildcard
 }
 
 fun BinaryPrec(tok: Token) -> I64 {
@@ -1430,6 +1435,9 @@ def Parser {
 			if t.text == "match" {
 				return self.ParseMatch()
 			}
+			if t.text == "select" {
+				return self.ParseSelect()
+			}
 			if t.text == "unsafe" {
 				_ = self.Next()
 				if self.IsPunct("{") {
@@ -1682,6 +1690,116 @@ def Parser {
 		}
 		self.ExpectPunct("}", "expected '}'")
 		new ExprNode.Match(scrut, arms)
+	}
+
+	fun ParseSelect(var self) -> *ExprNode {
+		_ = self.Next() // select
+		self.ExpectPunct("{", "expected '{'")
+		let arms = List[SelectArmNode].New()
+		self.SkipSeps()
+		for !self.IsPunct("}") && !self.AtEOF() {
+			var kind = 0
+			var hasBind = false
+			var pat = self.dummyPat
+			var ch = self.dummyExpr
+			var hasVal = false
+			var val = self.dummyExpr
+			var hasGuard = false
+			var guard = self.dummyExpr
+
+			if self.Peek().kind == TOK_IDENT && self.Peek().text == "_" {
+				_ = self.Next()
+				kind = 0
+				if self.IsKw("if") {
+					self.AddError("default select arm '_' cannot have an 'if' guard")
+					_ = self.Next()
+					_ = self.ParseExprNoStruct()
+				}
+			} else if self.IsKw("let") {
+				_ = self.Next()
+				pat = self.ParsePattern()
+				self.ExpectOp("=", "expected '=' in select binding")
+				hasBind = true
+				if self.MatchOp("<-") {
+					kind = 1
+					ch = self.ParseExprNoStruct()
+				} else {
+					let expr = self.ParseExprNoStruct()
+					match *expr {
+						.Unary(op, sub) => {
+							if op == "<-" {
+								kind = 1
+								ch = sub
+							} else {
+								self.AddError("expected '<-rx' or 'tx <- val' after '=' in select arm")
+							}
+						}
+						.Binary(op, l, r) => {
+							if op == "<-" {
+								kind = 2
+								ch = l
+								hasVal = true
+								val = r
+							} else {
+								self.AddError("expected '<-rx' or 'tx <- val' after '=' in select arm")
+							}
+						}
+						_ => {
+							self.AddError("expected '<-rx' or 'tx <- val' after '=' in select arm")
+						}
+					}
+				}
+			} else if self.MatchOp("<-") {
+				kind = 1
+				ch = self.ParseExprNoStruct()
+			} else {
+				let expr = self.ParseExprNoStruct()
+				match *expr {
+					.Unary(op, sub) => {
+						if op == "<-" {
+							kind = 1
+							ch = sub
+						} else {
+							self.AddError("expected '<-rx', 'tx <- val', 'let pat = ...', or '_' in select arm")
+						}
+					}
+					.Binary(op, l, r) => {
+						if op == "<-" {
+							kind = 2
+							ch = l
+							hasVal = true
+							val = r
+						} else {
+							self.AddError("expected '<-rx', 'tx <- val', 'let pat = ...', or '_' in select arm")
+						}
+					}
+					_ => {
+						self.AddError("expected '<-rx', 'tx <- val', 'let pat = ...', or '_' in select arm")
+					}
+				}
+			}
+
+			if kind != 0 && self.IsKw("if") {
+				_ = self.Next()
+				hasGuard = true
+				guard = self.ParseExprNoStruct()
+			}
+			let body = self.ParseBlock()
+			arms.Push(SelectArmNode{
+				kind: kind
+				hasBind: hasBind
+				pat: pat
+				chan: ch
+				hasVal: hasVal
+				val: val
+				hasGuard: hasGuard
+				guard: guard
+				body: body
+			})
+			self.ExpectBraceItemSep()
+		}
+		self.ExpectPunct("}", "expected '}'")
+		new ExprNode.Select(arms)
 	}
 
 	fun ParsePattern(var self) -> *PatternNode {
@@ -2160,6 +2278,7 @@ pub fun ParseTokensWithDocs(tokens: List[Token], errors: List[String], rawDocs: 
 		suppressArrowLambda: false
 		dummyType: DummyType()
 		dummyExpr: DummyExpr()
+		dummyPat: DummyPat()
 	}
 	var f = p.ParseFile()
 	let fileDocSb = StringBuilder.New()

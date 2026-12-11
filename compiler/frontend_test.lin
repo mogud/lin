@@ -3158,6 +3158,79 @@ fun TestPackageBoundaryAndPrefixDepsVisibility(t: *testing.Test) {
 	_ = fs.Remove(pkgB + "/bad.lin")
 }
 
+@Test
+fun TestSelectFrontendAndIr(t: *testing.Test) {
+	let src = """
+		fun DemoSelect(ch1: Channel[I64], ch2: Receiver[String], ch3: Sender[I64], ready: Bool) -> I64 {
+			let res: I64 = select {
+				let v = <-ch1 if ready { v ?? 0 }
+				let s = <-ch2 { (s ?? "").Len() }
+				ch3 <- 10 + 5 { 15 }
+				let sr = ch3 <- 99 if !ready {
+					match sr {
+						.Ok(_) => 99
+						.Err(_) => -1
+					}
+				}
+				_ { 0 }
+			}
+			for true {
+				select {
+					<-ch1 { break }
+					_ { continue }
+				}
+			}
+			res
+		}
+		"""
+	let fmted = FormatSource(src)
+	t.Assert(fmted.Contains("select {"), "fmt select header: " + fmted)
+	t.Assert(fmted.Contains("let v = <-ch1 if ready"), "fmt select recv bind+guard: " + fmted)
+	t.Assert(fmted.Contains("ch3 <- 10 + 5"), "fmt select send: " + fmted)
+	let fmted2 = FormatSource(fmted)
+	t.Equal(fmted, fmted2, "select fmt idempotent")
+
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files = List[FileNode].New()
+	files.Push(pr.file)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	let errSb = StringBuilder.New()
+	for er in env.errors { errSb.Append(er + "\n") }
+	t.Assert(env.errors.Len() == 0, "select sem ok: " + errSb.Build())
+
+	let irProg = LowerProgramToIR(files, false, false, "", false)
+	t.Equal(irProg.errors.Len(), 0, "select IR errors")
+	let irErrs = ValidateIR(irProg)
+	t.Equal(irErrs.Len(), 0, "select IR valid")
+
+	let badSrc = """
+		fun BadSelect(rx: Receiver[I64], tx: Sender[I64], n: I64) -> I64 {
+			_ = select {}
+			_ = select { _ { 1 }; _ { 2 } }
+			_ = select { <-n if 123 { 1 } }
+			_ = select { tx <- 1 { 1 }; <-tx { "bad" } }
+			_ = select { <-rx { 1 }; rx <- 2 { 2 } }
+			1
+		}
+		"""
+	let bpr = ParseSource(badSrc)
+	t.Equal(bpr.errors.Len(), 0)
+	let bfiles = List[FileNode].New()
+	bfiles.Push(bpr.file)
+	let benv = BuildTypeEnv(bfiles)
+	benv.CheckAll()
+	var hasSem060 = false
+	var hasSem010 = false
+	for er in benv.errors {
+		if er.Contains("SEM060") { hasSem060 = true }
+		if er.Contains("SEM010") { hasSem010 = true }
+	}
+	t.Assert(hasSem060, "expected SEM060 on empty / multi-default select")
+	t.Assert(hasSem010, "expected SEM010 on invalid guard / chan / arm type mismatch")
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"

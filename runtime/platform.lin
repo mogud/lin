@@ -1229,6 +1229,41 @@ pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
 
 @When(os: .Windows)
 @NoGC
+@Export("lin_plat_cond_create")
+pub fun lin_plat_cond_create() -> RawPtr[CVoid] {
+	unsafe {
+		let c = c_calloc(1 as CSize, 8 as CSize)
+		if !c.IsNull() {
+			WinInitializeConditionVariable(c)
+		}
+		c
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_cond_wait")
+pub fun lin_plat_cond_wait(c: RawPtr[CVoid], lock: RawPtr[CVoid]) {
+	unsafe {
+		if !c.IsNull() && !lock.IsNull() {
+			_ = WinSleepConditionVariableSRW(c, lock, 0xFFFFFFFF as U32, 0 as U32)
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+@Export("lin_plat_cond_signal")
+pub fun lin_plat_cond_signal(c: RawPtr[CVoid]) {
+	unsafe {
+		if !c.IsNull() {
+			WinWakeConditionVariable(c)
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
 fun WinThreadEntry(arg: RawPtr[CVoid]) -> U32 {
 	LinRtTaskRunAndCleanup(arg)
 	0 as U32
@@ -1381,6 +1416,41 @@ pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
 		let p = s.Cast[RtUnixChanSync]()
 		_ = UnixPthreadCondBroadcast((&p->notEmpty).Cast[CVoid]())
 		_ = UnixPthreadCondBroadcast((&p->notFull).Cast[CVoid]())
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_cond_create")
+pub fun lin_plat_cond_create() -> RawPtr[CVoid] {
+	unsafe {
+		let c = c_calloc(1 as CSize, 64 as CSize)
+		if !c.IsNull() {
+			_ = UnixPthreadCondInit(c, RawPtr.Null())
+		}
+		c
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_cond_wait")
+pub fun lin_plat_cond_wait(c: RawPtr[CVoid], lock: RawPtr[CVoid]) {
+	unsafe {
+		if !c.IsNull() && !lock.IsNull() {
+			_ = UnixPthreadCondWait(c, lock)
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_plat_cond_signal")
+pub fun lin_plat_cond_signal(c: RawPtr[CVoid]) {
+	unsafe {
+		if !c.IsNull() {
+			_ = UnixPthreadCondSignal(c)
+		}
 	}
 }
 

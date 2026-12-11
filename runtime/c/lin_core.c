@@ -16,6 +16,9 @@ typedef struct lin_T_RtList lin_T_RtList;
 typedef struct lin_T_RtSlice lin_T_RtSlice;
 typedef struct lin_T_RtMap lin_T_RtMap;
 typedef struct lin_T_RtMutex lin_T_RtMutex;
+typedef struct lin_T_RtSelectSignal lin_T_RtSelectSignal;
+typedef struct lin_T_RtChanWaitNode lin_T_RtChanWaitNode;
+typedef struct lin_T_RtSelectCase lin_T_RtSelectCase;
 typedef struct lin_T_RtChannel lin_T_RtChannel;
 typedef struct lin_T_RtTask lin_T_RtTask;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
@@ -38,6 +41,7 @@ typedef struct { uint8_t data[320]; } lin_Arr_U8_320;
 typedef struct { char data[32]; } lin_Arr_CChar_32;
 typedef struct { char data[64]; } lin_Arr_CChar_64;
 typedef struct { char data[4]; } lin_Arr_CChar_4;
+typedef struct { lin_T_RtChannel * data[64]; } lin_Arr_RawPtr__RtChannel_64;
 typedef struct { uint16_t data[512]; } lin_Arr_U16_512;
 struct lin_T_RtPlatChanSync {
     void * f_lock;
@@ -115,6 +119,21 @@ struct lin_T_RtMutex {
     lin_T_RtTypeDesc * f_valDesc;
     void * f_osLock;
 };
+struct lin_T_RtSelectSignal {
+    void * f_lock;
+    void * f_cond;
+    bool f_notified;
+    bool f_inited;
+};
+struct lin_T_RtChanWaitNode {
+    lin_T_RtSelectSignal * f_sig;
+    lin_T_RtChanWaitNode * f_next;
+};
+struct lin_T_RtSelectCase {
+    lin_T_RtChannel * f_ch;
+    int f_kind;
+    void * f_valPtr;
+};
 struct lin_T_RtChannel {
     uint8_t * f_buf;
     int64_t f_cap;
@@ -125,6 +144,7 @@ struct lin_T_RtChannel {
     lin_T_RtTypeDesc * f_elemDesc;
     bool f_closed;
     void * f_osSync;
+    lin_T_RtChanWaitNode * f_waiters;
 };
 struct lin_T_RtTask {
     lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Unit f_fn;
@@ -157,6 +177,7 @@ struct lin_E_TrySend {
     int32_t tag;
 };
 
+typedef struct { lin_T_RtChanWaitNode data[64]; } lin_Arr_RtChanWaitNode_64;
 lin_T_RtList * lin_list_new_traced(size_t v_elemSizeIn, int64_t v_initCapIn, int v_kind, lin_T_RtTypeDesc * v_elemDesc);
 lin_T_RtList * lin_list_new(size_t v_elemSize, int64_t v_initCap);
 void lin_list_ensure(lin_T_RtList * v_lPtr, int64_t v_need);
@@ -495,6 +516,9 @@ void lin_plat_chan_wait_not_full(void * v_s);
 void lin_plat_chan_signal_not_empty(void * v_s);
 void lin_plat_chan_signal_not_full(void * v_s);
 void lin_plat_chan_broadcast_all(void * v_s);
+void * lin_plat_cond_create(void);
+void lin_plat_cond_wait(void * v_c, void * v_lock);
+void lin_plat_cond_signal(void * v_c);
 static uint32_t lin_fn_WinThreadEntry(void * v_arg);
 void * lin_plat_thread_spawn(void * v_taskPtr);
 void lin_plat_thread_join(void * v_handle);
@@ -534,6 +558,7 @@ void * lin_mutex_val_ptr(lin_T_RtMutex * v_mPtr);
 void lin_mutex_lock(lin_T_RtMutex * v_mPtr);
 void lin_mutex_unlock(lin_T_RtMutex * v_mPtr);
 lin_T_RtChannel * lin_chan_new_traced(size_t v_elemSizeIn, int64_t v_capIn, int v_elemKind, lin_T_RtTypeDesc * v_elemDesc);
+static void lin_fn_NotifyChanWaiters(lin_T_RtChannel * v_chPtr);
 bool lin_chan_send_res(lin_T_RtChannel * v_chPtr, void * v_val);
 int lin_chan_try_send(lin_T_RtChannel * v_chPtr, void * v_val);
 bool lin_chan_recv(lin_T_RtChannel * v_chPtr, void * v_outVal);
@@ -542,6 +567,10 @@ void lin_chan_close(lin_T_RtChannel * v_chPtr);
 int64_t lin_chan_len(lin_T_RtChannel * v_chPtr);
 int64_t lin_chan_cap(lin_T_RtChannel * v_chPtr);
 bool lin_chan_is_closed(lin_T_RtChannel * v_chPtr);
+static lin_T_RtSelectSignal * lin_fn_EnsureSelectSignal(void);
+static void lin_fn_SelectUnlockAll(lin_T_RtChannel * * v_uniqChans, int64_t v_uniqCount);
+static int64_t lin_fn_SelectRunWithBufs(lin_T_RtSelectCase * v_casesPtr, int64_t v_count, bool v_hasDefault, bool * v_outOk, lin_T_RtChannel * * v_uniqChans, lin_T_RtChanWaitNode * v_waitNodes);
+int64_t lin_chan_select(lin_T_RtSelectCase * v_casesPtr, int64_t v_count, bool v_hasDefault, bool * v_outOk);
 static void lin_fn_LinTaskRecoverTramp(void * v_rawTask);
 void lin_rt_task_run_and_cleanup(void * v_rawTask);
 lin_T_RtTask * lin_task_spawn_traced(lin_CF_CFunc_Fn_RawPtr__CVoid_RawPtr__CVoid__Unit v_fn, void * v_env, size_t v_resSizeIn, int v_resKind, lin_T_RtTypeDesc * v_resDesc);
@@ -621,6 +650,8 @@ static int64_t lin_g_gQpfFreq = ((int64_t)0);
 static uint32_t lin_g_gSavedConsoleCp = ((uint32_t)(((int64_t)0)));
 static uint32_t lin_g_gSavedConsoleOutCp = ((uint32_t)(((int64_t)0)));
 static bool lin_g_gConsoleCpSaved = false;
+static _Thread_local lin_T_RtSelectSignal lin_g_gSelectSignal = ((lin_T_RtSelectSignal){ .f_lock = ((void *)NULL), .f_cond = ((void *)NULL), .f_notified = false, .f_inited = false });
+static _Thread_local uint64_t lin_g_gSelectRng = ((uint64_t)0x9E3779B97F4A7C15ULL);
 
 
 static void lin_fn_TraceStringBuilder(void * v_raw) {
@@ -2067,6 +2098,35 @@ void lin_plat_chan_broadcast_all(void * v_s) {
     }
 }
 
+void * lin_plat_cond_create(void) {
+    void * _lin_b1 = {0};
+    {
+        void * v_c = calloc(((size_t)(((int64_t)1))), ((size_t)(((int64_t)8))));
+        if ((!(((v_c) == NULL)))) {
+            InitializeConditionVariable(v_c);
+        }
+        _lin_b1 = v_c;
+    }
+    void * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+void lin_plat_cond_wait(void * v_c, void * v_lock) {
+    {
+        if (((!(((v_c) == NULL))) && (!(((v_lock) == NULL))))) {
+            SleepConditionVariableSRW(v_c, v_lock, ((uint32_t)(((int64_t)0xFFFFFFFF))), ((uint32_t)(((int64_t)0))));
+        }
+    }
+}
+
+void lin_plat_cond_signal(void * v_c) {
+    {
+        if ((!(((v_c) == NULL)))) {
+            WakeConditionVariable(v_c);
+        }
+    }
+}
+
 void * lin_plat_thread_spawn(void * v_taskPtr) {
     void * _lin_b1 = {0};
     {
@@ -2525,7 +2585,7 @@ lin_T_RtChannel * lin_chan_new_traced(size_t v_elemSizeIn, int64_t v_capIn, int 
         lin_T_RtChannel * v_chPtr = ((lin_T_RtChannel *)(lin_fn_GcAllocRaw((&(lin_g_gChanDesc)), ((size_t)(((int64_t)sizeof(lin_T_RtChannel)))))));
         uint8_t * v_buf = ((uint8_t *)(lin_fn_GcAllocRaw((&(lin_g_gRawBytesDesc)), ((size_t)((((int64_t)(v_esz)) * v_cap))))));
         void * v_osSync = lin_plat_chan_create();
-        (*(v_chPtr)) = ((lin_T_RtChannel){ .f_buf = v_buf, .f_cap = v_cap, .f_head = ((int64_t)0), .f_count = ((int64_t)0), .f_elemSize = v_esz, .f_elemKind = v_elemKind, .f_elemDesc = v_elemDesc, .f_closed = false, .f_osSync = v_osSync });
+        (*(v_chPtr)) = ((lin_T_RtChannel){ .f_buf = v_buf, .f_cap = v_cap, .f_head = ((int64_t)0), .f_count = ((int64_t)0), .f_elemSize = v_esz, .f_elemKind = v_elemKind, .f_elemDesc = v_elemDesc, .f_closed = false, .f_osSync = v_osSync, .f_waiters = ((lin_T_RtChanWaitNode *)NULL) });
         lin_g_gGcInhibit -= ((int)(((int64_t)1)));
         _lin_b3 = v_chPtr;
     }
@@ -2553,6 +2613,7 @@ bool lin_chan_send_res(lin_T_RtChannel * v_chPtr, void * v_val) {
         (v_ch).f_count += ((int64_t)1);
         (*(v_chPtr)) = v_ch;
         lin_plat_chan_signal_not_empty(v_osSync);
+        lin_fn_NotifyChanWaiters(v_chPtr);
         lin_plat_chan_unlock(v_osSync);
         _lin_b1 = true;
     }
@@ -2582,6 +2643,7 @@ int lin_chan_try_send(lin_T_RtChannel * v_chPtr, void * v_val) {
         (v_ch).f_count += ((int64_t)1);
         (*(v_chPtr)) = v_ch;
         lin_plat_chan_signal_not_empty(v_osSync);
+        lin_fn_NotifyChanWaiters(v_chPtr);
         lin_plat_chan_unlock(v_osSync);
         _lin_b1 = ((int)(((int64_t)0)));
     }
@@ -2610,6 +2672,7 @@ bool lin_chan_recv(lin_T_RtChannel * v_chPtr, void * v_outVal) {
         (v_ch).f_count -= ((int64_t)1);
         (*(v_chPtr)) = v_ch;
         lin_plat_chan_signal_not_full(v_osSync);
+        lin_fn_NotifyChanWaiters(v_chPtr);
         lin_plat_chan_unlock(v_osSync);
         _lin_b1 = true;
     }
@@ -2642,6 +2705,7 @@ int lin_chan_try_recv(lin_T_RtChannel * v_chPtr, void * v_outVal) {
         (v_ch).f_count -= ((int64_t)1);
         (*(v_chPtr)) = v_ch;
         lin_plat_chan_signal_not_full(v_osSync);
+        lin_fn_NotifyChanWaiters(v_chPtr);
         lin_plat_chan_unlock(v_osSync);
         _lin_b1 = ((int)(((int64_t)0)));
     }
@@ -2656,6 +2720,7 @@ void lin_chan_close(lin_T_RtChannel * v_chPtr) {
         if ((!((v_chPtr)->f_closed))) {
             (v_chPtr)->f_closed = true;
             lin_plat_chan_broadcast_all(v_osSync);
+            lin_fn_NotifyChanWaiters(v_chPtr);
         }
         lin_plat_chan_unlock(v_osSync);
     }
@@ -2693,6 +2758,44 @@ bool lin_chan_is_closed(lin_T_RtChannel * v_chPtr) {
         _lin_b1 = v_c;
     }
     bool _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+int64_t lin_chan_select(lin_T_RtSelectCase * v_casesPtr, int64_t v_count, bool v_hasDefault, bool * v_outOk) {
+    int64_t _lin_b1 = {0};
+    {
+        if (((v_count <= ((int64_t)0)) || ((v_casesPtr) == NULL))) {
+            if ((!(((v_outOk) == NULL)))) {
+                (*(v_outOk)) = false;
+            }
+            if (v_hasDefault) {
+                int64_t _lin_ret = (-((int64_t)1));
+                return _lin_ret;
+            }
+            lin_T_RtSelectSignal * v_sig = lin_fn_EnsureSelectSignal();
+            lin_plat_mutex_lock((v_sig)->f_lock);
+            (v_sig)->f_notified = false;
+            while ((!((v_sig)->f_notified))) {
+                lin_plat_cond_wait((v_sig)->f_cond, (v_sig)->f_lock);
+            }
+            lin_plat_mutex_unlock((v_sig)->f_lock);
+            int64_t _lin_ret = (-((int64_t)1));
+            return _lin_ret;
+        }
+        if ((v_count <= ((int64_t)64))) {
+            lin_Arr_RawPtr__RtChannel_64 v_uniqBuf = ((lin_Arr_RawPtr__RtChannel_64){0});
+            lin_Arr_RtChanWaitNode_64 v_waitBuf = ((lin_Arr_RtChanWaitNode_64){0});
+            int64_t _lin_ret = lin_fn_SelectRunWithBufs(v_casesPtr, v_count, v_hasDefault, v_outOk, ((lin_T_RtChannel * *)((v_uniqBuf).data)), ((lin_T_RtChanWaitNode *)((v_waitBuf).data)));
+            return _lin_ret;
+        }
+        lin_T_RtChannel * * v_uniqHeap = ((lin_T_RtChannel * *)(calloc(((size_t)(v_count)), ((size_t)(((int64_t)sizeof(lin_T_RtChannel *)))))));
+        lin_T_RtChanWaitNode * v_waitHeap = ((lin_T_RtChanWaitNode *)(calloc(((size_t)(v_count)), ((size_t)(((int64_t)sizeof(lin_T_RtChanWaitNode)))))));
+        int64_t v_res = lin_fn_SelectRunWithBufs(v_casesPtr, v_count, v_hasDefault, v_outOk, v_uniqHeap, v_waitHeap);
+        free(((void *)(v_uniqHeap)));
+        free(((void *)(v_waitHeap)));
+        _lin_b1 = v_res;
+    }
+    int64_t _lin_ret = _lin_b1;
     return _lin_ret;
 }
 
@@ -3267,6 +3370,219 @@ static void lin_fn_SbAppendCstrLen(lin_T_RtStringBuilder * v_sbPtr, char * v_p, 
     }
 }
 
+static void lin_fn_NotifyChanWaiters(lin_T_RtChannel * v_chPtr) {
+    {
+        lin_T_RtChanWaitNode * v_w = (v_chPtr)->f_waiters;
+        while ((!(((v_w) == NULL)))) {
+            lin_T_RtSelectSignal * v_sig = (v_w)->f_sig;
+            if ((!(((v_sig) == NULL)))) {
+                lin_plat_mutex_lock((v_sig)->f_lock);
+                (v_sig)->f_notified = true;
+                lin_plat_cond_signal((v_sig)->f_cond);
+                lin_plat_mutex_unlock((v_sig)->f_lock);
+            }
+            v_w = (v_w)->f_next;
+        }
+    }
+}
+
+static lin_T_RtSelectSignal * lin_fn_EnsureSelectSignal(void) {
+    lin_T_RtSelectSignal * _lin_b1 = {0};
+    {
+        lin_T_RtSelectSignal * v_sig = (&(lin_g_gSelectSignal));
+        if ((!((v_sig)->f_inited))) {
+            (v_sig)->f_lock = lin_plat_mutex_create();
+            (v_sig)->f_cond = lin_plat_cond_create();
+            (v_sig)->f_notified = false;
+            (v_sig)->f_inited = true;
+        }
+        _lin_b1 = v_sig;
+    }
+    lin_T_RtSelectSignal * _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
+static int64_t lin_fn_SelectRunWithBufs(lin_T_RtSelectCase * v_casesPtr, int64_t v_count, bool v_hasDefault, bool * v_outOk, lin_T_RtChannel * * v_uniqChans, lin_T_RtChanWaitNode * v_waitNodes) {
+    int64_t _lin_b1 = {0};
+    {
+        int64_t v_uniqCount = ((int64_t)0);
+        int64_t v_ci = ((int64_t)0);
+        while ((v_ci < v_count)) {
+            lin_T_RtSelectCase v_c = ((v_casesPtr)[v_ci]);
+            if ((((v_c).f_kind != ((int)(((int64_t)0)))) && (!((((v_c).f_ch) == NULL))))) {
+                bool v_seen = false;
+                int64_t v_ui = ((int64_t)0);
+                while ((v_ui < v_uniqCount)) {
+                    if ((((int64_t)(uintptr_t)(((v_uniqChans)[v_ui]))) == ((int64_t)(uintptr_t)((v_c).f_ch)))) {
+                        v_seen = true;
+                        break;
+                    }
+                    v_ui += ((int64_t)1);
+                }
+                if ((!(v_seen))) {
+                    ((v_uniqChans)[v_uniqCount]) = (v_c).f_ch;
+                    v_uniqCount += ((int64_t)1);
+                }
+            }
+            v_ci += ((int64_t)1);
+        }
+        if ((v_uniqCount == ((int64_t)0))) {
+            if ((!(((v_outOk) == NULL)))) {
+                (*(v_outOk)) = false;
+            }
+            if (v_hasDefault) {
+                int64_t _lin_ret = (-((int64_t)1));
+                return _lin_ret;
+            }
+            lin_T_RtSelectSignal * v_sig = lin_fn_EnsureSelectSignal();
+            lin_plat_mutex_lock((v_sig)->f_lock);
+            (v_sig)->f_notified = false;
+            while ((!((v_sig)->f_notified))) {
+                lin_plat_cond_wait((v_sig)->f_cond, (v_sig)->f_lock);
+            }
+            lin_plat_mutex_unlock((v_sig)->f_lock);
+            int64_t _lin_ret = (-((int64_t)1));
+            return _lin_ret;
+        }
+        int64_t v_si = ((int64_t)1);
+        while ((v_si < v_uniqCount)) {
+            lin_T_RtChannel * v_key = ((v_uniqChans)[v_si]);
+            int64_t v_sj = (v_si - ((int64_t)1));
+            while (((v_sj >= ((int64_t)0)) && (((int64_t)(uintptr_t)(((v_uniqChans)[v_sj]))) > ((int64_t)(uintptr_t)(v_key))))) {
+                ((v_uniqChans)[(v_sj + ((int64_t)1))]) = ((v_uniqChans)[v_sj]);
+                v_sj -= ((int64_t)1);
+            }
+            ((v_uniqChans)[(v_sj + ((int64_t)1))]) = v_key;
+            v_si += ((int64_t)1);
+        }
+        lin_g_gSelectRng = ((lin_g_gSelectRng * ((uint64_t)6364136223846793005ULL)) + ((uint64_t)1442695040888963407ULL));
+        int64_t v_startOff = ((((int64_t)(((lin_g_gSelectRng >> ((int64_t)16)) & ((uint64_t)0x7FFFFFFFFFFFFFFFULL))))) % (v_count));
+        lin_T_RtSelectSignal * v_sig = lin_fn_EnsureSelectSignal();
+        while (true) {
+            int64_t v_li = ((int64_t)0);
+            while ((v_li < v_uniqCount)) {
+                lin_plat_chan_lock((((v_uniqChans)[v_li]))->f_osSync);
+                v_li += ((int64_t)1);
+            }
+            int64_t v_k = ((int64_t)0);
+            while ((v_k < v_count)) {
+                int64_t v_idx = (((v_startOff + v_k)) % (v_count));
+                lin_T_RtSelectCase v_c = ((v_casesPtr)[v_idx]);
+                if ((((v_c).f_kind == ((int)(((int64_t)1)))) && (!((((v_c).f_ch) == NULL))))) {
+                    lin_T_RtChannel v_ch = (*((v_c).f_ch));
+                    if (((v_ch).f_count > ((int64_t)0))) {
+                        int64_t v_esz = ((int64_t)((v_ch).f_elemSize));
+                        if (((!((((v_c).f_valPtr) == NULL))) && (v_esz > ((int64_t)0)))) {
+                            memcpy((v_c).f_valPtr, ((void *)((((v_ch).f_buf) + ((v_esz * (v_ch).f_head))))), (v_ch).f_elemSize);
+                        }
+                        (v_ch).f_head = ((((v_ch).f_head + ((int64_t)1))) % ((v_ch).f_cap));
+                        (v_ch).f_count -= ((int64_t)1);
+                        (*((v_c).f_ch)) = v_ch;
+                        lin_plat_chan_signal_not_full((v_ch).f_osSync);
+                        lin_fn_NotifyChanWaiters((v_c).f_ch);
+                        lin_fn_SelectUnlockAll(v_uniqChans, v_uniqCount);
+                        if ((!(((v_outOk) == NULL)))) {
+                            (*(v_outOk)) = true;
+                        }
+                        int64_t _lin_ret = v_idx;
+                        return _lin_ret;
+                    } else {
+                        if ((v_ch).f_closed) {
+                            if (((!((((v_c).f_valPtr) == NULL))) && (((int64_t)((v_ch).f_elemSize)) > ((int64_t)0)))) {
+                                memset((v_c).f_valPtr, ((int)(((int64_t)0))), (v_ch).f_elemSize);
+                            }
+                            lin_fn_SelectUnlockAll(v_uniqChans, v_uniqCount);
+                            if ((!(((v_outOk) == NULL)))) {
+                                (*(v_outOk)) = false;
+                            }
+                            int64_t _lin_ret = v_idx;
+                            return _lin_ret;
+                        }
+                    }
+                } else {
+                    if ((((v_c).f_kind == ((int)(((int64_t)2)))) && (!((((v_c).f_ch) == NULL))))) {
+                        lin_T_RtChannel v_ch = (*((v_c).f_ch));
+                        if ((v_ch).f_closed) {
+                            lin_fn_SelectUnlockAll(v_uniqChans, v_uniqCount);
+                            if ((!(((v_outOk) == NULL)))) {
+                                (*(v_outOk)) = false;
+                            }
+                            int64_t _lin_ret = v_idx;
+                            return _lin_ret;
+                        } else {
+                            if (((v_ch).f_count < (v_ch).f_cap)) {
+                                int64_t v_esz = ((int64_t)((v_ch).f_elemSize));
+                                int64_t v_tail = ((((v_ch).f_head + (v_ch).f_count)) % ((v_ch).f_cap));
+                                if (((!((((v_c).f_valPtr) == NULL))) && (v_esz > ((int64_t)0)))) {
+                                    memcpy(((void *)((((v_ch).f_buf) + ((v_esz * v_tail))))), (v_c).f_valPtr, (v_ch).f_elemSize);
+                                }
+                                (v_ch).f_count += ((int64_t)1);
+                                (*((v_c).f_ch)) = v_ch;
+                                lin_plat_chan_signal_not_empty((v_ch).f_osSync);
+                                lin_fn_NotifyChanWaiters((v_c).f_ch);
+                                lin_fn_SelectUnlockAll(v_uniqChans, v_uniqCount);
+                                if ((!(((v_outOk) == NULL)))) {
+                                    (*(v_outOk)) = true;
+                                }
+                                int64_t _lin_ret = v_idx;
+                                return _lin_ret;
+                            }
+                        }
+                    }
+                }
+                v_k += ((int64_t)1);
+            }
+            if (v_hasDefault) {
+                lin_fn_SelectUnlockAll(v_uniqChans, v_uniqCount);
+                if ((!(((v_outOk) == NULL)))) {
+                    (*(v_outOk)) = false;
+                }
+                int64_t _lin_ret = (-((int64_t)1));
+                return _lin_ret;
+            }
+            lin_plat_mutex_lock((v_sig)->f_lock);
+            (v_sig)->f_notified = false;
+            lin_plat_mutex_unlock((v_sig)->f_lock);
+            int64_t v_wi = ((int64_t)0);
+            while ((v_wi < v_uniqCount)) {
+                ((v_waitNodes)[v_wi]) = ((lin_T_RtChanWaitNode){ .f_sig = v_sig, .f_next = (((v_uniqChans)[v_wi]))->f_waiters });
+                (((v_uniqChans)[v_wi]))->f_waiters = (&(((v_waitNodes)[v_wi])));
+                v_wi += ((int64_t)1);
+            }
+            lin_fn_SelectUnlockAll(v_uniqChans, v_uniqCount);
+            lin_plat_mutex_lock((v_sig)->f_lock);
+            while ((!((v_sig)->f_notified))) {
+                lin_plat_cond_wait((v_sig)->f_cond, (v_sig)->f_lock);
+            }
+            lin_plat_mutex_unlock((v_sig)->f_lock);
+            int64_t v_ri = ((int64_t)0);
+            while ((v_ri < v_uniqCount)) {
+                lin_plat_chan_lock((((v_uniqChans)[v_ri]))->f_osSync);
+                lin_T_RtChanWaitNode * v_prev = ((lin_T_RtChanWaitNode *)NULL);
+                lin_T_RtChanWaitNode * v_cur = (((v_uniqChans)[v_ri]))->f_waiters;
+                lin_T_RtChanWaitNode * v_target = (&(((v_waitNodes)[v_ri])));
+                while ((!(((v_cur) == NULL)))) {
+                    if ((((int64_t)(uintptr_t)(v_cur)) == ((int64_t)(uintptr_t)(v_target)))) {
+                        if (((v_prev) == NULL)) {
+                            (((v_uniqChans)[v_ri]))->f_waiters = (v_cur)->f_next;
+                        } else {
+                            (v_prev)->f_next = (v_cur)->f_next;
+                        }
+                        break;
+                    }
+                    v_prev = v_cur;
+                    v_cur = (v_cur)->f_next;
+                }
+                v_ri += ((int64_t)1);
+            }
+            lin_fn_SelectUnlockAll(v_uniqChans, v_uniqCount);
+        }
+        _lin_b1 = (-((int64_t)1));
+    }
+    int64_t _lin_ret = _lin_b1;
+    return _lin_ret;
+}
+
 static void lin_fn_DeferResetThread(void) {
     {
         lin_g_gDeferBuf = ((uint8_t *)NULL);
@@ -3341,5 +3657,15 @@ static int lin_fn_PlatCmpRtStr(lin_T_RtString v_a, lin_T_RtString v_b) {
     }
     int _lin_ret = _lin_b1;
     return _lin_ret;
+}
+
+static void lin_fn_SelectUnlockAll(lin_T_RtChannel * * v_uniqChans, int64_t v_uniqCount) {
+    {
+        int64_t v_i = (v_uniqCount - ((int64_t)1));
+        while ((v_i >= ((int64_t)0))) {
+            lin_plat_chan_unlock((((v_uniqChans)[v_i]))->f_osSync);
+            v_i -= ((int64_t)1);
+        }
+    }
 }
 

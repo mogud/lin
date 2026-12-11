@@ -97,6 +97,27 @@ pub struct RtMutex {
 }
 
 @ReprC
+pub struct RtSelectSignal {
+	pub lock: RawPtr[CVoid]
+	pub cond: RawPtr[CVoid]
+	pub notified: Bool
+	pub inited: Bool
+}
+
+@ReprC
+pub struct RtChanWaitNode {
+	pub sig: RawPtr[RtSelectSignal]
+	pub next: RawPtr[RtChanWaitNode]
+}
+
+@ReprC
+pub struct RtSelectCase {
+	pub ch: RawPtr[RtChannel]
+	pub kind: CInt
+	pub valPtr: RawPtr[CVoid]
+}
+
+@ReprC
 pub struct RtChannel {
 	pub buf: RawPtr[U8]
 	pub cap: I64
@@ -107,6 +128,7 @@ pub struct RtChannel {
 	pub elemDesc: RawPtr[RtTypeDesc]
 	pub closed: Bool
 	pub osSync: RawPtr[CVoid]
+	pub waiters: RawPtr[RtChanWaitNode]
 }
 
 @ReprC

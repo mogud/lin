@@ -83,6 +83,18 @@ pub struct MatchArmNode {
 	pub body: *ExprNode
 }
 
+pub struct SelectArmNode {
+	pub kind: I64      // 0 = default `_`, 1 = recv (`<-rx`), 2 = send (`tx <- val`)
+	pub hasBind: Bool
+	pub pat: *PatternNode
+	pub chan: *ExprNode
+	pub hasVal: Bool
+	pub val: *ExprNode
+	pub hasGuard: Bool
+	pub guard: *ExprNode
+	pub body: *ExprNode
+}
+
 pub enum ExprNode {
 	IntLit(String, String, String)
 	FloatLit(String, String, String)
@@ -121,6 +133,7 @@ pub enum ExprNode {
 	For(String, String, String, Bool, *ExprNode, Bool, *ExprNode, *ExprNode)
 	ForLet(String, *PatternNode, *ExprNode, *ExprNode)
 	Match(*ExprNode, List[MatchArmNode])
+	Select(List[SelectArmNode])
 	Lambda(List[ParamNode], *ExprNode)
 	Unsafe(*ExprNode)
 	Pin(List[*ExprNode], *ExprNode)

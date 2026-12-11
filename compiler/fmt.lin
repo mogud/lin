@@ -1259,6 +1259,57 @@ def LinFormatter {
 		}
 	}
 
+	fun FormatSelectArm(var self, arm: SelectArmNode) {
+		var head = ""
+		if arm.kind == 0 {
+			head = "_"
+		} else {
+			let opStr = if arm.kind == 1 {
+				"<-" + self.FormatExprWithPrec(arm.chan, 105)
+			} else {
+				self.FormatExprWithPrec(arm.chan, 6) + " <- " + self.FormatExprWithPrec(arm.val, 6)
+			}
+			if arm.hasBind {
+				head = "let " + self.FormatPattern(arm.pat) + " = " + opStr
+			} else {
+				head = opStr
+			}
+			if arm.hasGuard {
+				head = head + " if " + self.FormatExpr(arm.guard)
+			}
+		}
+		let isEmptyBlk = match *arm.body {
+			.Block(stmts, hasTail, _) => {
+				if hasTail {
+					false
+				} else {
+					var onlyMarks = true
+					for st in stmts {
+						match *st {
+							.LineMark(_) => {}
+							_ => {
+								onlyMarks = false
+								break
+							}
+						}
+					}
+					onlyMarks
+				}
+			}
+			_ => false
+		}
+		if isEmptyBlk {
+			self.Line(head + " {}")
+			return
+		}
+		self.Line(head + " {")
+		self.indent += 1
+		self.curLine = 0
+		self.FormatBlockBody(arm.body)
+		self.indent -= 1
+		self.Line("}")
+	}
+
 	fun TryFormatSingleLineGuard(self, cond: *ExprNode, thenBlk: *ExprNode) -> String {
 		match *thenBlk {
 			.Block(stmts, hasTail, _) => {
@@ -1411,6 +1462,16 @@ def LinFormatter {
 				self.indent += 1
 				for arm in arms {
 					self.FormatMatchArm(arm)
+				}
+				self.indent -= 1
+				self.Line("}")
+			}
+			.Select(arms) => {
+				self.LineAt("select {", ln)
+				if ln > 0 { self.lastSrcLine = ln }
+				self.indent += 1
+				for arm in arms {
+					self.FormatSelectArm(arm)
 				}
 				self.indent -= 1
 				self.Line("}")
@@ -1677,6 +1738,7 @@ def LinFormatter {
 					.If(_, _, _, _) => false
 					.IfLet(_, _, _, _, _) => false
 					.Match(_, _) => false
+					.Select(_) => false
 					.For(_, _, _, _, _, _, _, _) => false
 					.ForLet(_, _, _, _) => false
 					_ => true
@@ -2018,6 +2080,14 @@ def LinFormatter {
 				trimmed
 			}
 			.Match(scrut, arms) => {
+				var sub = self.SpawnSubFormatter()
+				sub.FormatExprStmt(e)
+				let raw = sub.sb.Build()
+				let trimmed = TrimFormattedBlock(raw, self.indent)
+				if minPrec >= 110 { return "(" + trimmed + ")" }
+				trimmed
+			}
+			.Select(arms) => {
 				var sub = self.SpawnSubFormatter()
 				sub.FormatExprStmt(e)
 				let raw = sub.sb.Build()

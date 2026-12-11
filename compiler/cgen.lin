@@ -229,6 +229,15 @@ fun HasDeferInExpr(e: *ExprNode) -> Bool {
 			}
 			false
 		}
+		.Select(arms) => {
+			for arm in arms {
+				if arm.hasGuard && HasDeferInExpr(arm.guard) { return true }
+				if arm.kind != 0 && HasDeferInExpr(arm.chan) { return true }
+				if arm.hasVal && HasDeferInExpr(arm.val) { return true }
+				if HasDeferInExpr(arm.body) { return true }
+			}
+			false
+		}
 		.Unsafe(blk) => HasDeferInExpr(blk)
 		.Pin(_, blk) => HasDeferInExpr(blk)
 		.VarArg(sub) => HasDeferInExpr(sub)
@@ -1427,6 +1436,39 @@ def CEmitter {
 					if arm.hasGuard { self.ScanExpr(arm.guard, locals) }
 					self.ScanExpr(arm.body, locals)
 					self.env.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+				}
+			}
+			.Select(arms) => {
+				for arm in arms {
+					if arm.hasGuard { self.ScanExpr(arm.guard, locals) }
+					var bindT = "Unit"
+					if arm.kind != 0 {
+						let rawChT = self.env.InferExpr(arm.chan, locals)
+						let chT = self.env.ResolveTypeStr(SubstTypeStr(rawChT, self.curTypeSubst))
+						self.RegisterType(chT)
+						self.ScanExpr(arm.chan, locals)
+						if arm.hasVal { self.ScanExpr(arm.val, locals) }
+						if arm.kind == 1 {
+							let et = self.env.ResolveTypeStr(if IsChannelType(chT) { ChannelElemType(chT) } else { ReceiverElemType(chT) })
+							bindT = self.env.ResolveTypeStr(self.env.WrapOption(et))
+						} else {
+							bindT = self.env.ResolveTypeStr(self.env.WrapResult("Unit", "ChanSendError"))
+						}
+						self.RegisterType(bindT)
+					}
+					if arm.hasBind {
+						self.ScanPatternTypes(arm.pat, bindT, locals)
+						let patNames = List[String].New()
+						let savedHas = List[Bool].New()
+						let savedVals = List[String].New()
+						self.env.CollectPatternBoundNames(arm.pat, patNames)
+						self.env.SaveLocalBindings(patNames, locals, savedHas, savedVals)
+						self.env.BindPatternLocals(arm.pat, bindT, locals)
+						self.ScanExpr(arm.body, locals)
+						self.env.RestoreLocalBindings(patNames, locals, savedHas, savedVals)
+					} else {
+						self.ScanExpr(arm.body, locals)
+					}
 				}
 			}
 			_ => {}
@@ -3773,6 +3815,7 @@ def CEmitter {
 				self.EmitForLetStmt(label, pat, scrut, body, locals)
 			}
 			.Match(scrut, arms) => self.EmitMatchStmt(scrut, arms, locals, "")
+			.Select(arms) => self.EmitSelectStmt(arms, locals, "")
 			.Unsafe(inner) => {
 				let isBlock = match *inner {
 					.Block(_, _, _) => true
@@ -4483,6 +4526,142 @@ def CEmitter {
 		self.rootSeq = prevRoot
 	}
 
+	fun EmitSelectStmt(var self, arms: List[SelectArmNode], locals: Map[String, String], targetVar: String) {
+		let n = arms.Len()
+		if n == 0 { return }
+		self.Line("{")
+		self.indent += 1
+		let selGc = self.BeginLexicalGcScope()
+		let casesVar = self.NextTmp()
+		let okVar = self.NextTmp()
+		self.Line("LinSelectCase " + casesVar + "[" + I64ToString(n) + "] = {0};")
+		self.Line("bool " + okVar + " = false;")
+
+		var hasDefault: I64 = 0
+		var defaultIdx: I64 = -1
+		let armElemTypes = List[String].New()
+		let armValVars = List[String].New()
+
+		var ai = 0
+		for ai < n {
+			let arm = arms[ai]
+			if arm.kind == 0 {
+				hasDefault = 1
+				defaultIdx = ai
+				armElemTypes.Push("")
+				armValVars.Push("")
+			} else {
+				let rawChT = self.env.InferExpr(arm.chan, locals)
+				let chT = self.env.ResolveTypeStr(SubstTypeStr(rawChT, self.curTypeSubst))
+				let et = self.env.ResolveTypeStr(if IsChannelType(chT) { ChannelElemType(chT) } else if IsReceiverType(chT) { ReceiverElemType(chT) } else { SenderElemType(chT) })
+				let chVar = self.NextTmp()
+				let valVar = self.NextTmp()
+				self.Line(CFieldTypeOf(self.env, chT) + " " + chVar + " = NULL;")
+				self.EmitRootPush(chVar, chT)
+				if et == "Unit" {
+					self.Line("uint8_t " + valVar + " = 0;")
+				} else {
+					self.Line(CFieldTypeOf(self.env, et) + " " + valVar + " = {0};")
+					self.EmitRootPush(valVar, et)
+				}
+				armElemTypes.Push(et)
+				armValVars.Push(valVar)
+
+				if arm.hasGuard {
+					let ge = self.EmitExprExpected(arm.guard, locals, "Bool")
+					self.Line("if (" + ge + ") {")
+					self.indent += 1
+				}
+				let ce = self.EmitExpr(arm.chan, locals)
+				self.Line(chVar + " = " + ce + ";")
+				if arm.kind == 2 && arm.hasVal {
+					let ve = self.EmitExprExpected(arm.val, locals, et)
+					if et != "Unit" {
+						self.Line(valVar + " = " + ve + ";")
+					}
+				}
+				self.Line(casesVar + "[" + I64ToString(ai) + "].ch = " + chVar + ";")
+				self.Line(casesVar + "[" + I64ToString(ai) + "].kind = " + I64ToString(arm.kind) + ";")
+				self.Line(casesVar + "[" + I64ToString(ai) + "].val_ptr = &" + valVar + ";")
+				if arm.hasGuard {
+					self.indent -= 1
+					self.Line("}")
+				}
+			}
+			ai += 1
+		}
+
+		let chosenVar = self.NextTmp()
+		self.Line("int64_t " + chosenVar + " = lin_chan_select(" + casesVar + ", " + I64ToString(n) + ", " + I64ToString(hasDefault) + ", &" + okVar + ");")
+
+		var emittedIf = false
+		ai = 0
+		for ai < n {
+			let arm = arms[ai]
+			if arm.kind != 0 {
+				let hdr = if !emittedIf { "if (" + chosenVar + " == " + I64ToString(ai) + ") {" } else { "} else if (" + chosenVar + " == " + I64ToString(ai) + ") {" }
+				emittedIf = true
+				self.Line(hdr)
+				self.indent += 1
+				if arm.hasBind {
+					let et = armElemTypes[ai]
+					let valVar = armValVars[ai]
+					let bindT = if arm.kind == 1 {
+						self.env.ResolveTypeStr(self.env.WrapOption(et))
+					} else {
+						self.env.ResolveTypeStr(self.env.WrapResult("Unit", "ChanSendError"))
+					}
+					let bindCT = CTypeOf(self.env, bindT)
+					let bindVar = self.NextTmp()
+					if arm.kind == 1 {
+						if et == "Unit" {
+							self.Line(bindCT + " " + bindVar + " = " + okVar + " ? ((" + bindCT + "){ .tag = 1, .payload.v_Some.f_0 = 0 }) : ((" + bindCT + "){ .tag = 0 });")
+						} else {
+							self.Line(bindCT + " " + bindVar + " = " + okVar + " ? ((" + bindCT + "){ .tag = 1, .payload.v_Some.f_0 = " + valVar + " }) : ((" + bindCT + "){ .tag = 0 });")
+						}
+					} else {
+						self.Line(bindCT + " " + bindVar + " = " + okVar + " ? ((" + bindCT + "){ .tag = 0, .payload.v_Ok = { .f_0 = 0 } }) : ((" + bindCT + "){ .tag = 1, .payload.v_Err = { .f_0 = ((lin_E_ChanSendError){ .tag = 0 }) } });")
+					}
+					let patGc = self.BeginLexicalGcScope()
+					let patNames = List[String].New()
+					let savedHas = List[Bool].New()
+					let savedVals = List[String].New()
+					let shadowed = List[String].New()
+					self.EmitPatternDecls(arm.pat, bindT, locals, patNames, savedHas, savedVals, shadowed)
+					let patOk = self.NextTmp()
+					self.Line("int " + patOk + " = 1;")
+					self.EmitPatternTest(arm.pat, bindVar, bindT, patOk, locals)
+					self.Line("(void)" + patOk + ";")
+					self.EmitMatchArmBody(arm.body, locals, targetVar)
+					self.CleanupPatternLocals(patNames, locals, savedHas, savedVals, shadowed)
+					self.EndLexicalGcScope(patGc, "_lin_sel_pat_frame")
+				} else {
+					self.EmitMatchArmBody(arm.body, locals, targetVar)
+				}
+				self.indent -= 1
+			}
+			ai += 1
+		}
+
+		if emittedIf {
+			self.Line("} else {")
+			self.indent += 1
+			if hasDefault != 0 && defaultIdx >= 0 {
+				self.EmitMatchArmBody(arms[defaultIdx].body, locals, targetVar)
+			} else {
+				self.Line("lin_panic(lin_str_lit(\"unreachable select arm\", 22));")
+			}
+			self.indent -= 1
+			self.Line("}")
+		} else if hasDefault != 0 && defaultIdx >= 0 {
+			self.EmitMatchArmBody(arms[defaultIdx].body, locals, targetVar)
+		}
+
+		self.EndLexicalGcScope(selGc, "_lin_sel_frame")
+		self.indent -= 1
+		self.Line("}")
+	}
+
 	fun EmitIntLitCExpr(self, v: String, litTyp: String, expectedTyp: String) -> String {
 		let eff = if litTyp != "" { litTyp } else { expectedTyp }
 		if eff == "U64" || eff == "USize" || eff == "CULong" || eff == "CULongLong" || eff == "CSize" {
@@ -5043,6 +5222,7 @@ def CEmitter {
 			.If(cond, thenBlk, hasElse, elseBlk) => self.EmitIfExprWithType(e, cond, thenBlk, hasElse, elseBlk, locals, "")
 			.IfLet(pat, scrut, thenBlk, hasElse, elseBlk) => self.EmitIfLetExprWithType(e, pat, scrut, thenBlk, hasElse, elseBlk, locals, "")
 			.Match(scrut, arms) => self.EmitMatchExprWithType(e, scrut, arms, locals, "")
+			.Select(arms) => self.EmitSelectExprWithType(e, arms, locals, "")
 			.Lambda(params, body) => self.EmitClosure(params, body, locals, "")
 			_ => "0"
 		}
@@ -5320,6 +5500,23 @@ def CEmitter {
 		tmp
 	}
 
+	fun EmitSelectExprWithType(var self, e: *ExprNode, arms: List[SelectArmNode], locals: Map[String, String], expected: String) -> String {
+		var rt = if expected != "" { expected } else { self.env.InferExpr(e, locals) }
+		rt = self.env.ResolveTypeStr(SubstTypeStr(rt, self.curTypeSubst))
+		if rt == "Unit" {
+			self.EmitSelectStmt(arms, locals, "")
+			return "0"
+		}
+		let tmp = self.NextTmp()
+		self.Line(CTypeOf(self.env, rt) + " " + tmp + " = {0};")
+		self.EmitRootPush(tmp, rt)
+		let prevAT = self.curAssignType
+		self.curAssignType = expected
+		self.EmitSelectStmt(arms, locals, tmp)
+		self.curAssignType = prevAT
+		tmp
+	}
+
 	fun EmitExprExpected(var self, e: *ExprNode, locals: Map[String, String], expected: String) -> String {
 		let resolvedExp = self.env.ResolveTypeStr(SubstTypeStr(expected, self.curTypeSubst))
 		match *e {
@@ -5412,6 +5609,12 @@ def CEmitter {
 					return self.EmitExpr(e, locals)
 				}
 				self.EmitMatchExprWithType(e, scrut, arms, locals, resolvedExp)
+			}
+			.Select(arms) => {
+				if resolvedExp == "" || resolvedExp == "Unit" {
+					return self.EmitExpr(e, locals)
+				}
+				self.EmitSelectExprWithType(e, arms, locals, resolvedExp)
 			}
 			.Lambda(params, body) => self.EmitClosure(params, body, locals, expected)
 			.AnonStructLit(isNamed, posArgs, namedFields) => {
@@ -5727,6 +5930,26 @@ def CEmitter {
 					for pn in pns { bound.Add(pn) }
 					if arm.hasGuard { self.CollectFreeExpr(arm.guard, bound, outer, out, seen) }
 					self.CollectFreeExpr(arm.body, bound, outer, out, seen)
+				}
+			}
+			.Select(arms) => {
+				for arm in arms {
+					if arm.hasGuard { self.CollectFreeExpr(arm.guard, bound, outer, out, seen) }
+					if arm.kind != 0 { self.CollectFreeExpr(arm.chan, bound, outer, out, seen) }
+					if arm.hasVal { self.CollectFreeExpr(arm.val, bound, outer, out, seen) }
+					let added = List[String].New()
+					if arm.hasBind {
+						let pns = List[String].New()
+						self.env.CollectPatternBoundNames(arm.pat, pns)
+						for pn in pns {
+							if !bound.Has(pn) {
+								bound.Add(pn)
+								added.Push(pn)
+							}
+						}
+					}
+					self.CollectFreeExpr(arm.body, bound, outer, out, seen)
+					for pn in added { _ = bound.Delete(pn) }
 				}
 			}
 			.Lambda(ps, lbody) => {

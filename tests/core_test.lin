@@ -2912,3 +2912,98 @@ fun MultiTraitDefSupertraitsAndWhereAmpersandE2E(t: *testing.Test) {
 	let bx = PairBox4D[I64]{ val: 42 }
 	t.Equal(bx.Name() + "-" + bx.Tag(), "pair-box")
 }
+
+@Test
+fun TestSelectConcurrencyE2E(t: *testing.Test) {
+	// 1. Guard + default non-blocking fallback + expression return (String GC root)
+	var c1 = Channel[String].New(1)
+	var c2 = Channel[I64].New(1)
+	var allowRecv = false
+	let defRes: String = select {
+		let v = <-c1 if allowRecv { v ?? "none" }
+		_ { "default-hit" }
+	}
+	t.Equal(defRes, "default-hit")
+
+	// 2. Ready send arm with binding & ready recv arm
+	let sendRes = select {
+		let sr = c1 <- "hello-select" {
+			match sr {
+				.Ok(_) => 1
+				.Err(_) => 0
+			}
+		}
+	}
+	t.Equal(sendRes, 1)
+
+	allowRecv = true
+	let recvStr = select {
+		let v = <-c1 if allowRecv { v ?? "" }
+		let n = <-c2 { I64ToString(n ?? -1) }
+		_ { "empty" }
+	}
+	t.Equal(recvStr, "hello-select")
+
+	// 3. Closed channel delivers None / Err(.Closed) immediately
+	c1.Close()
+	c2.Close()
+	let closedRecv = select {
+		let v = <-c1 { v ?? "closed-none" }
+	}
+	t.Equal(closedRecv, "closed-none")
+
+	let closedSend = select {
+		let sr = c2 <- 7 {
+			match sr {
+				.Ok(_) => false
+				.Err(err) => err == .Closed
+			}
+		}
+	}
+	t.Assert(closedSend)
+
+	// 4. Blocking multi-thread select wakeup + Sender/Receiver + for { select { break } }
+	let chA = Channel[I64].New(0)
+	let pairA = chA.Split()
+	var txA: Sender[I64] = pairA.0
+	let rxA: Receiver[I64] = pairA.1
+	let chB = Channel[String].New(0)
+	let pairB = chB.Split()
+	var txB: Sender[String] = pairB.0
+	let rxB: Receiver[String] = pairB.1
+
+	let worker = spawn {
+		_ = txA <- 111
+		_ = txB <- "done"
+		txA.Close()
+		txB.Close()
+	}
+
+	var gotA: I64 = 0
+	var gotB = ""
+	var loops: I64 = 0
+	for true {
+		loops += 1
+		select {
+			let a = <-rxA if gotA == 0 {
+				gotA = a ?? -1
+			}
+			let b = <-rxB if gotB == "" {
+				match b {
+					.Some(s) => { gotB = s }
+					.None => { break }
+				}
+			}
+		}
+		if gotA == 111 && gotB == "done" {
+			break
+		}
+		if loops > 10 {
+			t.Fail("select loop exceeded expected iterations")
+			break
+		}
+	}
+	worker.Join()
+	t.Equal(gotA, 111)
+	t.Equal(gotB, "done")
+}

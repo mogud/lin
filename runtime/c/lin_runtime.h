@@ -298,6 +298,14 @@ int64_t lin_chan_len(LinChannel *ch);
 int64_t lin_chan_cap(LinChannel *ch);
 bool lin_chan_is_closed(LinChannel *ch);
 
+typedef struct LinSelectCase {
+    LinChannel *ch;
+    int32_t kind;
+    void *val_ptr;
+} LinSelectCase;
+
+int64_t lin_chan_select(const LinSelectCase *cases, int64_t count, bool has_default, bool *out_ok);
+
 LinTask *lin_task_spawn_traced(LinTaskRunFn fn, void *env, size_t res_size, LinElemKind res_kind, const LinTypeDesc *res_desc);
 void lin_task_join_val(LinTask *t, void *out_res);
 
