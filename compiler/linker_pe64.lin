@@ -298,3 +298,265 @@ fun EmitPESectionHdr(var pe: NatBuf, name: String, vSize: I64, vAddr: I64, rawSi
 	pe.Emit16LE(0)
 	pe.Emit32LE(chars)
 }
+
+/// Builds Windows ARM64 (`IMAGE_FILE_MACHINE_ARM64 = 0xAA64`) PE32+ executable bytes in memory.
+pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+	let dllOrder: List[String] = []
+	let dllSyms: Map[String, List[String]] = [:]
+	for sym in lk.usedExterns {
+		let dll = lk.externLibs.GetOr(sym, "kernel32.dll")
+		if !dllSyms.Has(dll) {
+			dllOrder.Push(dll)
+			dllSyms.Set(dll, [])
+		}
+		dllSyms.GetOr(dll, []).Push(sym)
+	}
+
+	// Emit PE Import tables inside .rdata
+	lk.rdata.AlignTo(8, 0)
+	let idtOff = lk.rdata.Len()
+	let nDlls = dllOrder.Len()
+	if nDlls > 0 {
+		lk.rdata.EmitZeros((nDlls + 1) * 20)
+	}
+	let idtEndOff = lk.rdata.Len()
+
+	let dllNameOffs: List[I64] = []
+	for dll in dllOrder {
+		dllNameOffs.Push(lk.rdata.Len())
+		lk.rdata.EmitCStr(dll)
+	}
+
+	let hintOffs: Map[String, I64] = [:]
+	for sym in lk.usedExterns {
+		lk.rdata.AlignTo(2, 0)
+		hintOffs.Set(sym, lk.rdata.Len())
+		lk.rdata.Emit16LE(0)
+		lk.rdata.EmitCStr(sym)
+	}
+
+	lk.rdata.AlignTo(8, 0)
+	let iltOffs: List[I64] = []
+	for dll in dllOrder {
+		iltOffs.Push(lk.rdata.Len())
+		for sym in dllSyms.GetOr(dll, []) {
+			lk.rdata.Emit64LE(hintOffs.GetOr(sym, 0))
+		}
+		lk.rdata.Emit64LE(0)
+	}
+
+	let iatStartOff = lk.rdata.Len()
+	let iatOffs: List[I64] = []
+	for dll in dllOrder {
+		iatOffs.Push(lk.rdata.Len())
+		for sym in dllSyms.GetOr(dll, []) {
+			let off = lk.rdata.Len()
+			lk.rdataAddrs.Set("__imp_" + sym, off)
+			lk.rdata.Emit64LE(hintOffs.GetOr(sym, 0))
+		}
+		lk.rdata.Emit64LE(0)
+	}
+	let iatEndOff = lk.rdata.Len()
+
+	if lk.data.Len() == 0 {
+		lk.data.Emit64LE(0)
+	}
+
+	let secAlign = 0x1000
+	let fileAlign = 0x200
+	let sizeOfHeaders = 0x400
+
+	let textVirtSize = if lk.asm.code.Len() > 0 { lk.asm.code.Len() } else { 4 }
+	let textRawSize = NatAlignUp(textVirtSize, fileAlign)
+	let textRva = 0x1000
+	let textFileOff = sizeOfHeaders
+
+	let rdataVirtSize = if lk.rdata.Len() > 0 { lk.rdata.Len() } else { 8 }
+	let rdataRawSize = NatAlignUp(rdataVirtSize, fileAlign)
+	let rdataRva = textRva + NatAlignUp(textVirtSize, secAlign)
+	let rdataFileOff = textFileOff + textRawSize
+
+	let dataVirtSize = lk.data.Len()
+	let dataRawSize = NatAlignUp(dataVirtSize, fileAlign)
+	let dataRva = rdataRva + NatAlignUp(rdataVirtSize, secAlign)
+	let dataFileOff = rdataFileOff + rdataRawSize
+
+	// Patch Hint/Name RVAs inside ILT, IAT, and IDT descriptors
+	var di = 0
+	for di < dllOrder.Len() {
+		let descOff = idtOff + di * 20
+		lk.rdata.Patch32LE(descOff + 0, rdataRva + iltOffs[di])
+		lk.rdata.Patch32LE(descOff + 12, rdataRva + dllNameOffs[di])
+		lk.rdata.Patch32LE(descOff + 16, rdataRva + iatOffs[di])
+		let syms = dllSyms.GetOr(dllOrder[di], [])
+		var si = 0
+		for si < syms.Len() {
+			let hRva = rdataRva + hintOffs.GetOr(syms[si], 0)
+			lk.rdata.Patch64LE(iltOffs[di] + si * 8, hRva)
+			lk.rdata.Patch64LE(iatOffs[di] + si * 8, hRva)
+			si += 1
+		}
+		di += 1
+	}
+
+	// Resolve all ARM64 relocations
+	let relocTargetRvas: List[I64] = []
+	for rel in lk.asm.relocs {
+		var targetRva = -1
+		if lk.fnAddrs.Has(rel.sym) {
+			targetRva = textRva + lk.fnAddrs.GetOr(rel.sym, 0)
+		} else if lk.rdataAddrs.Has(rel.sym) {
+			targetRva = rdataRva + lk.rdataAddrs.GetOr(rel.sym, 0)
+		} else if lk.dataAddrs.Has(rel.sym) {
+			targetRva = dataRva + lk.dataAddrs.GetOr(rel.sym, 0)
+		}
+		if targetRva < 0 {
+			lk.errors.Push("native_arm64(windows): unresolved symbol " + rel.sym)
+			continue
+		}
+		let targetAddr = IMAGE_BASE + targetRva + rel.addend
+		let siteRva = (if rel.sec == 0 { textRva } else if rel.sec == 1 { rdataRva } else { dataRva }) + rel.off
+		let siteAddr = IMAGE_BASE + siteRva
+		if rel.kind == ARM64_REL_BL26 {
+			let delta = (targetAddr - siteAddr) >> 2
+			lk.asm.code.Patch32LE(rel.off, 0x94000000 | (delta & 0x03FFFFFF))
+		} else if rel.kind == ARM64_REL_ADRP_ADD {
+			let pageDelta = ((targetAddr & -4096) - (siteAddr & -4096)) >> 12
+			let immlo = pageDelta & 3
+			let immhi = (pageDelta >> 2) & 0x7FFFF
+			let origAdrp = ReadU32LE(lk.asm.code, rel.off)
+			let origAdd = ReadU32LE(lk.asm.code, rel.off + 4)
+			lk.asm.code.Patch32LE(rel.off, origAdrp | (immlo << 29) | (immhi << 5))
+			lk.asm.code.Patch32LE(rel.off + 4, origAdd | ((targetAddr & 0xFFF) << 10))
+		} else if rel.kind == ARM64_REL_ABS64 {
+			if rel.sec == 1 {
+				lk.rdata.Patch64LE(rel.off, targetAddr)
+				relocTargetRvas.Push(rdataRva + rel.off)
+			} else if rel.sec == 2 {
+				lk.data.Patch64LE(rel.off, targetAddr)
+				relocTargetRvas.Push(dataRva + rel.off)
+			} else {
+				lk.asm.code.Patch64LE(rel.off, targetAddr)
+				relocTargetRvas.Push(textRva + rel.off)
+			}
+		}
+	}
+
+	var relocBuf = NatBuf.New()
+	if relocTargetRvas.Len() == 0 {
+		relocBuf.Emit32LE(0x1000)
+		relocBuf.Emit32LE(8)
+	} else {
+		var ri = 1
+		for ri < relocTargetRvas.Len() {
+			let cur = relocTargetRvas[ri]
+			var rj = ri
+			for rj > 0 && relocTargetRvas[rj - 1] > cur {
+				relocTargetRvas[rj] = relocTargetRvas[rj - 1]
+				rj -= 1
+			}
+			relocTargetRvas[rj] = cur
+			ri += 1
+		}
+		var idx = 0
+		for idx < relocTargetRvas.Len() {
+			let pageRva = relocTargetRvas[idx] & (-4096)
+			let entries: List[I64] = []
+			for idx < relocTargetRvas.Len() && (relocTargetRvas[idx] & (-4096)) == pageRva {
+				entries.Push(relocTargetRvas[idx] - pageRva)
+				idx += 1
+			}
+			let pad = (entries.Len() % 2) != 0
+			let blockSize = 8 + (entries.Len() + (if pad { 1 } else { 0 })) * 2
+			relocBuf.Emit32LE(pageRva)
+			relocBuf.Emit32LE(blockSize)
+			for e in entries {
+				relocBuf.Emit16LE((10 << 12) | (e & 0xFFF))
+			}
+			if pad { relocBuf.Emit16LE(0) }
+		}
+	}
+
+	let relocVirtSize = relocBuf.Len()
+	let relocRawSize = NatAlignUp(relocVirtSize, fileAlign)
+	let relocRva = dataRva + NatAlignUp(dataVirtSize, secAlign)
+	let relocFileOff = dataFileOff + dataRawSize
+	let sizeOfImage = relocRva + NatAlignUp(relocVirtSize, secAlign)
+
+	var pe = NatBuf.New()
+	pe.Emit16LE(0x5A4D)
+	pe.EmitZeros(58)
+	pe.Emit32LE(0x80)
+	pe.EmitZeros(64)
+
+	pe.Emit32LE(0x00004550)
+	pe.Emit16LE(0xAA64) // IMAGE_FILE_MACHINE_ARM64
+	pe.Emit16LE(4)
+	pe.Emit32LE(0)
+	pe.Emit32LE(0)
+	pe.Emit32LE(0)
+	pe.Emit16LE(240)
+	pe.Emit16LE(0x0022)
+
+	pe.Emit16LE(0x020B) // PE32+
+	pe.Emit8(1)
+	pe.Emit8(0)
+	pe.Emit32LE(textRawSize)
+	pe.Emit32LE(rdataRawSize + dataRawSize + relocRawSize)
+	pe.Emit32LE(0)
+	let startOff = lk.fnAddrs.GetOr("_start", 0)
+	pe.Emit32LE(textRva + startOff)
+	pe.Emit32LE(textRva)
+	pe.Emit64LE(IMAGE_BASE)
+	pe.Emit32LE(secAlign)
+	pe.Emit32LE(fileAlign)
+	pe.Emit16LE(6); pe.Emit16LE(0)
+	pe.Emit16LE(0); pe.Emit16LE(0)
+	pe.Emit16LE(6); pe.Emit16LE(0)
+	pe.Emit32LE(0)
+	pe.Emit32LE(sizeOfImage)
+	pe.Emit32LE(sizeOfHeaders)
+	pe.Emit32LE(0)
+	pe.Emit16LE(3)      // Windows CUI
+	pe.Emit16LE(0x8160) // HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT | TERMINAL_SERVER_AWARE
+	pe.Emit64LE(0x1000000)
+	pe.Emit64LE(0x10000)
+	pe.Emit64LE(0x100000)
+	pe.Emit64LE(0x1000)
+	pe.Emit32LE(0)
+	pe.Emit32LE(16)
+
+	var dirIdx = 0
+	for dirIdx < 16 {
+		if dirIdx == 1 && nDlls > 0 {
+			pe.Emit32LE(rdataRva + idtOff)
+			pe.Emit32LE(idtEndOff - idtOff)
+		} else if dirIdx == 5 {
+			pe.Emit32LE(relocRva)
+			pe.Emit32LE(relocVirtSize)
+		} else if dirIdx == 12 && iatEndOff > iatStartOff {
+			pe.Emit32LE(rdataRva + iatStartOff)
+			pe.Emit32LE(iatEndOff - iatStartOff)
+		} else {
+			pe.Emit32LE(0)
+			pe.Emit32LE(0)
+		}
+		dirIdx += 1
+	}
+
+	EmitPESectionHdr(var pe, ".text", textVirtSize, textRva, textRawSize, textFileOff, 0x60000020)
+	EmitPESectionHdr(var pe, ".rdata", rdataVirtSize, rdataRva, rdataRawSize, rdataFileOff, 0x40000040)
+	EmitPESectionHdr(var pe, ".data", dataVirtSize, dataRva, dataRawSize, dataFileOff, 0xC0000040)
+	EmitPESectionHdr(var pe, ".reloc", relocVirtSize, relocRva, relocRawSize, relocFileOff, 0x42000040)
+
+	pe.AlignTo(fileAlign, 0)
+	for b in lk.asm.code.bytes { pe.bytes.Push(b) }
+	pe.AlignTo(fileAlign, 0)
+	for b in lk.rdata.bytes { pe.bytes.Push(b) }
+	pe.AlignTo(fileAlign, 0)
+	for b in lk.data.bytes { pe.bytes.Push(b) }
+	pe.AlignTo(fileAlign, 0)
+	for b in relocBuf.bytes { pe.bytes.Push(b) }
+	pe.AlignTo(fileAlign, 0)
+	pe.bytes
+}

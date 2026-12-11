@@ -3310,6 +3310,38 @@ fun TestNativeArm64MachO64MinimalExe(t: *testing.Test) {
 }
 
 @Test
+fun TestNativeArm64PE64MinimalExe(t: *testing.Test) {
+	let src = """
+		@When(BuildTarget.ARCH == .AArch64 && BuildTarget.OS == .Windows)
+		fun Tag() -> String { "windows-arm64" }
+
+		@When(!(BuildTarget.ARCH == .AArch64 && BuildTarget.OS == .Windows))
+		fun Tag() -> String { "other" }
+
+		pub fun Main() -> I64 {
+			Println("hello " + Tag())
+			0
+		}
+	"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files: List[FileNode] = [pr.file]
+	let dir = t.TempDir()
+	let pePath = dir + "/hello_win_arm64.exe"
+	let winSpec = match ParseTargetSpec("aarch64-windows") { .Some(v) => v; .None => HostTargetSpec() }
+	let errs = CompileNativeArm64(files, pePath, winSpec)
+	t.Equal(errs.Len(), 0)
+	let bytes = fs.ReadText(pePath)
+	t.Assert(bytes.Len() > 2048, "arm64 pe64 too small")
+	t.Assert(bytes.ByteAt(0) == b'M' && bytes.ByteAt(1) == b'Z', "expected MZ header")
+	t.Assert(bytes.ByteAt(0x80) == b'P' && bytes.ByteAt(0x81) == b'E' && bytes.ByteAt(0x82) == 0 && bytes.ByteAt(0x83) == 0, "expected PE signature")
+	// IMAGE_FILE_MACHINE_ARM64 = 0xAA64 (LE: 0x64, 0xAA)
+	t.Assert(bytes.ByteAt(0x84) == 0x64 && bytes.ByteAt(0x85) == 0xAA, "expected IMAGE_FILE_MACHINE_ARM64 (0xAA64)")
+	t.Assert(bytes.Contains("kernel32.dll") && bytes.Contains("ExitProcess") && bytes.Contains("WriteFile") && bytes.Contains("VirtualAlloc"), "expected kernel32.dll IAT imports")
+	_ = fs.Remove(pePath)
+}
+
+@Test
 fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
 	t.Assert(DefaultUseNative() == (os.HostOS() == "windows" || (os.HostOS() == "linux" && os.HostArch() == "x86_64")), "DefaultUseNative should match host OS")
 	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")

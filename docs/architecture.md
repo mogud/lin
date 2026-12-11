@@ -1,6 +1,6 @@
 # Lin 编译器架构
 
-Lin 编译器现已**完全自举**，当前以 **Windows x86_64 Native PE64**、**Linux x86_64 / ARM64 Native ELF64**、**macOS ARM64 Native Mach-O 64** 与 **WASM32 Native**（无外部工具链、零 gcc / 外部 linker / `codesign`，支持 `--target x86_64-windows|x86_64-linux|aarch64-linux|aarch64-macos|wasm32-wasi|wasm32-freestanding` 等 `<arch>-<os>` 跨平台交叉编译）为原生主力后端；**C17 后端**（`--cgen` / `bootstrap/lin.c`）仅作冷启动自举种子及未覆盖平台的过渡回退。
+Lin 编译器现已**完全自举**，当前以 **Windows x86_64 / ARM64 Native PE64**、**Linux x86_64 / ARM64 Native ELF64**、**macOS ARM64 Native Mach-O 64** 与 **WASM32 Native**（无外部工具链、零 gcc / 外部 linker / `codesign`，支持 `--target x86_64-windows|aarch64-windows|x86_64-linux|aarch64-linux|aarch64-macos|wasm32-wasi|wasm32-freestanding` 全主流平台 `<arch>-<os>` 交叉编译）为原生主力后端；**C17 后端**（`--cgen` / `bootstrap/lin.c`）仅作冷启动自举种子与过渡回退。
 
 ## 编译管线
 

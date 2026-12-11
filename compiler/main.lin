@@ -965,7 +965,7 @@ pub fun Main() -> I64 {
 				let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
 				let natErrs = match spec.arch {
 					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
-					.AArch64 => if spec.IsLinux() || spec.IsMacOS() { CompileNativeArm64(files, curOut, spec) } else { ["native_arm64: unsupported target " + spec.ShortName() + " (supported: aarch64-linux, aarch64-macos)"] }
+					.AArch64 => CompileNativeArm64(files, curOut, spec)
 					_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
 				}
 				if natErrs.Len() > 0 {
