@@ -30,14 +30,21 @@ unsafe fun LinNatUserTlsSize() -> I64
 @Extern("lin_nat_user_tls_init")
 unsafe fun LinNatUserTlsInit()
 
+@When(os: .Windows)
 @Extern("GetSystemInfo", lib: "kernel32")
 unsafe fun NatGetSystemInfo(lpSystemInfo: RawPtr[U8])
 
+@When(os: .Windows)
 @Extern("AddVectoredExceptionHandler", lib: "kernel32")
 unsafe fun WinAddVectoredExceptionHandler(first: U32, handler: CFunc[(RawPtr[CVoid]) -> CInt]) -> RawPtr[CVoid]
 
+@When(os: .Windows)
 @Extern("RemoveVectoredExceptionHandler", lib: "kernel32")
 unsafe fun WinRemoveVectoredExceptionHandler(handle: RawPtr[CVoid]) -> U32
+
+@When(os: .Unix)
+@Extern("sysconf", lib: "c")
+unsafe fun UnixSysconf(name: CInt) -> I64
 
 const CORO_RUNNABLE: I64 = 0
 const CORO_RUNNING: I64 = 1
@@ -188,6 +195,7 @@ unsafe var gWorker0: RtNatWorker = RtNatWorker{
 unsafe var gSchedInited: I64 = 0
 unsafe var gSchedShutdown: I64 = 0
 unsafe var gSchedInitLock: I64 = 0
+@When(os: .Windows)
 unsafe var gVehHandle: RawPtr[CVoid] = RawPtr.Null()
 unsafe var gNumRunQs: I64 = 1
 
@@ -207,7 +215,7 @@ unsafe var gWorkers: Array[RawPtr[RtNatWorker], 8] = Array.Zero()
 fun SchedSpinLock(lp: RawPtr[I64]) {
 	unsafe {
 		for !LinNatAtomicCasI64(lp, 0, 1) {
-			_ = NatSwitchToThread()
+			NatOsYield()
 		}
 	}
 }
@@ -252,6 +260,7 @@ fun RegisterCoroInAll(g: RawPtr[RtNatCoro]) {
 	}
 }
 
+@When(os: .Windows)
 @NoGC
 fun CoroStackGuardVeh(ep: RawPtr[CVoid]) -> CInt {
 	unsafe {
@@ -279,6 +288,110 @@ fun CoroStackGuardVeh(ep: RawPtr[CVoid]) -> CInt {
 	}
 }
 
+@When(os: .Windows)
+@NoGC
+fun AllocCoroStackBytes() -> U64 {
+	unsafe {
+		let stk = NatVirtualAlloc(RawPtr.Null(), CORO_STACK_SIZE as CSize, 0x2000 as U32, 0x04 as U32)
+		if stk.IsNull() { c_abort() }
+		let base = stk.Addr()
+		let top = base + CORO_STACK_SIZE
+		let rwAddr = top - CORO_STACK_INIT_RW
+		let pRw = NatVirtualAlloc(RawPtr[CVoid].FromAddr(rwAddr), CORO_STACK_INIT_RW as CSize, 0x1000 as U32, 0x04 as U32)
+		if pRw.IsNull() { c_abort() }
+		let guardAddr = rwAddr - CORO_PAGE_SIZE
+		let pGuard = NatVirtualAlloc(RawPtr[CVoid].FromAddr(guardAddr), CORO_PAGE_SIZE as CSize, 0x1000 as U32, 0x104 as U32)
+		if pGuard.IsNull() { c_abort() }
+		base
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun AllocCoroStackBytes() -> U64 {
+	unsafe {
+		let stk = NatOsAllocVm(CORO_STACK_SIZE as CSize)
+		if stk.IsNull() { c_abort() }
+		_ = UnixMprotect(stk, CORO_PAGE_SIZE as CSize, 0 as CInt)
+		stk.Addr()
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsInstallSchedGuard() {
+	unsafe {
+		if gVehHandle.IsNull() {
+			gVehHandle = WinAddVectoredExceptionHandler(1 as U32, CFunc.Of(CoroStackGuardVeh))
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsInstallSchedGuard() {
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsRemoveSchedGuard() {
+	unsafe {
+		if !gVehHandle.IsNull() {
+			_ = WinRemoveVectoredExceptionHandler(gVehHandle)
+			gVehHandle = RawPtr.Null()
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsRemoveSchedGuard() {
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsCpuCount() -> I64 {
+	unsafe {
+		var sysInfo: Array[U8, 64] = Array.Zero()
+		NatGetSystemInfo(sysInfo.AsRawPtr())
+		(*(sysInfo.AsRawPtr() + 32).Cast[U32]()) as I64
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsCpuCount() -> I64 {
+	unsafe {
+		let n = UnixSysconf(84 as CInt)
+		if n <= 0 { return 2 }
+		n
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsSpawnSchedWorker(wm: RawPtr[RtNatWorker]) -> RawPtr[CVoid] {
+	unsafe WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(WorkerThreadEntry), wm.Cast[CVoid](), 0 as U32, RawPtr.Null())
+}
+
+@When(os: .Unix)
+@NoGC
+fun UnixWorkerThreadEntry(arg: RawPtr[CVoid]) -> RawPtr[CVoid] {
+	_ = WorkerThreadEntry(arg)
+	unsafe RawPtr.Null()
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsSpawnSchedWorker(wm: RawPtr[RtNatWorker]) -> RawPtr[CVoid] {
+	unsafe {
+		var tid: RawPtr[CVoid] = RawPtr.Null()
+		let rc = UnixPthreadCreate(&tid, RawPtr.Null(), CFunc.Of(UnixWorkerThreadEntry), wm.Cast[CVoid]())
+		if rc != (0 as CInt) { return RawPtr.Null() }
+		tid
+	}
+}
+
 @NoGC
 fun AllocOrPopCoro() -> RawPtr[RtNatCoro] {
 	unsafe {
@@ -294,17 +407,7 @@ fun AllocOrPopCoro() -> RawPtr[RtNatCoro] {
 
 		g = c_calloc(1 as CSize, SizeOf[RtNatCoro]() as CSize).Cast[RtNatCoro]()
 		if g.IsNull() { c_abort() }
-		let stk = NatVirtualAlloc(RawPtr.Null(), CORO_STACK_SIZE as CSize, 0x2000 as U32, 0x04 as U32)
-		if stk.IsNull() { c_abort() }
-		let base = stk.Addr()
-		let top = base + CORO_STACK_SIZE
-		let rwAddr = top - CORO_STACK_INIT_RW
-		let pRw = NatVirtualAlloc(RawPtr[CVoid].FromAddr(rwAddr), CORO_STACK_INIT_RW as CSize, 0x1000 as U32, 0x04 as U32)
-		if pRw.IsNull() { c_abort() }
-		let guardAddr = rwAddr - CORO_PAGE_SIZE
-		let pGuard = NatVirtualAlloc(RawPtr[CVoid].FromAddr(guardAddr), CORO_PAGE_SIZE as CSize, 0x1000 as U32, 0x104 as U32)
-		if pGuard.IsNull() { c_abort() }
-		g->stackBase = base
+		g->stackBase = AllocCoroStackBytes()
 		g->stackSize = CORO_STACK_SIZE
 		g->selectRng = 0x9E3779B97F4A7C15 as U64
 		RegisterCoroInAll(g)
@@ -396,7 +499,7 @@ fun PushGlobalRunQ(g: RawPtr[RtNatCoro]) {
 			gMainReadyCoro = g
 			SchedSpinUnlock(&gGlobalRunQLock)
 			if !gWorker0.parkEvent.IsNull() {
-				_ = NatSetEvent(gWorker0.parkEvent)
+				NatOsEventSet(gWorker0.parkEvent)
 			}
 			return
 		}
@@ -441,7 +544,7 @@ fun WakeIdleWorker() {
 		for i < np {
 			let m = gWorkers[i]
 			if !m.IsNull() && LinNatAtomicLoadI64(&m->isParked) != 0 && !m->parkEvent.IsNull() {
-				_ = NatSetEvent(m->parkEvent)
+				NatOsEventSet(m->parkEvent)
 				return
 			}
 			i += 1
@@ -598,7 +701,7 @@ fun WorkerLoop(m: RawPtr[RtNatWorker]) {
 				LinNatAtomicStoreI64(&m->isParked, 0)
 				return
 			}
-			_ = WinWaitForSingleObject(m->parkEvent, 20 as U32)
+			NatOsEventWaitMs(m->parkEvent, 20 as U32)
 			LinNatAtomicStoreI64(&m->isParked, 0)
 		}
 	}
@@ -612,7 +715,7 @@ fun NatParkOnLock(unlockPtr: RawPtr[I64], stateAfter: I64) {
 		if m.IsNull() || LinNatAtomicLoadI64(&gSchedInited) == 0 {
 			// Single-threaded fallback before scheduler starts (should not block forever unless deadlock)
 			if !unlockPtr.IsNull() { SchedSpinUnlock(unlockPtr) }
-			_ = NatSwitchToThread()
+			NatOsYield()
 			return
 		}
 		g->recoverTop = LinNatGetRecoverTop()
@@ -727,13 +830,9 @@ fun EnsureSchedStarted() {
 		}
 		LinNatGcEnsureThread()
 		let mg = CurCoro()
-		if gVehHandle.IsNull() {
-			gVehHandle = WinAddVectoredExceptionHandler(1 as U32, CFunc.Of(CoroStackGuardVeh))
-		}
+		NatOsInstallSchedGuard()
 
-		var sysInfo: Array[U8, 64] = Array.Zero()
-		NatGetSystemInfo(sysInfo.AsRawPtr())
-		let cpus = (*(sysInfo.AsRawPtr() + 32).Cast[U32]()) as I64
+		let cpus = NatOsCpuCount()
 		var nPs = if cpus < 2 { 2 } else if cpus > MAX_SCHED_RUNQS { MAX_SCHED_RUNQS } else { cpus }
 		gNumRunQs = nPs
 
@@ -746,9 +845,9 @@ fun EnsureSchedStarted() {
 		let w0 = &gWorker0
 		w0->id = 0
 		w0->runqIdx = 0
-		w0->parkEvent = NatCreateEventA(RawPtr.Null(), 0 as CInt, 0 as CInt, RawPtr.Null())
+		w0->parkEvent = NatOsEventCreate(false, false)
 		w0->isParked = 0
-		let w0Stk = NatVirtualAlloc(RawPtr.Null(), CORO_STACK_SIZE as CSize, 0x3000 as U32, 0x04 as U32)
+		let w0Stk = NatOsAllocVm(CORO_STACK_SIZE as CSize)
 		if w0Stk.IsNull() { c_abort() }
 		w0->schedStackBase = w0Stk.Addr()
 		let w0Top = w0->schedStackBase + CORO_STACK_SIZE
@@ -766,9 +865,9 @@ fun EnsureSchedStarted() {
 			if wm.IsNull() { c_abort() }
 			wm->id = mi
 			wm->runqIdx = mi
-			wm->parkEvent = NatCreateEventA(RawPtr.Null(), 0 as CInt, 0 as CInt, RawPtr.Null())
+			wm->parkEvent = NatOsEventCreate(false, false)
 			gWorkers[mi] = wm
-			let th = WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(WorkerThreadEntry), wm.Cast[CVoid](), 0 as U32, RawPtr.Null())
+			let th = NatOsSpawnSchedWorker(wm)
 			if th.IsNull() { c_abort() }
 			wm->osHandle = th
 			mi += 1
@@ -1013,7 +1112,7 @@ pub fun LinNatSchedShutdown() {
 			for i < np {
 				let m = gWorkers[i]
 				if !m.IsNull() && !m->parkEvent.IsNull() {
-					_ = NatSetEvent(m->parkEvent)
+					NatOsEventSet(m->parkEvent)
 				}
 				i += 1
 			}
@@ -1022,12 +1121,11 @@ pub fun LinNatSchedShutdown() {
 				let m = gWorkers[i]
 				if !m.IsNull() {
 					if !m->osHandle.IsNull() {
-						_ = WinWaitForSingleObject(m->osHandle, 5000 as U32)
-						_ = WinCloseHandle(m->osHandle)
+						NatOsJoinAndCloseThread(m->osHandle, 5000 as U32)
 						m->osHandle = RawPtr.Null()
 					}
 					if !m->parkEvent.IsNull() {
-						_ = WinCloseHandle(m->parkEvent)
+						NatOsEventClose(m->parkEvent)
 						m->parkEvent = RawPtr.Null()
 					}
 					c_free(m.Cast[CVoid]())
@@ -1036,11 +1134,11 @@ pub fun LinNatSchedShutdown() {
 				i += 1
 			}
 			if !gWorker0.parkEvent.IsNull() {
-				_ = WinCloseHandle(gWorker0.parkEvent)
+				NatOsEventClose(gWorker0.parkEvent)
 				gWorker0.parkEvent = RawPtr.Null()
 			}
 			if gWorker0.schedStackBase != (0 as U64) {
-				_ = NatVirtualFree(RawPtr[CVoid].FromAddr(gWorker0.schedStackBase), 0 as CSize, 0x8000 as U32)
+				NatOsFreeVm(RawPtr[CVoid].FromAddr(gWorker0.schedStackBase), CORO_STACK_SIZE as CSize)
 				gWorker0.schedStackBase = 0 as U64
 			}
 		}
@@ -1050,7 +1148,7 @@ pub fun LinNatSchedShutdown() {
 			DeferFreeCoro(g)
 			if g->isMainCoro == 0 {
 				if g->stackBase != (0 as U64) {
-					_ = NatVirtualFree(RawPtr[CVoid].FromAddr(g->stackBase), 0 as CSize, 0x8000 as U32)
+					NatOsFreeVm(RawPtr[CVoid].FromAddr(g->stackBase), g->stackSize as CSize)
 				}
 				c_free(g.Cast[CVoid]())
 			}
@@ -1058,10 +1156,7 @@ pub fun LinNatSchedShutdown() {
 		}
 		gAllCorosList = RawPtr.Null()
 		gFreeCoroHead = RawPtr.Null()
-		if !gVehHandle.IsNull() {
-			_ = WinRemoveVectoredExceptionHandler(gVehHandle)
-			gVehHandle = RawPtr.Null()
-		}
+		NatOsRemoveSchedGuard()
 	}
 }
 

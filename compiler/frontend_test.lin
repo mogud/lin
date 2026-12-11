@@ -3095,8 +3095,85 @@ fun TestNativeX64PE64MinimalExe(t: *testing.Test) {
 }
 
 @Test
+fun TestNativeX64ELF64MinimalExe(t: *testing.Test) {
+	let src = """
+		@ThreadLocal
+		unsafe var gElfTls: I64 = 0
+
+		@Extern("printf")
+		unsafe fun nat_printf(fmt: RawPtr[CChar], ...) -> CInt
+
+		struct PairElf {
+			pub a: I64
+			pub b: I64
+		}
+
+		fun AddPair(p: PairElf) -> I64 {
+			p.a + p.b
+		}
+
+		fun SumTo(n: I64) -> I64 {
+			var acc = 0
+			var i = 1
+			for i <= n {
+				acc += i
+				i += 1
+			}
+			acc
+		}
+
+		fun Main() {
+			let p = PairElf{ a: 42; b: SumTo(10) }
+			let tot = AddPair(p)
+			var tlsVal = 0
+			let fmtStr = "hello-elf64:%lld:%lld\\n"
+			pin (fmtStr) {
+				unsafe {
+					gElfTls = 9
+					tlsVal = gElfTls
+					_ = nat_printf(fmtStr.AsRawPtr().Cast[CChar](), tot as CLongLong, tlsVal as CLongLong)
+				}
+			}
+			Println("OK_ELF64")
+		}
+		"""
+	let pr = ParseSource(src)
+	let pSb = StringBuilder.New()
+	for pe in pr.errors { pSb.Append(pe + "\n") }
+	t.Assert(pr.errors.Len() == 0, "parse errs: " + pSb.Build())
+	let files: List[FileNode] = []
+	files.Push(pr.file)
+	let rtFiles = LoadAndParseEntry("runtime", false)
+	let dir = t.TempDir()
+	let exePath = dir + "/nat_hello_elf64"
+	let errs = CompileNativeForTarget(files, rtFiles, exePath, false, false, "", "linux", "x86_64")
+	let errSb = StringBuilder.New()
+	for e in errs { errSb.Append(e + "\n") }
+	t.Assert(errs.Len() == 0, "CompileNativeForTarget(linux-x86_64) errors: " + errSb.Build())
+
+	let rawExe = fs.ReadText(exePath)
+	t.Assert(rawExe.Len() > 4096, "generated ELF64 exe too small")
+	t.Assert(rawExe.ByteAt(0) == 0x7F && rawExe.ByteAt(1) == b'E' && rawExe.ByteAt(2) == b'L' && rawExe.ByteAt(3) == b'F', "expected ELF magic")
+	t.Assert(rawExe.ByteAt(4) == 2 && rawExe.ByteAt(16) == 2 && rawExe.ByteAt(18) == 62, "expected ELF64 ET_EXEC EM_X86_64")
+	t.Assert(rawExe.Contains("/lib64/ld-linux-x86-64.so.2"), "expected dynamic PT_INTERP")
+
+	if os.HostOS() != "linux" {
+		_ = fs.Remove(exePath)
+		return
+	}
+	let outLog = dir + "/out_elf64.log"
+	let rc = os.RunCmd(exePath + " > " + outLog)
+	let output = fs.ReadText(outLog)
+	_ = fs.Remove(exePath)
+	_ = fs.Remove(outLog)
+	t.Assert(rc == 0, "nat_hello_elf64 exited rc=" + I64ToString(rc) + " out=" + output)
+	t.Assert(output.Contains("hello-elf64:97:9"), "expected FFI/arithmetic/TLS output, got: " + output)
+	t.Assert(output.Contains("OK_ELF64"), "expected Println output, got: " + output)
+}
+
+@Test
 fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
-	t.Assert(DefaultUseNative() == (os.Env("OS") == "Windows_NT"), "DefaultUseNative should match host OS")
+	t.Assert(DefaultUseNative() == (os.HostOS() == "windows" || (os.HostOS() == "linux" && os.HostArch() == "x86_64")), "DefaultUseNative should match host OS")
 	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")
 	t.Assert(FindRuntimeDir("runtime/c") == "runtime/c", "expected runtime/c -> runtime/c")
 	t.Assert(FindPureRuntimeDir("runtime") == "runtime", "expected runtime -> runtime")

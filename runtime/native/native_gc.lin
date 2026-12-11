@@ -36,32 +36,397 @@ unsafe fun LinNatAtomicStoreI64(ptr: RawPtr[I64], val: I64)
 @Extern("lin_nat_atomic_cas_i64")
 unsafe fun LinNatAtomicCasI64(ptr: RawPtr[I64], expected: I64, desired: I64) -> Bool
 
+@When(os: .Windows)
 @Extern("VirtualAlloc", lib: "kernel32")
 unsafe fun NatVirtualAlloc(lpAddress: RawPtr[CVoid], dwSize: CSize, flAllocationType: U32, flProtect: U32) -> RawPtr[CVoid]
 
+@When(os: .Windows)
 @Extern("VirtualFree", lib: "kernel32")
 unsafe fun NatVirtualFree(lpAddress: RawPtr[CVoid], dwSize: CSize, dwFreeType: U32) -> CInt
 
+@When(os: .Windows)
 @Extern("CreateEventA", lib: "kernel32")
 unsafe fun NatCreateEventA(sec: RawPtr[CVoid], manualReset: CInt, initState: CInt, name: RawPtr[CChar]) -> RawPtr[CVoid]
 
+@When(os: .Windows)
 @Extern("SetEvent", lib: "kernel32")
 unsafe fun NatSetEvent(hEvent: RawPtr[CVoid]) -> CInt
 
+@When(os: .Windows)
 @Extern("ResetEvent", lib: "kernel32")
 unsafe fun NatResetEvent(hEvent: RawPtr[CVoid]) -> CInt
 
+@When(os: .Windows)
 @Extern("GetCurrentThreadId", lib: "kernel32")
 unsafe fun NatGetCurrentThreadId() -> U32
 
+@When(os: .Windows)
 @Extern("OpenThread", lib: "kernel32")
 unsafe fun NatOpenThread(access: U32, inheritHandle: CInt, tid: U32) -> RawPtr[CVoid]
 
+@When(os: .Windows)
 @Extern("GetExitCodeThread", lib: "kernel32")
 unsafe fun NatGetExitCodeThread(hThread: RawPtr[CVoid], lpExitCode: RawPtr[U32]) -> CInt
 
+@When(os: .Windows)
 @Extern("SwitchToThread", lib: "kernel32")
 unsafe fun NatSwitchToThread() -> CInt
+
+@When(os: .Unix)
+@Extern("mmap", lib: "c")
+unsafe fun UnixMmap(addr: RawPtr[CVoid], length: CSize, prot: CInt, flags: CInt, fd: CInt, offset: I64) -> RawPtr[CVoid]
+
+@When(os: .Unix)
+@Extern("munmap", lib: "c")
+unsafe fun UnixMunmap(addr: RawPtr[CVoid], length: CSize) -> CInt
+
+@When(os: .Unix)
+@Extern("mprotect", lib: "c")
+unsafe fun UnixMprotect(addr: RawPtr[CVoid], length: CSize, prot: CInt) -> CInt
+
+@When(os: .Unix)
+@Extern("sched_yield", lib: "c")
+unsafe fun UnixSchedYield() -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_key_create", lib: "pthread")
+unsafe fun UnixPthreadKeyCreate(key: RawPtr[U32], dtor: CFunc[(RawPtr[CVoid]) -> Unit]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_setspecific", lib: "pthread")
+unsafe fun UnixPthreadSetSpecific(key: U32, val: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_cond_timedwait", lib: "pthread")
+unsafe fun UnixPthreadCondTimedWait(c: RawPtr[CVoid], m: RawPtr[CVoid], abstime: RawPtr[I64]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_cond_destroy", lib: "pthread")
+unsafe fun UnixPthreadCondDestroy(c: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@Extern("pthread_mutex_destroy", lib: "pthread")
+unsafe fun UnixPthreadMutexDestroy(m: RawPtr[CVoid]) -> CInt
+
+@When(os: .Unix)
+@ReprC
+struct RtNatUnixEvent {
+	pub mutex: Array[U64, 6]
+	pub cond: Array[U64, 6]
+	pub signaled: I64
+	pub manualReset: I64
+}
+
+@When(os: .Unix)
+unsafe var gUnixThreadKeyInited: I64 = 0
+@When(os: .Unix)
+unsafe var gUnixThreadKey: U32 = 0 as U32
+
+@When(os: .Unix)
+@NoGC
+fun UnixGcThreadExitDtor(rawTh: RawPtr[CVoid]) {
+	unsafe {
+		if !rawTh.IsNull() {
+			let th = rawTh.Cast[RtNatThread]()
+			LinNatAtomicStoreI64(&th->status, TH_EXITED)
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsYield() {
+	unsafe { _ = NatSwitchToThread() }
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsYield() {
+	unsafe { _ = UnixSchedYield() }
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsAllocVm(bytes: CSize) -> RawPtr[CVoid] {
+	unsafe NatVirtualAlloc(RawPtr.Null(), bytes, 0x3000 as U32, 0x04 as U32)
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsAllocVm(bytes: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		let align = 8192 as U64
+		let req = (bytes as U64) + align
+		let raw = UnixMmap(RawPtr.Null(), req as CSize, 3 as CInt, 0x22 as CInt, -1 as CInt, 0)
+		if (raw.Addr() as I64) == -1 { return RawPtr.Null() }
+		let rawAddr = raw.Addr()
+		let aligned = (rawAddr + align - (1 as U64)) & (~(align - (1 as U64)))
+		let prefix = aligned - rawAddr
+		if prefix > (0 as U64) {
+			_ = UnixMunmap(raw, prefix as CSize)
+		}
+		let tailStart = aligned + (bytes as U64)
+		let rawEnd = rawAddr + req
+		if rawEnd > tailStart {
+			_ = UnixMunmap(RawPtr[CVoid].FromAddr(tailStart), (rawEnd - tailStart) as CSize)
+		}
+		RawPtr[CVoid].FromAddr(aligned)
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsFreeVm(ptr: RawPtr[CVoid], bytes: CSize) {
+	unsafe {
+		let _unused = bytes
+		_ = NatVirtualFree(ptr, 0 as CSize, 0x8000 as U32)
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsFreeVm(ptr: RawPtr[CVoid], bytes: CSize) {
+	unsafe {
+		if !ptr.IsNull() && bytes > (0 as CSize) {
+			_ = UnixMunmap(ptr, bytes)
+		}
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsEventCreate(manualReset: Bool, initSignaled: Bool) -> RawPtr[CVoid] {
+	unsafe NatCreateEventA(RawPtr.Null(), if manualReset { 1 as CInt } else { 0 as CInt }, if initSignaled { 1 as CInt } else { 0 as CInt }, RawPtr.Null())
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsEventCreate(manualReset: Bool, initSignaled: Bool) -> RawPtr[CVoid] {
+	unsafe {
+		let ev = c_calloc(1 as CSize, SizeOf[RtNatUnixEvent]() as CSize).Cast[RtNatUnixEvent]()
+		if ev.IsNull() { return RawPtr.Null() }
+		_ = UnixPthreadMutexInit((&ev->mutex).Cast[CVoid](), RawPtr.Null())
+		_ = UnixPthreadCondInit((&ev->cond).Cast[CVoid](), RawPtr.Null())
+		ev->signaled = if initSignaled { 1 } else { 0 }
+		ev->manualReset = if manualReset { 1 } else { 0 }
+		ev.Cast[CVoid]()
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsEventSet(ev: RawPtr[CVoid]) {
+	unsafe { _ = NatSetEvent(ev) }
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsEventSet(evRaw: RawPtr[CVoid]) {
+	unsafe {
+		if evRaw.IsNull() { return }
+		let ev = evRaw.Cast[RtNatUnixEvent]()
+		_ = UnixPthreadMutexLock((&ev->mutex).Cast[CVoid]())
+		ev->signaled = 1
+		if ev->manualReset != 0 {
+			_ = UnixPthreadCondBroadcast((&ev->cond).Cast[CVoid]())
+		} else {
+			_ = UnixPthreadCondSignal((&ev->cond).Cast[CVoid]())
+		}
+		_ = UnixPthreadMutexUnlock((&ev->mutex).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsEventReset(ev: RawPtr[CVoid]) {
+	unsafe { _ = NatResetEvent(ev) }
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsEventReset(evRaw: RawPtr[CVoid]) {
+	unsafe {
+		if evRaw.IsNull() { return }
+		let ev = evRaw.Cast[RtNatUnixEvent]()
+		_ = UnixPthreadMutexLock((&ev->mutex).Cast[CVoid]())
+		ev->signaled = 0
+		_ = UnixPthreadMutexUnlock((&ev->mutex).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsEventWaitMs(ev: RawPtr[CVoid], timeoutMs: U32) {
+	unsafe { _ = WinWaitForSingleObject(ev, timeoutMs) }
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsEventWaitMs(evRaw: RawPtr[CVoid], timeoutMs: U32) {
+	unsafe {
+		if evRaw.IsNull() { return }
+		let ev = evRaw.Cast[RtNatUnixEvent]()
+		_ = UnixPthreadMutexLock((&ev->mutex).Cast[CVoid]())
+		if ev->signaled != 0 {
+			if ev->manualReset == 0 {
+				ev->signaled = 0
+			}
+			_ = UnixPthreadMutexUnlock((&ev->mutex).Cast[CVoid]())
+			return
+		}
+		var ts: Array[I64, 2] = Array.Zero()
+		_ = UnixClockGettime(0 as CInt, ts.AsRawPtr())
+		let addMs = timeoutMs as I64
+		ts[0] = ts[0] + addMs / 1000
+		ts[1] = ts[1] + (addMs % 1000) * 1000000
+		if ts[1] >= 1000000000 {
+			ts[0] = ts[0] + 1
+			ts[1] = ts[1] - 1000000000
+		}
+		for ev->signaled == 0 {
+			let rc = UnixPthreadCondTimedWait((&ev->cond).Cast[CVoid](), (&ev->mutex).Cast[CVoid](), ts.AsRawPtr())
+			if rc != (0 as CInt) {
+				break
+			}
+		}
+		if ev->signaled != 0 && ev->manualReset == 0 {
+			ev->signaled = 0
+		}
+		_ = UnixPthreadMutexUnlock((&ev->mutex).Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsEventClose(ev: RawPtr[CVoid]) {
+	unsafe { _ = WinCloseHandle(ev) }
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsEventClose(evRaw: RawPtr[CVoid]) {
+	unsafe {
+		if evRaw.IsNull() { return }
+		let ev = evRaw.Cast[RtNatUnixEvent]()
+		_ = UnixPthreadCondDestroy((&ev->cond).Cast[CVoid]())
+		_ = UnixPthreadMutexDestroy((&ev->mutex).Cast[CVoid]())
+		c_free(evRaw)
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsRegisterSelfThread(th: RawPtr[RtNatThread]) {
+	unsafe {
+		let tid = NatGetCurrentThreadId()
+		th->tid = tid
+		th->osThreadHandle = NatOpenThread(0x0C00 as U32, 0 as CInt, tid)
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsRegisterSelfThread(th: RawPtr[RtNatThread]) {
+	unsafe {
+		if LinNatAtomicCasI64(&gUnixThreadKeyInited, 0, 1) {
+			_ = UnixPthreadKeyCreate(&gUnixThreadKey, CFunc.Of(UnixGcThreadExitDtor))
+			LinNatAtomicStoreI64(&gUnixThreadKeyInited, 2)
+		} else {
+			for LinNatAtomicLoadI64(&gUnixThreadKeyInited) != 2 {
+				_ = UnixSchedYield()
+			}
+		}
+		th->tid = 0 as U32
+		th->osThreadHandle = RawPtr.Null()
+		_ = UnixPthreadSetSpecific(gUnixThreadKey, th.Cast[CVoid]())
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsCheckThreadExited(th: RawPtr[RtNatThread]) -> Bool {
+	unsafe {
+		if !th->osThreadHandle.IsNull() {
+			var code: U32 = 0 as U32
+			if NatGetExitCodeThread(th->osThreadHandle, &code) != (0 as CInt) && code != (259 as U32) {
+				LinNatAtomicStoreI64(&th->status, TH_EXITED)
+				return true
+			}
+		}
+		false
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsCheckThreadExited(th: RawPtr[RtNatThread]) -> Bool {
+	unsafe LinNatAtomicLoadI64(&th->status) == TH_EXITED
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsCloseThreadHandle(th: RawPtr[RtNatThread]) {
+	unsafe {
+		if !th->osThreadHandle.IsNull() {
+			_ = WinCloseHandle(th->osThreadHandle)
+			th->osThreadHandle = RawPtr.Null()
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsCloseThreadHandle(th: RawPtr[RtNatThread]) {
+	unsafe {
+		th->osThreadHandle = RawPtr.Null()
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsSpawnBgGcThread() -> RawPtr[CVoid] {
+	unsafe WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(BgGcWorkerProc), RawPtr.Null(), 0 as U32, RawPtr.Null())
+}
+
+@When(os: .Unix)
+@NoGC
+fun UnixBgGcProc(arg: RawPtr[CVoid]) -> RawPtr[CVoid] {
+	_ = BgGcWorkerProc(arg)
+	unsafe RawPtr.Null()
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsSpawnBgGcThread() -> RawPtr[CVoid] {
+	unsafe {
+		var tid: RawPtr[CVoid] = RawPtr.Null()
+		let rc = UnixPthreadCreate(&tid, RawPtr.Null(), CFunc.Of(UnixBgGcProc), RawPtr.Null())
+		if rc != (0 as CInt) { return RawPtr.Null() }
+		tid
+	}
+}
+
+@When(os: .Windows)
+@NoGC
+fun NatOsJoinAndCloseThread(h: RawPtr[CVoid], timeoutMs: U32) {
+	unsafe {
+		if !h.IsNull() {
+			_ = WinWaitForSingleObject(h, timeoutMs)
+			_ = WinCloseHandle(h)
+		}
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+fun NatOsJoinAndCloseThread(h: RawPtr[CVoid], timeoutMs: U32) {
+	unsafe {
+		let _unused = timeoutMs
+		if !h.IsNull() {
+			_ = UnixPthreadJoin(h, RawPtr.Null())
+		}
+	}
+}
 
 @Extern("lin_nat_gc_walk_coros")
 unsafe fun LinNatGcWalkCoros()
@@ -511,7 +876,7 @@ fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
 fun SpinLockRaw(lockPtr: RawPtr[I64]) {
 	unsafe {
 		for !LinNatAtomicCasI64(lockPtr, 0, 1) {
-			_ = NatSwitchToThread()
+			NatOsYield()
 		}
 	}
 }
@@ -882,10 +1247,10 @@ fun UnlinkClassSpan(span: RawPtr[RtGcSpan], sc: I64) {
 fun EnsureEventsInit() {
 	unsafe {
 		if gStwResumeEvent.IsNull() {
-			gStwResumeEvent = NatCreateEventA(RawPtr.Null(), 1 as CInt, 1 as CInt, RawPtr.Null())
+			gStwResumeEvent = NatOsEventCreate(true, true)
 		}
 		if gBgWakeEvent.IsNull() {
-			gBgWakeEvent = NatCreateEventA(RawPtr.Null(), 0 as CInt, 0 as CInt, RawPtr.Null())
+			gBgWakeEvent = NatOsEventCreate(false, false)
 		}
 	}
 }
@@ -898,9 +1263,7 @@ fun EnsureThreadRegistered() -> RawPtr[RtNatThread] {
 		EnsureEventsInit()
 		let th = c_calloc(1 as CSize, SizeOf[RtNatThread]() as CSize).Cast[RtNatThread]()
 		if th.IsNull() { c_abort() }
-		let tid = NatGetCurrentThreadId()
-		th->tid = tid
-		th->osThreadHandle = NatOpenThread(0x0C00 as U32, 0 as CInt, tid)
+		NatOsRegisterSelfThread(th)
 		th->status = TH_RUNNING
 		th->inGcStop = 0
 		SpinLockRaw(&gThreadListLock)
@@ -937,7 +1300,7 @@ fun SafepointParkCb(regsPtr: RawPtr[U64], callerRbp: U64, callerRetPc: U64) {
 		}
 		LinNatAtomicStoreI64(&th->status, TH_STOPPED)
 		for LinNatAtomicLoadI64(&gStwRequested) != 0 {
-			_ = WinWaitForSingleObject(gStwResumeEvent, 5 as U32)
+			NatOsEventWaitMs(gStwResumeEvent, 5 as U32)
 		}
 		LinNatAtomicStoreI64(&th->status, TH_RUNNING)
 		th->inGcStop = 0
@@ -980,7 +1343,7 @@ pub fun LinNatGcExitBlocking() {
 			th->inGcStop = 1
 			LinNatAtomicStoreI64(&th->status, TH_STOPPED)
 			for LinNatAtomicLoadI64(&gStwRequested) != 0 {
-				_ = WinWaitForSingleObject(gStwResumeEvent, 5 as U32)
+				NatOsEventWaitMs(gStwResumeEvent, 5 as U32)
 			}
 			LinNatAtomicStoreI64(&th->status, TH_RUNNING)
 			th->inGcStop = 0
@@ -1010,7 +1373,7 @@ fun SweepAllSpansLocked() {
 						prev->next = nxt
 					}
 					PageMapSetRange(cur->base, cur->numPages as I64, RawPtr.Null())
-					_ = NatVirtualFree(RawPtr[CVoid].FromAddr(cur->base), 0 as CSize, 0x8000 as U32)
+					NatOsFreeVm(RawPtr[CVoid].FromAddr(cur->base), (cur->limit - cur->base) as CSize)
 					if !cur->descs.IsNull() { c_free(cur->descs.Cast[CVoid]()) }
 					c_free(cur.Cast[CVoid]())
 					cur = nxt
@@ -1085,15 +1448,11 @@ fun WaitAndScanAllOtherThreads(selfTh: RawPtr[RtNatThread], phaseKind: I64) {
 					if st == TH_EXITED { exited = true }
 					break
 				}
-				if !th->osThreadHandle.IsNull() {
-					var code: U32 = 0 as U32
-					if NatGetExitCodeThread(th->osThreadHandle, &code) != (0 as CInt) && code != (259 as U32) {
-						LinNatAtomicStoreI64(&th->status, TH_EXITED)
-						exited = true
-						break
-					}
+				if NatOsCheckThreadExited(th) {
+					exited = true
+					break
 				}
-				_ = NatSwitchToThread()
+				NatOsYield()
 			}
 			if exited {
 				if prevTh.IsNull() {
@@ -1101,9 +1460,7 @@ fun WaitAndScanAllOtherThreads(selfTh: RawPtr[RtNatThread], phaseKind: I64) {
 				} else {
 					prevTh->next = nxt
 				}
-				if !th->osThreadHandle.IsNull() {
-					_ = WinCloseHandle(th->osThreadHandle)
-				}
+				NatOsCloseThreadHandle(th)
 				c_free(th.Cast[CVoid]())
 				th = nxt
 				continue
@@ -1135,7 +1492,7 @@ fun EnsurePrevStwDrained() {
 			}
 			SpinUnlockRaw(&gThreadListLock)
 			if !anyStopped { break }
-			_ = NatSwitchToThread()
+			NatOsYield()
 			spin += 1
 		}
 	}
@@ -1148,7 +1505,7 @@ fun AcquireCtrlLockWithSafepoint() {
 			if LinNatAtomicLoadI64(&gStwRequested) != 0 {
 				LinNatSafepointPoll()
 			}
-			_ = NatSwitchToThread()
+			NatOsYield()
 		}
 	}
 }
@@ -1160,7 +1517,7 @@ fun AcquireAllocLockWithSafepoint() {
 			if LinNatAtomicLoadI64(&gStwRequested) != 0 {
 				LinNatSafepointPoll()
 			}
-			_ = NatSwitchToThread()
+			NatOsYield()
 		}
 	}
 }
@@ -1172,7 +1529,7 @@ fun StwSyncCollectCb(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
 		if !selfTh.IsNull() { selfTh->inGcStop = 1 }
 		EnsurePrevStwDrained()
 		EnsureEventsInit()
-		_ = NatResetEvent(gStwResumeEvent)
+		NatOsEventReset(gStwResumeEvent)
 		LinNatAtomicStoreI64(&gStwPhaseKind, 1)
 		LinNatAtomicStoreI64(&gStwRequested, 1)
 		LinNatSetGcFlags(1, 0)
@@ -1189,7 +1546,7 @@ fun StwSyncCollectCb(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
 
 		LinNatAtomicStoreI64(&gStwRequested, 0)
 		LinNatSetGcFlags(0, 0)
-		_ = NatSetEvent(gStwResumeEvent)
+		NatOsEventSet(gStwResumeEvent)
 		if !selfTh.IsNull() {
 			LinNatAtomicStoreI64(&selfTh->status, TH_RUNNING)
 			selfTh->inGcStop = 0
@@ -1204,7 +1561,7 @@ fun StwStartConcurrentCb(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
 		if !selfTh.IsNull() { selfTh->inGcStop = 1 }
 		EnsurePrevStwDrained()
 		EnsureEventsInit()
-		_ = NatResetEvent(gStwResumeEvent)
+		NatOsEventReset(gStwResumeEvent)
 		LinNatAtomicStoreI64(&gStwPhaseKind, 1)
 		LinNatAtomicStoreI64(&gStwRequested, 1)
 		LinNatAtomicStoreI64(&gGcBlackAlloc, 1)
@@ -1217,7 +1574,7 @@ fun StwStartConcurrentCb(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
 
 		LinNatAtomicStoreI64(&gStwRequested, 0)
 		LinNatSetGcFlags(0, 1) // keep Hybrid Write Barrier ON during concurrent mark
-		_ = NatSetEvent(gStwResumeEvent)
+		NatOsEventSet(gStwResumeEvent)
 		if !selfTh.IsNull() {
 			LinNatAtomicStoreI64(&selfTh->status, TH_RUNNING)
 			selfTh->inGcStop = 0
@@ -1230,7 +1587,7 @@ fun StwMarkTerminationAndSweep() {
 	unsafe {
 		AcquireCtrlLockWithSafepoint()
 		EnsurePrevStwDrained()
-		_ = NatResetEvent(gStwResumeEvent)
+		NatOsEventReset(gStwResumeEvent)
 		LinNatAtomicStoreI64(&gStwPhaseKind, 2)
 		LinNatAtomicStoreI64(&gStwRequested, 1)
 		LinNatSetGcFlags(1, 1)
@@ -1247,7 +1604,7 @@ fun StwMarkTerminationAndSweep() {
 
 		LinNatAtomicStoreI64(&gGcPhase, GC_IDLE)
 		LinNatAtomicStoreI64(&gStwRequested, 0)
-		_ = NatSetEvent(gStwResumeEvent)
+		NatOsEventSet(gStwResumeEvent)
 		SpinUnlockRaw(&gGcCtrlLock)
 	}
 }
@@ -1257,7 +1614,7 @@ fun BgGcWorkerProc(arg: RawPtr[CVoid]) -> U32 {
 	unsafe {
 		gTlsIsGcWorker = 1
 		for true {
-			_ = WinWaitForSingleObject(gBgWakeEvent, 1000 as U32)
+			NatOsEventWaitMs(gBgWakeEvent, 1000 as U32)
 			if LinNatAtomicLoadI64(&gBgStopRequested) != 0 {
 				break
 			}
@@ -1276,7 +1633,7 @@ fun EnsureBgGcWorker() -> Bool {
 		if LinNatAtomicLoadI64(&gBgWorkerStarted) != 0 { return true }
 		EnsureEventsInit()
 		if !gBgThreadHandle.IsNull() { return true }
-		let h = WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(BgGcWorkerProc), RawPtr.Null(), 0 as U32, RawPtr.Null())
+		let h = NatOsSpawnBgGcThread()
 		if h.IsNull() { return false }
 		gBgThreadHandle = h
 		LinNatAtomicStoreI64(&gBgWorkerStarted, 1)
@@ -1298,7 +1655,7 @@ fun TriggerConcurrentGc() {
 			return
 		}
 		LinNatGcCaptureAndCollect(CFunc.Of(StwStartConcurrentCb))
-		_ = NatSetEvent(gBgWakeEvent)
+		NatOsEventSet(gBgWakeEvent)
 		SpinUnlockRaw(&gGcCtrlLock)
 	}
 }
@@ -1313,13 +1670,13 @@ pub fun LinGcCollect() {
 				LinNatSafepointPoll()
 			} else {
 				_ = DrainMarkWorkBatch(64)
-				_ = NatSwitchToThread()
+				NatOsYield()
 			}
 		}
 		AcquireCtrlLockWithSafepoint()
 		for LinNatAtomicLoadI64(&gGcPhase) != GC_IDLE {
 			SpinUnlockRaw(&gGcCtrlLock)
-			_ = NatSwitchToThread()
+			NatOsYield()
 			AcquireCtrlLockWithSafepoint()
 		}
 		LinNatGcCaptureAndCollect(CFunc.Of(StwSyncCollectCb))
@@ -1339,7 +1696,7 @@ fun OomAbort() {
 @NoGC
 fun RefillFreeSpans() {
 	unsafe {
-		let chunk = NatVirtualAlloc(RawPtr.Null(), NAT_CHUNK_SIZE as CSize, 0x3000 as U32, 0x04 as U32)
+		let chunk = NatOsAllocVm(NAT_CHUNK_SIZE as CSize)
 		if chunk.IsNull() { OomAbort() }
 		let cn = c_calloc(1 as CSize, SizeOf[RtGcChunkNode]() as CSize).Cast[RtGcChunkNode]()
 		if cn.IsNull() { OomAbort() }
@@ -1453,7 +1810,7 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 							LinNatSafepointPoll()
 						} else {
 							let did = DrainMarkWorkBatch(64)
-							if did == 0 { _ = NatSwitchToThread() }
+							if did == 0 { NatOsYield() }
 						}
 					}
 				}
@@ -1465,7 +1822,7 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 		if sc < 0 {
 			let pages = (psz + NAT_PAGE_SIZE - 1) / NAT_PAGE_SIZE
 			let bytes = pages * NAT_PAGE_SIZE
-			let mem = NatVirtualAlloc(RawPtr.Null(), bytes as CSize, 0x3000 as U32, 0x04 as U32)
+			let mem = NatOsAllocVm(bytes as CSize)
 			if mem.IsNull() {
 				SpinUnlockRaw(&gGcAllocLock)
 				OomAbort()
@@ -1555,17 +1912,16 @@ pub fun LinGcShutdown() {
 		LinNatSchedShutdown()
 		if !gBgThreadHandle.IsNull() {
 			LinNatAtomicStoreI64(&gBgStopRequested, 1)
-			if !gBgWakeEvent.IsNull() { _ = NatSetEvent(gBgWakeEvent) }
-			_ = WinWaitForSingleObject(gBgThreadHandle, 5000 as U32)
-			_ = WinCloseHandle(gBgThreadHandle)
+			if !gBgWakeEvent.IsNull() { NatOsEventSet(gBgWakeEvent) }
+			NatOsJoinAndCloseThread(gBgThreadHandle, 5000 as U32)
 			gBgThreadHandle = RawPtr.Null()
 		}
-		if !gStwResumeEvent.IsNull() { _ = WinCloseHandle(gStwResumeEvent); gStwResumeEvent = RawPtr.Null() }
-		if !gBgWakeEvent.IsNull() { _ = WinCloseHandle(gBgWakeEvent); gBgWakeEvent = RawPtr.Null() }
+		if !gStwResumeEvent.IsNull() { NatOsEventClose(gStwResumeEvent); gStwResumeEvent = RawPtr.Null() }
+		if !gBgWakeEvent.IsNull() { NatOsEventClose(gBgWakeEvent); gBgWakeEvent = RawPtr.Null() }
 		var th = gThreadList
 		for !th.IsNull() {
 			let nxt = th->next
-			if !th->osThreadHandle.IsNull() { _ = WinCloseHandle(th->osThreadHandle) }
+			NatOsCloseThreadHandle(th)
 			c_free(th.Cast[CVoid]())
 			th = nxt
 		}
@@ -1575,7 +1931,7 @@ pub fun LinGcShutdown() {
 		for !sp.IsNull() {
 			let nxt = sp->next
 			if sp->sizeClass < 0 && sp->base != (0 as U64) {
-				_ = NatVirtualFree(RawPtr[CVoid].FromAddr(sp->base), 0 as CSize, 0x8000 as U32)
+				NatOsFreeVm(RawPtr[CVoid].FromAddr(sp->base), (sp->limit - sp->base) as CSize)
 			}
 			if !sp->descs.IsNull() { c_free(sp->descs.Cast[CVoid]()) }
 			c_free(sp.Cast[CVoid]())
@@ -1592,7 +1948,7 @@ pub fun LinGcShutdown() {
 		for !cn.IsNull() {
 			let nxt = cn->next
 			if !cn->ptr.IsNull() {
-				_ = NatVirtualFree(cn->ptr, 0 as CSize, 0x8000 as U32)
+				NatOsFreeVm(cn->ptr, NAT_CHUNK_SIZE as CSize)
 			}
 			c_free(cn.Cast[CVoid]())
 			cn = nxt

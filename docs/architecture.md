@@ -1,6 +1,6 @@
 # Lin 编译器架构
 
-Lin 编译器现已**完全自举**，当前以 **Windows x86_64 Native PE64**（无外部工具链、零 gcc / 外部 linker）为 Windows 默认主力后端；**C17 后端**（`--cgen` / `bootstrap/lin.c`）已于 `select` 与语言表面闭合后进入功能冻结期，仅作冷启动自举种子及 ELF64/Mach-O 落地前的 Unix 过渡回退。
+Lin 编译器现已**完全自举**，当前以 **Windows x86_64 Native PE64** 与 **Linux x86_64 Native ELF64**（无外部工具链、零 gcc / 外部 linker，支持 `--target windows-x64|linux-x64` 跨平台交叉编译）为默认主力后端；**C17 后端**（`--cgen` / `bootstrap/lin.c`）仅作冷启动自举种子及 macOS/ARM64 等未覆盖平台的过渡回退。
 
 ## 编译管线
 
@@ -17,8 +17,8 @@ Lin 编译器现已**完全自举**，当前以 **Windows x86_64 Native PE64**�
   3. Sem & Check     (compiler/sem.lin)
      │  符号收集、类型推导、泛型单态化、Trait/dyn Trait 解析与语义诊断（CheckAll）
      ▼
-  4. Backend         (a) Native IR & x64 PE64 (compiler/ir.lin + compiler/native_x64.lin) -> 内存直出 PE64 .exe + 纯 Lin runtime/（Windows 默认）
-                     (b) C17 Codegen (compiler/cgen.lin, 已冻结) -> 系统 C17 编译器 + runtime/c/（--cgen / Unix 回退）
+  4. Backend         (a) Native IR & x64 PE64/ELF64 (compiler/ir.lin + compiler/native_x64.lin) -> 内存直出 PE64 .exe / 动态 ELF64 + 纯 Lin runtime/（Windows/Linux 默认）
+                     (b) C17 Codegen (compiler/cgen.lin, 已冻结) -> 系统 C17 编译器 + runtime/c/（--cgen / macOS 等回退）
 ```
 
 ## 目录与模块职责
@@ -36,6 +36,6 @@ Lin 编译器现已**完全自举**，当前以 **Windows x86_64 Native PE64**�
 - **分配头**：所有堆对象（`*T`、闭包环境、容器底层缓冲、`String` 数据、装箱 `dyn Trait`、`Channel[T]`、`Mutex[T]`、`Task`）带统一紧凑对象头（`next` 链表指针、`mark` 标记位、静态 `LinTypeDesc` 描述符）。
 - **精确根追踪**：采用 `_Thread_local` 轻量影子栈（`LinGcRootFrame` 帧链表）注册活跃指针根，配合多参数调用与表达式临时根自动落盘（`SpillGC`），零平台汇编依赖、严格符合标准 C17。
 - **并发协调**：全局分配锁保护堆链表（Windows `SRWLOCK` / POSIX `pthread_mutex_t`），后台 `Task` 活跃期间延迟自动 Sweep，避免多线程竞态与误回收。
-- **Native / M:N 运行时（Windows x86_64 已落地，见 `runtime/native/`）**：
-  - **并发三色 GC（`native_gc.lin`）**：基于 `.rdata` 精确 RBP Stack Map 与循环 Safepoint 淘汰影子栈帧链表，Size-Class 8KB Span 分页 + 3 级 48-bit `PageMap` 位图回收，配合混合写屏障、阻塞系统调用停顿与后台并发标记线程；`pin` 保持为词法 Keep-Alive 根保活作用域（不做分代写屏障与并发搬迁压缩）。
-  - **M:N 协程调度器（`native_sched.lin`）**：采用 **`Coro`（协程执行载体）/ `Worker`（OS 线程）/ `RunQ`（本地工作窃取队列）** 模型，`Coro` 栈默认 `256KB MEM_RESERVE` + 初始 `8KB` 可读写页与 `PAGE_GUARD` VEH 按需扩页，隔离每协程 `defer`/`recover`/用户态 `@ThreadLocal`，支持 `Channel`/`select`/`Mutex`/`Task` 协程级挂起唤醒；后续规划接入异步 Netpoller（`IOCP`/`epoll`/`kqueue`）、Timer 堆、阻塞 syscall `RunQ` 移交，并按需在 `std.runtime` 抽象原子三态唤醒原语（如 `WaitSlot` / `Yield`）以支撑生态自定义非标准异步 I/O。
+- **Native / M:N 运行时（Windows x86_64 与 Linux x86_64 已落地，见 `runtime/native/`）**：
+  - **并发三色 GC（`native_gc.lin`）**：基于 `.rdata` 精确 RBP Stack Map 与循环 Safepoint 淘汰影子栈帧链表，Size-Class 8KB Span 分页（Unix `mmap` 按 8KB 对齐）+ 3 级 48-bit `PageMap` 位图回收，配合混合写屏障、阻塞系统调用停顿与后台并发标记线程（Windows Event / POSIX `pthread_cond`）；`pin` 保持为词法 Keep-Alive 根保活作用域（不做分代写屏障与并发搬迁压缩）。
+  - **M:N 协程调度器（`native_sched.lin`）**：采用 **`Coro`（协程执行载体）/ `Worker`（OS 线程）/ `RunQ`（本地工作窃取队列）** 模型，Windows 下 `Coro` 栈默认 `256KB MEM_RESERVE` + 初始 `8KB` 可读写页与 `PAGE_GUARD` VEH 按需扩页，Linux 下采用 256KB 按需零页 `mmap` + `mprotect(PROT_NONE)` 底部保护页（主线程启动自动将 `RLIMIT_STACK` 提至 64MB），隔离每协程 `defer`/`recover`/用户态 `@ThreadLocal`，支持 `Channel`/`select`/`Mutex`/`Task` 协程级挂起唤醒；后续规划接入异步 Netpoller（`IOCP`/`epoll`/`kqueue`）、Timer 堆、阻塞 syscall `RunQ` 移交，并按需在 `std.runtime` 抽象原子三态唤醒原语（如 `WaitSlot` / `Yield`）以支撑生态自定义非标准异步 I/O。
