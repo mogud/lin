@@ -606,15 +606,19 @@ fun PrintUsage() {
 	Println("命令:")
 	Println("  init     初始化新项目 (lin init [name])")
 	Println("  check    类型检查 Lin 源码 ([file.lin | dir])")
-	Println("  build    编译 Lin 程序 ([file.lin | dir] [-o <out>])")
-	Println("  run      编译并运行 Lin 程序 ([file.lin | dir])")
-	Println("  test     运行 Lin 测试 ([file.lin | dir] [-f <filter>])")
-	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [-f <filter>])")
+	Println("  build    编译 Lin 程序 ([file.lin | dir] [--native | --cgen] [-o <out>])")
+	Println("  run      编译并运行 Lin 程序 ([file.lin | dir] [--native | --cgen])")
+	Println("  test     运行 Lin 测试 ([file.lin | dir] [--native | --cgen] [-f <filter>])")
+	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [--native | --cgen] [-f <filter>])")
 	Println("  fmt      格式化 Lin 源码 ([-w] <file.lin>)")
 	Println("  gen      运行 Source Generator (<file.lin | dir> [-o <out.gen.lin>])")
 	Println("  emit-c   生成 C17 源码 ([file.lin | dir] -o <out.c>)")
 	Println("  lsp      启动 Language Server (stdio JSON-RPC)")
 	Println("  version  显示版本信息")
+}
+
+fun DefaultUseNative() -> Bool {
+	os.Env("OS") == "Windows_NT"
 }
 
 pub fun Main() -> I64 {
@@ -815,7 +819,7 @@ pub fun Main() -> I64 {
 		var outExe = ""
 		var rtDirArg = ""
 		var stdDirArg = ""
-		var useNative = false
+		var useNative = DefaultUseNative()
 		var i = 2
 		for i < args.Len() {
 			if args[i] == "-o" && i + 1 < args.Len() {
@@ -830,6 +834,9 @@ pub fun Main() -> I64 {
 			} else if args[i] == "--native" {
 				useNative = true
 				i += 1
+			} else if args[i] == "--cgen" || args[i] == "--c" {
+				useNative = false
+				i += 1
 			} else {
 				target = args[i]
 				i += 1
@@ -841,7 +848,7 @@ pub fun Main() -> I64 {
 				Println("lin " + cmd + ": 当前目录仅包含 [workspace]，请指定成员包（如 lin " + cmd + " compiler）")
 				return 2
 			}
-			Println("用法: lin " + cmd + " [file.lin | dir] [--native] [--runtime <dir>] [--std <dir>] [-o <output>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--runtime <dir>] [--std <dir>] [-o <output>]")
 			return 2
 		}
 		let isRun = cmd == "run"
@@ -899,7 +906,7 @@ pub fun Main() -> I64 {
 		var filter = ""
 		var rtDirArg = ""
 		var stdDirArg = ""
-		var useNative = false
+		var useNative = DefaultUseNative()
 		var i = 2
 		for i < args.Len() {
 			if (args[i] == "-f" || args[i] == "--filter") && i + 1 < args.Len() {
@@ -913,6 +920,9 @@ pub fun Main() -> I64 {
 				i += 2
 			} else if args[i] == "--native" {
 				useNative = true
+				i += 1
+			} else if args[i] == "--cgen" || args[i] == "--c" {
+				useNative = false
 				i += 1
 			} else {
 				target = args[i]
@@ -931,7 +941,7 @@ pub fun Main() -> I64 {
 			return 0
 		}
 		if ctx.entry == "" {
-			Println("用法: lin " + cmd + " [file.lin | dir] [--native] [--runtime <dir>] [--std <dir>] [-f <filter>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--runtime <dir>] [--std <dir>] [-f <filter>]")
 			return 2
 		}
 		return RunTestOrBenchTarget(ctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, false)

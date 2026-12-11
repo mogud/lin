@@ -3092,6 +3092,7 @@ fun TestNativeX64PE64MinimalExe(t: *testing.Test) {
 
 @Test
 fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
+	t.Assert(DefaultUseNative() == (os.Env("OS") == "Windows_NT"), "DefaultUseNative should match host OS")
 	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")
 	t.Assert(FindRuntimeDir("runtime/c") == "runtime/c", "expected runtime/c -> runtime/c")
 	t.Assert(FindPureRuntimeDir("runtime") == "runtime", "expected runtime -> runtime")

@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M6 进行中（已完成 Windows x86_64 Native PE64 无外部工具链真自举与全量测试闭环；后续推进 Go 式非分代并发 GC、M:N 调度、`select` 与跨平台 ELF/Mach-O/ARM64）**
+当前阶段：**M6 进行中（已确立 Windows x86_64 Native PE64 为默认主力后端并完成 `select` 闭环，已冻结 C17 后端；后续推进 Go 式非分代并发 GC、M:N 调度与跨平台 ELF/Mach-O/ARM64）**
 
 ## M1：最小可运行闭环
 
@@ -67,4 +67,5 @@
 - [x] 模式匹配、解构与安全边界闭环（`match` 穷尽性/`|`/`if` 守卫/序列模式、`if let`/`for let`、`let` 解构、`for` 扩充与栈源 `Slice` 不逃逸校验）
 - [x] 泛型、`Trait` 与运算符闭合（有限制泛型 Trait、`def[T]` 闭环、方法完整性校验与默认方法、`Func(var T)`、同类型运算符 Trait、`enum(Int)`、`def const`、`@When def` 与 `@Attribute` `targets`）
 - [x] 标准库与并发原语升级（`Hash`/`Close` 实装、`Seq[T]`、`MutSeq[T]`、`Once[T]`、`std.alloc`、`spawn -> Task[T]`、`Sender`/`Receiver`/`Channel` 与 `<-` / `TryRecv` / `TrySend`）
-- [ ] 原生交叉编译后端（摆脱外部 C 工具链，实现开箱即用跨平台编译、M:N 调度与 `select` 支持）与 LSP 持续增强
+- [x] 多路通道选择 `select`（C17/Native 双端支持与条件变量阻塞唤醒）及 Windows 默认 `--native` 主力链路切换（C17 冻结为冷启动种子及 Unix 过渡回退）
+- [ ] Go 式非分代并发三色 GC、M:N 协程调度器与跨平台原生交叉编译（ELF64 / Mach-O / ARM64），以及 LSP 持续增强

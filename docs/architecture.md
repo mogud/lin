@@ -1,6 +1,6 @@
 # Lin 编译器架构
 
-Lin 编译器现已**完全自举**，同时支持 **C17 种子基线后端**（`bootstrap/lin.c`）与 **Windows x86_64 Native PE64 无外部工具链自举后端**（`--native`，零 gcc / 外部 linker）。
+Lin 编译器现已**完全自举**，当前以 **Windows x86_64 Native PE64**（无外部工具链、零 gcc / 外部 linker）为 Windows 默认主力后端；**C17 后端**（`--cgen` / `bootstrap/lin.c`）已于 `select` 与语言表面闭合后进入功能冻结期，仅作冷启动自举种子及 ELF64/Mach-O 落地前的 Unix 过渡回退。
 
 ## 编译管线
 
@@ -17,8 +17,8 @@ Lin 编译器现已**完全自举**，同时支持 **C17 种子基线后端**（
   3. Sem & Check     (compiler/sem.lin)
      │  符号收集、类型推导、泛型单态化、Trait/dyn Trait 解析与语义诊断（CheckAll）
      ▼
-  4. Backend         (a) C17 Codegen (compiler/cgen.lin) -> 系统 C17 编译器 + runtime/c/lin_core.c & lin_shim.c
-                     (b) Native IR & x64 PE64 (compiler/ir.lin + compiler/native_x64.lin) -> 内存直出 PE64 .exe + 纯 Lin runtime/（--native）
+  4. Backend         (a) Native IR & x64 PE64 (compiler/ir.lin + compiler/native_x64.lin) -> 内存直出 PE64 .exe + 纯 Lin runtime/（Windows 默认）
+                     (b) C17 Codegen (compiler/cgen.lin, 已冻结) -> 系统 C17 编译器 + runtime/c/（--cgen / Unix 回退）
 ```
 
 ## 目录与模块职责

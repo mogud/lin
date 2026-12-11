@@ -1249,6 +1249,8 @@ fun TestVariadicAndCVarArgsE2E(t: *testing.Test) {
 	t.Equal(PushAllTo(sl, "a", "b", "c"), 3)
 	t.Equal(sl.Len(), 3)
 	t.Equal(sl[0] + sl[2], "ac")
+	t.Equal(sl.Pop(), "c")
+	t.Equal(sl.Len(), 2)
 	let sArr: Array = ["x", "y"]
 	let sl2: List[String] = []
 	t.Equal(PushAllTo(sl2, ...sArr.AsSlice()), 2)

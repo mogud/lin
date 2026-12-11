@@ -3,16 +3,24 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 default:
     @just --list
 
-# 日常必跑门禁：构建 + 全套原生测试 + C-seed 自举不动点验证
+# 日常必跑门禁：Windows 默认走纯 Native 真自举闭环；Unix 在 ELF64/Mach-O 落地前暂用冻结 C17 门禁
+[windows]
+check: check-native
+
+[unix]
 check: test bootstrap
 
 # Windows x86_64 原生 PE64 门禁：全套原生后端测试 + 无外部 gcc/linker 真自举不动点
 [windows]
 check-native: test-native bootstrap-native
 
-# 全量双重门禁（C17 基线 + Windows x86_64 Native 真自举）
+# 冻结的 C17 种子兼容回归门禁（仅作冷启动验证与遗留回退对照）
 [windows]
-check-all: check check-native
+check-c: test-c bootstrap
+
+# 全量双重门禁（Native 主力 + 冻结 C17 回退基线）
+[windows]
+check-all: check-native check-c
 
 # 从 C17 种子构建 .lin/bin/lin-seed
 [windows]
@@ -24,10 +32,10 @@ seed:
     mkdir -p .lin/tmp .lin/bin
     cc -std=c17 -O1 -pthread bootstrap/lin.c runtime/c/lin_core.c runtime/c/lin_shim.c -I runtime/c -o .lin/bin/lin-seed
 
-# 使用种子编译器构建当前最新的纯 Lin 自举编译器
+# 使用种子编译器构建当前最新的纯 Lin 自举编译器（Windows 下直接用 --native 产出）
 [windows]
 build: seed
-    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; if (Test-Path .lin\bin\lin.exe.old) { Remove-Item .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; if (Test-Path .lin\bin\lin.exe) { Move-Item .lin\bin\lin.exe .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; & .\.lin\bin\lin-seed.exe build compiler -o .lin/bin/lin.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; if (Test-Path .lin\bin\lin.exe.old) { Remove-Item .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; if (Test-Path .lin\bin\lin.exe) { Move-Item .lin\bin\lin.exe .lin\bin\lin.exe.old -Force -ErrorAction SilentlyContinue }; & .\.lin\bin\lin-seed.exe build --native compiler -o .lin/bin/lin.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
 build: seed
@@ -38,7 +46,7 @@ build: seed
 build-native: build
     New-Item -ItemType Directory -Force -Path .lin\tmp, .lin\bin | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe build --native compiler -o .lin/bin/lin-native.exe; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# 运行全套原生 Lin 测试（由根目录 lin.toml [workspace] 驱动）
+# 运行全套原生 Lin 测试（Windows 默认 Native；Unix 暂走 C17）
 [windows]
 test: build
     New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -46,6 +54,11 @@ test: build
 [unix]
 test: build
     ./.lin/bin/lin test
+
+# 使用冻结 C17 后端（--cgen）运行全工作区测试
+[windows]
+test-c: build
+    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe test --cgen; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # 使用纯 Native x86_64 后端（零 gcc/linker）运行全工作区测试
 [windows]
