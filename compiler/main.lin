@@ -962,7 +962,10 @@ pub fun Main() -> I64 {
 				if outDir != "." { fs.EnsureDir(outDir) }
 				let deps = ctx.manifest.DepsForTarget(spec)
 				let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
-				let natErrs = CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+				let natErrs = match spec.Format() {
+					.Wasm32 => CompileNativeWasm32(files, curOut, spec)
+					_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+				}
 				if natErrs.Len() > 0 {
 					for ne in natErrs { Println(ne) }
 					return 1

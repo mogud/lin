@@ -641,7 +641,7 @@ fun AttrEnumVariantName(e: *ExprNode) -> String {
 
 pub fun EffectiveTargetOS() -> String {
 	let ov = os.Env("LIN_TARGET_OS")
-	if ov == "windows" || ov == "linux" || ov == "macos" {
+	if ov == "windows" || ov == "linux" || ov == "macos" || ov == "wasi" || ov == "freestanding" {
 		return ov
 	}
 	os.HostOS()
@@ -658,6 +658,8 @@ pub fun EffectiveTargetArch() -> String {
 fun TargetOSVariantName(targetOS: String) -> String {
 	if targetOS == "windows" { return "Windows" }
 	if targetOS == "macos" { return "MacOS" }
+	if targetOS == "wasi" { return "Wasi" }
+	if targetOS == "freestanding" { return "Freestanding" }
 	"Linux"
 }
 
@@ -669,7 +671,7 @@ fun TargetArchVariantName(targetArch: String) -> String {
 
 fun IsValidWhenEnumVariant(enumType: String, vn: String) -> Bool {
 	if enumType == "TargetOS" {
-		return vn == "Windows" || vn == "Linux" || vn == "MacOS"
+		return vn == "Windows" || vn == "Linux" || vn == "MacOS" || vn == "Wasi" || vn == "Freestanding"
 	}
 	if enumType == "TargetArch" {
 		return vn == "X86_64" || vn == "AArch64" || vn == "Wasm32"
@@ -938,6 +940,8 @@ fun RegisterBuiltinAttrs(env: *TypeEnv, targetOS: String, targetArch: String) {
 	osNames.Push("Windows")
 	osNames.Push("Linux")
 	osNames.Push("MacOS")
+	osNames.Push("Wasi")
+	osNames.Push("Freestanding")
 	RegisterBuiltinEnum(env, "TargetOS", osNames)
 
 	let archNames: List[String] = []

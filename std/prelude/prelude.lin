@@ -48,6 +48,8 @@ pub enum TargetOS {
 	Windows
 	Linux
 	MacOS
+	Wasi
+	Freestanding
 }
 
 pub enum TargetArch {

@@ -71,4 +71,5 @@
 - [x] Go 式非分代并发三色 GC（精确 RBP Stack Map + Safepoint、Size-Class Span / 3 级 `PageMap`、混合写屏障）与基于 `Coro/Worker/RunQ` 的基础 M:N 协程调度器（Windows x86_64 / Linux x86_64，含按需扩栈与每协程状态隔离）
 - [x] Linux x86_64 Native ELF64 后端与跨平台交叉编译（`--target windows-x64|linux-x64`、System V AMD64 ABI、零 gcc/ld 内存直出动态 ELF64、`mmap`/`pthread` 并发 GC 与 M:N 调度适配、Linux 默认 `--native` 切换与真自举不动点）
 - [x] 调度器进阶：Timer 最小堆（`std.time.SleepMillis`/`SleepNanos`）、零 `sysmon` 异步 Netpoller（Windows `IOCP` + Linux `epoll` 接入 `std.net` 与读写超时）、阻塞调用 `RunQ` 移交与空闲 `Worker` 池，以及 `std.runtime`（`Yield`、`WaitSlot`、`Blocking`）
-- [ ] 其余跨平台原生交叉编译（macOS Mach-O / ARM64 / WASM32，其中 `WASM32` 亦为无服务器浏览器 Playground 提供支撑）与 LSP 持续增强
+- [x] Native WASM32 后端（`--target wasm32-wasi` 与 `--target wasm32-freestanding`，零外部工具链直出 `.wasm`、线性内存影子栈/堆分配与内置运行时、`BuildTarget.OS` 的 `Wasi`/`Freestanding` 支持）
+- [ ] 其余跨平台原生交叉编译（macOS Mach-O / ARM64）、浏览器 Playground `Run` 接入与 LSP 持续增强

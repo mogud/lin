@@ -1,0 +1,1686 @@
+import std.fs
+
+// Pure Lin Native WebAssembly 32-bit (WASM32) Backend.
+// Supports both `wasm32-wasi` (WASI Preview 1 `_start`, `fd_write`, `proc_exit`, `clock_time_get`)
+// and `wasm32-freestanding` (zero WASI imports, direct `@Export` / `Main` exports).
+
+const WASM_T_VOID: I64 = 0
+const WASM_T_I32: I64 = 0x7F
+const WASM_T_I64: I64 = 0x7E
+const WASM_T_F32: I64 = 0x7D
+const WASM_T_F64: I64 = 0x7C
+
+const WASM_STACK_TOP: I64 = 65536   // 64 KB shadow stack [0..65536)
+const WASM_DATA_BASE: I64 = 65536   // static data starts at 0x10000
+const WASM_SCRATCH_ADDR: I64 = 16   // low scratch area [16..64) for WASI iovec/nwritten/clock
+
+struct WasmBuf {
+	pub bytes: List[U8]
+}
+
+def WasmBuf {
+	fun New() -> WasmBuf {
+		WasmBuf{ bytes: [] }
+	}
+
+	fun Len(self) -> I64 {
+		self.bytes.Len()
+	}
+
+	fun Emit8(var self, v: I64) {
+		self.bytes.Push((v & 0xFF) as U8)
+	}
+
+	fun Emit32LE(var self, v: I64) {
+		self.Emit8(v)
+		self.Emit8(v >> 8)
+		self.Emit8(v >> 16)
+		self.Emit8(v >> 24)
+	}
+
+	fun Emit64LE(var self, v: I64) {
+		self.Emit32LE(v)
+		self.Emit32LE(v >> 32)
+	}
+
+	fun EmitU32Leb(var self, vIn: I64) {
+		var v = vIn & 0xFFFFFFFF
+		for true {
+			var b = v & 0x7F
+			v = v >> 7
+			if v != 0 {
+				self.Emit8(b | 0x80)
+			} else {
+				self.Emit8(b)
+				break
+			}
+		}
+	}
+
+	fun EmitI32Leb(var self, vIn: I64) {
+		var v = vIn
+		for true {
+			let b = v & 0x7F
+			v = v >> 7
+			let done = (v == 0 && (b & 0x40) == 0) || (v == -1 && (b & 0x40) != 0)
+			if done {
+				self.Emit8(b)
+				break
+			}
+			self.Emit8(b | 0x80)
+		}
+	}
+
+	fun EmitI64Leb(var self, vIn: I64) {
+		var v = vIn
+		for true {
+			let b = v & 0x7F
+			v = v >> 7
+			let done = (v == 0 && (b & 0x40) == 0) || (v == -1 && (b & 0x40) != 0)
+			if done {
+				self.Emit8(b)
+				break
+			}
+			self.Emit8(b | 0x80)
+		}
+	}
+
+	fun EmitStr(var self, s: String) {
+		self.EmitU32Leb(s.Len())
+		var i = 0
+		for i < s.Len() {
+			self.bytes.Push(s.ByteAt(i))
+			i += 1
+		}
+	}
+
+	fun EmitBytes(var self, other: WasmBuf) {
+		for b in other.bytes {
+			self.bytes.Push(b)
+		}
+	}
+
+	fun EmitSection(var self, secId: I64, body: WasmBuf) {
+		self.Emit8(secId)
+		self.EmitU32Leb(body.Len())
+		self.EmitBytes(body)
+	}
+
+	fun AlignTo(var self, al: I64) {
+		for (self.bytes.Len() % al) != 0 {
+			self.Emit8(0)
+		}
+	}
+}
+
+fun WasmIsAgg(k: IrValKind) -> Bool {
+	match k {
+		.Aggregate(_) => true
+		_ => false
+	}
+}
+
+fun WasmValType(k: IrValKind) -> I64 {
+	match k {
+		.Void => WASM_T_VOID
+		.Bool => WASM_T_I32
+		.I8 => WASM_T_I32
+		.U8 => WASM_T_I32
+		.I16 => WASM_T_I32
+		.U16 => WASM_T_I32
+		.I32 => WASM_T_I32
+		.U32 => WASM_T_I32
+		.F32 => WASM_T_F32
+		.F64 => WASM_T_F64
+		.I64 => WASM_T_I64
+		.U64 => WASM_T_I64
+		.Ptr => WASM_T_I64
+		.RawPtr => WASM_T_I64
+		.Aggregate(_) => WASM_T_I64
+	}
+}
+
+fun WasmIsUnsigned(k: IrValKind) -> Bool {
+	match k {
+		.U8 => true
+		.U16 => true
+		.U32 => true
+		.U64 => true
+		.Bool => true
+		.Ptr => true
+		.RawPtr => true
+		_ => false
+	}
+}
+
+struct WasmSig {
+	pub params: List[I64]
+	pub results: List[I64]
+}
+
+struct WasmImportRec {
+	pub modName: String
+	pub fieldName: String
+	pub typeIdx: I64
+	pub sym: String
+}
+
+struct WasmFuncRec {
+	pub sym: String
+	pub exportName: String
+	pub typeIdx: I64
+	pub body: WasmBuf
+}
+
+struct WasmEmitter {
+	pub isWasi: Bool
+	pub types: List[WasmSig]
+	pub typeMap: Map[String, I64]
+	pub imports: List[WasmImportRec]
+	pub funcs: List[WasmFuncRec]
+	pub funcIdxBySym: Map[String, I64]
+	pub data: WasmBuf
+	pub dataAddrs: Map[String, I64]
+	pub strLitAddrs: Map[String, I64]
+	pub errors: List[String]
+	pub prog: *IrProgram
+}
+
+fun WasmSigKey(params: List[I64], results: List[I64]) -> String {
+	let sb = StringBuilder.New()
+	for p in params {
+		sb.AppendI64(p)
+		sb.Append(",")
+	}
+	sb.Append("->")
+	for r in results {
+		sb.AppendI64(r)
+		sb.Append(",")
+	}
+	sb.Build()
+}
+
+def WasmEmitter {
+	fun New(isWasi: Bool, prog: *IrProgram) -> WasmEmitter {
+		WasmEmitter{
+			isWasi: isWasi
+			types: []
+			typeMap: [:]
+			imports: []
+			funcs: []
+			funcIdxBySym: [:]
+			data: WasmBuf.New()
+			dataAddrs: [:]
+			strLitAddrs: [:]
+			errors: []
+			prog: prog
+		}
+	}
+
+	fun InternType(var self, params: List[I64], results: List[I64]) -> I64 {
+		let key = WasmSigKey(params, results)
+		if self.typeMap.Has(key) {
+			return self.typeMap.GetOr(key, 0)
+		}
+		let idx = self.types.Len()
+		self.types.Push(WasmSig{ params: params; results: results })
+		self.typeMap.Set(key, idx)
+		idx
+	}
+
+	fun AddImport(var self, sym: String, modName: String, fieldName: String, params: List[I64], results: List[I64]) -> I64 {
+		if self.funcIdxBySym.Has(sym) {
+			return self.funcIdxBySym.GetOr(sym, 0)
+		}
+		let tid = self.InternType(params, results)
+		let idx = self.imports.Len()
+		self.imports.Push(WasmImportRec{ modName: modName; fieldName: fieldName; typeIdx: tid; sym: sym })
+		self.funcIdxBySym.Set(sym, idx)
+		idx
+	}
+
+	fun AllocStaticBytes(var self, s: String) -> I64 {
+		self.data.AlignTo(8)
+		let addr = WASM_DATA_BASE + self.data.Len()
+		var i = 0
+		for i < s.Len() {
+			self.data.bytes.Push(s.ByteAt(i))
+			i += 1
+		}
+		self.data.Emit8(0)
+		addr
+	}
+
+	/// Interns a `LinString` header `{ dataPtr: i64, len: i64 }` in static linear memory.
+	fun InternLinString(var self, s: String) -> I64 {
+		if self.strLitAddrs.Has(s) {
+			return self.strLitAddrs.GetOr(s, 0)
+		}
+		let rawAddr = self.AllocStaticBytes(s)
+		self.data.AlignTo(8)
+		let hdrAddr = WASM_DATA_BASE + self.data.Len()
+		self.data.Emit64LE(rawAddr)
+		self.data.Emit64LE(s.Len())
+		self.strLitAddrs.Set(s, hdrAddr)
+		hdrAddr
+	}
+
+	fun ReserveDefinedFunc(var self, sym: String, exportName: String, params: List[I64], results: List[I64]) -> I64 {
+		if self.funcIdxBySym.Has(sym) {
+			return self.funcIdxBySym.GetOr(sym, 0)
+		}
+		let tid = self.InternType(params, results)
+		let fidx = self.imports.Len() + self.funcs.Len()
+		self.funcs.Push(WasmFuncRec{ sym: sym; exportName: exportName; typeIdx: tid; body: WasmBuf.New() })
+		self.funcIdxBySym.Set(sym, fidx)
+		fidx
+	}
+
+	fun SetDefinedBody(var self, sym: String, body: WasmBuf) {
+		let fidx = self.funcIdxBySym.GetOr(sym, -1)
+		let localIdx = fidx - self.imports.Len()
+		if localIdx >= 0 && localIdx < self.funcs.Len() {
+			self.funcs[localIdx].body = body
+		}
+	}
+
+	fun EmitRuntimeHelpers(var self) {
+		// 1. __wasm_alloc(sz: i64) -> i64 : 8-byte aligned bump allocator with memory.grow + zero-init
+		var allocBody = WasmBuf.New()
+		// locals: 1: alignedSz(i32), 2: ptr(i32), 3: endPtr(i32), 4: curBytes(i32), 5: i(i32)
+		allocBody.EmitU32Leb(1)
+		allocBody.EmitU32Leb(5)
+		allocBody.Emit8(WASM_T_I32)
+		// alignedSz = (i32.wrap_i64(sz) + 7) & ~7; if <= 0 -> 8
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(0) // local.get 0
+		allocBody.Emit8(0xA7) // i32.wrap_i64
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(7)
+		allocBody.Emit8(0x6A) // i32.add
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(-8)
+		allocBody.Emit8(0x71) // i32.and
+		allocBody.Emit8(0x22); allocBody.EmitU32Leb(1) // local.tee 1
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(8)
+		allocBody.Emit8(0x48) // i32.lt_s
+		allocBody.Emit8(0x04); allocBody.Emit8(0x40) // if void
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(8)
+		allocBody.Emit8(0x21); allocBody.EmitU32Leb(1)
+		allocBody.Emit8(0x0B) // end
+		// ptr = global.get 1; endPtr = ptr + alignedSz
+		allocBody.Emit8(0x23); allocBody.EmitU32Leb(1) // global.get 1
+		allocBody.Emit8(0x22); allocBody.EmitU32Leb(2) // local.tee 2 (ptr)
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(1)
+		allocBody.Emit8(0x6A) // i32.add
+		allocBody.Emit8(0x22); allocBody.EmitU32Leb(3) // local.tee 3 (endPtr)
+		// curBytes = memory.size << 16
+		allocBody.Emit8(0x3F); allocBody.Emit8(0) // memory.size 0
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(16)
+		allocBody.Emit8(0x74) // i32.shl
+		allocBody.Emit8(0x22); allocBody.EmitU32Leb(4) // local.tee 4
+		allocBody.Emit8(0x4B) // i32.gt_u (endPtr > curBytes)
+		allocBody.Emit8(0x04); allocBody.Emit8(0x40) // if
+		// grow ((endPtr - curBytes + 65535) >> 16)
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(3)
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(4)
+		allocBody.Emit8(0x6B) // i32.sub
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(65535)
+		allocBody.Emit8(0x6A) // i32.add
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(16)
+		allocBody.Emit8(0x76) // i32.shr_u
+		allocBody.Emit8(0x40); allocBody.Emit8(0) // memory.grow 0
+		allocBody.Emit8(0x1A) // drop
+		allocBody.Emit8(0x0B) // end
+		// global.set 1 = endPtr
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(3)
+		allocBody.Emit8(0x24); allocBody.EmitU32Leb(1)
+		// zero-fill [ptr, endPtr)
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(2)
+		allocBody.Emit8(0x21); allocBody.EmitU32Leb(5) // i = ptr
+		allocBody.Emit8(0x03); allocBody.Emit8(0x40) // loop
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(5)
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(3)
+		allocBody.Emit8(0x49) // i32.lt_u
+		allocBody.Emit8(0x04); allocBody.Emit8(0x40) // if
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(5)
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(0)
+		allocBody.Emit8(0x3A); allocBody.EmitU32Leb(0); allocBody.EmitU32Leb(0) // i32.store8
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(5)
+		allocBody.Emit8(0x41); allocBody.EmitI32Leb(1)
+		allocBody.Emit8(0x6A)
+		allocBody.Emit8(0x21); allocBody.EmitU32Leb(5)
+		allocBody.Emit8(0x0C); allocBody.EmitU32Leb(1) // br loop
+		allocBody.Emit8(0x0B) // end if
+		allocBody.Emit8(0x0B) // end loop
+		// return i64.extend_i32_u(ptr)
+		allocBody.Emit8(0x20); allocBody.EmitU32Leb(2)
+		allocBody.Emit8(0xAD) // i64.extend_i32_u
+		allocBody.Emit8(0x0B) // end func
+		self.SetDefinedBody("__wasm_alloc", allocBody)
+
+		// 2. __wasm_memcpy(dst: i64, src: i64, len: i64)
+		var cpBody = WasmBuf.New()
+		cpBody.EmitU32Leb(1); cpBody.EmitU32Leb(4); cpBody.Emit8(WASM_T_I32) // 3:d, 4:s, 5:n, 6:i
+		cpBody.Emit8(0x20); cpBody.EmitU32Leb(0); cpBody.Emit8(0xA7); cpBody.Emit8(0x21); cpBody.EmitU32Leb(3)
+		cpBody.Emit8(0x20); cpBody.EmitU32Leb(1); cpBody.Emit8(0xA7); cpBody.Emit8(0x21); cpBody.EmitU32Leb(4)
+		cpBody.Emit8(0x20); cpBody.EmitU32Leb(2); cpBody.Emit8(0xA7); cpBody.Emit8(0x21); cpBody.EmitU32Leb(5)
+		cpBody.Emit8(0x41); cpBody.EmitI32Leb(0); cpBody.Emit8(0x21); cpBody.EmitU32Leb(6)
+		cpBody.Emit8(0x03); cpBody.Emit8(0x40) // loop
+		cpBody.Emit8(0x20); cpBody.EmitU32Leb(6); cpBody.Emit8(0x20); cpBody.EmitU32Leb(5); cpBody.Emit8(0x48) // i < n
+		cpBody.Emit8(0x04); cpBody.Emit8(0x40) // if
+		cpBody.Emit8(0x20); cpBody.EmitU32Leb(3); cpBody.Emit8(0x20); cpBody.EmitU32Leb(6); cpBody.Emit8(0x6A)
+		cpBody.Emit8(0x20); cpBody.EmitU32Leb(4); cpBody.Emit8(0x20); cpBody.EmitU32Leb(6); cpBody.Emit8(0x6A)
+		cpBody.Emit8(0x2D); cpBody.EmitU32Leb(0); cpBody.EmitU32Leb(0) // i32.load8_u
+		cpBody.Emit8(0x3A); cpBody.EmitU32Leb(0); cpBody.EmitU32Leb(0) // i32.store8
+		cpBody.Emit8(0x20); cpBody.EmitU32Leb(6); cpBody.Emit8(0x41); cpBody.EmitI32Leb(1); cpBody.Emit8(0x6A); cpBody.Emit8(0x21); cpBody.EmitU32Leb(6)
+		cpBody.Emit8(0x0C); cpBody.EmitU32Leb(1)
+		cpBody.Emit8(0x0B); cpBody.Emit8(0x0B); cpBody.Emit8(0x0B)
+		self.SetDefinedBody("__wasm_memcpy", cpBody)
+
+		// 3. __wasm_memset(dst: i64, val: i32, len: i64)
+		var msBody = WasmBuf.New()
+		msBody.EmitU32Leb(1); msBody.EmitU32Leb(3); msBody.Emit8(WASM_T_I32) // 3:d, 4:n, 5:i
+		msBody.Emit8(0x20); msBody.EmitU32Leb(0); msBody.Emit8(0xA7); msBody.Emit8(0x21); msBody.EmitU32Leb(3)
+		msBody.Emit8(0x20); msBody.EmitU32Leb(2); msBody.Emit8(0xA7); msBody.Emit8(0x21); msBody.EmitU32Leb(4)
+		msBody.Emit8(0x41); msBody.EmitI32Leb(0); msBody.Emit8(0x21); msBody.EmitU32Leb(5)
+		msBody.Emit8(0x03); msBody.Emit8(0x40)
+		msBody.Emit8(0x20); msBody.EmitU32Leb(5); msBody.Emit8(0x20); msBody.EmitU32Leb(4); msBody.Emit8(0x48)
+		msBody.Emit8(0x04); msBody.Emit8(0x40)
+		msBody.Emit8(0x20); msBody.EmitU32Leb(3); msBody.Emit8(0x20); msBody.EmitU32Leb(5); msBody.Emit8(0x6A)
+		msBody.Emit8(0x20); msBody.EmitU32Leb(1)
+		msBody.Emit8(0x3A); msBody.EmitU32Leb(0); msBody.EmitU32Leb(0)
+		msBody.Emit8(0x20); msBody.EmitU32Leb(5); msBody.Emit8(0x41); msBody.EmitI32Leb(1); msBody.Emit8(0x6A); msBody.Emit8(0x21); msBody.EmitU32Leb(5)
+		msBody.Emit8(0x0C); msBody.EmitU32Leb(1)
+		msBody.Emit8(0x0B); msBody.Emit8(0x0B); msBody.Emit8(0x0B)
+		self.SetDefinedBody("__wasm_memset", msBody)
+
+		// 4. lin_gc_alloc(sz: i64, desc: i64) -> i64
+		var gcaBody = WasmBuf.New()
+		gcaBody.EmitU32Leb(0)
+		gcaBody.Emit8(0x20); gcaBody.EmitU32Leb(0)
+		gcaBody.Emit8(0x10); gcaBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+		gcaBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_gc_alloc", gcaBody)
+
+		// 5. lin_str_lit(ptr: i64, len: i64) -> i64
+		var slBody = WasmBuf.New()
+		slBody.EmitU32Leb(1); slBody.EmitU32Leb(1); slBody.Emit8(WASM_T_I64) // local 2: hdr
+		slBody.Emit8(0x42); slBody.EmitI64Leb(16)
+		slBody.Emit8(0x10); slBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+		slBody.Emit8(0x22); slBody.EmitU32Leb(2)
+		slBody.Emit8(0xA7); slBody.Emit8(0x20); slBody.EmitU32Leb(0); slBody.Emit8(0x37); slBody.EmitU32Leb(3); slBody.EmitU32Leb(0)
+		slBody.Emit8(0x20); slBody.EmitU32Leb(2); slBody.Emit8(0xA7); slBody.Emit8(0x20); slBody.EmitU32Leb(1); slBody.Emit8(0x37); slBody.EmitU32Leb(3); slBody.EmitU32Leb(8)
+		slBody.Emit8(0x20); slBody.EmitU32Leb(2)
+		slBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_str_lit", slBody)
+
+		// 6. lin_str_eq(a: i64, b: i64) -> i32
+		var seqBody = WasmBuf.New()
+		seqBody.EmitU32Leb(1); seqBody.EmitU32Leb(4); seqBody.Emit8(WASM_T_I32) // 2:pa, 3:pb, 4:len, 5:i
+		// if a == b return 1
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(0); seqBody.Emit8(0x20); seqBody.EmitU32Leb(1); seqBody.Emit8(0x51) // i64.eq
+		seqBody.Emit8(0x04); seqBody.Emit8(0x40); seqBody.Emit8(0x41); seqBody.EmitI32Leb(1); seqBody.Emit8(0x0F); seqBody.Emit8(0x0B)
+		// if a == 0 || b == 0 return 0
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(0); seqBody.Emit8(0x50)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(1); seqBody.Emit8(0x50)
+		seqBody.Emit8(0x72)
+		seqBody.Emit8(0x04); seqBody.Emit8(0x40); seqBody.Emit8(0x41); seqBody.EmitI32Leb(0); seqBody.Emit8(0x0F); seqBody.Emit8(0x0B)
+		// lenA != lenB -> return 0
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(0); seqBody.Emit8(0xA7); seqBody.Emit8(0x29); seqBody.EmitU32Leb(3); seqBody.EmitU32Leb(8)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(1); seqBody.Emit8(0xA7); seqBody.Emit8(0x29); seqBody.EmitU32Leb(3); seqBody.EmitU32Leb(8)
+		seqBody.Emit8(0x52) // i64.ne
+		seqBody.Emit8(0x04); seqBody.Emit8(0x40); seqBody.Emit8(0x41); seqBody.EmitI32Leb(0); seqBody.Emit8(0x0F); seqBody.Emit8(0x0B)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(0); seqBody.Emit8(0xA7); seqBody.Emit8(0x29); seqBody.EmitU32Leb(3); seqBody.EmitU32Leb(0); seqBody.Emit8(0xA7); seqBody.Emit8(0x21); seqBody.EmitU32Leb(2)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(1); seqBody.Emit8(0xA7); seqBody.Emit8(0x29); seqBody.EmitU32Leb(3); seqBody.EmitU32Leb(0); seqBody.Emit8(0xA7); seqBody.Emit8(0x21); seqBody.EmitU32Leb(3)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(0); seqBody.Emit8(0xA7); seqBody.Emit8(0x29); seqBody.EmitU32Leb(3); seqBody.EmitU32Leb(8); seqBody.Emit8(0xA7); seqBody.Emit8(0x21); seqBody.EmitU32Leb(4)
+		seqBody.Emit8(0x41); seqBody.EmitI32Leb(0); seqBody.Emit8(0x21); seqBody.EmitU32Leb(5)
+		seqBody.Emit8(0x03); seqBody.Emit8(0x40)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(5); seqBody.Emit8(0x20); seqBody.EmitU32Leb(4); seqBody.Emit8(0x48)
+		seqBody.Emit8(0x04); seqBody.Emit8(0x40)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(2); seqBody.Emit8(0x20); seqBody.EmitU32Leb(5); seqBody.Emit8(0x6A); seqBody.Emit8(0x2D); seqBody.EmitU32Leb(0); seqBody.EmitU32Leb(0)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(3); seqBody.Emit8(0x20); seqBody.EmitU32Leb(5); seqBody.Emit8(0x6A); seqBody.Emit8(0x2D); seqBody.EmitU32Leb(0); seqBody.EmitU32Leb(0)
+		seqBody.Emit8(0x47) // i32.ne
+		seqBody.Emit8(0x04); seqBody.Emit8(0x40); seqBody.Emit8(0x41); seqBody.EmitI32Leb(0); seqBody.Emit8(0x0F); seqBody.Emit8(0x0B)
+		seqBody.Emit8(0x20); seqBody.EmitU32Leb(5); seqBody.Emit8(0x41); seqBody.EmitI32Leb(1); seqBody.Emit8(0x6A); seqBody.Emit8(0x21); seqBody.EmitU32Leb(5)
+		seqBody.Emit8(0x0C); seqBody.EmitU32Leb(1)
+		seqBody.Emit8(0x0B); seqBody.Emit8(0x0B)
+		seqBody.Emit8(0x41); seqBody.EmitI32Leb(1)
+		seqBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_str_eq", seqBody)
+
+		// 7. lin_str_concat(out: i64, a: i64, b: i64) -> void (sret 24-byte String)
+		var scBody = WasmBuf.New()
+		scBody.EmitU32Leb(1); scBody.EmitU32Leb(3); scBody.Emit8(WASM_T_I64) // 3:lenA, 4:lenB, 5:buf
+		EmitWasmStrLenOfLocal(var scBody, 1)
+		scBody.Emit8(0x21); scBody.EmitU32Leb(3)
+		EmitWasmStrLenOfLocal(var scBody, 2)
+		scBody.Emit8(0x21); scBody.EmitU32Leb(4)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(3); scBody.Emit8(0x20); scBody.EmitU32Leb(4); scBody.Emit8(0x7C) // i64.add
+		scBody.Emit8(0x42); scBody.EmitI64Leb(1); scBody.Emit8(0x7C)
+		scBody.Emit8(0x10); scBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+		scBody.Emit8(0x21); scBody.EmitU32Leb(5)
+		// copy a
+		scBody.Emit8(0x20); scBody.EmitU32Leb(3); scBody.Emit8(0x42); scBody.EmitI64Leb(0); scBody.Emit8(0x55) // > 0
+		scBody.Emit8(0x04); scBody.Emit8(0x40)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(5)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(1); scBody.Emit8(0xA7); scBody.Emit8(0x29); scBody.EmitU32Leb(3); scBody.EmitU32Leb(0)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(3)
+		scBody.Emit8(0x10); scBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+		scBody.Emit8(0x0B)
+		// copy b
+		scBody.Emit8(0x20); scBody.EmitU32Leb(4); scBody.Emit8(0x42); scBody.EmitI64Leb(0); scBody.Emit8(0x55)
+		scBody.Emit8(0x04); scBody.Emit8(0x40)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(5); scBody.Emit8(0x20); scBody.EmitU32Leb(3); scBody.Emit8(0x7C)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(2); scBody.Emit8(0xA7); scBody.Emit8(0x29); scBody.EmitU32Leb(3); scBody.EmitU32Leb(0)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(4)
+		scBody.Emit8(0x10); scBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+		scBody.Emit8(0x0B)
+		// out[0] = buf, out[8] = lenA + lenB, out[16] = 0
+		scBody.Emit8(0x20); scBody.EmitU32Leb(0); scBody.Emit8(0xA7)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(5)
+		scBody.Emit8(0x37); scBody.EmitU32Leb(3); scBody.EmitU32Leb(0)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(0); scBody.Emit8(0xA7)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(3); scBody.Emit8(0x20); scBody.EmitU32Leb(4); scBody.Emit8(0x7C)
+		scBody.Emit8(0x37); scBody.EmitU32Leb(3); scBody.EmitU32Leb(8)
+		scBody.Emit8(0x20); scBody.EmitU32Leb(0); scBody.Emit8(0xA7)
+		scBody.Emit8(0x42); scBody.EmitI64Leb(0)
+		scBody.Emit8(0x37); scBody.EmitU32Leb(3); scBody.EmitU32Leb(16)
+		scBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_str_concat", scBody)
+
+		// 8. lin_i64_to_str(out: i64, val: i64) -> void (sret 24-byte String)
+		var i2sBody = WasmBuf.New()
+		// params: 0:out(i64), 1:val(i64); locals: 2:buf(i64), 3:v(i64), 4:pos(i32), 5:neg(i32)
+		i2sBody.EmitU32Leb(2)
+		i2sBody.EmitU32Leb(2); i2sBody.Emit8(WASM_T_I64) // 2:buf, 3:v
+		i2sBody.EmitU32Leb(2); i2sBody.Emit8(WASM_T_I32) // 4:pos, 5:neg
+		i2sBody.Emit8(0x42); i2sBody.EmitI64Leb(32)
+		i2sBody.Emit8(0x10); i2sBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+		i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(2) // buf
+		i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(31); i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(4) // pos = 31
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(1); i2sBody.Emit8(0x42); i2sBody.EmitI64Leb(0); i2sBody.Emit8(0x53) // val < 0
+		i2sBody.Emit8(0x04); i2sBody.Emit8(0x40)
+		i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(1); i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(5)
+		i2sBody.Emit8(0x42); i2sBody.EmitI64Leb(0); i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(1); i2sBody.Emit8(0x7D); i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(3)
+		i2sBody.Emit8(0x05)
+		i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(0); i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(5)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(1); i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(3)
+		i2sBody.Emit8(0x0B)
+		// do-while digits
+		i2sBody.Emit8(0x03); i2sBody.Emit8(0x40)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(4); i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(1); i2sBody.Emit8(0x6B); i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(4)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(2); i2sBody.Emit8(0xA7); i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(4); i2sBody.Emit8(0x6A)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(3); i2sBody.Emit8(0x42); i2sBody.EmitI64Leb(10); i2sBody.Emit8(0x82); i2sBody.Emit8(0xA7) // rem_u -> i32
+		i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(48); i2sBody.Emit8(0x6A)
+		i2sBody.Emit8(0x3A); i2sBody.EmitU32Leb(0); i2sBody.EmitU32Leb(0)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(3); i2sBody.Emit8(0x42); i2sBody.EmitI64Leb(10); i2sBody.Emit8(0x80); i2sBody.Emit8(0x22); i2sBody.EmitU32Leb(3)
+		i2sBody.Emit8(0x42); i2sBody.EmitI64Leb(0); i2sBody.Emit8(0x52) // v != 0
+		i2sBody.Emit8(0x0D); i2sBody.EmitU32Leb(0) // br_if loop
+		i2sBody.Emit8(0x0B)
+		// if neg: prepend '-'
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(5)
+		i2sBody.Emit8(0x04); i2sBody.Emit8(0x40)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(4); i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(1); i2sBody.Emit8(0x6B); i2sBody.Emit8(0x21); i2sBody.EmitU32Leb(4)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(2); i2sBody.Emit8(0xA7); i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(4); i2sBody.Emit8(0x6A)
+		i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(45)
+		i2sBody.Emit8(0x3A); i2sBody.EmitU32Leb(0); i2sBody.EmitU32Leb(0)
+		i2sBody.Emit8(0x0B)
+		// out[0] = buf + pos, out[8] = 31 - pos, out[16] = 0
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(0); i2sBody.Emit8(0xA7)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(2); i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(4); i2sBody.Emit8(0xAD); i2sBody.Emit8(0x7C)
+		i2sBody.Emit8(0x37); i2sBody.EmitU32Leb(3); i2sBody.EmitU32Leb(0)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(0); i2sBody.Emit8(0xA7)
+		i2sBody.Emit8(0x41); i2sBody.EmitI32Leb(31); i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(4); i2sBody.Emit8(0x6B); i2sBody.Emit8(0xAD)
+		i2sBody.Emit8(0x37); i2sBody.EmitU32Leb(3); i2sBody.EmitU32Leb(8)
+		i2sBody.Emit8(0x20); i2sBody.EmitU32Leb(0); i2sBody.Emit8(0xA7)
+		i2sBody.Emit8(0x42); i2sBody.EmitI64Leb(0)
+		i2sBody.Emit8(0x37); i2sBody.EmitU32Leb(3); i2sBody.EmitU32Leb(16)
+		i2sBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_i64_to_str", i2sBody)
+
+		// 9. lin_print(s: i64) & lin_println(s: i64)
+		let nlAddr = self.AllocStaticBytes("\n")
+		var prBody = WasmBuf.New()
+		prBody.EmitU32Leb(0)
+		if self.isWasi {
+			let fdw = self.funcIdxBySym.GetOr("__wasi_fd_write", 0)
+			prBody.Emit8(0x20); prBody.EmitU32Leb(0); prBody.Emit8(0x42); prBody.EmitI64Leb(0); prBody.Emit8(0x52) // s != 0
+			prBody.Emit8(0x04); prBody.Emit8(0x40)
+			// scratch[0] = i32(s.ptr), scratch[4] = i32(s.len)
+			prBody.Emit8(0x41); prBody.EmitI32Leb(WASM_SCRATCH_ADDR)
+			prBody.Emit8(0x20); prBody.EmitU32Leb(0); prBody.Emit8(0xA7); prBody.Emit8(0x29); prBody.EmitU32Leb(3); prBody.EmitU32Leb(0); prBody.Emit8(0xA7)
+			prBody.Emit8(0x36); prBody.EmitU32Leb(2); prBody.EmitU32Leb(0)
+			prBody.Emit8(0x41); prBody.EmitI32Leb(WASM_SCRATCH_ADDR + 4)
+			prBody.Emit8(0x20); prBody.EmitU32Leb(0); prBody.Emit8(0xA7); prBody.Emit8(0x29); prBody.EmitU32Leb(3); prBody.EmitU32Leb(8); prBody.Emit8(0xA7)
+			prBody.Emit8(0x36); prBody.EmitU32Leb(2); prBody.EmitU32Leb(0)
+			prBody.Emit8(0x41); prBody.EmitI32Leb(1) // fd = stdout
+			prBody.Emit8(0x41); prBody.EmitI32Leb(WASM_SCRATCH_ADDR)
+			prBody.Emit8(0x41); prBody.EmitI32Leb(1)
+			prBody.Emit8(0x41); prBody.EmitI32Leb(WASM_SCRATCH_ADDR + 8)
+			prBody.Emit8(0x10); prBody.EmitU32Leb(fdw)
+			prBody.Emit8(0x1A) // drop
+			prBody.Emit8(0x0B)
+		}
+		prBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_print", prBody)
+
+		var plBody = WasmBuf.New()
+		plBody.EmitU32Leb(0)
+		plBody.Emit8(0x20); plBody.EmitU32Leb(0)
+		plBody.Emit8(0x10); plBody.EmitU32Leb(self.funcIdxBySym.GetOr("lin_print", 0))
+		if self.isWasi {
+			let fdw = self.funcIdxBySym.GetOr("__wasi_fd_write", 0)
+			plBody.Emit8(0x20); plBody.EmitU32Leb(1) // nl != 0
+			plBody.Emit8(0x04); plBody.Emit8(0x40)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(WASM_SCRATCH_ADDR)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(nlAddr)
+			plBody.Emit8(0x36); plBody.EmitU32Leb(2); plBody.EmitU32Leb(0)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(WASM_SCRATCH_ADDR + 4)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(1)
+			plBody.Emit8(0x36); plBody.EmitU32Leb(2); plBody.EmitU32Leb(0)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(1)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(WASM_SCRATCH_ADDR)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(1)
+			plBody.Emit8(0x41); plBody.EmitI32Leb(WASM_SCRATCH_ADDR + 8)
+			plBody.Emit8(0x10); plBody.EmitU32Leb(fdw)
+			plBody.Emit8(0x1A)
+			plBody.Emit8(0x0B)
+		}
+		plBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_print_str", plBody)
+
+		// 10. lin_panic(msg: i64)
+		var pnBody = WasmBuf.New()
+		pnBody.EmitU32Leb(0)
+		pnBody.Emit8(0x20); pnBody.EmitU32Leb(0)
+		pnBody.Emit8(0x41); pnBody.EmitI32Leb(1)
+		pnBody.Emit8(0x10); pnBody.EmitU32Leb(self.funcIdxBySym.GetOr("lin_print_str", 0))
+		pnBody.Emit8(0x00) // unreachable
+		pnBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_panic", pnBody)
+
+		// 11. lin_os_now_nanos() -> i64
+		var clkBody = WasmBuf.New()
+		clkBody.EmitU32Leb(0)
+		if self.isWasi {
+			let ctg = self.funcIdxBySym.GetOr("__wasi_clock_time_get", 0)
+			clkBody.Emit8(0x41); clkBody.EmitI32Leb(1) // CLOCK_MONOTONIC
+			clkBody.Emit8(0x42); clkBody.EmitI64Leb(0)
+			clkBody.Emit8(0x41); clkBody.EmitI32Leb(WASM_SCRATCH_ADDR + 16)
+			clkBody.Emit8(0x10); clkBody.EmitU32Leb(ctg)
+			clkBody.Emit8(0x1A)
+			clkBody.Emit8(0x41); clkBody.EmitI32Leb(WASM_SCRATCH_ADDR + 16)
+			clkBody.Emit8(0x29); clkBody.EmitU32Leb(3); clkBody.EmitU32Leb(0)
+		} else {
+			clkBody.Emit8(0x42); clkBody.EmitI64Leb(0)
+		}
+		clkBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_os_now_nanos", clkBody)
+
+		// 12. lin_gc_mark(ptr: i64) -> void (no-op for WASM32 bump allocator)
+		var gcmBody = WasmBuf.New()
+		gcmBody.EmitU32Leb(0)
+		gcmBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_gc_mark", gcmBody)
+
+		// 13. lin_sb_new() -> i64 : { buf: i64, len: i64, cap: i64 }
+		var sbnBody = WasmBuf.New()
+		sbnBody.EmitU32Leb(1); sbnBody.EmitU32Leb(2); sbnBody.Emit8(WASM_T_I64) // 0:sb, 1:buf
+		sbnBody.Emit8(0x42); sbnBody.EmitI64Leb(24)
+		sbnBody.Emit8(0x10); sbnBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+		sbnBody.Emit8(0x21); sbnBody.EmitU32Leb(0)
+		sbnBody.Emit8(0x42); sbnBody.EmitI64Leb(64)
+		sbnBody.Emit8(0x10); sbnBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+		sbnBody.Emit8(0x21); sbnBody.EmitU32Leb(1)
+		sbnBody.Emit8(0x20); sbnBody.EmitU32Leb(0); sbnBody.Emit8(0xA7); sbnBody.Emit8(0x20); sbnBody.EmitU32Leb(1); sbnBody.Emit8(0x37); sbnBody.EmitU32Leb(3); sbnBody.EmitU32Leb(0)
+		sbnBody.Emit8(0x20); sbnBody.EmitU32Leb(0); sbnBody.Emit8(0xA7); sbnBody.Emit8(0x42); sbnBody.EmitI64Leb(0); sbnBody.Emit8(0x37); sbnBody.EmitU32Leb(3); sbnBody.EmitU32Leb(8)
+		sbnBody.Emit8(0x20); sbnBody.EmitU32Leb(0); sbnBody.Emit8(0xA7); sbnBody.Emit8(0x42); sbnBody.EmitI64Leb(64); sbnBody.Emit8(0x37); sbnBody.EmitU32Leb(3); sbnBody.EmitU32Leb(16)
+		sbnBody.Emit8(0x20); sbnBody.EmitU32Leb(0)
+		sbnBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_sb_new", sbnBody)
+
+		// 14. lin_sb_append(sb: i64, s: i64) -> void
+		var sbaBody = WasmBuf.New()
+		// params: 0:sb, 1:s; locals: 2:sLen, 3:curLen, 4:curCap, 5:need, 6:newCap, 7:newBuf
+		sbaBody.EmitU32Leb(1); sbaBody.EmitU32Leb(6); sbaBody.Emit8(WASM_T_I64)
+		EmitWasmStrLenOfLocal(var sbaBody, 1)
+		sbaBody.Emit8(0x22); sbaBody.EmitU32Leb(2) // sLen
+		sbaBody.Emit8(0x42); sbaBody.EmitI64Leb(0); sbaBody.Emit8(0x57) // sLen <= 0
+		sbaBody.Emit8(0x04); sbaBody.Emit8(0x40); sbaBody.Emit8(0x0F); sbaBody.Emit8(0x0B)
+		// curLen = sb[8], curCap = sb[16], need = curLen + sLen + 1
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(0); sbaBody.Emit8(0xA7); sbaBody.Emit8(0x29); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(8); sbaBody.Emit8(0x21); sbaBody.EmitU32Leb(3)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(0); sbaBody.Emit8(0xA7); sbaBody.Emit8(0x29); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(16); sbaBody.Emit8(0x21); sbaBody.EmitU32Leb(4)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(3); sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(2); sbaBody.Emit8(0x7C); sbaBody.Emit8(0x42); sbaBody.EmitI64Leb(1); sbaBody.Emit8(0x7C); sbaBody.Emit8(0x22); sbaBody.EmitU32Leb(5)
+		// if need > curCap -> grow
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(4); sbaBody.Emit8(0x55) // need > curCap
+		sbaBody.Emit8(0x04); sbaBody.Emit8(0x40)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(4); sbaBody.Emit8(0x42); sbaBody.EmitI64Leb(2); sbaBody.Emit8(0x7E); sbaBody.Emit8(0x21); sbaBody.EmitU32Leb(6)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(6); sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(5); sbaBody.Emit8(0x53) // newCap < need
+		sbaBody.Emit8(0x04); sbaBody.Emit8(0x40); sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(5); sbaBody.Emit8(0x21); sbaBody.EmitU32Leb(6); sbaBody.Emit8(0x0B)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(6)
+		sbaBody.Emit8(0x10); sbaBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+		sbaBody.Emit8(0x21); sbaBody.EmitU32Leb(7)
+		// copy old bytes
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(7)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(0); sbaBody.Emit8(0xA7); sbaBody.Emit8(0x29); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(0)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(3)
+		sbaBody.Emit8(0x10); sbaBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+		// sb[0] = newBuf, sb[16] = newCap
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(0); sbaBody.Emit8(0xA7); sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(7); sbaBody.Emit8(0x37); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(0)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(0); sbaBody.Emit8(0xA7); sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(6); sbaBody.Emit8(0x37); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(16)
+		sbaBody.Emit8(0x0B)
+		// memcpy(sb[0] + curLen, s[0], sLen)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(0); sbaBody.Emit8(0xA7); sbaBody.Emit8(0x29); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(0)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(3); sbaBody.Emit8(0x7C)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(1); sbaBody.Emit8(0xA7); sbaBody.Emit8(0x29); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(0)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(2)
+		sbaBody.Emit8(0x10); sbaBody.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+		// sb[8] = curLen + sLen
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(0); sbaBody.Emit8(0xA7)
+		sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(3); sbaBody.Emit8(0x20); sbaBody.EmitU32Leb(2); sbaBody.Emit8(0x7C)
+		sbaBody.Emit8(0x37); sbaBody.EmitU32Leb(3); sbaBody.EmitU32Leb(8)
+		sbaBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_sb_append", sbaBody)
+
+		// 15. lin_sb_append_i64(sb: i64, val: i64) -> void
+		var sbaiBody = WasmBuf.New()
+		sbaiBody.EmitU32Leb(0)
+		sbaiBody.Emit8(0x42); sbaiBody.EmitI64Leb(WASM_SCRATCH_ADDR + 64)
+		sbaiBody.Emit8(0x20); sbaiBody.EmitU32Leb(1)
+		sbaiBody.Emit8(0x10); sbaiBody.EmitU32Leb(self.funcIdxBySym.GetOr("lin_i64_to_str", 0))
+		sbaiBody.Emit8(0x20); sbaiBody.EmitU32Leb(0)
+		sbaiBody.Emit8(0x42); sbaiBody.EmitI64Leb(WASM_SCRATCH_ADDR + 64)
+		sbaiBody.Emit8(0x10); sbaiBody.EmitU32Leb(self.funcIdxBySym.GetOr("lin_sb_append", 0))
+		sbaiBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_sb_append_i64", sbaiBody)
+
+		// 16. lin_sb_append_bool(sb: i64, b: i32) -> void
+		let trueHdr = self.InternLinString("true")
+		let falseHdr = self.InternLinString("false")
+		var sbabBody = WasmBuf.New()
+		sbabBody.EmitU32Leb(0)
+		sbabBody.Emit8(0x20); sbabBody.EmitU32Leb(0)
+		sbabBody.Emit8(0x42); sbabBody.EmitI64Leb(trueHdr)
+		sbabBody.Emit8(0x42); sbabBody.EmitI64Leb(falseHdr)
+		sbabBody.Emit8(0x20); sbabBody.EmitU32Leb(1)
+		sbabBody.Emit8(0x1B) // select
+		sbabBody.Emit8(0x10); sbabBody.EmitU32Leb(self.funcIdxBySym.GetOr("lin_sb_append", 0))
+		sbabBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_sb_append_bool", sbabBody)
+
+		// 17. lin_sb_build(out: i64, sb: i64) -> void (sret 24-byte String)
+		var sbbBody = WasmBuf.New()
+		sbbBody.EmitU32Leb(0)
+		sbbBody.Emit8(0x20); sbbBody.EmitU32Leb(0); sbbBody.Emit8(0xA7)
+		sbbBody.Emit8(0x20); sbbBody.EmitU32Leb(1); sbbBody.Emit8(0xA7); sbbBody.Emit8(0x29); sbbBody.EmitU32Leb(3); sbbBody.EmitU32Leb(0)
+		sbbBody.Emit8(0x37); sbbBody.EmitU32Leb(3); sbbBody.EmitU32Leb(0)
+		sbbBody.Emit8(0x20); sbbBody.EmitU32Leb(0); sbbBody.Emit8(0xA7)
+		sbbBody.Emit8(0x20); sbbBody.EmitU32Leb(1); sbbBody.Emit8(0xA7); sbbBody.Emit8(0x29); sbbBody.EmitU32Leb(3); sbbBody.EmitU32Leb(8)
+		sbbBody.Emit8(0x37); sbbBody.EmitU32Leb(3); sbbBody.EmitU32Leb(8)
+		sbbBody.Emit8(0x20); sbbBody.EmitU32Leb(0); sbbBody.Emit8(0xA7)
+		sbbBody.Emit8(0x42); sbbBody.EmitI64Leb(0)
+		sbbBody.Emit8(0x37); sbbBody.EmitU32Leb(3); sbbBody.EmitU32Leb(16)
+		sbbBody.Emit8(0x0B)
+		self.SetDefinedBody("lin_sb_build", sbbBody)
+	}
+
+	fun EmitIrFuncBody(var self, fn: *IrFunc) -> WasmBuf {
+		let isSret = WasmIsAgg(fn.retKind)
+		var paramCount = fn.params.Len() + (if isSret { 1 } else { 0 })
+		// Allocate frame layout for local slots and aggregate vregs
+		var frameSize: I64 = 0
+		let slotOffs: List[I64] = []
+		for sl in fn.slots {
+			let sz = if sl.size > 0 { sl.size } else { 8 }
+			let al = if sl.align > 8 { sl.align } else { 8 }
+			frameSize = NatAlignUp(frameSize, al)
+			slotOffs.Push(frameSize)
+			frameSize += NatAlignUp(sz, 8)
+		}
+		let vregLocalIdx: List[I64] = []
+		let vregAggOff: List[I64] = []
+		let extraLocalTypes: List[I64] = []
+		// Fixed helper locals after params:
+		// local frameBaseIdx (i32) if frameSize > 0
+		// local pcIdx (i32) if blocks.Len() > 1
+		let hasFrame = frameSize > 0
+		var nextLocal = paramCount
+		var frameBaseIdx = -1
+		if hasFrame {
+			frameBaseIdx = nextLocal
+			extraLocalTypes.Push(WASM_T_I32)
+			nextLocal += 1
+		}
+		let multiBlock = fn.blocks.Len() > 1
+		var pcIdx = -1
+		if multiBlock {
+			pcIdx = nextLocal
+			extraLocalTypes.Push(WASM_T_I32)
+			nextLocal += 1
+		}
+		// Scratch i64 local for sret/temp
+		let tmpI64Idx = nextLocal
+		extraLocalTypes.Push(WASM_T_I64)
+		nextLocal += 1
+
+		for vr in fn.vregs {
+			if WasmIsAgg(vr.kind) {
+				let sz = if vr.size > 0 { vr.size } else { 8 }
+				frameSize = NatAlignUp(frameSize, 8)
+				vregAggOff.Push(frameSize)
+				frameSize += NatAlignUp(sz, 8)
+				vregLocalIdx.Push(-1)
+			} else {
+				vregAggOff.Push(-1)
+				let wt = WasmValType(vr.kind)
+				if wt == WASM_T_VOID {
+					vregLocalIdx.Push(-1)
+				} else {
+					vregLocalIdx.Push(nextLocal)
+					extraLocalTypes.Push(wt)
+					nextLocal += 1
+				}
+			}
+		}
+		frameSize = NatAlignUp(frameSize, 16)
+		let needFrame = frameSize > 0
+		if needFrame && !hasFrame {
+			frameBaseIdx = nextLocal
+			extraLocalTypes.Push(WASM_T_I32)
+			nextLocal += 1
+		}
+
+		var body = WasmBuf.New()
+		// Emit local declarations
+		body.EmitU32Leb(extraLocalTypes.Len())
+		for lt in extraLocalTypes {
+			body.EmitU32Leb(1)
+			body.Emit8(lt)
+		}
+
+		// Prologue: allocate shadow stack frame and zero it
+		if needFrame {
+			body.Emit8(0x23); body.EmitU32Leb(0) // global.get 0 (__sp)
+			body.Emit8(0x41); body.EmitI32Leb(frameSize)
+			body.Emit8(0x6B) // i32.sub
+			body.Emit8(0x22); body.EmitU32Leb(frameBaseIdx) // local.tee frameBase
+			body.Emit8(0x24); body.EmitU32Leb(0) // global.set 0
+			// Zero frame
+			body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0xAD)
+			body.Emit8(0x41); body.EmitI32Leb(0)
+			body.Emit8(0x42); body.EmitI64Leb(frameSize)
+			body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memset", 0))
+		}
+
+		// Copy incoming params into their local slots
+		var pi = 0
+		for pi < fn.params.Len() {
+			let prm = fn.params[pi]
+			let pLocal = pi + (if isSret { 1 } else { 0 })
+			if prm.slotId >= 0 && prm.slotId < slotOffs.Len() {
+				let soff = slotOffs[prm.slotId]
+				if WasmIsAgg(prm.kind) && !prm.isVar {
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0x41); body.EmitI32Leb(soff); body.Emit8(0x6A); body.Emit8(0xAD)
+					body.Emit8(0x20); body.EmitU32Leb(pLocal)
+					body.Emit8(0x42); body.EmitI64Leb(if prm.size > 0 { prm.size } else { 8 })
+					body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+				} else {
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0x41); body.EmitI32Leb(soff); body.Emit8(0x6A)
+					body.Emit8(0x20); body.EmitU32Leb(pLocal)
+					EmitWasmStoreScalar(var body, if prm.isVar { IrValKind.RawPtr } else { prm.kind }, if prm.isVar { 8 } else { prm.size })
+				}
+			}
+			pi += 1
+		}
+
+		// Emit blocks (single-block straight-line, or multi-block br_table loop dispatcher)
+		let nBlks = fn.blocks.Len()
+		if multiBlock {
+			body.Emit8(0x41); body.EmitI32Leb(0)
+			body.Emit8(0x21); body.EmitU32Leb(pcIdx)
+			body.Emit8(0x02); body.Emit8(0x40) // block $__exit
+			body.Emit8(0x03); body.Emit8(0x40) // loop $__dispatch
+			var bi = 0
+			for bi < nBlks {
+				body.Emit8(0x02); body.Emit8(0x40) // nested block $b_i
+				bi += 1
+			}
+			body.Emit8(0x20); body.EmitU32Leb(pcIdx)
+			body.Emit8(0x0E) // br_table
+			body.EmitU32Leb(nBlks)
+			bi = 0
+			for bi < nBlks {
+				body.EmitU32Leb(bi)
+				bi += 1
+			}
+			body.EmitU32Leb(0) // default
+		}
+
+		var bIdx = 0
+		for bIdx < nBlks {
+			if multiBlock {
+				body.Emit8(0x0B) // close block $b_{bIdx} -> body of block bIdx executes here
+			}
+			let blk = fn.blocks[bIdx]
+			for inst in blk.insts {
+				self.EmitIrInst(var body, fn, inst, vregLocalIdx, vregAggOff, slotOffs, frameBaseIdx, tmpI64Idx)
+			}
+			self.EmitIrTerm(var body, fn, blk.term, vregLocalIdx, vregAggOff, frameBaseIdx, frameSize, needFrame, isSret, multiBlock, pcIdx, nBlks - 1 - bIdx)
+			bIdx += 1
+		}
+
+		if multiBlock {
+			body.Emit8(0x0B) // end loop
+			body.Emit8(0x0B) // end $__exit
+		}
+
+		// Fallback epilogue / default return value for WASM validation
+		if needFrame {
+			body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx)
+			body.Emit8(0x41); body.EmitI32Leb(frameSize)
+			body.Emit8(0x6A)
+			body.Emit8(0x24); body.EmitU32Leb(0)
+		}
+		if !isSret {
+			let rt = WasmValType(fn.retKind)
+			if rt == WASM_T_I32 {
+				body.Emit8(0x41); body.EmitI32Leb(0)
+			} else if rt == WASM_T_I64 {
+				body.Emit8(0x42); body.EmitI64Leb(0)
+			} else if rt == WASM_T_F32 {
+				body.Emit8(0x43); body.Emit32LE(0)
+			} else if rt == WASM_T_F64 {
+				body.Emit8(0x44); body.Emit64LE(0)
+			}
+		}
+		body.Emit8(0x0B) // end func
+		body
+	}
+
+	fun EmitPushVReg(self, var body: WasmBuf, v: I64, vregLocalIdx: List[I64], vregAggOff: List[I64], frameBaseIdx: I64) {
+		if v < 0 || v >= vregLocalIdx.Len() {
+			body.Emit8(0x42); body.EmitI64Leb(0)
+			return
+		}
+		if vregAggOff[v] >= 0 {
+			body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx)
+			body.Emit8(0x41); body.EmitI32Leb(vregAggOff[v])
+			body.Emit8(0x6A)
+			body.Emit8(0xAD) // i64.extend_i32_u
+			return
+		}
+		let li = vregLocalIdx[v]
+		if li >= 0 {
+			body.Emit8(0x20); body.EmitU32Leb(li)
+		}
+	}
+
+	fun EmitIrInst(var self, var body: WasmBuf, fn: *IrFunc, inst: IrInst, vregLocalIdx: List[I64], vregAggOff: List[I64], slotOffs: List[I64], frameBaseIdx: I64, tmpI64Idx: I64) {
+		match inst {
+			.ConstInt(d, v, k) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					if WasmValType(k) == WASM_T_I32 {
+						body.Emit8(0x41); body.EmitI32Leb(v)
+					} else {
+						body.Emit8(0x42); body.EmitI64Leb(v)
+					}
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.ConstFloat(d, s, k) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					let isF32 = match k { .F32 => true; _ => false }
+					let bits = NatParseFloatBits(s, isF32)
+					if isF32 {
+						body.Emit8(0x43); body.Emit32LE(bits)
+					} else {
+						body.Emit8(0x44); body.Emit64LE(bits)
+					}
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.ConstBool(d, b) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					body.Emit8(0x41); body.EmitI32Leb(if b { 1 } else { 0 })
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.ConstStr(d, sym, len) => {
+				if d >= 0 && vregAggOff[d] >= 0 {
+					let rawAddr = self.dataAddrs.GetOr(sym, 0)
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0x41); body.EmitI32Leb(vregAggOff[d]); body.Emit8(0x6A)
+					body.Emit8(0x42); body.EmitI64Leb(rawAddr); body.Emit8(0x37); body.EmitU32Leb(3); body.EmitU32Leb(0)
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0x41); body.EmitI32Leb(vregAggOff[d] + 8); body.Emit8(0x6A)
+					body.Emit8(0x42); body.EmitI64Leb(len); body.Emit8(0x37); body.EmitU32Leb(3); body.EmitU32Leb(0)
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0x41); body.EmitI32Leb(vregAggOff[d] + 16); body.Emit8(0x6A)
+					body.Emit8(0x42); body.EmitI64Leb(0); body.Emit8(0x37); body.EmitU32Leb(3); body.EmitU32Leb(0)
+				}
+			}
+			.ConstSliceBytes(d, sym, len) => {
+				if d >= 0 && vregAggOff[d] >= 0 {
+					let rawAddr = self.dataAddrs.GetOr(sym, 0)
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0x41); body.EmitI32Leb(vregAggOff[d]); body.Emit8(0x6A)
+					body.Emit8(0x42); body.EmitI64Leb(rawAddr); body.Emit8(0x37); body.EmitU32Leb(3); body.EmitU32Leb(0)
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx); body.Emit8(0x41); body.EmitI32Leb(vregAggOff[d] + 8); body.Emit8(0x6A)
+					body.Emit8(0x42); body.EmitI64Leb(len); body.Emit8(0x37); body.EmitU32Leb(3); body.EmitU32Leb(0)
+				}
+			}
+			.ConstNull(d, _) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					body.Emit8(0x42); body.EmitI64Leb(0)
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.SlotAddr(d, sid) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 && sid >= 0 && sid < slotOffs.Len() {
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx)
+					body.Emit8(0x41); body.EmitI32Leb(slotOffs[sid])
+					body.Emit8(0x6A)
+					body.Emit8(0xAD)
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.GlobalAddr(d, sym) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					let addr = self.dataAddrs.GetOr(sym, 0)
+					body.Emit8(0x42); body.EmitI64Leb(addr)
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.FuncAddr(d, sym) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					let fidx = self.funcIdxBySym.GetOr(sym, 0)
+					body.Emit8(0x42); body.EmitI64Leb(fidx)
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.FieldAddr(d, b, off) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					self.EmitPushVReg(var body, b, vregLocalIdx, vregAggOff, frameBaseIdx)
+					if off != 0 {
+						body.Emit8(0x42); body.EmitI64Leb(off)
+						body.Emit8(0x7C) // i64.add
+					}
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.IndexAddr(d, b, ix, stride) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					self.EmitPushVReg(var body, b, vregLocalIdx, vregAggOff, frameBaseIdx)
+					self.EmitPushVReg(var body, ix, vregLocalIdx, vregAggOff, frameBaseIdx)
+					if ix >= 0 && ix < fn.vregs.Len() && WasmValType(fn.vregs[ix].kind) == WASM_T_I32 {
+						body.Emit8(0xAC) // i64.extend_i32_s
+					}
+					if stride != 1 {
+						body.Emit8(0x42); body.EmitI64Leb(stride)
+						body.Emit8(0x7E) // i64.mul
+					}
+					body.Emit8(0x7C) // i64.add
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.Load(d, a, off, k, sz) => {
+				self.EmitLoadOp(var body, d, a, off, k, sz, vregLocalIdx, vregAggOff, frameBaseIdx)
+			}
+			.GcLoad(d, a, off, k, sz) => {
+				self.EmitLoadOp(var body, d, a, off, k, sz, vregLocalIdx, vregAggOff, frameBaseIdx)
+			}
+			.RawLoad(d, a, off, k, sz) => {
+				self.EmitLoadOp(var body, d, a, off, k, sz, vregLocalIdx, vregAggOff, frameBaseIdx)
+			}
+			.Store(a, off, s, k, sz) => {
+				self.EmitStoreOp(var body, a, off, s, k, sz, vregLocalIdx, vregAggOff, frameBaseIdx)
+			}
+			.GcStore(a, off, s, k, sz) => {
+				self.EmitStoreOp(var body, a, off, s, k, sz, vregLocalIdx, vregAggOff, frameBaseIdx)
+			}
+			.RawStore(a, off, s, k, sz) => {
+				self.EmitStoreOp(var body, a, off, s, k, sz, vregLocalIdx, vregAggOff, frameBaseIdx)
+			}
+			.CopyMem(d, s, sz) => {
+				if sz > 0 {
+					self.EmitPushVReg(var body, d, vregLocalIdx, vregAggOff, frameBaseIdx)
+					self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+					body.Emit8(0x42); body.EmitI64Leb(sz)
+					body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+				}
+			}
+			.ZeroMem(d, sz) => {
+				if sz > 0 {
+					self.EmitPushVReg(var body, d, vregLocalIdx, vregAggOff, frameBaseIdx)
+					body.Emit8(0x41); body.EmitI32Leb(0)
+					body.Emit8(0x42); body.EmitI64Leb(sz)
+					body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memset", 0))
+				}
+			}
+			.Move(d, s, k, sz) => {
+				if d >= 0 && s >= 0 {
+					if vregAggOff[d] >= 0 && vregAggOff[s] >= 0 {
+						self.EmitPushVReg(var body, d, vregLocalIdx, vregAggOff, frameBaseIdx)
+						self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+						body.Emit8(0x42); body.EmitI64Leb(if sz > 0 { sz } else { 8 })
+						body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+					} else if vregLocalIdx[d] >= 0 && vregLocalIdx[s] >= 0 {
+						body.Emit8(0x20); body.EmitU32Leb(vregLocalIdx[s])
+						body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+					}
+				}
+			}
+			.BinOp(d, op, l, r, k) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					self.EmitPushVReg(var body, l, vregLocalIdx, vregAggOff, frameBaseIdx)
+					self.EmitPushVReg(var body, r, vregLocalIdx, vregAggOff, frameBaseIdx)
+					EmitWasmBinOp(var body, op, k)
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.Cmp(d, op, l, r, k) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					self.EmitPushVReg(var body, l, vregLocalIdx, vregAggOff, frameBaseIdx)
+					self.EmitPushVReg(var body, r, vregLocalIdx, vregAggOff, frameBaseIdx)
+					EmitWasmCmp(var body, op, k)
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.UnaryOp(d, op, s, k) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					let wt = WasmValType(k)
+					if op == "!" {
+						self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+						body.Emit8(0x45) // i32.eqz
+					} else if op == "-" {
+						if wt == WASM_T_I32 {
+							body.Emit8(0x41); body.EmitI32Leb(0)
+							self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+							body.Emit8(0x6B)
+						} else if wt == WASM_T_I64 {
+							body.Emit8(0x42); body.EmitI64Leb(0)
+							self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+							body.Emit8(0x7D)
+						} else if wt == WASM_T_F32 {
+							self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+							body.Emit8(0x8C) // f32.neg
+						} else {
+							self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+							body.Emit8(0x9A) // f64.neg
+						}
+					} else if op == "~" {
+						self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+						if wt == WASM_T_I32 {
+							body.Emit8(0x41); body.EmitI32Leb(-1); body.Emit8(0x73)
+						} else {
+							body.Emit8(0x42); body.EmitI64Leb(-1); body.Emit8(0x85)
+						}
+					} else {
+						self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+					}
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.Cast(d, s, fromK, toK) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+					EmitWasmCast(var body, fromK, toK)
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.GcAlloc(d, sz, _) => {
+				if d >= 0 && vregLocalIdx[d] >= 0 {
+					body.Emit8(0x42); body.EmitI64Leb(if sz > 0 { sz } else { 8 })
+					body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_alloc", 0))
+					body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+				}
+			}
+			.CallDirect(d, fnSym, args, rk, _) => {
+				let mapped = WasmMapRuntimeSym(fnSym)
+				let fidx = self.funcIdxBySym.GetOr(mapped, -1)
+				if fidx < 0 {
+					self.errors.Push("wasm32: unresolved direct call " + fnSym)
+					return
+				}
+				let callSret = WasmIsAgg(rk)
+				if callSret {
+					if d >= 0 && vregAggOff[d] >= 0 {
+						self.EmitPushVReg(var body, d, vregLocalIdx, vregAggOff, frameBaseIdx)
+					} else {
+						body.Emit8(0x42); body.EmitI64Leb(WASM_SCRATCH_ADDR + 32)
+					}
+				}
+				for a in args {
+					self.EmitPushVReg(var body, a, vregLocalIdx, vregAggOff, frameBaseIdx)
+				}
+				body.Emit8(0x10); body.EmitU32Leb(fidx)
+				if !callSret && WasmValType(rk) != WASM_T_VOID {
+					if d >= 0 && vregLocalIdx[d] >= 0 {
+						body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+					} else {
+						body.Emit8(0x1A) // drop
+					}
+				}
+			}
+			.CallExtern(d, sym, _, args, _, rk, _, _) => {
+				let fidx = self.funcIdxBySym.GetOr(sym, -1)
+				if fidx < 0 {
+					self.errors.Push("wasm32: unresolved extern call " + sym)
+					return
+				}
+				for a in args {
+					self.EmitPushVReg(var body, a, vregLocalIdx, vregAggOff, frameBaseIdx)
+				}
+				body.Emit8(0x10); body.EmitU32Leb(fidx)
+				if WasmValType(rk) != WASM_T_VOID {
+					if d >= 0 && vregLocalIdx[d] >= 0 {
+						body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+					} else {
+						body.Emit8(0x1A)
+					}
+				}
+			}
+			.Panic(msgV) => {
+				self.EmitPushVReg(var body, msgV, vregLocalIdx, vregAggOff, frameBaseIdx)
+				body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("lin_panic", 0))
+				body.Emit8(0x00)
+			}
+			_ => {}
+		}
+	}
+
+	fun EmitLoadOp(self, var body: WasmBuf, d: I64, a: I64, off: I64, k: IrValKind, sz: I64, vregLocalIdx: List[I64], vregAggOff: List[I64], frameBaseIdx: I64) {
+		if d < 0 { return }
+		if WasmIsAgg(k) && vregAggOff[d] >= 0 {
+			self.EmitPushVReg(var body, d, vregLocalIdx, vregAggOff, frameBaseIdx)
+			self.EmitPushVReg(var body, a, vregLocalIdx, vregAggOff, frameBaseIdx)
+			if off != 0 {
+				body.Emit8(0x42); body.EmitI64Leb(off); body.Emit8(0x7C)
+			}
+			body.Emit8(0x42); body.EmitI64Leb(if sz > 0 { sz } else { 8 })
+			body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+			return
+		}
+		if vregLocalIdx[d] < 0 { return }
+		self.EmitPushVReg(var body, a, vregLocalIdx, vregAggOff, frameBaseIdx)
+		if off != 0 {
+			body.Emit8(0x42); body.EmitI64Leb(off); body.Emit8(0x7C)
+		}
+		body.Emit8(0xA7) // i32.wrap_i64
+		EmitWasmLoadScalar(var body, k, sz)
+		body.Emit8(0x21); body.EmitU32Leb(vregLocalIdx[d])
+	}
+
+	fun EmitStoreOp(self, var body: WasmBuf, a: I64, off: I64, s: I64, k: IrValKind, sz: I64, vregLocalIdx: List[I64], vregAggOff: List[I64], frameBaseIdx: I64) {
+		if WasmIsAgg(k) {
+			self.EmitPushVReg(var body, a, vregLocalIdx, vregAggOff, frameBaseIdx)
+			if off != 0 {
+				body.Emit8(0x42); body.EmitI64Leb(off); body.Emit8(0x7C)
+			}
+			self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+			body.Emit8(0x42); body.EmitI64Leb(if sz > 0 { sz } else { 8 })
+			body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+			return
+		}
+		self.EmitPushVReg(var body, a, vregLocalIdx, vregAggOff, frameBaseIdx)
+		if off != 0 {
+			body.Emit8(0x42); body.EmitI64Leb(off); body.Emit8(0x7C)
+		}
+		body.Emit8(0xA7) // i32.wrap_i64
+		self.EmitPushVReg(var body, s, vregLocalIdx, vregAggOff, frameBaseIdx)
+		EmitWasmStoreScalar(var body, k, sz)
+	}
+
+	fun EmitIrTerm(self, var body: WasmBuf, fn: *IrFunc, term: IrTerm, vregLocalIdx: List[I64], vregAggOff: List[I64], frameBaseIdx: I64, frameSize: I64, needFrame: Bool, isSret: Bool, multiBlock: Bool, pcIdx: I64, loopDepth: I64) {
+		match term {
+			.Br(target) => {
+				if multiBlock {
+					body.Emit8(0x41); body.EmitI32Leb(target)
+					body.Emit8(0x21); body.EmitU32Leb(pcIdx)
+					body.Emit8(0x0C); body.EmitU32Leb(loopDepth)
+				}
+			}
+			.CondBr(cond, tb, eb) => {
+				if multiBlock {
+					body.Emit8(0x41); body.EmitI32Leb(tb)
+					body.Emit8(0x41); body.EmitI32Leb(eb)
+					self.EmitPushVReg(var body, cond, vregLocalIdx, vregAggOff, frameBaseIdx)
+					body.Emit8(0x1B) // select
+					body.Emit8(0x21); body.EmitU32Leb(pcIdx)
+					body.Emit8(0x0C); body.EmitU32Leb(loopDepth)
+				}
+			}
+			.Switch(v, vals, targets, defB) => {
+				if multiBlock {
+					body.Emit8(0x41); body.EmitI32Leb(defB)
+					body.Emit8(0x21); body.EmitU32Leb(pcIdx)
+					var si = 0
+					for si < vals.Len() && si < targets.Len() {
+						self.EmitPushVReg(var body, v, vregLocalIdx, vregAggOff, frameBaseIdx)
+						let isI32 = v >= 0 && v < fn.vregs.Len() && WasmValType(fn.vregs[v].kind) == WASM_T_I32
+						if isI32 {
+							body.Emit8(0x41); body.EmitI32Leb(vals[si]); body.Emit8(0x46)
+						} else {
+							body.Emit8(0x42); body.EmitI64Leb(vals[si]); body.Emit8(0x51)
+						}
+						body.Emit8(0x04); body.Emit8(0x40)
+						body.Emit8(0x41); body.EmitI32Leb(targets[si])
+						body.Emit8(0x21); body.EmitU32Leb(pcIdx)
+						body.Emit8(0x0C); body.EmitU32Leb(loopDepth + 1)
+						body.Emit8(0x0B)
+						si += 1
+					}
+					body.Emit8(0x0C); body.EmitU32Leb(loopDepth)
+				}
+			}
+			.Ret(hasVal, v) => {
+				if isSret && hasVal {
+					body.Emit8(0x20); body.EmitU32Leb(0) // sret dst
+					self.EmitPushVReg(var body, v, vregLocalIdx, vregAggOff, frameBaseIdx)
+					body.Emit8(0x42); body.EmitI64Leb(if fn.retSize > 0 { fn.retSize } else { 8 })
+					body.Emit8(0x10); body.EmitU32Leb(self.funcIdxBySym.GetOr("__wasm_memcpy", 0))
+				}
+				if needFrame {
+					body.Emit8(0x20); body.EmitU32Leb(frameBaseIdx)
+					body.Emit8(0x41); body.EmitI32Leb(frameSize)
+					body.Emit8(0x6A)
+					body.Emit8(0x24); body.EmitU32Leb(0)
+				}
+				if !isSret && hasVal && WasmValType(fn.retKind) != WASM_T_VOID {
+					self.EmitPushVReg(var body, v, vregLocalIdx, vregAggOff, frameBaseIdx)
+				}
+				body.Emit8(0x0F) // return
+			}
+			.Unreachable => {
+				body.Emit8(0x00)
+			}
+			_ => {}
+		}
+	}
+
+	fun BuildWasmModule(var self) -> List[U8] {
+		var out = WasmBuf.New()
+		// Magic "\0asm" + Version 1
+		out.Emit8(0x00); out.Emit8(0x61); out.Emit8(0x73); out.Emit8(0x6D)
+		out.Emit32LE(1)
+
+		// Section 1: Type
+		var secType = WasmBuf.New()
+		secType.EmitU32Leb(self.types.Len())
+		for sig in self.types {
+			secType.Emit8(0x60) // func
+			secType.EmitU32Leb(sig.params.Len())
+			for p in sig.params { secType.Emit8(p) }
+			secType.EmitU32Leb(sig.results.Len())
+			for r in sig.results { secType.Emit8(r) }
+		}
+		out.EmitSection(1, secType)
+
+		// Section 2: Import
+		if self.imports.Len() > 0 {
+			var secImp = WasmBuf.New()
+			secImp.EmitU32Leb(self.imports.Len())
+			for imp in self.imports {
+				secImp.EmitStr(imp.modName)
+				secImp.EmitStr(imp.fieldName)
+				secImp.Emit8(0x00) // func import
+				secImp.EmitU32Leb(imp.typeIdx)
+			}
+			out.EmitSection(2, secImp)
+		}
+
+		// Section 3: Function
+		var secFunc = WasmBuf.New()
+		secFunc.EmitU32Leb(self.funcs.Len())
+		for f in self.funcs {
+			secFunc.EmitU32Leb(f.typeIdx)
+		}
+		out.EmitSection(3, secFunc)
+
+		// Section 5: Memory (min 64 pages = 4MB)
+		var secMem = WasmBuf.New()
+		secMem.EmitU32Leb(1)
+		secMem.Emit8(0x00) // limits: min only
+		secMem.EmitU32Leb(64)
+		out.EmitSection(5, secMem)
+
+		// Section 6: Global (0: __sp = 65536, 1: __heap_ptr = AlignUp(DATA_BASE + data.Len(), 16))
+		let heapInit = NatAlignUp(WASM_DATA_BASE + self.data.Len(), 16)
+		var secGlob = WasmBuf.New()
+		secGlob.EmitU32Leb(2)
+		secGlob.Emit8(WASM_T_I32); secGlob.Emit8(1); secGlob.Emit8(0x41); secGlob.EmitI32Leb(WASM_STACK_TOP); secGlob.Emit8(0x0B)
+		secGlob.Emit8(WASM_T_I32); secGlob.Emit8(1); secGlob.Emit8(0x41); secGlob.EmitI32Leb(heapInit); secGlob.Emit8(0x0B)
+		out.EmitSection(6, secGlob)
+
+		// Section 7: Export ("memory" + exported functions)
+		let expNames: List[String] = []
+		let expKinds: List[I64] = []
+		let expIdxs: List[I64] = []
+		expNames.Push("memory"); expKinds.Push(0x02); expIdxs.Push(0)
+		var fi = 0
+		for fi < self.funcs.Len() {
+			if self.funcs[fi].exportName != "" {
+				expNames.Push(self.funcs[fi].exportName)
+				expKinds.Push(0x00)
+				expIdxs.Push(self.imports.Len() + fi)
+			}
+			fi += 1
+		}
+		var secExp = WasmBuf.New()
+		secExp.EmitU32Leb(expNames.Len())
+		var ei = 0
+		for ei < expNames.Len() {
+			secExp.EmitStr(expNames[ei])
+			secExp.Emit8(expKinds[ei])
+			secExp.EmitU32Leb(expIdxs[ei])
+			ei += 1
+		}
+		out.EmitSection(7, secExp)
+
+		// Section 10: Code
+		var secCode = WasmBuf.New()
+		secCode.EmitU32Leb(self.funcs.Len())
+		for f in self.funcs {
+			secCode.EmitU32Leb(f.body.Len())
+			secCode.EmitBytes(f.body)
+		}
+		out.EmitSection(10, secCode)
+
+		// Section 11: Data (active segment at WASM_DATA_BASE)
+		if self.data.Len() > 0 {
+			var secData = WasmBuf.New()
+			secData.EmitU32Leb(1)
+			secData.Emit8(0x00) // active memory 0
+			secData.Emit8(0x41); secData.EmitI32Leb(WASM_DATA_BASE); secData.Emit8(0x0B)
+			secData.EmitU32Leb(self.data.Len())
+			secData.EmitBytes(self.data)
+			out.EmitSection(11, secData)
+		}
+
+		out.bytes
+	}
+}
+
+fun EmitWasmStrLenOfLocal(var b: WasmBuf, localIdx: I64) {
+	b.Emit8(0x20); b.EmitU32Leb(localIdx)
+	b.Emit8(0x42); b.EmitI64Leb(0); b.Emit8(0x52) // local != 0
+	b.Emit8(0x04); b.Emit8(WASM_T_I64) // if (result i64)
+	b.Emit8(0x20); b.EmitU32Leb(localIdx); b.Emit8(0xA7); b.Emit8(0x29); b.EmitU32Leb(3); b.EmitU32Leb(8)
+	b.Emit8(0x05) // else
+	b.Emit8(0x42); b.EmitI64Leb(0)
+	b.Emit8(0x0B) // end
+}
+
+fun EmitWasmLoadScalar(var body: WasmBuf, k: IrValKind, sz: I64) {
+	match k {
+		.Bool => { body.Emit8(0x2D); body.EmitU32Leb(0); body.EmitU32Leb(0) } // i32.load8_u
+		.I8 => { body.Emit8(0x2C); body.EmitU32Leb(0); body.EmitU32Leb(0) }   // i32.load8_s
+		.U8 => { body.Emit8(0x2D); body.EmitU32Leb(0); body.EmitU32Leb(0) }   // i32.load8_u
+		.I16 => { body.Emit8(0x2E); body.EmitU32Leb(1); body.EmitU32Leb(0) }  // i32.load16_s
+		.U16 => { body.Emit8(0x2F); body.EmitU32Leb(1); body.EmitU32Leb(0) }  // i32.load16_u
+		.I32 => { body.Emit8(0x28); body.EmitU32Leb(2); body.EmitU32Leb(0) }  // i32.load
+		.U32 => { body.Emit8(0x28); body.EmitU32Leb(2); body.EmitU32Leb(0) }  // i32.load
+		.F32 => { body.Emit8(0x2A); body.EmitU32Leb(2); body.EmitU32Leb(0) }  // f32.load
+		.F64 => { body.Emit8(0x2B); body.EmitU32Leb(3); body.EmitU32Leb(0) }  // f64.load
+		_ => { body.Emit8(0x29); body.EmitU32Leb(3); body.EmitU32Leb(0) }     // i64.load
+	}
+}
+
+fun EmitWasmStoreScalar(var body: WasmBuf, k: IrValKind, sz: I64) {
+	match k {
+		.Bool => { body.Emit8(0x3A); body.EmitU32Leb(0); body.EmitU32Leb(0) } // i32.store8
+		.I8 => { body.Emit8(0x3A); body.EmitU32Leb(0); body.EmitU32Leb(0) }
+		.U8 => { body.Emit8(0x3A); body.EmitU32Leb(0); body.EmitU32Leb(0) }
+		.I16 => { body.Emit8(0x3B); body.EmitU32Leb(1); body.EmitU32Leb(0) }  // i32.store16
+		.U16 => { body.Emit8(0x3B); body.EmitU32Leb(1); body.EmitU32Leb(0) }
+		.I32 => { body.Emit8(0x36); body.EmitU32Leb(2); body.EmitU32Leb(0) }  // i32.store
+		.U32 => { body.Emit8(0x36); body.EmitU32Leb(2); body.EmitU32Leb(0) }
+		.F32 => { body.Emit8(0x38); body.EmitU32Leb(2); body.EmitU32Leb(0) }  // f32.store
+		.F64 => { body.Emit8(0x39); body.EmitU32Leb(3); body.EmitU32Leb(0) }  // f64.store
+		_ => { body.Emit8(0x37); body.EmitU32Leb(3); body.EmitU32Leb(0) }     // i64.store
+	}
+}
+
+fun EmitWasmBinOp(var body: WasmBuf, op: String, k: IrValKind) {
+	let wt = WasmValType(k)
+	let uns = WasmIsUnsigned(k)
+	if wt == WASM_T_I32 {
+		if op == "+" { body.Emit8(0x6A) } else if op == "-" { body.Emit8(0x6B) } else if op == "*" { body.Emit8(0x6C) } else if op == "/" { body.Emit8(if uns { 0x6E } else { 0x6D }) } else if op == "%" { body.Emit8(if uns { 0x70 } else { 0x6F }) } else if op == "&" { body.Emit8(0x71) } else if op == "|" { body.Emit8(0x72) } else if op == "^" { body.Emit8(0x73) } else if op == "<<" { body.Emit8(0x74) } else if op == ">>" { body.Emit8(if uns { 0x76 } else { 0x75 }) }
+	} else if wt == WASM_T_I64 {
+		if op == "+" { body.Emit8(0x7C) } else if op == "-" { body.Emit8(0x7D) } else if op == "*" { body.Emit8(0x7E) } else if op == "/" { body.Emit8(if uns { 0x80 } else { 0x7F }) } else if op == "%" { body.Emit8(if uns { 0x82 } else { 0x81 }) } else if op == "&" { body.Emit8(0x83) } else if op == "|" { body.Emit8(0x84) } else if op == "^" { body.Emit8(0x85) } else if op == "<<" { body.Emit8(0x86) } else if op == ">>" { body.Emit8(if uns { 0x88 } else { 0x87 }) }
+	} else if wt == WASM_T_F32 {
+		if op == "+" { body.Emit8(0x92) } else if op == "-" { body.Emit8(0x93) } else if op == "*" { body.Emit8(0x94) } else if op == "/" { body.Emit8(0x95) }
+	} else if wt == WASM_T_F64 {
+		if op == "+" { body.Emit8(0xA0) } else if op == "-" { body.Emit8(0xA1) } else if op == "*" { body.Emit8(0xA2) } else if op == "/" { body.Emit8(0xA3) }
+	}
+}
+
+fun EmitWasmCmp(var body: WasmBuf, op: String, k: IrValKind) {
+	let wt = WasmValType(k)
+	let uns = WasmIsUnsigned(k)
+	if wt == WASM_T_I32 {
+		if op == "==" { body.Emit8(0x46) } else if op == "!=" { body.Emit8(0x47) } else if op == "<" { body.Emit8(if uns { 0x49 } else { 0x48 }) } else if op == ">" { body.Emit8(if uns { 0x4B } else { 0x4A }) } else if op == "<=" { body.Emit8(if uns { 0x4D } else { 0x4C }) } else if op == ">=" { body.Emit8(if uns { 0x4F } else { 0x4E }) }
+	} else if wt == WASM_T_I64 {
+		if op == "==" { body.Emit8(0x51) } else if op == "!=" { body.Emit8(0x52) } else if op == "<" { body.Emit8(if uns { 0x54 } else { 0x53 }) } else if op == ">" { body.Emit8(if uns { 0x56 } else { 0x55 }) } else if op == "<=" { body.Emit8(if uns { 0x58 } else { 0x57 }) } else if op == ">=" { body.Emit8(if uns { 0x5A } else { 0x59 }) }
+	} else if wt == WASM_T_F32 {
+		if op == "==" { body.Emit8(0x5B) } else if op == "!=" { body.Emit8(0x5C) } else if op == "<" { body.Emit8(0x5D) } else if op == ">" { body.Emit8(0x5E) } else if op == "<=" { body.Emit8(0x5F) } else if op == ">=" { body.Emit8(0x60) }
+	} else if wt == WASM_T_F64 {
+		if op == "==" { body.Emit8(0x61) } else if op == "!=" { body.Emit8(0x62) } else if op == "<" { body.Emit8(0x63) } else if op == ">" { body.Emit8(0x64) } else if op == "<=" { body.Emit8(0x65) } else if op == ">=" { body.Emit8(0x66) }
+	}
+}
+
+fun EmitWasmCast(var body: WasmBuf, fromK: IrValKind, toK: IrValKind) {
+	let ft = WasmValType(fromK)
+	let tt = WasmValType(toK)
+	let fUns = WasmIsUnsigned(fromK)
+	let tUns = WasmIsUnsigned(toK)
+	if ft == tt { return }
+	if ft == WASM_T_I32 && tt == WASM_T_I64 {
+		body.Emit8(if fUns { 0xAD } else { 0xAC })
+	} else if ft == WASM_T_I64 && tt == WASM_T_I32 {
+		body.Emit8(0xA7)
+	} else if ft == WASM_T_I32 && tt == WASM_T_F32 {
+		body.Emit8(if fUns { 0xB3 } else { 0xB2 })
+	} else if ft == WASM_T_I64 && tt == WASM_T_F32 {
+		body.Emit8(if fUns { 0xB5 } else { 0xB4 })
+	} else if ft == WASM_T_I32 && tt == WASM_T_F64 {
+		body.Emit8(if fUns { 0xB8 } else { 0xB7 })
+	} else if ft == WASM_T_I64 && tt == WASM_T_F64 {
+		body.Emit8(if fUns { 0xBA } else { 0xB9 })
+	} else if ft == WASM_T_F32 && tt == WASM_T_F64 {
+		body.Emit8(0xBB)
+	} else if ft == WASM_T_F64 && tt == WASM_T_F32 {
+		body.Emit8(0xB6)
+	} else if ft == WASM_T_F32 && tt == WASM_T_I32 {
+		body.Emit8(if tUns { 0xA9 } else { 0xA8 })
+	} else if ft == WASM_T_F64 && tt == WASM_T_I32 {
+		body.Emit8(if tUns { 0xAB } else { 0xAA })
+	} else if ft == WASM_T_F32 && tt == WASM_T_I64 {
+		body.Emit8(if tUns { 0xAF } else { 0xAE })
+	} else if ft == WASM_T_F64 && tt == WASM_T_I64 {
+		body.Emit8(if tUns { 0xB1 } else { 0xB0 })
+	}
+}
+
+fun WasmMapRuntimeSym(sym: String) -> String {
+	if sym == "lin_str_from_i64" || sym == "lin_i64_to_string" { return "lin_i64_to_str" }
+	sym
+}
+
+fun WasmIsBuiltinRuntimeSym(sym: String) -> Bool {
+	sym == "__wasm_alloc" || sym == "__wasm_memcpy" || sym == "__wasm_memset" ||
+		sym == "lin_gc_alloc" || sym == "lin_gc_mark" || sym == "lin_str_lit" || sym == "lin_str_eq" ||
+		sym == "lin_str_concat" || sym == "lin_i64_to_str" || sym == "lin_str_from_i64" ||
+		sym == "lin_i64_to_string" || sym == "lin_print" || sym == "lin_print_str" ||
+		sym == "lin_panic" || sym == "lin_os_now_nanos" ||
+		sym == "lin_sb_new" || sym == "lin_sb_append" || sym == "lin_sb_append_i64" ||
+		sym == "lin_sb_append_bool" || sym == "lin_sb_build"
+}
+
+/// Compiles Lin AST directly to a standalone `.wasm` binary for `wasm32-wasi` or `wasm32-freestanding`.
+pub fun CompileNativeWasm32(files: List[FileNode], outWasm: String, spec: TargetSpec) -> List[String] {
+	let errs: List[String] = []
+	let ir = LowerProgramToIRForTarget(files, false, false, "", false, spec.OsName(), spec.ArchName())
+	if ir.errors.Len() > 0 {
+		for e in ir.errors { errs.Push(e) }
+		return errs
+	}
+	let isWasi = match spec.os { .Wasi => true; _ => false }
+	var em = WasmEmitter.New(isWasi, ir)
+
+	// 1. Register WASI imports (only for wasm32-wasi)
+	if isWasi {
+		_ = em.AddImport("__wasi_fd_write", "wasi_snapshot_preview1", "fd_write", [WASM_T_I32, WASM_T_I32, WASM_T_I32, WASM_T_I32], [WASM_T_I32])
+		_ = em.AddImport("__wasi_proc_exit", "wasi_snapshot_preview1", "proc_exit", [WASM_T_I32], [])
+		_ = em.AddImport("__wasi_clock_time_get", "wasi_snapshot_preview1", "clock_time_get", [WASM_T_I32, WASM_T_I64, WASM_T_I32], [WASM_T_I32])
+	}
+
+	// 2. Register user @Extern imports actually referenced by CallExtern instructions
+	let usedExterns: Set[String] = []
+	for fn in ir.funcs {
+		if !fn.isBodyLowered { continue }
+		for blk in fn.blocks {
+			for inst in blk.insts {
+				match inst {
+					.CallExtern(_, sym, _, _, _, _, _, _) => usedExterns.Add(sym)
+					_ => {}
+				}
+			}
+		}
+	}
+	for ext in ir.externs {
+		if !usedExterns.Has(ext.sym) || WasmIsBuiltinRuntimeSym(ext.sym) { continue }
+		let modName = if ext.lib != "" { ext.lib } else { "env" }
+		let ps: List[I64] = []
+		for pk in ext.paramKinds {
+			let wt = WasmValType(pk)
+			if wt != WASM_T_VOID { ps.Push(wt) }
+		}
+		let rs: List[I64] = []
+		let rt = WasmValType(ext.retKind)
+		if rt != WASM_T_VOID { rs.Push(rt) }
+		_ = em.AddImport(ext.sym, modName, ext.sym, ps, rs)
+	}
+
+	// 3. Reserve builtin WASM32 runtime helpers
+	_ = em.ReserveDefinedFunc("__wasm_alloc", "", [WASM_T_I64], [WASM_T_I64])
+	_ = em.ReserveDefinedFunc("__wasm_memcpy", "", [WASM_T_I64, WASM_T_I64, WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("__wasm_memset", "", [WASM_T_I64, WASM_T_I32, WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_gc_alloc", "", [WASM_T_I64, WASM_T_I64], [WASM_T_I64])
+	_ = em.ReserveDefinedFunc("lin_str_lit", "", [WASM_T_I64, WASM_T_I64], [WASM_T_I64])
+	_ = em.ReserveDefinedFunc("lin_str_eq", "", [WASM_T_I64, WASM_T_I64], [WASM_T_I32])
+	_ = em.ReserveDefinedFunc("lin_str_concat", "", [WASM_T_I64, WASM_T_I64, WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_i64_to_str", "", [WASM_T_I64, WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_print", "", [WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_print_str", "", [WASM_T_I64, WASM_T_I32], [])
+	_ = em.ReserveDefinedFunc("lin_panic", "", [WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_os_now_nanos", "", [], [WASM_T_I64])
+	_ = em.ReserveDefinedFunc("lin_gc_mark", "", [WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_sb_new", "", [], [WASM_T_I64])
+	_ = em.ReserveDefinedFunc("lin_sb_append", "", [WASM_T_I64, WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_sb_append_i64", "", [WASM_T_I64, WASM_T_I64], [])
+	_ = em.ReserveDefinedFunc("lin_sb_append_bool", "", [WASM_T_I64, WASM_T_I32], [])
+	_ = em.ReserveDefinedFunc("lin_sb_build", "", [WASM_T_I64, WASM_T_I64], [])
+
+	// 4. Layout static globals in linear memory
+	for g in ir.globals {
+		if g.isExtern { continue }
+		em.data.AlignTo(if g.align > 8 { g.align } else { 8 })
+		let addr = WASM_DATA_BASE + em.data.Len()
+		em.dataAddrs.Set(g.sym, addr)
+		if g.kind == 1 {
+			// String literal global
+			var si = 0
+			for si < g.strVal.Len() {
+				em.data.bytes.Push(g.strVal.ByteAt(si))
+				si += 1
+			}
+			em.data.Emit8(0)
+		} else if g.kind == 6 {
+			// Raw hex bytes global (ConstSliceBytes)
+			var hi = 0
+			for hi + 1 < g.hexVal.Len() {
+				let b = IrHexByteVal(g.hexVal.ByteAt(hi)) * 16 + IrHexByteVal(g.hexVal.ByteAt(hi + 1))
+				em.data.Emit8(b)
+				hi += 2
+			}
+		} else {
+			let sz = if g.size > 0 { g.size } else { 8 }
+			var zi = 0
+			for zi < sz {
+				em.data.Emit8(0)
+				zi += 1
+			}
+		}
+	}
+
+	// 5. Reserve all user functions
+	var entrySym = ""
+	var entryRetKind = IrValKind.Void
+	for fn in ir.funcs {
+		if !fn.isBodyLowered { continue }
+		let isSret = WasmIsAgg(fn.retKind)
+		let ps: List[I64] = []
+		if isSret { ps.Push(WASM_T_I64) }
+		for prm in fn.params {
+			ps.Push(if prm.isVar { WASM_T_I64 } else { WasmValType(prm.kind) })
+		}
+		let rs: List[I64] = []
+		if !isSret {
+			let rt = WasmValType(fn.retKind)
+			if rt != WASM_T_VOID { rs.Push(rt) }
+		}
+		var expName = ""
+		if fn.isExport {
+			expName = fn.name
+		} else if !isWasi && fn.isEntryMain {
+			expName = "Main"
+		}
+		if fn.isEntryMain {
+			entrySym = fn.name
+			entryRetKind = fn.retKind
+		}
+		_ = em.ReserveDefinedFunc(fn.name, expName, ps, rs)
+	}
+
+	// Reserve WASI `_start` entry wrapper
+	if isWasi && entrySym != "" {
+		_ = em.ReserveDefinedFunc("_start", "_start", [], [])
+	}
+
+	// 6. Emit runtime helper bodies
+	em.EmitRuntimeHelpers()
+
+	// 7. Emit all user function bodies
+	for fn in ir.funcs {
+		if !fn.isBodyLowered { continue }
+		let fbody = em.EmitIrFuncBody(fn)
+		em.SetDefinedBody(fn.name, fbody)
+	}
+
+	// 8. Emit WASI `_start` body
+	if isWasi && entrySym != "" {
+		var sb = WasmBuf.New()
+		sb.EmitU32Leb(0)
+		let mainIdx = em.funcIdxBySym.GetOr(entrySym, 0)
+		sb.Emit8(0x10); sb.EmitU32Leb(mainIdx)
+		let mrt = WasmValType(entryRetKind)
+		if mrt == WASM_T_I64 {
+			sb.Emit8(0xA7) // i32.wrap_i64
+			sb.Emit8(0x10); sb.EmitU32Leb(em.funcIdxBySym.GetOr("__wasi_proc_exit", 0))
+		} else if mrt == WASM_T_I32 {
+			sb.Emit8(0x10); sb.EmitU32Leb(em.funcIdxBySym.GetOr("__wasi_proc_exit", 0))
+		} else if mrt != WASM_T_VOID {
+			sb.Emit8(0x1A)
+		}
+		sb.Emit8(0x0B)
+		em.SetDefinedBody("_start", sb)
+	}
+
+	for e in em.errors { errs.Push(e) }
+	if errs.Len() > 0 { return errs }
+
+	let wasmBytes = em.BuildWasmModule()
+	let outSb = StringBuilder.New()
+	for b in wasmBytes { outSb.AppendByte(b) }
+	let outDir = DirOfPath(outWasm)
+	if outDir != "." { _ = fs.EnsureDir(outDir) }
+	if !fs.WriteText(outWasm, outSb.Build()) {
+		errs.Push("wasm32: failed to write " + outWasm)
+	}
+	errs
+}

@@ -3172,6 +3172,59 @@ fun TestNativeX64ELF64MinimalExe(t: *testing.Test) {
 }
 
 @Test
+fun TestNativeWasm32WasiAndFreestanding(t: *testing.Test) {
+	let src = """
+		struct Pair { pub a: I64; pub b: I64 }
+
+		@Export("AddMul")
+		pub fun AddMul(x: I64, y: I64) -> I64 {
+			let p = Pair{ a: x + y; b: x * y }
+			var sum: I64 = 0
+			var i: I64 = 1
+			for i <= 5 {
+				sum += i
+				i += 1
+			}
+			p.a + p.b + sum
+		}
+
+		pub fun Main() -> I64 {
+			let r = AddMul(3, 4)
+			Println("wasm32-ok:" + I64ToString(r))
+			0
+		}
+		"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files: List[FileNode] = []
+	files.Push(pr.file)
+
+	let dir = t.TempDir()
+	let wasiPath = dir + "/hello_wasi.wasm"
+	let wasiSpec = match ParseTargetSpec("wasm32-wasi") { .Some(v) => v; .None => HostTargetSpec() }
+	let wErrs = CompileNativeWasm32(files, wasiPath, wasiSpec)
+	t.Equal(wErrs.Len(), 0)
+	let wasiBytes = fs.ReadText(wasiPath)
+	t.Assert(wasiBytes.Len() > 64, "wasi wasm too small")
+	t.Assert(wasiBytes.ByteAt(0) == 0x00 && wasiBytes.ByteAt(1) == b'a' && wasiBytes.ByteAt(2) == b's' && wasiBytes.ByteAt(3) == b'm', "expected wasm magic")
+	t.Assert(wasiBytes.Contains("wasi_snapshot_preview1"), "wasi wasm should import wasi_snapshot_preview1")
+	t.Assert(wasiBytes.Contains("_start"), "wasi wasm should export _start")
+	t.Assert(wasiBytes.Contains("AddMul"), "wasi wasm should export @Export AddMul")
+	_ = fs.Remove(wasiPath)
+
+	let freePath = dir + "/hello_free.wasm"
+	let freeSpec = match ParseTargetSpec("wasm32-freestanding") { .Some(v) => v; .None => HostTargetSpec() }
+	let fErrs = CompileNativeWasm32(files, freePath, freeSpec)
+	t.Equal(fErrs.Len(), 0)
+	let freeBytes = fs.ReadText(freePath)
+	t.Assert(freeBytes.Len() > 64, "freestanding wasm too small")
+	t.Assert(freeBytes.ByteAt(0) == 0x00 && freeBytes.ByteAt(1) == b'a' && freeBytes.ByteAt(2) == b's' && freeBytes.ByteAt(3) == b'm', "expected wasm magic")
+	t.Assert(!freeBytes.Contains("wasi_snapshot_preview1"), "freestanding wasm must not import WASI")
+	t.Assert(freeBytes.Contains("AddMul") && freeBytes.Contains("Main"), "freestanding wasm should export AddMul and Main")
+	_ = fs.Remove(freePath)
+}
+
+@Test
 fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
 	t.Assert(DefaultUseNative() == (os.HostOS() == "windows" || (os.HostOS() == "linux" && os.HostArch() == "x86_64")), "DefaultUseNative should match host OS")
 	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")
