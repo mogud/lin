@@ -1868,6 +1868,27 @@ fun WasmShouldSkipRuntimeFile(rf: FileNode) -> Bool {
 	false
 }
 
+fun WasmFileHasShim(rf: FileNode) -> Bool {
+	for d in rf.decls {
+		match *d {
+			.Func(fn) => {
+				for a in fn.attrs {
+					if a.name == "Export" && a.args.Len() > 0 {
+						match *a.args[0].value {
+							.StrLit(s) => {
+								if s == "wasm_fmt_i64" { return true }
+							}
+							_ => {}
+						}
+					}
+				}
+			}
+			_ => {}
+		}
+	}
+	false
+}
+
 pub struct WasmCompileResult {
 	pub bytes: List[U8]
 	pub errors: List[String]
@@ -1888,20 +1909,33 @@ pub fun CompileNativeWasm32ToBytes(files: List[FileNode], rtFilesIn: List[FileNo
 	let rtFiles: List[FileNode] = []
 	var hasFullRuntime = false
 	if rtFilesIn.Len() > 0 {
-		let shimSrc = fs.ReadText("runtime/wasm/wasm_shim.lin")
-		if shimSrc.Len() > 0 {
-			let sr = ParseSource(shimSrc)
-			if sr.errors.Len() > 0 {
-				for e in sr.errors { errs.Push("runtime/wasm/wasm_shim.lin: " + e) }
-				return WasmCompileResult{ bytes: []; errors: errs }
-			}
+		var alreadyHasShim = false
+		for rf in rtFilesIn {
+			if WasmFileHasShim(rf) { alreadyHasShim = true }
+		}
+		if alreadyHasShim {
 			for rf in rtFilesIn {
-				if !WasmShouldSkipRuntimeFile(rf) {
+				if !WasmShouldSkipRuntimeFile(rf) || WasmFileHasShim(rf) {
 					rtFiles.Push(rf)
 				}
 			}
-			rtFiles.Push(sr.file)
 			hasFullRuntime = true
+		} else {
+			let shimSrc = fs.ReadText("runtime/wasm/wasm_shim.lin")
+			if shimSrc.Len() > 0 {
+				let sr = ParseSource(shimSrc)
+				if sr.errors.Len() > 0 {
+					for e in sr.errors { errs.Push("runtime/wasm/wasm_shim.lin: " + e) }
+					return WasmCompileResult{ bytes: []; errors: errs }
+				}
+				for rf in rtFilesIn {
+					if !WasmShouldSkipRuntimeFile(rf) {
+						rtFiles.Push(rf)
+					}
+				}
+				rtFiles.Push(sr.file)
+				hasFullRuntime = true
+			}
 		}
 	}
 

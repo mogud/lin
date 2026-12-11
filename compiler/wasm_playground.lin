@@ -1,4 +1,5 @@
 // Browser Playground WASM32 compiler entry (compiled with `--target wasm32-freestanding`).
+// Virtual filesystem files (runtime/*.lin & pure std/*/*.lin) are injected at runtime by the host via `LinWasmVfsAdd`.
 
 @When(BuildTarget.ARCH == .Wasm32)
 @Extern("__wasm_alloc")
@@ -9,6 +10,42 @@ unsafe var gWasmOutPtr: I64 = 0
 
 @When(BuildTarget.ARCH == .Wasm32)
 unsafe var gWasmOutLen: I64 = 0
+
+@When(BuildTarget.ARCH == .Wasm32)
+unsafe var gWasmVfsPaths: ?List[String] = .None
+
+@When(BuildTarget.ARCH == .Wasm32)
+unsafe var gWasmVfsContents: ?List[String] = .None
+
+@When(BuildTarget.ARCH == .Wasm32)
+fun WasmReadUtf8(ptr: I64, len: I64) -> String {
+	let sb = StringBuilder.New()
+	unsafe {
+		let p = RawPtr[U8].FromAddr(ptr as U64)
+		var i = 0
+		for i < len {
+			sb.AppendByte(p[i])
+			i += 1
+		}
+	}
+	sb.Build()
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
+fun WasmVfsGet(path: String) -> String {
+	unsafe {
+		if let .Some(ps) = gWasmVfsPaths {
+			if let .Some(cs) = gWasmVfsContents {
+				var i = 0
+				for i < ps.Len() && i < cs.Len() {
+					if ps[i] == path { return cs[i] }
+					i += 1
+				}
+			}
+		}
+	}
+	""
+}
 
 @When(BuildTarget.ARCH == .Wasm32)
 fun WasmSetResultText(msg: String) {
@@ -36,6 +73,33 @@ pub fun LinWasmAlloc(sz: I64) -> I64 {
 }
 
 @When(BuildTarget.ARCH == .Wasm32)
+@Export("LinWasmVfsAdd")
+pub fun LinWasmVfsAdd(pathPtr: I64, pathLen: I64, srcPtr: I64, srcLen: I64) {
+	let path = WasmReadUtf8(pathPtr, pathLen)
+	let src = WasmReadUtf8(srcPtr, srcLen)
+	unsafe {
+		let ps = match gWasmVfsPaths {
+			.Some(v) => v
+			.None => {
+				let v: List[String] = []
+				gWasmVfsPaths = .Some(v)
+				v
+			}
+		}
+		let cs = match gWasmVfsContents {
+			.Some(v) => v
+			.None => {
+				let v: List[String] = []
+				gWasmVfsContents = .Some(v)
+				v
+			}
+		}
+		ps.Push(path)
+		cs.Push(src)
+	}
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
 @Export("LinWasmResultPtr")
 pub fun LinWasmResultPtr() -> I64 {
 	unsafe gWasmOutPtr
@@ -48,22 +112,22 @@ pub fun LinWasmResultLen() -> I64 {
 }
 
 @When(BuildTarget.ARCH == .Wasm32)
+fun WasmNeedsFullRuntime(src: String, hasStdImport: Bool) -> Bool {
+	if hasStdImport { return true }
+	src.Contains("[") || src.Contains("List") || src.Contains("Map") || src.Contains("Set") ||
+		src.Contains(".Len()") || src.Contains(".Slice(") || src.Contains(".ByteAt(") ||
+		src.Contains(".Contains(") || src.Contains(".StartsWith(") || src.Contains(".EndsWith(") ||
+		src.Contains("StringBuilder")
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
 @Export("LinWasmCompile")
 pub fun LinWasmCompile(srcPtr: I64, srcLen: I64) -> I64 {
 	unsafe {
 		gWasmOutPtr = 0
 		gWasmOutLen = 0
 	}
-	let sb = StringBuilder.New()
-	unsafe {
-		let p = RawPtr[U8].FromAddr(srcPtr as U64)
-		var i = 0
-		for i < srcLen {
-			sb.AppendByte(p[i])
-			i += 1
-		}
-	}
-	let src = sb.Build()
+	let src = WasmReadUtf8(srcPtr, srcLen)
 	let pr = ParseSource(src)
 	if pr.errors.Len() > 0 {
 		let eb = StringBuilder.New()
@@ -75,7 +139,42 @@ pub fun LinWasmCompile(srcPtr: I64, srcLen: I64) -> I64 {
 		return 1
 	}
 
-	let rawFiles: List[FileNode] = [pr.file]
+	let rawFiles: List[FileNode] = []
+	let loadedStd: Set[String] = []
+	var hasStdImport = false
+	for d in pr.file.decls {
+		match *d {
+			.Import(impPath, impAlias, _, _) => {
+				if impPath.StartsWith("std.") {
+					let modName = impPath.Slice(4, impPath.Len())
+					let aliasName = if impAlias != "" { impAlias } else { modName }
+					let key = modName + ":" + aliasName
+					if !loadedStd.Has(key) {
+						let modSrc = WasmVfsGet("std/" + modName + "/" + modName + ".lin")
+						if modSrc.Len() > 0 {
+							let mpr = ParseSource(modSrc)
+							if mpr.errors.Len() > 0 {
+								let eb = StringBuilder.New()
+								for e in mpr.errors {
+									eb.Append("std." + modName + ": " + e + "\n")
+								}
+								WasmSetResultText(eb.Build())
+								return 1
+							}
+							var mf = mpr.file
+							mf.modAlias = aliasName
+							mf.pkgName = "std"
+							rawFiles.Push(mf)
+							loadedStd.Add(key)
+							hasStdImport = true
+						}
+					}
+				}
+			}
+			_ => {}
+		}
+	}
+	rawFiles.Push(pr.file)
 	let files = ApplySourceGenerators(rawFiles)
 	let env = BuildTypeEnvForTarget(files, "wasi", "wasm32")
 	env.CheckAll()
@@ -89,7 +188,32 @@ pub fun LinWasmCompile(srcPtr: I64, srcLen: I64) -> I64 {
 		return 1
 	}
 
-	let res = CompileNativeWasm32ToBytes(files, [], TargetSpec{ arch: .Wasm32; os: .Wasi })
+	let rtFiles: List[FileNode] = []
+	if WasmNeedsFullRuntime(src, hasStdImport) {
+		let rtPaths: List[String] = [
+			"runtime/types.lin",
+			"runtime/containers.lin",
+			"runtime/strings.lin",
+			"runtime/wasm/wasm_shim.lin"
+		]
+		for rp in rtPaths {
+			let rSrc = WasmVfsGet(rp)
+			if rSrc.Len() > 0 {
+				let rpr = ParseSource(rSrc)
+				if rpr.errors.Len() > 0 {
+					let eb = StringBuilder.New()
+					for e in rpr.errors {
+						eb.Append(rp + ": " + e + "\n")
+					}
+					WasmSetResultText(eb.Build())
+					return 1
+				}
+				rtFiles.Push(rpr.file)
+			}
+		}
+	}
+
+	let res = CompileNativeWasm32ToBytes(files, rtFiles, TargetSpec{ arch: .Wasm32; os: .Wasi })
 	if res.errors.Len() > 0 {
 		let eb = StringBuilder.New()
 		for e in res.errors {

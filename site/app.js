@@ -471,6 +471,29 @@ pub fun Main() -> I64 {
 \tPrintln("circle=\${c}, rect=\${r}, total=\${c + r}")
 \t0
 }`,
+  std: `import std.strings
+import std.json
+import std.path
+
+pub fun Main() -> I64 {
+\tlet nums = [10, 20, 30, 40]
+\tvar sum = 0
+\tfor x in nums { sum += x }
+\tlet scores = ["lin": 100, "wasm": 99]
+\tlet linScore = scores.GetOr("lin", 0)
+\tlet words = "hello,lin,wasm".Split(",")
+\tlet joined = String.Join(words, " | ").ToUpper()
+\tlet jv = json.JsonValue.Parse("{\\"lang\\":\\"Lin\\",\\"ver\\":2}")
+\tlet lang = match *jv.Get("lang") {
+\t\t.Str(s) => s
+\t\t_ => "?"
+\t}
+\tlet p = path.Path.New("src/app").Join("main.lin").ToString()
+\tPrintln("sum=\${sum}, lin=\${linScore}")
+\tPrintln("strings: \${joined}")
+\tPrintln("json: \${lang} | path: \${p}")
+\t0
+}`,
   fib: `struct Node {
 \tpub val: I64
 \tpub next: ?*Node
@@ -517,7 +540,7 @@ const pgResetBtn = document.getElementById("pgResetBtn");
 const pgPresetBtns = Array.from(document.querySelectorAll(".pg-preset"));
 
 let pgCurrentPreset = "hello";
-let pgCompilerModPromise = null;
+let pgCompilerBundlePromise = null;
 
 function pgSyncScroll() {
   if (!pgEditor) return;
@@ -560,28 +583,35 @@ function pgLoadPreset(key) {
   }
 }
 
-async function pgGetCompilerModule() {
+async function pgGetCompilerBundle() {
   if (window.location.protocol === "file:") {
     throw new Error(
       currentLang === "en"
-        ? "Browsers block fetching .wasm over file://. Please open via a local HTTP server (e.g. `npx serve site` or GitHub Pages)."
+        ? "Browsers block fetching .wasm over file://. Please open via a local HTTP server (e.g. `just preview-site` or GitHub Pages)."
         : "浏览器安全策略禁止在 file:// 协议下加载 .wasm 文件。\n请通过本地 HTTP 服务打开（例如运行 `just preview-site` 后访问 http://localhost:8080，或部署到 GitHub Pages）。"
     );
   }
-  if (!pgCompilerModPromise) {
-    pgCompilerModPromise = (async () => {
-      const resp = await fetch("./lin-compiler.wasm");
-      if (!resp.ok) {
-        throw new Error(`Failed to fetch lin-compiler.wasm (HTTP ${resp.status})`);
+  if (!pgCompilerBundlePromise) {
+    pgCompilerBundlePromise = (async () => {
+      const [wasmResp, vfsResp] = await Promise.all([
+        fetch("./lin-compiler.wasm"),
+        fetch("./vfs.json").catch(() => null)
+      ]);
+      if (!wasmResp.ok) {
+        throw new Error(`Failed to fetch lin-compiler.wasm (HTTP ${wasmResp.status})`);
       }
-      const bytes = await resp.arrayBuffer();
-      return WebAssembly.compile(bytes);
+      const [bytes, vfs] = await Promise.all([
+        wasmResp.arrayBuffer(),
+        vfsResp && vfsResp.ok ? vfsResp.json() : Promise.resolve({})
+      ]);
+      const mod = await WebAssembly.compile(bytes);
+      return { mod, vfs };
     })().catch((err) => {
-      pgCompilerModPromise = null;
+      pgCompilerBundlePromise = null;
       throw err;
     });
   }
-  return pgCompilerModPromise;
+  return pgCompilerBundlePromise;
 }
 
 class WasiProcExit extends Error {
@@ -650,7 +680,7 @@ async function pgRun() {
   pgOutput.classList.remove("is-error");
   try {
     pgSetStatus(currentLang === "en" ? "Loading WASM compiler..." : "正在加载 WASM 编译器...", "busy");
-    const mod = await pgGetCompilerModule();
+    const { mod, vfs } = await pgGetCompilerBundle();
 
     pgSetStatus(currentLang === "en" ? "Compiling..." : "编译中...", "busy");
     await new Promise((r) => setTimeout(r, 0));
@@ -658,6 +688,17 @@ async function pgRun() {
     const inst = await WebAssembly.instantiate(mod, {});
     const encoder = new TextEncoder();
     const decoder = new TextDecoder("utf-8");
+    if (typeof inst.exports.LinWasmVfsAdd === "function" && vfs) {
+      for (const [vPath, vSrc] of Object.entries(vfs)) {
+        const pBytes = encoder.encode(vPath);
+        const sBytes = encoder.encode(vSrc);
+        const pPtr = Number(inst.exports.LinWasmAlloc(BigInt(pBytes.length)));
+        new Uint8Array(inst.exports.memory.buffer, pPtr, pBytes.length).set(pBytes);
+        const sPtr = Number(inst.exports.LinWasmAlloc(BigInt(sBytes.length)));
+        new Uint8Array(inst.exports.memory.buffer, sPtr, sBytes.length).set(sBytes);
+        inst.exports.LinWasmVfsAdd(BigInt(pPtr), BigInt(pBytes.length), BigInt(sPtr), BigInt(sBytes.length));
+      }
+    }
     const srcBytes = encoder.encode(pgEditor.value);
     const ptr = Number(inst.exports.LinWasmAlloc(BigInt(srcBytes.length)));
     new Uint8Array(inst.exports.memory.buffer, ptr, srcBytes.length).set(srcBytes);

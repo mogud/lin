@@ -30,6 +30,7 @@ go.work.sum
 .lin
 test_*.lin
 site/lin-compiler.wasm
+site/vfs.json
 
 # Node
 node_modules/

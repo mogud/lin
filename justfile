@@ -184,15 +184,16 @@ package-vscode version="" out_dir=".lin/bin":
 package-vscode version="" out_dir=".lin/bin":
     set -e; mkdir -p .lin/tmp "{{out_dir}}"; stage="$(pwd)/.lin/tmp/vsix_stage"; rm -rf "$stage"; mkdir -p "$stage"; cp -r editors/vscode/. "$stage/"; cp LICENSE "$stage/LICENSE"; out_abs="$(cd "{{out_dir}}" && pwd)"; pkg_ver="$(node -e 'const fs=require("fs"),p=require("path");const f=p.join(process.argv[1],"package.json");const d=JSON.parse(fs.readFileSync(f,"utf8"));const v=process.argv[2];if(v){const m=v.match(/^[0-9]+\.[0-9]+\.[0-9]+/);if(m)d.version=m[0];fs.writeFileSync(f,JSON.stringify(d,null,2)+"\n");}console.log(v||d.version);' "$stage" "{{version}}")"; out_file="${out_abs}/lin-${pkg_ver}-vscode.vsix"; (cd "$stage" && npx --yes @vscode/vsce package --out "$out_file"); rm -rf "$stage"; echo "Packaged VS Code extension: $out_file"
 
-# 将自举 Lin 编译器直接编译为无服务器浏览器 Playground 使用的 site/lin-compiler.wasm
+# 将自举 Lin 编译器直接编译为无服务器浏览器 Playground 使用的 site/lin-compiler.wasm 与 site/vfs.json
 [windows]
 build-playground-wasm: build
-    & .\.lin\bin\lin.exe build --target wasm32-freestanding compiler -o site/lin-compiler.wasm; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & .\.lin\bin\lin.exe build --target wasm32-freestanding compiler -o site/lin-compiler.wasm; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; node -e "const fs=require('fs');const paths=['runtime/types.lin','runtime/containers.lin','runtime/strings.lin','runtime/wasm/wasm_shim.lin','std/strings/strings.lin','std/json/json.lin','std/path/path.lin'];const vfs={};for(const p of paths){vfs[p]=fs.readFileSync(p,'utf8').replace(/\r/g,'');}fs.writeFileSync('site/vfs.json',JSON.stringify(vfs),'utf8');console.log('built site/vfs.json ('+paths.length+' files)');"
 
 [unix]
 build-playground-wasm: build
     ./.lin/bin/lin build --target wasm32-freestanding compiler -o site/lin-compiler.wasm
+    node -e "const fs=require('fs');const paths=['runtime/types.lin','runtime/containers.lin','runtime/strings.lin','runtime/wasm/wasm_shim.lin','std/strings/strings.lin','std/json/json.lin','std/path/path.lin'];const vfs={};for(const p of paths){vfs[p]=fs.readFileSync(p,'utf8').replace(/\r/g,'');}fs.writeFileSync('site/vfs.json',JSON.stringify(vfs),'utf8');console.log('built site/vfs.json ('+paths.length+' files)');"
 
 # 启动本地静态 HTTP 服务预览 site/（含 WASM Playground，默认 http://localhost:8080）
 preview-site port="8080":
-    node -e "const http=require('http'),fs=require('fs'),path=require('path');const root=path.resolve('site');const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png'};http.createServer((req,res)=>{const u=(req.url||'/').split('?')[0];const f=path.join(root,u==='/'?'index.html':u);if(!f.startsWith(root)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){res.writeHead(404);res.end('Not Found');return;}res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(res);}).listen({{port}},()=>console.log('Lin site preview: http://localhost:{{port}}'));"
+    node -e "const http=require('http'),fs=require('fs'),path=require('path');const root=path.resolve('site');const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png'};http.createServer((req,res)=>{const u=(req.url||'/').split('?')[0];const f=path.join(root,u==='/'?'index.html':u);if(!f.startsWith(root)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){res.writeHead(404);res.end('Not Found');return;}res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(res);}).listen({{port}},()=>console.log('Lin site preview: http://localhost:{{port}}'));"

@@ -8,6 +8,9 @@ on:
       - "compiler/wasm_playground.lin"
       - "compiler/native_wasm32.lin"
       - "runtime/wasm/**"
+      - "std/strings/**"
+      - "std/json/**"
+      - "std/path/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
