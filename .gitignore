@@ -29,6 +29,7 @@ go.work.sum
 # Lin
 .lin
 test_*.lin
+site/lin-compiler.wasm
 
 # Node
 node_modules/

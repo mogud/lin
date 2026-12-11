@@ -3202,7 +3202,7 @@ fun TestNativeWasm32WasiAndFreestanding(t: *testing.Test) {
 	let dir = t.TempDir()
 	let wasiPath = dir + "/hello_wasi.wasm"
 	let wasiSpec = match ParseTargetSpec("wasm32-wasi") { .Some(v) => v; .None => HostTargetSpec() }
-	let wErrs = CompileNativeWasm32(files, wasiPath, wasiSpec)
+	let wErrs = CompileNativeWasm32(files, [], wasiPath, wasiSpec)
 	t.Equal(wErrs.Len(), 0)
 	let wasiBytes = fs.ReadText(wasiPath)
 	t.Assert(wasiBytes.Len() > 64, "wasi wasm too small")
@@ -3214,7 +3214,7 @@ fun TestNativeWasm32WasiAndFreestanding(t: *testing.Test) {
 
 	let freePath = dir + "/hello_free.wasm"
 	let freeSpec = match ParseTargetSpec("wasm32-freestanding") { .Some(v) => v; .None => HostTargetSpec() }
-	let fErrs = CompileNativeWasm32(files, freePath, freeSpec)
+	let fErrs = CompileNativeWasm32(files, [], freePath, freeSpec)
 	t.Equal(fErrs.Len(), 0)
 	let freeBytes = fs.ReadText(freePath)
 	t.Assert(freeBytes.Len() > 64, "freestanding wasm too small")

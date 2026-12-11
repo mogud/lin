@@ -1,0 +1,115 @@
+// Browser Playground WASM32 compiler entry (compiled with `--target wasm32-freestanding`).
+
+@When(BuildTarget.ARCH == .Wasm32)
+@Extern("__wasm_alloc")
+unsafe fun wasm_pg_alloc(sz: I64) -> RawPtr[U8]
+
+@When(BuildTarget.ARCH == .Wasm32)
+unsafe var gWasmOutPtr: I64 = 0
+
+@When(BuildTarget.ARCH == .Wasm32)
+unsafe var gWasmOutLen: I64 = 0
+
+@When(BuildTarget.ARCH == .Wasm32)
+fun WasmSetResultText(msg: String) {
+	unsafe {
+		let n = msg.Len()
+		let buf = wasm_pg_alloc(if n > 0 { n + 1 } else { 1 })
+		var i = 0
+		for i < n {
+			buf[i] = msg.ByteAt(i)
+			i += 1
+		}
+		buf[n] = 0 as U8
+		gWasmOutPtr = buf.Addr() as I64
+		gWasmOutLen = n
+	}
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
+@Export("LinWasmAlloc")
+pub fun LinWasmAlloc(sz: I64) -> I64 {
+	unsafe {
+		let n = if sz > 0 { sz } else { 1 }
+		wasm_pg_alloc(n).Addr() as I64
+	}
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
+@Export("LinWasmResultPtr")
+pub fun LinWasmResultPtr() -> I64 {
+	unsafe gWasmOutPtr
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
+@Export("LinWasmResultLen")
+pub fun LinWasmResultLen() -> I64 {
+	unsafe gWasmOutLen
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
+@Export("LinWasmCompile")
+pub fun LinWasmCompile(srcPtr: I64, srcLen: I64) -> I64 {
+	unsafe {
+		gWasmOutPtr = 0
+		gWasmOutLen = 0
+	}
+	let sb = StringBuilder.New()
+	unsafe {
+		let p = RawPtr[U8].FromAddr(srcPtr as U64)
+		var i = 0
+		for i < srcLen {
+			sb.AppendByte(p[i])
+			i += 1
+		}
+	}
+	let src = sb.Build()
+	let pr = ParseSource(src)
+	if pr.errors.Len() > 0 {
+		let eb = StringBuilder.New()
+		for e in pr.errors {
+			eb.Append(e)
+			eb.Append("\n")
+		}
+		WasmSetResultText(eb.Build())
+		return 1
+	}
+
+	let rawFiles: List[FileNode] = [pr.file]
+	let files = ApplySourceGenerators(rawFiles)
+	let env = BuildTypeEnvForTarget(files, "wasi", "wasm32")
+	env.CheckAll()
+	if env.errors.Len() > 0 {
+		let eb = StringBuilder.New()
+		for e in env.errors {
+			eb.Append(e)
+			eb.Append("\n")
+		}
+		WasmSetResultText(eb.Build())
+		return 1
+	}
+
+	let res = CompileNativeWasm32ToBytes(files, [], TargetSpec{ arch: .Wasm32; os: .Wasi })
+	if res.errors.Len() > 0 {
+		let eb = StringBuilder.New()
+		for e in res.errors {
+			eb.Append(e)
+			eb.Append("\n")
+		}
+		WasmSetResultText(eb.Build())
+		return 1
+	}
+
+	let n = res.bytes.Len()
+	unsafe {
+		let buf = wasm_pg_alloc(if n > 0 { n } else { 1 })
+		var i = 0
+		for i < n {
+			buf[i] = res.bytes[i]
+			i += 1
+		}
+		gWasmOutPtr = buf.Addr() as I64
+		gWasmOutLen = n
+	}
+	0
+}

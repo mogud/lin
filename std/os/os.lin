@@ -1,66 +1,112 @@
 // std.os: process arguments, environment, stdio, and subprocess helpers.
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_args")
 fun raw_args() -> List[String]
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_env")
 fun raw_env(name: String) -> String
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_run_cmd")
 fun raw_run_cmd(cmd: String) -> I64
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_read_stdin_line")
 fun raw_read_stdin_line() -> String
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_read_stdin_bytes")
 fun raw_read_stdin_bytes(n: I64) -> String
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_write_stdout")
 fun raw_write_stdout(s: String)
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_exit")
 @NoReturn
 fun raw_exit(code: I64)
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_host_os")
 fun raw_host_os() -> String
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_host_arch")
 fun raw_host_arch() -> String
 
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun Args() -> List[String] {
 	unsafe { raw_args() }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun Args() -> List[String] { [] }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun Env(name: String) -> String {
 	unsafe { raw_env(name) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun Env(name: String) -> String { _ = name; "" }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun RunCmd(cmd: String) -> I64 {
 	unsafe { raw_run_cmd(cmd) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun RunCmd(cmd: String) -> I64 { _ = cmd; -1 }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun ReadStdinLine() -> String {
 	unsafe { raw_read_stdin_line() }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun ReadStdinLine() -> String { "" }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun ReadStdinBytes(n: I64) -> String {
 	unsafe { raw_read_stdin_bytes(n) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun ReadStdinBytes(n: I64) -> String { _ = n; "" }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun WriteStdout(s: String) {
 	unsafe { raw_write_stdout(s) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun WriteStdout(s: String) { Print(s) }
+
+@When(BuildTarget.ARCH != .Wasm32)
 @NoReturn
 pub fun Exit(code: I64) {
 	unsafe { raw_exit(code) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+@NoReturn
+pub fun Exit(code: I64) { _ = code; panic("exit") }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun HostOS() -> String {
 	unsafe raw_host_os()
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun HostOS() -> String { "wasi" }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun HostArch() -> String {
 	unsafe raw_host_arch()
 }
+
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun HostArch() -> String { "wasm32" }

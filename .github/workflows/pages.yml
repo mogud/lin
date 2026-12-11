@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "compiler/wasm_playground.lin"
+      - "compiler/native_wasm32.lin"
+      - "runtime/wasm/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,6 +29,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: Build Playground WASM compiler
+        run: just build-playground-wasm
 
       - name: Setup Pages
         uses: actions/configure-pages@v6

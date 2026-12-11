@@ -2,47 +2,77 @@
 
 import std.strings
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_read_file")
 fun raw_read_file(path: String) -> String
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_write_file")
 fun raw_write_file(path: String, content: String) -> Bool
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_is_dir")
 fun raw_is_dir(path: String) -> Bool
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_list_dir")
 fun raw_list_dir(dir: String) -> List[String]
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_mkdir_all")
 fun raw_mkdir_all(dir: String) -> Bool
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_os_remove")
 fun raw_remove(path: String) -> Bool
 
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun ReadText(path: String) -> String {
 	unsafe { raw_read_file(path) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun ReadText(path: String) -> String { _ = path; "" }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun WriteText(path: String, content: String) -> Bool {
 	unsafe { raw_write_file(path, content) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun WriteText(path: String, content: String) -> Bool { _ = path; _ = content; false }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun IsDirectory(path: String) -> Bool {
 	unsafe { raw_is_dir(path) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun IsDirectory(path: String) -> Bool { _ = path; false }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun ListEntries(dir: String) -> List[String] {
 	unsafe { raw_list_dir(dir) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun ListEntries(dir: String) -> List[String] { _ = dir; [] }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun EnsureDir(dir: String) -> Bool {
 	unsafe { raw_mkdir_all(dir) }
 }
 
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun EnsureDir(dir: String) -> Bool { _ = dir; false }
+
+@When(BuildTarget.ARCH != .Wasm32)
 pub fun Remove(path: String) -> Bool {
 	unsafe { raw_remove(path) }
 }
+
+@When(BuildTarget.ARCH == .Wasm32)
+pub fun Remove(path: String) -> Bool { _ = path; false }
 
 pub fun ListWithExt(dir: String, ext: String) -> List[String] {
 	let out: List[String] = []
@@ -54,22 +84,28 @@ pub fun ListWithExt(dir: String, ext: String) -> List[String] {
 	out
 }
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_fs_open")
 unsafe fun raw_fs_open(path: String, mode: String) -> RawPtr[CVoid]
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_fs_write")
 unsafe fun raw_fs_write(fp: RawPtr[CVoid], content: String) -> I64
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_fs_read_chunk")
 unsafe fun raw_fs_read_chunk(fp: RawPtr[CVoid], cap: I64) -> String
 
+@When(BuildTarget.ARCH != .Wasm32)
 @Extern("lin_fs_close")
 unsafe fun raw_fs_close(fp: RawPtr[CVoid])
 
+@When(BuildTarget.ARCH != .Wasm32)
 pub struct File {
 	handle: RawPtr[CVoid]
 }
 
+@When(BuildTarget.ARCH != .Wasm32)
 def File {
 	pub fun Open(path: String, mode: String) -> File ! String {
 		let fp = unsafe raw_fs_open(path, mode)
@@ -102,6 +138,7 @@ def File {
 	}
 }
 
+@When(BuildTarget.ARCH != .Wasm32)
 def File: Close {
 	pub fun Close(var self) {
 		if !self.handle.IsNull() {

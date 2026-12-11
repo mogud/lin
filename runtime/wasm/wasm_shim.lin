@@ -1,0 +1,588 @@
+// Pure Lin WASM32 runtime shim (bump allocator, libc primitives, formatting, stdio/WASI hooks).
+
+@Extern("__wasm_alloc")
+unsafe fun wasm_alloc(sz: I64) -> RawPtr[CVoid]
+
+@Extern("__wasm_memcpy")
+unsafe fun wasm_memcpy(dst: RawPtr[CVoid], src: RawPtr[CVoid], n: I64)
+
+@Extern("__wasm_memset")
+unsafe fun wasm_memset(dst: RawPtr[CVoid], val: I32, n: I64)
+
+@Extern("__wasm_write_stdout")
+unsafe fun wasm_write_stdout(ptr: RawPtr[CChar], len: I64, nl: Bool)
+
+@Extern("__wasm_proc_exit")
+unsafe fun wasm_proc_exit(code: I32)
+
+@Extern("__wasm_clock_nanos")
+unsafe fun wasm_clock_nanos() -> I64
+
+@Extern("__wasm_trap")
+unsafe fun wasm_trap()
+
+// --- libc memory primitives backed by WASM linear memory ---
+
+@NoGC
+@Export("calloc")
+pub fun WasmCalloc(count: CSize, size: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		let total = (count as I64) * (size as I64)
+		let n = if total > 0 { total } else { 8 }
+		// Store allocation size in an 8-byte header so realloc knows old size.
+		let raw = wasm_alloc(n + 8)
+		*(raw.Cast[I64]()) = n
+		(raw.Cast[U8]() + 8).Cast[CVoid]()
+	}
+}
+
+@NoGC
+@Export("malloc")
+pub fun WasmMalloc(size: CSize) -> RawPtr[CVoid] {
+	WasmCalloc(1 as CSize, size)
+}
+
+@NoGC
+@Export("realloc")
+pub fun WasmRealloc(ptr: RawPtr[CVoid], size: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		if ptr.IsNull() {
+			return WasmCalloc(1 as CSize, size)
+		}
+		let newN = if (size as I64) > 0 { size as I64 } else { 8 }
+		let oldN = *((ptr.Cast[U8]() - 8).Cast[I64]())
+		if newN <= oldN {
+			return ptr
+		}
+		let dst = WasmCalloc(1 as CSize, newN as CSize)
+		if oldN > 0 {
+			wasm_memcpy(dst, ptr, oldN)
+		}
+		dst
+	}
+}
+
+@NoGC
+@Export("free")
+pub fun WasmFree(ptr: RawPtr[CVoid]) {
+	_ = ptr
+}
+
+@NoGC
+@Export("memcpy")
+pub fun WasmMemcpy(dst: RawPtr[CVoid], src: RawPtr[CVoid], n: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		if (n as I64) > 0 {
+			wasm_memcpy(dst, src, n as I64)
+		}
+		dst
+	}
+}
+
+@NoGC
+@Export("memmove")
+pub fun WasmMemmove(dst: RawPtr[CVoid], src: RawPtr[CVoid], n: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		let len = n as I64
+		if len <= 0 || dst == src { return dst }
+		let d = dst.Cast[U8]()
+		let s = src.Cast[U8]()
+		if d.Addr() < s.Addr() {
+			var i = 0
+			for i < len {
+				d[i] = s[i]
+				i += 1
+			}
+		} else {
+			var i = len - 1
+			for i >= 0 {
+				d[i] = s[i]
+				i -= 1
+			}
+		}
+		dst
+	}
+}
+
+@NoGC
+@Export("memset")
+pub fun WasmMemset(dst: RawPtr[CVoid], val: CInt, n: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		if (n as I64) > 0 {
+			wasm_memset(dst, val as I32, n as I64)
+		}
+		dst
+	}
+}
+
+@NoGC
+@Export("memcmp")
+pub fun WasmMemcmp(a: RawPtr[CVoid], b: RawPtr[CVoid], n: CSize) -> CInt {
+	unsafe {
+		let pa = a.Cast[U8]()
+		let pb = b.Cast[U8]()
+		let len = n as I64
+		var i = 0
+		for i < len {
+			let ca = pa[i] as I64
+			let cb = pb[i] as I64
+			if ca != cb {
+				return (if ca < cb { -1 } else { 1 }) as CInt
+			}
+			i += 1
+		}
+		0 as CInt
+	}
+}
+
+@NoGC
+@Export("strlen")
+pub fun WasmStrlen(s: RawPtr[CChar]) -> CSize {
+	unsafe {
+		if s.IsNull() { return 0 as CSize }
+		let p = s.Cast[U8]()
+		var i = 0
+		for p[i] != 0 as U8 {
+			i += 1
+		}
+		i as CSize
+	}
+}
+
+@NoGC
+@Export("abort")
+pub fun WasmAbort() {
+	unsafe wasm_trap()
+}
+
+@NoGC
+@Export("exit")
+pub fun WasmExit(code: CInt) {
+	unsafe wasm_proc_exit(code as I32)
+}
+
+// --- GC & Bump Allocator hooks ---
+
+unsafe var gGcInhibit: CInt = 0
+unsafe var gListDesc: RtTypeDesc = RtTypeDesc{
+	name: RawPtr[CChar].Null()
+	size: 0 as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr[CSize].Null()
+	trace: unsafe RawPtr[CVoid].Null().Cast[CFunc[(RawPtr[CVoid]) -> Unit]]()
+}
+unsafe var gMapDesc: RtTypeDesc = RtTypeDesc{
+	name: RawPtr[CChar].Null()
+	size: 0 as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr[CSize].Null()
+	trace: unsafe RawPtr[CVoid].Null().Cast[CFunc[(RawPtr[CVoid]) -> Unit]]()
+}
+unsafe var gSbDesc: RtTypeDesc = RtTypeDesc{
+	name: RawPtr[CChar].Null()
+	size: 0 as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr[CSize].Null()
+	trace: unsafe RawPtr[CVoid].Null().Cast[CFunc[(RawPtr[CVoid]) -> Unit]]()
+}
+unsafe var gRawBytesDesc: RtTypeDesc = RtTypeDesc{
+	name: RawPtr[CChar].Null()
+	size: 0 as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr[CSize].Null()
+	trace: unsafe RawPtr[CVoid].Null().Cast[CFunc[(RawPtr[CVoid]) -> Unit]]()
+}
+
+@NoGC
+pub fun GcAllocRaw(desc: RawPtr[RtTypeDesc], size: CSize) -> RawPtr[CVoid] {
+	_ = desc
+	unsafe wasm_alloc(size as I64)
+}
+
+@NoGC
+@Export("lin_gc_alloc")
+pub fun WasmGcAlloc(size: CSize, desc: RawPtr[RtTypeDesc]) -> RawPtr[CVoid] {
+	_ = desc
+	unsafe wasm_alloc(size as I64)
+}
+
+@NoGC
+@Export("lin_gc_alloc_traced")
+pub fun WasmGcAllocTraced(size: CSize, desc: RawPtr[RtTypeDesc]) -> RawPtr[CVoid] {
+	_ = desc
+	unsafe wasm_alloc(size as I64)
+}
+
+@NoGC
+@Export("lin_gc_mark")
+pub fun WasmGcMark(ptr: RawPtr[CVoid]) {
+	_ = ptr
+}
+
+@NoGC
+@Export("lin_gc_trace_str")
+pub fun WasmGcTraceStr(s: RawPtr[RtString]) {
+	_ = s
+}
+
+@NoGC
+@Export("lin_gc_collect")
+pub fun WasmGcCollect() {}
+
+@NoGC
+@Export("lin_gc_write_barrier")
+pub fun WasmGcWriteBarrier(slot: RawPtr[CVoid], val: RawPtr[CVoid]) {
+	_ = slot
+	_ = val
+}
+
+@NoGC
+@Export("lin_gc_push_root")
+pub fun WasmGcPushRoot(frame: RawPtr[RtGcRootFrame]) {
+	_ = frame
+}
+
+@NoGC
+@Export("lin_gc_pop_root")
+pub fun WasmGcPopRoot(frame: RawPtr[RtGcRootFrame]) {
+	_ = frame
+}
+
+@NoGC
+@Export("lin_gc_add_global_root")
+pub fun WasmGcAddGlobalRoot(slot: RawPtr[RawPtr[CVoid]]) {
+	_ = slot
+}
+
+@NoGC
+@Export("lin_gc_register_type")
+pub fun WasmGcRegisterType(desc: RawPtr[RtTypeDesc]) {
+	_ = desc
+}
+
+// --- Core String / List inline shims ---
+
+@NoGC
+@Export("lin_str_len")
+pub fun WasmStrLen(s: RtString) -> I64 {
+	s.len
+}
+
+@NoGC
+@Export("lin_str_eq")
+pub fun WasmStrEq(a: RtString, b: RtString) -> Bool {
+	RtStrEq(a, b)
+}
+
+@NoGC
+@Export("lin_str_starts_with")
+pub fun WasmStrStartsWith(s: RtString, pfx: RtString) -> Bool {
+	unsafe {
+		if pfx.len > s.len { return false }
+		if pfx.len <= 0 { return true }
+		WasmMemcmp(s.data.Cast[CVoid](), pfx.data.Cast[CVoid](), pfx.len as CSize) == 0 as CInt
+	}
+}
+
+@NoGC
+@Export("lin_str_ends_with")
+pub fun WasmStrEndsWith(s: RtString, sfx: RtString) -> Bool {
+	unsafe {
+		if sfx.len > s.len { return false }
+		if sfx.len <= 0 { return true }
+		let off = s.len - sfx.len
+		WasmMemcmp((s.data + off).Cast[CVoid](), sfx.data.Cast[CVoid](), sfx.len as CSize) == 0 as CInt
+	}
+}
+
+@NoGC
+@Export("lin_str_cmp")
+pub fun WasmStrCmp(a: RtString, b: RtString) -> I64 {
+	unsafe {
+		let n = if a.len < b.len { a.len } else { b.len }
+		let pa = a.data.Cast[U8]()
+		let pb = b.data.Cast[U8]()
+		var i = 0
+		for i < n {
+			let ca = pa[i] as I64
+			let cb = pb[i] as I64
+			if ca != cb {
+				return if ca < cb { -1 } else { 1 }
+			}
+			i += 1
+		}
+		if a.len < b.len { return -1 }
+		if a.len > b.len { return 1 }
+		0
+	}
+}
+
+@NoGC
+@Export("lin_list_len")
+pub fun WasmListLen(lPtr: RawPtr[RtList]) -> I64 {
+	unsafe {
+		if lPtr.IsNull() { return 0 }
+		lPtr->len
+	}
+}
+
+@NoGC
+@Export("lin_list_clear")
+pub fun WasmListClear(lPtr: RawPtr[RtList]) {
+	unsafe {
+		if !lPtr.IsNull() {
+			lPtr->len = 0
+		}
+	}
+}
+
+@NoGC
+@Export("lin_list_push_ptr")
+pub fun WasmListPushPtr(lPtr: RawPtr[RtList], elem: RawPtr[CVoid]) {
+	unsafe {
+		let need = lPtr->len + 1
+		LinListEnsure(lPtr, need)
+		let esz = lPtr->elemSize as I64
+		if esz == 8 && !elem.IsNull() {
+			*((lPtr->data.Cast[U8]() + lPtr->len * 8).Cast[I64]()) = *elem.Cast[I64]()
+		} else if esz > 0 && !elem.IsNull() {
+			let dst = (lPtr->data.Cast[U8]() + lPtr->len * esz).Cast[CVoid]()
+			wasm_memcpy(dst, elem, esz)
+		}
+		lPtr->len = need
+	}
+}
+
+@NoGC
+@Export("lin_raw_free")
+pub fun WasmRawFree(p: RawPtr[CVoid]) {
+	_ = p
+}
+
+// --- Platform / Stdio / Panic / Defer ---
+
+@NoGC
+@Export("lin_plat_write_stdout")
+pub fun lin_plat_write_stdout(data: RawPtr[CChar], len: I64, nl: Bool) {
+	unsafe wasm_write_stdout(data, len, nl)
+}
+
+@NoGC
+@Export("lin_plat_write_stderr")
+pub fun lin_plat_write_stderr(data: RawPtr[CChar], len: I64, nl: Bool) {
+	unsafe wasm_write_stdout(data, len, nl)
+}
+
+@NoGC
+@Export("lin_os_now_nanos")
+pub fun WasmOsNowNanos() -> I64 {
+	unsafe wasm_clock_nanos()
+}
+
+@NoGC
+@Export("lin_panic")
+pub fun LinPanic(msg: RtString) {
+	unsafe {
+		if msg.len > 0 && !msg.data.IsNull() {
+			wasm_write_stdout(msg.data, msg.len, true)
+		}
+		wasm_trap()
+	}
+}
+
+@NoGC
+@Export("lin_plat_try_recover_unwind")
+pub fun WasmPlatTryRecoverUnwind(msgData: RawPtr[CChar], msgLen: I64, outSavedTop: RawPtr[RawPtr[RtGcRootFrame]], outSavedDeferTop: RawPtr[CSize], outSavedDeferUsed: RawPtr[CSize], outSavedInhibit: RawPtr[CInt]) -> RawPtr[CVoid] {
+	_ = msgData; _ = msgLen; _ = outSavedTop; _ = outSavedDeferTop; _ = outSavedDeferUsed; _ = outSavedInhibit
+	RawPtr[CVoid].Null()
+}
+
+@NoGC
+@Export("lin_plat_recover_longjmp")
+pub fun WasmPlatRecoverLongjmp(frame: RawPtr[CVoid]) {
+	_ = frame
+	unsafe wasm_trap()
+}
+
+@NoGC
+@Export("lin_recover_run")
+pub fun WasmRecoverRun(fn: CFunc[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], outErr: RawPtr[RtString]) -> Bool {
+	_ = outErr
+	unsafe fn(env)
+	true
+}
+
+@NoGC
+@Export("lin_plat_test_active")
+pub fun WasmPlatTestActive() -> Bool { false }
+
+@NoGC
+@Export("lin_test_fail")
+pub fun WasmTestFail(msg: RtString) {
+	LinPanic(msg)
+}
+
+@NoGC
+@Export("lin_defer_mark")
+pub fun WasmDeferMark() -> CSize { 0 as CSize }
+
+@NoGC
+@Export("lin_defer_push")
+pub fun WasmDeferPush(fn: CFunc[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], envSize: CSize, trace: CFunc[(RawPtr[CVoid]) -> Unit]) {
+	_ = fn; _ = env; _ = envSize; _ = trace
+}
+
+@NoGC
+@Export("lin_defer_run_until")
+pub fun WasmDeferRunUntil(mark: CSize) {
+	_ = mark
+}
+
+// --- Non-variadic formatting helpers (dispatched from c_snprintf / c_printf on WASM32) ---
+
+@NoGC
+@Export("wasm_fmt_i64")
+pub fun WasmFmtI64(buf: RawPtr[CChar], sz: CSize, val: I64) -> CInt {
+	unsafe {
+		let cap = sz as I64
+		if buf.IsNull() || cap <= 1 { return 0 as CInt }
+		let p = buf.Cast[U8]()
+		var tmp: Array[U8, 32] = Array.Zero()
+		var pos = 31
+		var neg = false
+		var u: U64 = 0 as U64
+		if val < 0 {
+			neg = true
+			u = (0 as U64) - (val as U64)
+		} else {
+			u = val as U64
+		}
+		for true {
+			pos -= 1
+			tmp[pos] = ((u % (10 as U64)) + (48 as U64)) as U8
+			u = u / (10 as U64)
+			if u == (0 as U64) { break }
+		}
+		if neg {
+			pos -= 1
+			tmp[pos] = 45 as U8
+		}
+		var n = 31 - pos
+		if n >= cap { n = cap - 1 }
+		var i = 0
+		for i < n {
+			p[i] = tmp[pos + i]
+			i += 1
+		}
+		p[n] = 0 as U8
+		n as CInt
+	}
+}
+
+@NoGC
+@Export("wasm_fmt_u64")
+pub fun WasmFmtU64(buf: RawPtr[CChar], sz: CSize, val: U64) -> CInt {
+	unsafe {
+		let cap = sz as I64
+		if buf.IsNull() || cap <= 1 { return 0 as CInt }
+		let p = buf.Cast[U8]()
+		var tmp: Array[U8, 32] = Array.Zero()
+		var pos = 31
+		var u = val
+		for true {
+			pos -= 1
+			tmp[pos] = ((u % (10 as U64)) + (48 as U64)) as U8
+			u = u / (10 as U64)
+			if u == (0 as U64) { break }
+		}
+		var n = 31 - pos
+		if n >= cap { n = cap - 1 }
+		var i = 0
+		for i < n {
+			p[i] = tmp[pos + i]
+			i += 1
+		}
+		p[n] = 0 as U8
+		n as CInt
+	}
+}
+
+@NoGC
+@Export("wasm_fmt_f64")
+pub fun WasmFmtF64(buf: RawPtr[CChar], sz: CSize, val: F64) -> CInt {
+	unsafe {
+		let cap = sz as I64
+		if buf.IsNull() || cap <= 2 { return 0 as CInt }
+		let p = buf.Cast[U8]()
+		var v = val
+		var out = 0
+		if v < 0.0 {
+			p[out] = 45 as U8
+			out += 1
+			v = 0.0 - v
+		}
+		let iv = v as I64
+		let frac = ((v - (iv as F64)) * 1000000.0 + 0.5) as I64
+		let n1 = WasmFmtI64((p + out).Cast[CChar](), (cap - out) as CSize, iv) as I64
+		out += n1
+		if frac > 0 && out + 8 < cap {
+			p[out] = 46 as U8
+			out += 1
+			var d = 100000
+			var f = frac
+			var endPos = out
+			var k = 0
+			for k < 6 {
+				let digit = (f / d) % 10
+				p[out] = (48 + digit) as U8
+				out += 1
+				if digit != 0 { endPos = out }
+				d = d / 10
+				k += 1
+			}
+			out = endPos
+		}
+		p[out] = 0 as U8
+		out as CInt
+	}
+}
+
+@NoGC
+@Export("wasm_fmt_oob")
+pub fun WasmFmtOob(buf: RawPtr[CChar], sz: CSize, idx: I64, len: I64) -> CInt {
+	_ = len
+	WasmFmtI64(buf, sz, idx)
+}
+
+@NoGC
+@Export("wasm_print_i64")
+pub fun WasmPrintI64(val: I64, nl: Bool) {
+	unsafe {
+		var tmp: Array[CChar, 32] = Array.Zero()
+		let p = tmp.AsRawPtr()
+		let n = WasmFmtI64(p, 32 as CSize, val) as I64
+		wasm_write_stdout(p, n, nl)
+	}
+}
+
+@NoGC
+@Export("wasm_print_u64")
+pub fun WasmPrintU64(val: U64, nl: Bool) {
+	unsafe {
+		var tmp: Array[CChar, 32] = Array.Zero()
+		let p = tmp.AsRawPtr()
+		let n = WasmFmtU64(p, 32 as CSize, val) as I64
+		wasm_write_stdout(p, n, nl)
+	}
+}
+
+@NoGC
+@Export("wasm_print_f64")
+pub fun WasmPrintF64(val: F64, nl: Bool) {
+	unsafe {
+		var tmp: Array[CChar, 64] = Array.Zero()
+		let p = tmp.AsRawPtr()
+		let n = WasmFmtF64(p, 64 as CSize, val) as I64
+		wasm_write_stdout(p, n, nl)
+	}
+}

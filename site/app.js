@@ -192,16 +192,25 @@ function highlightLin(src) {
 }
 
 const I18N_EN = {
+  "nav.playground": "Playground",
   "nav.tour": "Syntax Tour",
   "nav.features": "Code Showcase",
   "nav.arch": "Toolchain",
   "nav.download": "Download",
-  "hero.badge": "Self-Hosted · Windows Native PE64",
+  "hero.badge": "Self-Hosted · Windows/Linux Native &amp; WASM32",
   "hero.title": "Reads like a script,<br /><span class=\"jb-gradient-text\">runs as native code</span>",
   "hero.lead": "Value semantics meet tracing GC, exhaustive matching, error flows, and channel concurrency — native speed with zero borrow-checker friction.",
+  "hero.ctaPlay": "▶ Try Lin in Browser",
   "hero.ctaTour": "5-Minute Tour",
-  "hero.ctaDownload": "Download Lin 0.2.0",
+  "hero.ctaDownload": "Download 0.2.0 ↗",
   "hero.ctaVscode": "VS Code Extension ↗",
+  "pg.kicker": "WASM32 PLAYGROUND · SERVERLESS",
+  "pg.heading": "Compile &amp; run Lin right in your browser",
+  "pg.sub": "The self-hosted Lin compiler compiled to WebAssembly — emits and runs .wasm locally with zero backend.",
+  "pg.reset": "Reset",
+  "pg.run": "Run",
+  "pg.output": "Output",
+  "pg.ready": "Ready · click Run",
   "btn.copy": "Copy",
   "tour.kicker": "SYNTAX IN 5 MINUTES",
   "tour.heading": "5-Minute Syntax Tour",
@@ -427,3 +436,301 @@ window.addEventListener(
 
 highlightAllSnippets();
 renderExample("overview", false);
+
+// --- Serverless WASM32 Playground ---
+const PG_PRESETS = {
+  hello: `struct User {
+\tpub name: String
+\tpub score: I64 = 100
+}
+
+fun Greet(u: User) -> String {
+\t"Hello, \${u.name}! score = \${u.score}"
+}
+
+pub fun Main() -> I64 {
+\tlet u = User{ name: "Lin" }
+\tPrintln(Greet(u))
+\t0
+}`,
+  match: `enum Shape {
+\tCircle(I64)
+\tRect(I64, I64)
+}
+
+fun Area(s: Shape) -> I64 {
+\tmatch s {
+\t\t.Circle(r) => r * r * 3
+\t\t.Rect(w, h) => w * h
+\t}
+}
+
+pub fun Main() -> I64 {
+\tlet c = Area(.Circle(5))
+\tlet r = Area(.Rect(6, 7))
+\tPrintln("circle=\${c}, rect=\${r}, total=\${c + r}")
+\t0
+}`,
+  fib: `struct Node {
+\tpub val: I64
+\tpub next: ?*Node
+}
+
+fun Fib(n: I64) -> I64 {
+\tif n <= 1 { n } else { Fib(n - 1) + Fib(n - 2) }
+}
+
+pub fun Main() -> I64 {
+\tlet n2 = box Node{ val: 20; next: .None }
+\tlet n1 = box Node{ val: 22; next: .Some(n2) }
+\tlet sum = n1.val + if let .Some(nxt) = n1.next { nxt.val } else { 0 }
+\tPrintln("Fib(12) = \${Fib(12)}, box sum = \${sum}")
+\t0
+}`,
+  when: `@When(BuildTarget.POINTER_WIDTH == 32 && BuildTarget.OS == .Wasi)
+fun Platform() -> String { "wasm32-wasi (in browser!)" }
+
+@When(!(BuildTarget.POINTER_WIDTH == 32 && BuildTarget.OS == .Wasi))
+fun Platform() -> String { "native desktop" }
+
+pub fun Main() -> I64 {
+\tPrintln("Target: " + Platform())
+\tvar acc = 0
+\tvar i = 1
+\tfor i <= 10 {
+\t\tacc += i
+\t\ti += 1
+\t}
+\tPrintln("sum(1..10) = \${acc}")
+\t0
+}`
+};
+
+const pgEditor = document.getElementById("pgEditor");
+const pgGutter = document.getElementById("pgGutter");
+const pgHighlight = document.getElementById("pgHighlight");
+const pgHighlightPre = document.getElementById("pgHighlightPre");
+const pgOutput = document.getElementById("pgOutput");
+const pgStatus = document.getElementById("pgStatus");
+const pgRunBtn = document.getElementById("pgRunBtn");
+const pgResetBtn = document.getElementById("pgResetBtn");
+const pgPresetBtns = Array.from(document.querySelectorAll(".pg-preset"));
+
+let pgCurrentPreset = "hello";
+let pgCompilerModPromise = null;
+
+function pgSyncScroll() {
+  if (!pgEditor) return;
+  if (pgGutter) pgGutter.scrollTop = pgEditor.scrollTop;
+  if (pgHighlightPre) {
+    pgHighlightPre.scrollTop = pgEditor.scrollTop;
+    pgHighlightPre.scrollLeft = pgEditor.scrollLeft;
+  }
+}
+
+function pgUpdateGutter() {
+  if (!pgEditor) return;
+  const val = pgEditor.value;
+  if (pgGutter) {
+    const lineCount = val.split("\n").length;
+    let nums = "";
+    for (let i = 1; i <= lineCount; i += 1) {
+      nums += `${i}\n`;
+    }
+    pgGutter.textContent = nums;
+  }
+  if (pgHighlight) {
+    pgHighlight.innerHTML = highlightLin(val.endsWith("\n") ? val + " " : val);
+  }
+  pgSyncScroll();
+}
+
+function pgSetStatus(text, cls) {
+  if (!pgStatus) return;
+  pgStatus.textContent = text;
+  pgStatus.className = "pg-status" + (cls ? " " + cls : "");
+}
+
+function pgLoadPreset(key) {
+  pgCurrentPreset = key;
+  pgPresetBtns.forEach((b) => b.classList.toggle("active", b.dataset.preset === key));
+  if (pgEditor) {
+    pgEditor.value = PG_PRESETS[key] || "";
+    pgUpdateGutter();
+  }
+}
+
+async function pgGetCompilerModule() {
+  if (window.location.protocol === "file:") {
+    throw new Error(
+      currentLang === "en"
+        ? "Browsers block fetching .wasm over file://. Please open via a local HTTP server (e.g. `npx serve site` or GitHub Pages)."
+        : "浏览器安全策略禁止在 file:// 协议下加载 .wasm 文件。\n请通过本地 HTTP 服务打开（例如运行 `just preview-site` 后访问 http://localhost:8080，或部署到 GitHub Pages）。"
+    );
+  }
+  if (!pgCompilerModPromise) {
+    pgCompilerModPromise = (async () => {
+      const resp = await fetch("./lin-compiler.wasm");
+      if (!resp.ok) {
+        throw new Error(`Failed to fetch lin-compiler.wasm (HTTP ${resp.status})`);
+      }
+      const bytes = await resp.arrayBuffer();
+      return WebAssembly.compile(bytes);
+    })().catch((err) => {
+      pgCompilerModPromise = null;
+      throw err;
+    });
+  }
+  return pgCompilerModPromise;
+}
+
+class WasiProcExit extends Error {
+  constructor(code) {
+    super(`exit(${code})`);
+    this.code = code;
+  }
+}
+
+async function pgRunUserWasm(wasmBytes) {
+  const decoder = new TextDecoder("utf-8");
+  let stdout = "";
+  let mem = null;
+  const imports = {
+    wasi_snapshot_preview1: {
+      fd_write(fd, iovs, iovsLen, nwrittenPtr) {
+        if (!mem) return 0;
+        const dv = new DataView(mem.buffer);
+        let total = 0;
+        for (let i = 0; i < iovsLen; i += 1) {
+          const ptr = dv.getUint32(iovs + i * 8, true);
+          const len = dv.getUint32(iovs + i * 8 + 4, true);
+          if (len > 0) {
+            const chunk = new Uint8Array(mem.buffer, ptr, len);
+            stdout += decoder.decode(chunk, { stream: true });
+            total += len;
+          }
+        }
+        dv.setUint32(nwrittenPtr, total, true);
+        return 0;
+      },
+      proc_exit(code) {
+        throw new WasiProcExit(code);
+      },
+      clock_time_get(_clockId, _precision, timePtr) {
+        if (!mem) return 0;
+        const dv = new DataView(mem.buffer);
+        dv.setBigUint64(timePtr, BigInt(Math.floor(performance.now() * 1e6)), true);
+        return 0;
+      }
+    }
+  };
+  const { instance } = await WebAssembly.instantiate(wasmBytes, imports);
+  mem = instance.exports.memory;
+  let exitCode = 0;
+  try {
+    if (typeof instance.exports._start === "function") {
+      instance.exports._start();
+    } else if (typeof instance.exports.Main === "function") {
+      exitCode = Number(instance.exports.Main());
+    }
+  } catch (e) {
+    if (e instanceof WasiProcExit) {
+      exitCode = e.code;
+    } else {
+      throw e;
+    }
+  }
+  stdout += decoder.decode();
+  return { stdout, exitCode };
+}
+
+async function pgRun() {
+  if (!pgEditor || !pgOutput || !pgRunBtn) return;
+  pgRunBtn.disabled = true;
+  pgOutput.classList.remove("is-error");
+  try {
+    pgSetStatus(currentLang === "en" ? "Loading WASM compiler..." : "正在加载 WASM 编译器...", "busy");
+    const mod = await pgGetCompilerModule();
+
+    pgSetStatus(currentLang === "en" ? "Compiling..." : "编译中...", "busy");
+    await new Promise((r) => setTimeout(r, 0));
+
+    const inst = await WebAssembly.instantiate(mod, {});
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder("utf-8");
+    const srcBytes = encoder.encode(pgEditor.value);
+    const ptr = Number(inst.exports.LinWasmAlloc(BigInt(srcBytes.length)));
+    new Uint8Array(inst.exports.memory.buffer, ptr, srcBytes.length).set(srcBytes);
+
+    const t0 = performance.now();
+    const rc = Number(inst.exports.LinWasmCompile(BigInt(ptr), BigInt(srcBytes.length)));
+    const compileMs = performance.now() - t0;
+
+    const outPtr = Number(inst.exports.LinWasmResultPtr());
+    const outLen = Number(inst.exports.LinWasmResultLen());
+    if (rc !== 0) {
+      const errText = decoder.decode(new Uint8Array(inst.exports.memory.buffer, outPtr, outLen));
+      pgOutput.textContent = errText || "Compilation failed.";
+      pgOutput.classList.add("is-error");
+      pgSetStatus(
+        currentLang === "en"
+          ? `Compile error · ${compileMs.toFixed(0)}ms`
+          : `编译失败 · ${compileMs.toFixed(0)}ms`,
+        "err"
+      );
+      return;
+    }
+
+    const userWasm = new Uint8Array(inst.exports.memory.buffer.slice(outPtr, outPtr + outLen));
+    const t1 = performance.now();
+    const { stdout, exitCode } = await pgRunUserWasm(userWasm);
+    const runMs = performance.now() - t1;
+
+    pgOutput.textContent = stdout || (currentLang === "en" ? "(no output)" : "（无输出）");
+    pgSetStatus(
+      currentLang === "en"
+        ? `OK (exit ${exitCode}) · compile ${compileMs.toFixed(0)}ms · run ${runMs.toFixed(1)}ms · ${outLen}B wasm`
+        : `完成 (exit ${exitCode}) · 编译 ${compileMs.toFixed(0)}ms · 运行 ${runMs.toFixed(1)}ms · ${outLen}B wasm`,
+      exitCode === 0 ? "ok" : "err"
+    );
+  } catch (err) {
+    pgOutput.textContent = String(err && err.message ? err.message : err);
+    pgOutput.classList.add("is-error");
+    pgSetStatus(currentLang === "en" ? "Runtime error" : "运行异常", "err");
+  } finally {
+    pgRunBtn.disabled = false;
+  }
+}
+
+if (pgEditor) {
+  pgLoadPreset("hello");
+  pgEditor.addEventListener("input", pgUpdateGutter);
+  pgEditor.addEventListener("scroll", pgSyncScroll);
+  pgEditor.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      pgRun();
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const s = pgEditor.selectionStart;
+      const end = pgEditor.selectionEnd;
+      pgEditor.value = pgEditor.value.slice(0, s) + "\t" + pgEditor.value.slice(end);
+      pgEditor.selectionStart = pgEditor.selectionEnd = s + 1;
+      pgUpdateGutter();
+    }
+  });
+}
+
+pgPresetBtns.forEach((btn) => {
+  btn.addEventListener("click", () => pgLoadPreset(btn.dataset.preset));
+});
+
+if (pgResetBtn) {
+  pgResetBtn.addEventListener("click", () => pgLoadPreset(pgCurrentPreset));
+}
+
+if (pgRunBtn) {
+  pgRunBtn.addEventListener("click", pgRun);
+}
