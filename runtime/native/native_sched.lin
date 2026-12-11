@@ -73,7 +73,7 @@ struct RtNatCoro {
 	pub status: I64
 	pub isMainCoro: I64
 	pub inAllList: I64
-	pub ctx: Array[U64, 30]
+	pub ctx: Array[U64, 32]
 	pub stackBase: U64
 	pub stackSize: U64
 	pub task: RawPtr[RtTask]
@@ -105,7 +105,7 @@ struct RtNatWorker {
 	pub parkEvent: RawPtr[CVoid]
 	pub isParked: I64
 	pub schedStackBase: U64
-	pub schedCtx: Array[U64, 30]
+	pub schedCtx: Array[U64, 32]
 	pub curCoro: RawPtr[RtNatCoro]
 	pub pendingParkCoro: RawPtr[RtNatCoro]
 	pub pendingParkState: I64
@@ -431,7 +431,7 @@ fun AllocOrPopCoro() -> RawPtr[RtNatCoro] {
 fun InitCoroStackCtx(g: RawPtr[RtNatCoro]) {
 	unsafe {
 		var i: I64 = 0
-		for i < 30 {
+		for i < 32 {
 			g->ctx[i] = 0 as U64
 			i += 1
 		}
@@ -440,6 +440,8 @@ fun InitCoroStackCtx(g: RawPtr[RtNatCoro]) {
 		*(RawPtr[U64].FromAddr(entryRsp)) = 0 as U64
 		g->ctx[8] = entryRsp
 		g->ctx[9] = LinNatCoroTrampAddr()
+		g->ctx[30] = top
+		g->ctx[31] = top - CORO_STACK_INIT_RW
 	}
 }
 
@@ -1392,6 +1394,8 @@ fun EnsureSchedStarted() {
 		*(RawPtr[U64].FromAddr(w0Sp)) = 0 as U64
 		w0->schedCtx[8] = w0Sp
 		w0->schedCtx[9] = LinNatCoroTrampAddr()
+		w0->schedCtx[30] = w0Top
+		w0->schedCtx[31] = w0->schedStackBase
 		w0->curCoro = mg
 		gTlsCurWorker = w0
 		gWorkers[0] = w0

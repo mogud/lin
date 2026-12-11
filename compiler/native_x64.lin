@@ -4368,6 +4368,23 @@ def NatLinker {
 				self.asm.MovdquStoreXmm(jmpArg0, 80 + (xi - 6) * 16, xi)
 				xi += 1
 			}
+			// Save Windows TEB StackBase (gs:[0x08]) and StackLimit (gs:[0x10]) so Win32 _chkstk never probes unmapped memory
+			// mov r10, qword ptr gs:[0x08]
+			self.asm.code.Emit8(0x65)
+			self.asm.code.Emit8(0x4C)
+			self.asm.code.Emit8(0x8B)
+			self.asm.code.Emit8(0x14)
+			self.asm.code.Emit8(0x25)
+			self.asm.code.Emit32LE(0x08)
+			self.asm.StoreMem(jmpArg0, 240, REG_R10, 8)
+			// mov r10, qword ptr gs:[0x10]
+			self.asm.code.Emit8(0x65)
+			self.asm.code.Emit8(0x4C)
+			self.asm.code.Emit8(0x8B)
+			self.asm.code.Emit8(0x14)
+			self.asm.code.Emit8(0x25)
+			self.asm.code.Emit32LE(0x10)
+			self.asm.StoreMem(jmpArg0, 248, REG_R10, 8)
 		}
 		self.asm.MovRR(REG_RAX, jmpArg1) // move toCtx out of RDI/RSI before restoring RDI/RSI
 		self.asm.LoadMem(REG_RBX, REG_RAX, 0, 8, false)
@@ -4386,6 +4403,23 @@ def NatLinker {
 				self.asm.MovdquLoadXmm(xi, REG_RAX, 80 + (xi - 6) * 16)
 				xi += 1
 			}
+			// Restore Windows TEB StackBase (gs:[0x08]) and StackLimit (gs:[0x10])
+			self.asm.LoadMem(REG_R11, REG_RAX, 240, 8, false)
+			// mov qword ptr gs:[0x08], r11
+			self.asm.code.Emit8(0x65)
+			self.asm.code.Emit8(0x4C)
+			self.asm.code.Emit8(0x89)
+			self.asm.code.Emit8(0x1C)
+			self.asm.code.Emit8(0x25)
+			self.asm.code.Emit32LE(0x08)
+			self.asm.LoadMem(REG_R11, REG_RAX, 248, 8, false)
+			// mov qword ptr gs:[0x10], r11
+			self.asm.code.Emit8(0x65)
+			self.asm.code.Emit8(0x4C)
+			self.asm.code.Emit8(0x89)
+			self.asm.code.Emit8(0x1C)
+			self.asm.code.Emit8(0x25)
+			self.asm.code.Emit32LE(0x10)
 		}
 		// jmp r10
 		self.asm.code.Emit8(0x41)
