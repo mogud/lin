@@ -33,12 +33,20 @@ unsafe fun LinNatUserTlsInit()
 @Extern("GetSystemInfo", lib: "kernel32")
 unsafe fun NatGetSystemInfo(lpSystemInfo: RawPtr[U8])
 
+@Extern("AddVectoredExceptionHandler", lib: "kernel32")
+unsafe fun WinAddVectoredExceptionHandler(first: U32, handler: CFunc[(RawPtr[CVoid]) -> CInt]) -> RawPtr[CVoid]
+
+@Extern("RemoveVectoredExceptionHandler", lib: "kernel32")
+unsafe fun WinRemoveVectoredExceptionHandler(handle: RawPtr[CVoid]) -> U32
+
 const CORO_RUNNABLE: I64 = 0
 const CORO_RUNNING: I64 = 1
 const CORO_WAITING: I64 = 2
 const CORO_DEAD: I64 = 3
 
 const CORO_STACK_SIZE: U64 = 262144
+const CORO_STACK_INIT_RW: U64 = 8192
+const CORO_PAGE_SIZE: U64 = 4096
 const MAX_SCHED_RUNQS: I64 = 8
 
 @ReprC
@@ -57,7 +65,6 @@ struct RtNatCoro {
 	pub deferCap: CSize
 	pub deferUsed: CSize
 	pub deferTopOff: CSize
-	pub deferInline: Array[U8, 4096]
 	pub recoverTop: RawPtr[CVoid]
 	pub gcInhibit: CInt
 	pub pad0: CInt
@@ -156,7 +163,6 @@ unsafe var gMainCoro: RtNatCoro = RtNatCoro{
 	deferCap: 0 as CSize
 	deferUsed: 0 as CSize
 	deferTopOff: 0 as CSize
-	deferInline: Array.Zero()
 	recoverTop: RawPtr.Null()
 	gcInhibit: 0 as CInt
 	pad0: 0 as CInt
@@ -182,6 +188,7 @@ unsafe var gWorker0: RtNatWorker = RtNatWorker{
 unsafe var gSchedInited: I64 = 0
 unsafe var gSchedShutdown: I64 = 0
 unsafe var gSchedInitLock: I64 = 0
+unsafe var gVehHandle: RawPtr[CVoid] = RawPtr.Null()
 unsafe var gNumRunQs: I64 = 1
 
 unsafe var gAllCorosLock: I64 = 0
@@ -246,6 +253,33 @@ fun RegisterCoroInAll(g: RawPtr[RtNatCoro]) {
 }
 
 @NoGC
+fun CoroStackGuardVeh(ep: RawPtr[CVoid]) -> CInt {
+	unsafe {
+		if ep.IsNull() { return 0 as CInt }
+		let er = *(ep.Cast[RawPtr[U8]]())
+		if er.IsNull() { return 0 as CInt }
+		let code = *(er.Cast[U32]())
+		if code != (0x80000001 as U32) { return 0 as CInt }
+		let nParams = *(er + 24).Cast[U32]()
+		if nParams < (2 as U32) { return 0 as CInt }
+		let faultAddr = *(er + 40).Cast[U64]()
+		let c = gTlsCurCoro
+		if c.IsNull() { return 0 as CInt }
+		let base = c->stackBase
+		if base == (0 as U64) || faultAddr < base || faultAddr >= base + c->stackSize {
+			return 0 as CInt
+		}
+		let pageAddr = (faultAddr / CORO_PAGE_SIZE) * CORO_PAGE_SIZE
+		let nextGuard = pageAddr - CORO_PAGE_SIZE
+		if nextGuard >= base + CORO_PAGE_SIZE {
+			let pNext = NatVirtualAlloc(RawPtr[CVoid].FromAddr(nextGuard), CORO_PAGE_SIZE as CSize, 0x1000 as U32, 0x104 as U32)
+			if pNext.IsNull() { return 0 as CInt }
+		}
+		-1 as CInt
+	}
+}
+
+@NoGC
 fun AllocOrPopCoro() -> RawPtr[RtNatCoro] {
 	unsafe {
 		SchedSpinLock(&gAllCorosLock)
@@ -260,9 +294,17 @@ fun AllocOrPopCoro() -> RawPtr[RtNatCoro] {
 
 		g = c_calloc(1 as CSize, SizeOf[RtNatCoro]() as CSize).Cast[RtNatCoro]()
 		if g.IsNull() { c_abort() }
-		let stk = NatVirtualAlloc(RawPtr.Null(), CORO_STACK_SIZE as CSize, 0x3000 as U32, 0x04 as U32)
+		let stk = NatVirtualAlloc(RawPtr.Null(), CORO_STACK_SIZE as CSize, 0x2000 as U32, 0x04 as U32)
 		if stk.IsNull() { c_abort() }
-		g->stackBase = stk.Addr()
+		let base = stk.Addr()
+		let top = base + CORO_STACK_SIZE
+		let rwAddr = top - CORO_STACK_INIT_RW
+		let pRw = NatVirtualAlloc(RawPtr[CVoid].FromAddr(rwAddr), CORO_STACK_INIT_RW as CSize, 0x1000 as U32, 0x04 as U32)
+		if pRw.IsNull() { c_abort() }
+		let guardAddr = rwAddr - CORO_PAGE_SIZE
+		let pGuard = NatVirtualAlloc(RawPtr[CVoid].FromAddr(guardAddr), CORO_PAGE_SIZE as CSize, 0x1000 as U32, 0x104 as U32)
+		if pGuard.IsNull() { c_abort() }
+		g->stackBase = base
 		g->stackSize = CORO_STACK_SIZE
 		g->selectRng = 0x9E3779B97F4A7C15 as U64
 		RegisterCoroInAll(g)
@@ -428,11 +470,10 @@ fun EnqueueCoro(g: RawPtr[RtNatCoro]) {
 @NoGC
 fun DeferFreeCoro(g: RawPtr[RtNatCoro]) {
 	unsafe {
-		let inlinePtr = (&g->deferInline).Cast[U8]()
-		if !g->deferBuf.IsNull() && g->deferBuf.Addr() != inlinePtr.Addr() {
+		if !g->deferBuf.IsNull() {
 			c_free(g->deferBuf.Cast[CVoid]())
+			g->deferBuf = RawPtr.Null()
 		}
-		g->deferBuf = RawPtr.Null()
 		g->deferCap = 0 as CSize
 		g->deferUsed = 0 as CSize
 		g->deferTopOff = 0 as CSize
@@ -686,6 +727,9 @@ fun EnsureSchedStarted() {
 		}
 		LinNatGcEnsureThread()
 		let mg = CurCoro()
+		if gVehHandle.IsNull() {
+			gVehHandle = WinAddVectoredExceptionHandler(1 as U32, CFunc.Of(CoroStackGuardVeh))
+		}
 
 		var sysInfo: Array[U8, 64] = Array.Zero()
 		NatGetSystemInfo(sysInfo.AsRawPtr())
@@ -796,8 +840,11 @@ pub fun LinDeferPush(fn: CFunc[(RawPtr[CVoid]) -> Unit], trace: CFunc[(RawPtr[CV
 	unsafe {
 		let g = CurCoro()
 		if g->deferBuf.IsNull() {
-			g->deferBuf = (&g->deferInline).Cast[U8]()
-			g->deferCap = 4096 as CSize
+			let initCap = 256 as CSize
+			let buf = c_calloc(1 as CSize, initCap).Cast[U8]()
+			if buf.IsNull() { c_abort() }
+			g->deferBuf = buf
+			g->deferCap = initCap
 			g->deferUsed = 16 as CSize
 			g->deferTopOff = 0 as CSize
 		} else if g->deferUsed as I64 < 16 {
@@ -814,17 +861,9 @@ pub fun LinDeferPush(fn: CFunc[(RawPtr[CVoid]) -> Unit], trace: CFunc[(RawPtr[CV
 			for ncap < usedI + stride {
 				ncap *= 2
 			}
-			let inlinePtr = (&g->deferInline).Cast[U8]()
-			if g->deferBuf.Addr() == inlinePtr.Addr() {
-				let nbuf = c_calloc(1 as CSize, ncap as CSize).Cast[U8]()
-				if nbuf.IsNull() { c_abort() }
-				_ = c_memcpy(nbuf.Cast[CVoid](), inlinePtr.Cast[CVoid](), g->deferUsed)
-				g->deferBuf = nbuf
-			} else {
-				let nbuf = c_realloc(g->deferBuf.Cast[CVoid](), ncap as CSize).Cast[U8]()
-				if nbuf.IsNull() { c_abort() }
-				g->deferBuf = nbuf
-			}
+			let nbuf = c_realloc(g->deferBuf.Cast[CVoid](), ncap as CSize).Cast[U8]()
+			if nbuf.IsNull() { c_abort() }
+			g->deferBuf = nbuf
 			g->deferCap = ncap as CSize
 		}
 		let off = g->deferUsed
@@ -1019,6 +1058,10 @@ pub fun LinNatSchedShutdown() {
 		}
 		gAllCorosList = RawPtr.Null()
 		gFreeCoroHead = RawPtr.Null()
+		if !gVehHandle.IsNull() {
+			_ = WinRemoveVectoredExceptionHandler(gVehHandle)
+			gVehHandle = RawPtr.Null()
+		}
 	}
 }
 

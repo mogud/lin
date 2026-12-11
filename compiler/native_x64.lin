@@ -2233,13 +2233,13 @@ def NatLinker {
 		// Prologue
 		self.asm.PushR(REG_RBP)
 		self.asm.MovRR(REG_RBP, REG_RSP)
-		if plan.frameSize >= 4096 {
+		if plan.frameSize >= 1536 {
 			self.asm.MovRR(REG_R10, REG_RSP)
 			self.asm.MovRI64(REG_R11, plan.frameSize)
 			let chkOff = self.asm.code.Len()
-			self.asm.SubRI32(REG_R10, 4096)
+			self.asm.SubRI32(REG_R10, 1536)
 			self.asm.LoadMem(REG_RAX, REG_R10, 0, 1, false)
-			self.asm.SubRI32(REG_R11, 4096)
+			self.asm.SubRI32(REG_R11, 1536)
 			self.asm.CmpRI32(REG_R11, 0)
 			let pCont = self.asm.JccRel32Placeholder(15) // JG
 			self.asm.code.Patch32LE(pCont, chkOff - (pCont + 4))

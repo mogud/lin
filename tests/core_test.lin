@@ -3086,5 +3086,28 @@ fun TestGcConcurrentAndMnCoroStressE2E(t: *testing.Test) {
 	// sum(1..240) = 240 * 241 / 2 = 28920
 	t.Equal(gotSum, 28920)
 	t.Assert(workerSum > 28680)
+
+	// Verify on-demand guard-page stack expansion beyond initial 8KB commit
+	let deepTasks: List[Task[I64]] = []
+	var dk = 0
+	for dk < 4 {
+		deepTasks.Push(spawn StressDeepCoroStack(24, dk))
+		dk += 1
+	}
+	var deepSum = 0
+	for dt in deepTasks {
+		deepSum += dt.Join()
+	}
+	// 4 * (24 * 25 / 2) + (0+1+2+3) = 4 * 300 + 6 = 1206
+	t.Equal(deepSum, 1206)
 }
+
+fun StressDeepCoroStack(n: I64, acc: I64) -> I64 {
+	var buf: Array[I64, 128] = Array.Zero()
+	buf[0] = n
+	buf[127] = acc
+	if n <= 0 { return buf[127] }
+	StressDeepCoroStack(n - 1, acc + buf[0])
+}
+
 
