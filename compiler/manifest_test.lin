@@ -24,4 +24,26 @@ fun TestParseManifestWorkspace(t: *testing.Test) {
 	t.Equal(m.members[0], "compiler")
 	t.Equal(m.members[1], "std/path")
 	t.Equal(m.members[2], "std/json")
+	t.Assert(!m.hasPackage && m.hasWorkspace)
+}
+
+@Test
+fun TestWorkspaceAndEnclosingPackageManifests(t: *testing.Test) {
+	let rootM = LoadManifest(".")
+	t.Assert(rootM.found && !rootM.hasPackage && rootM.hasWorkspace)
+	t.Equal(rootM.members.Len(), 4)
+
+	let encStd = FindEnclosingPackage("std/strings")
+	t.Assert(encStd.manifest.found && encStd.manifest.hasPackage)
+	t.Equal(encStd.manifest.name, "std")
+	t.Equal(encStd.pkgDir, "std")
+
+	let encComp = FindEnclosingPackage("compiler")
+	t.Assert(encComp.manifest.found && encComp.manifest.name == "compiler")
+
+	let encRt = FindEnclosingPackage("runtime")
+	t.Assert(encRt.manifest.found && encRt.manifest.name == "runtime")
+
+	let encTests = FindEnclosingPackage("tests")
+	t.Assert(encTests.manifest.found && encTests.manifest.name == "tests")
 }

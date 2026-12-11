@@ -848,12 +848,44 @@ fun LspCheckModuleCand(cand: String) -> String {
 fun LspCheckDepInDir(dir: String, impPath: String) -> String {
 	if dir == "" { return "" }
 	let m = LoadManifest(dir)
-	if m.found && m.deps.Has(impPath) {
-		let depRoot = LspCleanPath(JoinRel(dir, m.deps.GetOr(impPath, "")))
+	if !m.found { return "" }
+	var depKey = ""
+	var subRel = ""
+	if m.deps.Has(impPath) {
+		depKey = impPath
+	} else {
+		var dotPos = -1
+		var di = 0
+		for di < impPath.Len() {
+			if impPath.ByteAt(di) == b'.' {
+				dotPos = di
+				break
+			}
+			di += 1
+		}
+		if dotPos > 0 {
+			let firstSeg = impPath.Slice(0, dotPos)
+			if m.deps.Has(firstSeg) {
+				depKey = firstSeg
+				subRel = ImportRelDir(impPath.Slice(dotPos + 1, impPath.Len()))
+			}
+		}
+	}
+	if depKey != "" {
+		let depRoot = LspCleanPath(JoinRel(dir, m.deps.GetOr(depKey, "")))
 		let dm = LoadManifest(depRoot)
-		let depTarget = LspCleanPath(if dm.found { JoinRel(depRoot, dm.entry) } else { depRoot })
+		let depTarget = if subRel != "" {
+			LspCleanPath(JoinRel(depRoot, subRel))
+		} else if dm.found {
+			LspCleanPath(JoinRel(depRoot, dm.entry))
+		} else {
+			depRoot
+		}
 		if fs.IsDirectory(depTarget) || fs.ReadText(depTarget).Len() > 0 {
 			return depTarget
+		}
+		if subRel != "" && fs.ReadText(depTarget + ".lin").Len() > 0 {
+			return depTarget + ".lin"
 		}
 	}
 	""

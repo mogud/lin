@@ -259,8 +259,26 @@ fun ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 }
 
 fun JoinRel(base: String, rel: String) -> String {
+	if rel == "" || rel == "." {
+		return if base == "" { "." } else { base }
+	}
 	if base == "" || base == "." { return rel }
 	base + "/" + rel
+}
+
+fun CollectWorkspaceTargets(baseDir: String, m: Manifest, outTargets: List[TargetContext]) {
+	for member in m.members {
+		let memberPath = JoinRel(baseDir, member)
+		let mctx = ResolveTargetContext(memberPath)
+		if mctx.manifest.found && mctx.manifest.hasWorkspace && mctx.manifest.members.Len() > 0 {
+			if mctx.entry != "" && ResolveInputFiles(mctx.entry, true).Len() > 0 {
+				outTargets.Push(mctx)
+			}
+			CollectWorkspaceTargets(memberPath, mctx.manifest, outTargets)
+		} else if mctx.entry != "" {
+			outTargets.Push(mctx)
+		}
+	}
 }
 
 fun ResolveTargetContext(target: String) -> TargetContext {
@@ -409,13 +427,15 @@ fun LoadAndParseEntryWithDeps(entry: String, projectDir: String, deps: Map[Strin
 	LoadAndParseEntryWithStd(entry, projectDir, deps, includeTests, "")
 }
 
-fun TryAppendModuleFiles(candBase: String, impPath: String, curPkg: String, depFiles: List[String], var depPkg: String) -> Bool {
+fun TryAppendModuleFiles(candBase: String, curPkg: String, fallbackExternalPkg: String, depFiles: List[String], var depPkg: String) -> Bool {
 	if fs.IsDirectory(candBase) {
-		let candManifest = LoadManifest(candBase)
-		if candManifest.found && candManifest.name != "" {
-			depPkg = candManifest.name
-		} else if impPath.StartsWith("std.") && curPkg != "std" {
-			depPkg = "std"
+		let enc = FindEnclosingPackage(candBase)
+		if enc.manifest.found && enc.manifest.name != "" {
+			depPkg = enc.manifest.name
+		} else if fallbackExternalPkg != "" {
+			depPkg = fallbackExternalPkg
+		} else {
+			depPkg = curPkg
 		}
 		for f in ResolveInputFiles(candBase, false) {
 			depFiles.Push(f)
@@ -424,8 +444,13 @@ fun TryAppendModuleFiles(candBase: String, impPath: String, curPkg: String, depF
 	}
 	let candFile = candBase + ".lin"
 	if fs.ReadText(candFile).Len() > 0 {
-		if impPath.StartsWith("std.") && curPkg != "std" {
-			depPkg = "std"
+		let enc = FindEnclosingPackage(DirOfPath(candFile))
+		if enc.manifest.found && enc.manifest.name != "" {
+			depPkg = enc.manifest.name
+		} else if fallbackExternalPkg != "" {
+			depPkg = fallbackExternalPkg
+		} else {
+			depPkg = curPkg
 		}
 		depFiles.Push(candFile)
 		return true
@@ -440,7 +465,11 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 		os.Exit(1)
 	}
 	let baseDir = if fs.IsDirectory(entry) { entry } else { DirOfPath(entry) }
-	let rootManifest = LoadManifest(projectDir)
+	let encStart = if projectDir != "" && projectDir != "." { projectDir } else { baseDir }
+	let encRoot = FindEnclosingPackage(encStart)
+	let rootManifest = if encRoot.manifest.found { encRoot.manifest } else { LoadManifest(projectDir) }
+	let effectivePkgDir = if encRoot.manifest.found { encRoot.pkgDir } else { projectDir }
+	let effectiveDeps = if deps.Len() > 0 { deps } else { rootManifest.deps }
 	let rootPkg = if rootManifest.found && rootManifest.name != "" { rootManifest.name } else { "_root_" }
 	let out = List[FileNode].New()
 	let seenAliases = Set[String].New()
@@ -474,32 +503,57 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 						let relDir = ImportRelDir(impPath)
 						let depFiles = List[String].New()
 						var depPkg = curFile.pkgName
-						if deps.Has(impPath) {
-							let depRoot = JoinRel(projectDir, deps.GetOr(impPath, ""))
-							let depManifest = LoadManifest(depRoot)
-							depPkg = if depManifest.found && depManifest.name != "" { depManifest.name } else { "dep:" + impPath }
-							let depTarget = if depManifest.found { JoinRel(depRoot, depManifest.entry) } else { depRoot }
-							if fs.IsDirectory(depTarget) {
-								for f in ResolveInputFiles(depTarget, false) {
-									depFiles.Push(f)
-								}
-							} else if fs.ReadText(depTarget).Len() > 0 {
-								depFiles.Push(depTarget)
+						var dotPos = -1
+						var di = 0
+						for di < impPath.Len() {
+							if impPath.ByteAt(di) == b'.' {
+								dotPos = di
+								break
 							}
+							di += 1
+						}
+						let firstSeg = if dotPos > 0 { impPath.Slice(0, dotPos) } else { "" }
+						let restPath = if dotPos > 0 { impPath.Slice(dotPos + 1, impPath.Len()) } else { "" }
+						let isStdImp = impPath == "std" || firstSeg == "std"
+						let stdOverride = if isStdImp { FindStdRootDir(explicitStdDir) } else { "" }
+						if stdOverride != "" {
+							let subRel = StdSubRelPath(impPath)
+							let stdCand = if subRel == "." { stdOverride } else { JoinRel(stdOverride, subRel) }
+							_ = TryAppendModuleFiles(stdCand, curFile.pkgName, "std", depFiles, var depPkg)
 						}
 						if depFiles.Len() == 0 {
-							let isStdImp = impPath == "std" || impPath.StartsWith("std.")
-							let stdOverride = if isStdImp { FindStdRootDir(explicitStdDir) } else { "" }
-							if stdOverride != "" {
-								let subRel = StdSubRelPath(impPath)
-								let stdCand = if subRel == "." { stdOverride } else { stdOverride + "/" + subRel }
-								_ = TryAppendModuleFiles(stdCand, impPath, curFile.pkgName, depFiles, var depPkg)
-							} else {
-								if !TryAppendModuleFiles(baseDir + "/" + relDir, impPath, curFile.pkgName, depFiles, var depPkg) {
-									if !TryAppendModuleFiles(relDir, impPath, curFile.pkgName, depFiles, var depPkg) && isStdImp {
+							var depKey = ""
+							var depSubRel = ""
+							if effectiveDeps.Has(impPath) {
+								depKey = impPath
+							} else if firstSeg != "" && effectiveDeps.Has(firstSeg) {
+								depKey = firstSeg
+								depSubRel = ImportRelDir(restPath)
+							}
+							if depKey != "" {
+								let depRoot = JoinRel(effectivePkgDir, effectiveDeps.GetOr(depKey, ""))
+								let dm = LoadManifest(depRoot)
+								let depTarget = if depSubRel != "" {
+									JoinRel(depRoot, depSubRel)
+								} else if dm.found && dm.entry != "" {
+									JoinRel(depRoot, dm.entry)
+								} else {
+									depRoot
+								}
+								let fbDep = if dm.found && dm.name != "" { dm.name } else { "dep:" + depKey }
+								_ = TryAppendModuleFiles(depTarget, curFile.pkgName, fbDep, depFiles, var depPkg)
+							}
+						}
+						if depFiles.Len() == 0 && rootPkg != "_root_" && firstSeg == rootPkg && restPath != "" {
+							_ = TryAppendModuleFiles(JoinRel(effectivePkgDir, ImportRelDir(restPath)), curFile.pkgName, "", depFiles, var depPkg)
+						}
+						if depFiles.Len() == 0 {
+							if !TryAppendModuleFiles(JoinRel(baseDir, relDir), curFile.pkgName, "", depFiles, var depPkg) {
+								if effectivePkgDir == "" || !TryAppendModuleFiles(JoinRel(effectivePkgDir, relDir), curFile.pkgName, "", depFiles, var depPkg) {
+									if !TryAppendModuleFiles(relDir, curFile.pkgName, "", depFiles, var depPkg) && isStdImp {
 										let linHome = os.Env("LIN_HOME")
 										var foundStd = if linHome != "" {
-											TryAppendModuleFiles(linHome + "/" + relDir, impPath, curFile.pkgName, depFiles, var depPkg)
+											TryAppendModuleFiles(linHome + "/" + relDir, curFile.pkgName, "std", depFiles, var depPkg)
 										} else {
 											false
 										}
@@ -507,12 +561,12 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 											let args = os.Args()
 											if args.Len() > 0 {
 												let exeDir = DirOfPath(args[0])
-												foundStd = TryAppendModuleFiles(exeDir + "/" + relDir, impPath, curFile.pkgName, depFiles, var depPkg)
+												foundStd = TryAppendModuleFiles(exeDir + "/" + relDir, curFile.pkgName, "std", depFiles, var depPkg)
 												if !foundStd {
-													foundStd = TryAppendModuleFiles(exeDir + "/../" + relDir, impPath, curFile.pkgName, depFiles, var depPkg)
+													foundStd = TryAppendModuleFiles(exeDir + "/../" + relDir, curFile.pkgName, "std", depFiles, var depPkg)
 												}
 												if !foundStd {
-													_ = TryAppendModuleFiles(exeDir + "/../../" + relDir, impPath, curFile.pkgName, depFiles, var depPkg)
+													_ = TryAppendModuleFiles(exeDir + "/../../" + relDir, curFile.pkgName, "std", depFiles, var depPkg)
 												}
 											}
 										}
@@ -690,9 +744,9 @@ pub fun Main() -> I64 {
 		}
 		let ctx = ResolveTargetContext(rawTarget)
 		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
-			for member in ctx.manifest.members {
-				let mctx = ResolveTargetContext(JoinRel(ctx.projectDir, member))
-				if mctx.entry == "" { continue }
+			let wsTargets = List[TargetContext].New()
+			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
+			for mctx in wsTargets {
 				let includeTests = ResolveInputFiles(mctx.entry, false).Len() == 0
 				let files = LoadAndParseEntryWithStd(mctx.entry, mctx.projectDir, mctx.manifest.deps, includeTests, stdDirArg)
 				let env = BuildTypeEnv(files)
@@ -781,6 +835,10 @@ pub fun Main() -> I64 {
 		}
 		let ctx = ResolveTargetContext(target)
 		if ctx.entry == "" {
+			if ctx.manifest.found && ctx.manifest.hasWorkspace && !ctx.manifest.hasPackage {
+				Println("lin " + cmd + ": 当前目录仅包含 [workspace]，请指定成员包（如 lin " + cmd + " compiler）")
+				return 2
+			}
 			Println("用法: lin " + cmd + " [file.lin | dir] [--native] [--runtime <dir>] [--std <dir>] [-o <output>]")
 			return 2
 		}
@@ -862,9 +920,9 @@ pub fun Main() -> I64 {
 		let ctx = ResolveTargetContext(target)
 		let rtDir = if useNative { "" } else { FindRuntimeDir(rtDirArg) }
 		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
-			for member in ctx.manifest.members {
-				let mctx = ResolveTargetContext(JoinRel(ctx.projectDir, member))
-				if mctx.entry == "" { continue }
+			let wsTargets = List[TargetContext].New()
+			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
+			for mctx in wsTargets {
 				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, true)
 				if rc != 0 { return rc }
 			}

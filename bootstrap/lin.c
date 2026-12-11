@@ -48,6 +48,7 @@ typedef struct lin_T_LspDocSymbol lin_T_LspDocSymbol;
 typedef struct lin_T_LspLineCol lin_T_LspLineCol;
 typedef struct lin_T_LspState lin_T_LspState;
 typedef struct lin_T_Manifest lin_T_Manifest;
+typedef struct lin_T_EnclosingManifest lin_T_EnclosingManifest;
 typedef struct lin_T_TargetContext lin_T_TargetContext;
 typedef struct lin_T_NatReloc lin_T_NatReloc;
 typedef struct lin_T_NatVRegLoc lin_T_NatVRegLoc;
@@ -640,11 +641,17 @@ struct lin_T_LspState {
 };
 struct lin_T_Manifest {
     bool f_found;
+    bool f_hasPackage;
+    bool f_hasWorkspace;
     LinString f_name;
     LinString f_version;
     LinString f_entry;
     LinMap * f_deps;
     LinList * f_members;
+};
+struct lin_T_EnclosingManifest {
+    lin_T_Manifest f_manifest;
+    LinString f_pkgDir;
 };
 struct lin_T_TargetContext {
     LinString f_entry;
@@ -1833,6 +1840,7 @@ static void lin_trace_S_LspDocSymbol(void *raw);
 static void lin_trace_S_LspLineCol(void *raw);
 static void lin_trace_S_LspState(void *raw);
 static void lin_trace_S_Manifest(void *raw);
+static void lin_trace_S_EnclosingManifest(void *raw);
 static void lin_trace_S_TargetContext(void *raw);
 static void lin_trace_S_NatReloc(void *raw);
 static void lin_trace_S_NatVRegLoc(void *raw);
@@ -2355,6 +2363,13 @@ static void lin_trace_S_Manifest(void *raw) {
     lin_gc_mark((void *)(v->f_members));
 }
 static const LinTypeDesc lin_td_S_Manifest = { "Manifest", sizeof(lin_T_Manifest), 0, NULL, lin_trace_S_Manifest };
+static void lin_trace_S_EnclosingManifest(void *raw) {
+    lin_T_EnclosingManifest *v = (lin_T_EnclosingManifest *)raw;
+    (void)v;
+    lin_trace_S_Manifest(&(v->f_manifest));
+    lin_gc_mark_str(v->f_pkgDir);
+}
+static const LinTypeDesc lin_td_S_EnclosingManifest = { "EnclosingManifest", sizeof(lin_T_EnclosingManifest), 0, NULL, lin_trace_S_EnclosingManifest };
 static void lin_trace_S_TargetContext(void *raw) {
     lin_T_TargetContext *v = (lin_T_TargetContext *)raw;
     (void)v;
@@ -4022,6 +4037,14 @@ static void lin_list_set_FileNode(LinList *l, int64_t idx, lin_T_FileNode val) {
 static void lin_list_swap_FileNode(LinList *l, int64_t i, int64_t j) { lin_list_check_bounds(i, l->len); lin_list_check_bounds(j, l->len); lin_T_FileNode tmp = ((lin_T_FileNode *)l->data)[i]; ((lin_T_FileNode *)l->data)[i] = ((lin_T_FileNode *)l->data)[j]; ((lin_T_FileNode *)l->data)[j] = tmp; }
 static lin_T_FileNode *lin_slice_at_FileNode(LinSlice s, int64_t idx) { lin_list_check_bounds(idx, s.len); return &((lin_T_FileNode *)s.data)[idx]; }
 static LinList *lin_list_from_FileNode(lin_T_FileNode *items, int64_t count) { LinList *l = lin_list_new_FileNode(count > 4 ? count : 4); for (int64_t i = 0; i < count; i++) { ((lin_T_FileNode *)l->data)[i] = items[i]; } l->len = count; return l; }
+static LinList *lin_list_new_TargetContext(int64_t cap) { return lin_list_new_traced(sizeof(lin_T_TargetContext), cap, LIN_ELEM_STRUCT, &lin_td_S_TargetContext); }
+static void lin_list_push_TargetContext(LinList *l, lin_T_TargetContext val) { lin_list_ensure(l, l->len + 1); ((lin_T_TargetContext *)l->data)[l->len++] = val; }
+static lin_T_TargetContext lin_list_pop_TargetContext(LinList *l) { lin_list_check_bounds(l->len - 1, l->len); return ((lin_T_TargetContext *)l->data)[--l->len]; }
+static lin_T_TargetContext *lin_list_at_TargetContext(LinList *l, int64_t idx) { lin_list_check_bounds(idx, l->len); return &((lin_T_TargetContext *)l->data)[idx]; }
+static void lin_list_set_TargetContext(LinList *l, int64_t idx, lin_T_TargetContext val) { lin_list_check_bounds(idx, l->len); ((lin_T_TargetContext *)l->data)[idx] = val; }
+static void lin_list_swap_TargetContext(LinList *l, int64_t i, int64_t j) { lin_list_check_bounds(i, l->len); lin_list_check_bounds(j, l->len); lin_T_TargetContext tmp = ((lin_T_TargetContext *)l->data)[i]; ((lin_T_TargetContext *)l->data)[i] = ((lin_T_TargetContext *)l->data)[j]; ((lin_T_TargetContext *)l->data)[j] = tmp; }
+static lin_T_TargetContext *lin_slice_at_TargetContext(LinSlice s, int64_t idx) { lin_list_check_bounds(idx, s.len); return &((lin_T_TargetContext *)s.data)[idx]; }
+static LinList *lin_list_from_TargetContext(lin_T_TargetContext *items, int64_t count) { LinList *l = lin_list_new_TargetContext(count > 4 ? count : 4); for (int64_t i = 0; i < count; i++) { ((lin_T_TargetContext *)l->data)[i] = items[i]; } l->len = count; return l; }
 static LinList *lin_list_new_FmtDeclHint(int64_t cap) { return lin_list_new_traced(sizeof(lin_T_FmtDeclHint), cap, LIN_ELEM_STRUCT, &lin_td_S_FmtDeclHint); }
 static void lin_list_push_FmtDeclHint(LinList *l, lin_T_FmtDeclHint val) { lin_list_ensure(l, l->len + 1); ((lin_T_FmtDeclHint *)l->data)[l->len++] = val; }
 static lin_T_FmtDeclHint lin_list_pop_FmtDeclHint(LinList *l) { lin_list_check_bounds(l->len - 1, l->len); return ((lin_T_FmtDeclHint *)l->data)[--l->len]; }
@@ -4646,6 +4669,7 @@ static LinString lin_fn_CachedRuntimeObj(LinString v_rtDir, LinString v_srcName,
 static LinString lin_fn_RuntimeSourcesArg(LinString v_rtDir, LinString v_optFlags);
 static LinList * lin_fn_ResolveInputFiles(LinString v_entry, bool v_includeTests);
 static LinString lin_fn_JoinRel(LinString v_base, LinString v_rel);
+static void lin_fn_CollectWorkspaceTargets(LinString v_baseDir, lin_T_Manifest v_m, LinList * v_outTargets);
 static lin_T_TargetContext lin_fn_ResolveTargetContext(LinString v_target);
 static bool lin_fn_HasMatchingAttrFunc(LinList * v_files, LinString v_attrName, LinString v_filter);
 static LinString lin_fn_TempWorkDir(LinString v_entry);
@@ -4653,7 +4677,7 @@ static LinString lin_fn_CollectExternLinkFlags(LinList * v_files);
 static LinList * lin_fn_LoadPureRuntimeFiles(LinString v_rtDirArg);
 static int64_t lin_fn_RunTestOrBenchTarget(lin_T_TargetContext v_ctx, bool v_isBench, LinString v_filter, LinString v_rtDir, LinString v_rtDirArg, LinString v_stdDirArg, bool v_useNative, bool v_skipIfEmpty);
 static LinList * lin_fn_LoadAndParseEntry(LinString v_entry, bool v_includeTests);
-static bool lin_fn_TryAppendModuleFiles(LinString v_candBase, LinString v_impPath, LinString v_curPkg, LinList * v_depFiles, LinString *v_depPkg);
+static bool lin_fn_TryAppendModuleFiles(LinString v_candBase, LinString v_curPkg, LinString v_fallbackExternalPkg, LinList * v_depFiles, LinString *v_depPkg);
 static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_projectDir, LinMap * v_deps, bool v_includeTests, LinString v_explicitStdDir);
 static void lin_fn_PrintUsage(void);
 static int64_t lin_fn_Main(void);
@@ -4663,7 +4687,11 @@ static LinString lin_fn_UnquoteTomlString(LinString v_raw);
 static LinString lin_fn_ExtractInlinePath(LinString v_raw);
 static bool lin_fn_ExtractArrayStrings(LinString v_s, LinList * v_out);
 static lin_T_Manifest lin_fn_ParseManifest(LinString v_src);
+static lin_T_Manifest lin_fn_EmptyManifest(void);
 static lin_T_Manifest lin_fn_LoadManifest(LinString v_dir);
+static LinString lin_fn_ManifestCleanDir(LinString v_dirIn);
+static LinString lin_fn_ManifestParentDir(LinString v_p);
+static lin_T_EnclosingManifest lin_fn_FindEnclosingPackage(LinString v_startDir);
 static bool lin_fn_InitProject(LinString v_dir, LinString v_pkgName);
 static lin_T_NatBuf lin_m_NatBuf_New(void);
 static int64_t lin_m_NatBuf_Len(lin_T_NatBuf v_self);
@@ -5368,26 +5396,24 @@ static int64_t lin_fn_Main(void) {
         lin_T_TargetContext v_ctx = lin_fn_ResolveTargetContext(v_rawTarget);
         LIN_GC_TRACE(3, &v_ctx, lin_trace_S_TargetContext);
         if ((((v_ctx).f_manifest).f_found && (lin_list_len(((v_ctx).f_manifest).f_members) > ((int64_t)0)))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            LinList * v_wsTargets = lin_list_new_TargetContext(4);
+            LIN_GC_ROOT(1, &v_wsTargets);
+            lin_fn_CollectWorkspaceTargets((v_ctx).f_projectDir, (v_ctx).f_manifest, v_wsTargets);
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_b7 = ((v_ctx).f_manifest).f_members;
+                LinList * _lin_b7 = v_wsTargets;
                 LIN_GC_ROOT(1, &_lin_b7);
                 for (int64_t _lin_b8 = 0; _lin_b8 < _lin_b7->len; _lin_b8++) {
-                    LinString v_member = ((LinString *)_lin_b7->data)[_lin_b8];
+                    lin_T_TargetContext v_mctx = ((lin_T_TargetContext *)_lin_b7->data)[_lin_b8];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
-                    LIN_GC_TRACE(1, &v_member, lin_gc_trace_str);
-                    lin_T_TargetContext v_mctx = lin_fn_ResolveTargetContext(lin_fn_JoinRel((v_ctx).f_projectDir, v_member));
-                    LIN_GC_TRACE(2, &v_mctx, lin_trace_S_TargetContext);
-                    if (lin_str_eq((v_mctx).f_entry, lin_str_lit("", 0))) {
-                        lin_gc_top_frame = _lin_loop_frame;
-                        continue;
-                    }
+                    LIN_GC_TRACE(1, &v_mctx, lin_trace_S_TargetContext);
                     bool v_includeTests = (lin_list_len(lin_fn_ResolveInputFiles((v_mctx).f_entry, false)) == ((int64_t)0));
                     LinList * v_files = lin_fn_LoadAndParseEntryWithStd((v_mctx).f_entry, (v_mctx).f_projectDir, ((v_mctx).f_manifest).f_deps, v_includeTests, v_stdDirArg);
-                    LIN_GC_ROOT(3, &v_files);
+                    LIN_GC_ROOT(2, &v_files);
                     lin_T_TypeEnv * v_env = lin_fn_BuildTypeEnv(v_files);
-                    LIN_GC_ROOT(4, &v_env);
+                    LIN_GC_ROOT(3, &v_env);
                     lin_m_TypeEnv_CheckAll(v_env);
                     if ((lin_list_len((v_env)->f_errors) > ((int64_t)0))) {
                         {
@@ -5415,6 +5441,7 @@ static int64_t lin_fn_Main(void) {
             int64_t _lin_ret = ((int64_t)0);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
+            lin_gc_top_frame = _lin_blk_frame;
         }
         if (lin_str_eq((v_ctx).f_entry, lin_str_lit("", 0))) {
             lin_print_str(lin_str_lit("用法: lin check [file.lin | dir] [--std <dir>]（或在含 lin.toml 的目录下直接运行）", 97), true);
@@ -5560,6 +5587,12 @@ static int64_t lin_fn_Main(void) {
         lin_T_TargetContext v_ctx = lin_fn_ResolveTargetContext(v_target);
         LIN_GC_TRACE(5, &v_ctx, lin_trace_S_TargetContext);
         if (lin_str_eq((v_ctx).f_entry, lin_str_lit("", 0))) {
+            if (((((v_ctx).f_manifest).f_found && ((v_ctx).f_manifest).f_hasWorkspace) && (!(((v_ctx).f_manifest).f_hasPackage)))) {
+                lin_print_str(lin_str_concat(lin_str_concat(lin_str_concat(lin_str_concat(lin_str_lit("lin ", 4), v_cmd), lin_str_lit(": 当前目录仅包含 [workspace]，请指定成员包（如 lin ", 67)), v_cmd), lin_str_lit(" compiler）", 12)), true);
+                int64_t _lin_ret = ((int64_t)2);
+                lin_gc_top_frame = _lin_entry_frame;
+                return _lin_ret;
+            }
             lin_print_str(lin_str_concat(lin_str_concat(lin_str_lit("用法: lin ", 12), v_cmd), lin_str_lit(" [file.lin | dir] [--native] [--runtime <dir>] [--std <dir>] [-o <output>]", 74)), true);
             int64_t _lin_ret = ((int64_t)2);
             lin_gc_top_frame = _lin_entry_frame;
@@ -5729,21 +5762,19 @@ static int64_t lin_fn_Main(void) {
         LinString v_rtDir = _lin_b16;
         LIN_GC_TRACE(6, &v_rtDir, lin_gc_trace_str);
         if ((((v_ctx).f_manifest).f_found && (lin_list_len(((v_ctx).f_manifest).f_members) > ((int64_t)0)))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            LinList * v_wsTargets = lin_list_new_TargetContext(4);
+            LIN_GC_ROOT(1, &v_wsTargets);
+            lin_fn_CollectWorkspaceTargets((v_ctx).f_projectDir, (v_ctx).f_manifest, v_wsTargets);
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_b17 = ((v_ctx).f_manifest).f_members;
+                LinList * _lin_b17 = v_wsTargets;
                 LIN_GC_ROOT(1, &_lin_b17);
                 for (int64_t _lin_b18 = 0; _lin_b18 < _lin_b17->len; _lin_b18++) {
-                    LinString v_member = ((LinString *)_lin_b17->data)[_lin_b18];
+                    lin_T_TargetContext v_mctx = ((lin_T_TargetContext *)_lin_b17->data)[_lin_b18];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
-                    LIN_GC_TRACE(1, &v_member, lin_gc_trace_str);
-                    lin_T_TargetContext v_mctx = lin_fn_ResolveTargetContext(lin_fn_JoinRel((v_ctx).f_projectDir, v_member));
-                    LIN_GC_TRACE(2, &v_mctx, lin_trace_S_TargetContext);
-                    if (lin_str_eq((v_mctx).f_entry, lin_str_lit("", 0))) {
-                        lin_gc_top_frame = _lin_loop_frame;
-                        continue;
-                    }
+                    LIN_GC_TRACE(1, &v_mctx, lin_trace_S_TargetContext);
                     int64_t v_rc = lin_fn_RunTestOrBenchTarget(v_mctx, v_isBench, v_filter, v_rtDir, v_rtDirArg, v_stdDirArg, v_useNative, true);
                     if ((v_rc != ((int64_t)0))) {
                         int64_t _lin_ret = v_rc;
@@ -5757,6 +5788,7 @@ static int64_t lin_fn_Main(void) {
             int64_t _lin_ret = ((int64_t)0);
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
+            lin_gc_top_frame = _lin_blk_frame;
         }
         if (lin_str_eq((v_ctx).f_entry, lin_str_lit("", 0))) {
             lin_print_str(lin_str_concat(lin_str_concat(lin_str_lit("用法: lin ", 12), v_cmd), lin_str_lit(" [file.lin | dir] [--native] [--runtime <dir>] [--std <dir>] [-f <filter>]", 74)), true);
@@ -6187,19 +6219,40 @@ static lin_T_TargetContext lin_fn_ResolveTargetContext(LinString v_target) {
     return _lin_ret;
 }
 
-static LinString lin_fn_JoinRel(LinString v_base, LinString v_rel) {
+static void lin_fn_CollectWorkspaceTargets(LinString v_baseDir, lin_T_Manifest v_m, LinList * v_outTargets) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    LIN_GC_TRACE(1, &v_base, lin_gc_trace_str);
-    LIN_GC_TRACE(2, &v_rel, lin_gc_trace_str);
-    if ((lin_str_eq(v_base, lin_str_lit("", 0)) || lin_str_eq(v_base, lin_str_lit(".", 1)))) {
-        LinString _lin_ret = v_rel;
-        lin_gc_top_frame = _lin_entry_frame;
-        return _lin_ret;
+    LIN_GC_TRACE(1, &v_baseDir, lin_gc_trace_str);
+    LIN_GC_TRACE(2, &v_m, lin_trace_S_Manifest);
+    LIN_GC_ROOT(3, &v_outTargets);
+    {
+        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+        LinList * _lin_b1 = (v_m).f_members;
+        LIN_GC_ROOT(1, &_lin_b1);
+        for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
+            LinString v_member = ((LinString *)_lin_b1->data)[_lin_b2];
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            LIN_GC_TRACE(1, &v_member, lin_gc_trace_str);
+            LinString v_memberPath = lin_fn_JoinRel(v_baseDir, v_member);
+            LIN_GC_TRACE(2, &v_memberPath, lin_gc_trace_str);
+            lin_T_TargetContext v_mctx = lin_fn_ResolveTargetContext(v_memberPath);
+            LIN_GC_TRACE(3, &v_mctx, lin_trace_S_TargetContext);
+            if (((((v_mctx).f_manifest).f_found && ((v_mctx).f_manifest).f_hasWorkspace) && (lin_list_len(((v_mctx).f_manifest).f_members) > ((int64_t)0)))) {
+                if (((!lin_str_eq((v_mctx).f_entry, lin_str_lit("", 0))) && (lin_list_len(lin_fn_ResolveInputFiles((v_mctx).f_entry, true)) > ((int64_t)0)))) {
+                    lin_list_push_TargetContext(v_outTargets, v_mctx);
+                }
+                lin_fn_CollectWorkspaceTargets(v_memberPath, (v_mctx).f_manifest, v_outTargets);
+            } else {
+                if ((!lin_str_eq((v_mctx).f_entry, lin_str_lit("", 0)))) {
+                    lin_list_push_TargetContext(v_outTargets, v_mctx);
+                }
+            }
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        lin_gc_top_frame = _lin_iter_frame;
     }
-    LinString _lin_ret = lin_str_concat(lin_str_concat(v_base, lin_str_lit("/", 1)), v_rel);
     lin_gc_top_frame = _lin_entry_frame;
-    return _lin_ret;
 }
 
 static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_projectDir, LinMap * v_deps, bool v_includeTests, LinString v_explicitStdDir) {
@@ -6223,26 +6276,58 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
     }
     LinString v_baseDir = _lin_b1;
     LIN_GC_TRACE(6, &v_baseDir, lin_gc_trace_str);
-    lin_T_Manifest v_rootManifest = lin_fn_LoadManifest(v_projectDir);
-    LIN_GC_TRACE(7, &v_rootManifest, lin_trace_S_Manifest);
     LinString _lin_b2 = {0};
-    if (((v_rootManifest).f_found && (!lin_str_eq((v_rootManifest).f_name, lin_str_lit("", 0))))) {
-        _lin_b2 = (v_rootManifest).f_name;
+    if (((!lin_str_eq(v_projectDir, lin_str_lit("", 0))) && (!lin_str_eq(v_projectDir, lin_str_lit(".", 1))))) {
+        _lin_b2 = v_projectDir;
     } else {
-        _lin_b2 = lin_str_lit("_root_", 6);
+        _lin_b2 = v_baseDir;
     }
-    LinString v_rootPkg = _lin_b2;
-    LIN_GC_TRACE(8, &v_rootPkg, lin_gc_trace_str);
+    LinString v_encStart = _lin_b2;
+    LIN_GC_TRACE(7, &v_encStart, lin_gc_trace_str);
+    lin_T_EnclosingManifest v_encRoot = lin_fn_FindEnclosingPackage(v_encStart);
+    LIN_GC_TRACE(8, &v_encRoot, lin_trace_S_EnclosingManifest);
+    lin_T_Manifest _lin_b3 = {0};
+    if (((v_encRoot).f_manifest).f_found) {
+        _lin_b3 = (v_encRoot).f_manifest;
+    } else {
+        _lin_b3 = lin_fn_LoadManifest(v_projectDir);
+    }
+    lin_T_Manifest v_rootManifest = _lin_b3;
+    LIN_GC_TRACE(9, &v_rootManifest, lin_trace_S_Manifest);
+    LinString _lin_b4 = {0};
+    if (((v_encRoot).f_manifest).f_found) {
+        _lin_b4 = (v_encRoot).f_pkgDir;
+    } else {
+        _lin_b4 = v_projectDir;
+    }
+    LinString v_effectivePkgDir = _lin_b4;
+    LIN_GC_TRACE(10, &v_effectivePkgDir, lin_gc_trace_str);
+    LinMap * _lin_b5 = {0};
+    if ((lin_map_len(v_deps) > ((int64_t)0))) {
+        _lin_b5 = v_deps;
+    } else {
+        _lin_b5 = (v_rootManifest).f_deps;
+    }
+    LinMap * v_effectiveDeps = _lin_b5;
+    LIN_GC_ROOT(11, &v_effectiveDeps);
+    LinString _lin_b6 = {0};
+    if (((v_rootManifest).f_found && (!lin_str_eq((v_rootManifest).f_name, lin_str_lit("", 0))))) {
+        _lin_b6 = (v_rootManifest).f_name;
+    } else {
+        _lin_b6 = lin_str_lit("_root_", 6);
+    }
+    LinString v_rootPkg = _lin_b6;
+    LIN_GC_TRACE(12, &v_rootPkg, lin_gc_trace_str);
     LinList * v_out = lin_list_new_FileNode(4);
-    LIN_GC_ROOT(9, &v_out);
+    LIN_GC_ROOT(13, &v_out);
     LinMap * v_seenAliases = lin_set_new_String();
-    LIN_GC_ROOT(10, &v_seenAliases);
+    LIN_GC_ROOT(14, &v_seenAliases);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b3 = v_paths;
-        LIN_GC_ROOT(1, &_lin_b3);
-        for (int64_t _lin_b4 = 0; _lin_b4 < _lin_b3->len; _lin_b4++) {
-            LinString v_path = ((LinString *)_lin_b3->data)[_lin_b4];
+        LinList * _lin_b7 = v_paths;
+        LIN_GC_ROOT(1, &_lin_b7);
+        for (int64_t _lin_b8 = 0; _lin_b8 < _lin_b7->len; _lin_b8++) {
+            LinString v_path = ((LinString *)_lin_b7->data)[_lin_b8];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_path, lin_gc_trace_str);
@@ -6257,10 +6342,10 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
             if ((lin_list_len((v_res).f_errors) > ((int64_t)0))) {
                 {
                     LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                    LinList * _lin_b5 = (v_res).f_errors;
-                    LIN_GC_ROOT(1, &_lin_b5);
-                    for (int64_t _lin_b6 = 0; _lin_b6 < _lin_b5->len; _lin_b6++) {
-                        LinString v_err = ((LinString *)_lin_b5->data)[_lin_b6];
+                    LinList * _lin_b9 = (v_res).f_errors;
+                    LIN_GC_ROOT(1, &_lin_b9);
+                    for (int64_t _lin_b10 = 0; _lin_b10 < _lin_b9->len; _lin_b10++) {
+                        LinString v_err = ((LinString *)_lin_b9->data)[_lin_b10];
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         LIN_GC_TRACE(1, &v_err, lin_gc_trace_str);
@@ -6288,30 +6373,30 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
         v_fi += ((int64_t)1);
         {
             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-            LinList * _lin_b7 = (v_curFile).f_decls;
-            LIN_GC_ROOT(1, &_lin_b7);
-            for (int64_t _lin_b8 = 0; _lin_b8 < _lin_b7->len; _lin_b8++) {
-                lin_E_DeclNode * v_d = ((lin_E_DeclNode * *)_lin_b7->data)[_lin_b8];
+            LinList * _lin_b11 = (v_curFile).f_decls;
+            LIN_GC_ROOT(1, &_lin_b11);
+            for (int64_t _lin_b12 = 0; _lin_b12 < _lin_b11->len; _lin_b12++) {
+                lin_E_DeclNode * v_d = ((lin_E_DeclNode * *)_lin_b11->data)[_lin_b12];
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 LIN_GC_ROOT(1, &v_d);
                 {
                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                    lin_E_DeclNode _lin_b9 = (*(v_d));
-                    LIN_GC_TRACE(2, &_lin_b9, lin_trace_E_DeclNode);
-                    if ((_lin_b9).tag == 0) {
+                    lin_E_DeclNode _lin_b13 = (*(v_d));
+                    LIN_GC_TRACE(2, &_lin_b13, lin_trace_E_DeclNode);
+                    if ((_lin_b13).tag == 0) {
                         LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                        LinString v_impPath = (_lin_b9).payload.v_Import.f_0;
+                        LinString v_impPath = (_lin_b13).payload.v_Import.f_0;
                         LIN_GC_TRACE(1, &v_impPath, lin_gc_trace_str);
-                        LinString v_aliasRaw = (_lin_b9).payload.v_Import.f_1;
+                        LinString v_aliasRaw = (_lin_b13).payload.v_Import.f_1;
                         LIN_GC_TRACE(2, &v_aliasRaw, lin_gc_trace_str);
-                        LinString _lin_b10 = {0};
+                        LinString _lin_b14 = {0};
                         if ((!lin_str_eq(v_aliasRaw, lin_str_lit("", 0)))) {
-                            _lin_b10 = v_aliasRaw;
+                            _lin_b14 = v_aliasRaw;
                         } else {
-                            _lin_b10 = lin_fn_DefaultImportAlias(v_impPath);
+                            _lin_b14 = lin_fn_DefaultImportAlias(v_impPath);
                         }
-                        LinString v_alias = _lin_b10;
+                        LinString v_alias = _lin_b14;
                         LIN_GC_TRACE(3, &v_alias, lin_gc_trace_str);
                         if ((!(lin_set_has_String(v_seenAliases, v_alias)))) {
                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -6322,87 +6407,123 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
                             LIN_GC_ROOT(2, &v_depFiles);
                             LinString v_depPkg = (v_curFile).f_pkgName;
                             LIN_GC_TRACE(3, &v_depPkg, lin_gc_trace_str);
-                            if (lin_map_has_Map_String_String(v_deps, v_impPath)) {
+                            int64_t v_dotPos = (-((int64_t)1));
+                            int64_t v_di = ((int64_t)0);
+                            while ((v_di < lin_str_len(v_impPath))) {
+                                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                                (void)_lin_loop_frame;
+                                if ((lin_str_byte_at(v_impPath, v_di) == ((uint8_t)46u))) {
+                                    v_dotPos = v_di;
+                                    lin_gc_top_frame = _lin_loop_frame;
+                                    break;
+                                }
+                                v_di += ((int64_t)1);
+                                lin_gc_top_frame = _lin_loop_frame;
+                            }
+                            LinString _lin_b15 = {0};
+                            if ((v_dotPos > ((int64_t)0))) {
+                                _lin_b15 = lin_str_slice(v_impPath, ((int64_t)0), v_dotPos);
+                            } else {
+                                _lin_b15 = lin_str_lit("", 0);
+                            }
+                            LinString v_firstSeg = _lin_b15;
+                            LIN_GC_TRACE(4, &v_firstSeg, lin_gc_trace_str);
+                            LinString _lin_b16 = {0};
+                            if ((v_dotPos > ((int64_t)0))) {
+                                _lin_b16 = lin_str_slice(v_impPath, (v_dotPos + ((int64_t)1)), lin_str_len(v_impPath));
+                            } else {
+                                _lin_b16 = lin_str_lit("", 0);
+                            }
+                            LinString v_restPath = _lin_b16;
+                            LIN_GC_TRACE(5, &v_restPath, lin_gc_trace_str);
+                            bool v_isStdImp = (lin_str_eq(v_impPath, lin_str_lit("std", 3)) || lin_str_eq(v_firstSeg, lin_str_lit("std", 3)));
+                            LinString _lin_b17 = {0};
+                            if (v_isStdImp) {
+                                _lin_b17 = lin_fn_FindStdRootDir(v_explicitStdDir);
+                            } else {
+                                _lin_b17 = lin_str_lit("", 0);
+                            }
+                            LinString v_stdOverride = _lin_b17;
+                            LIN_GC_TRACE(6, &v_stdOverride, lin_gc_trace_str);
+                            if ((!lin_str_eq(v_stdOverride, lin_str_lit("", 0)))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                LinString v_depRoot = lin_fn_JoinRel(v_projectDir, lin_map_get_or_Map_String_String(v_deps, v_impPath, lin_str_lit("", 0)));
-                                LIN_GC_TRACE(1, &v_depRoot, lin_gc_trace_str);
-                                lin_T_Manifest v_depManifest = lin_fn_LoadManifest(v_depRoot);
-                                LIN_GC_TRACE(2, &v_depManifest, lin_trace_S_Manifest);
-                                LinString _lin_b11 = {0};
-                                if (((v_depManifest).f_found && (!lin_str_eq((v_depManifest).f_name, lin_str_lit("", 0))))) {
-                                    _lin_b11 = (v_depManifest).f_name;
+                                LinString v_subRel = lin_fn_StdSubRelPath(v_impPath);
+                                LIN_GC_TRACE(1, &v_subRel, lin_gc_trace_str);
+                                LinString _lin_b18 = {0};
+                                if (lin_str_eq(v_subRel, lin_str_lit(".", 1))) {
+                                    _lin_b18 = v_stdOverride;
                                 } else {
-                                    _lin_b11 = lin_str_concat(lin_str_lit("dep:", 4), v_impPath);
+                                    _lin_b18 = lin_fn_JoinRel(v_stdOverride, v_subRel);
                                 }
-                                v_depPkg = _lin_b11;
-                                LinString _lin_b12 = {0};
-                                if ((v_depManifest).f_found) {
-                                    _lin_b12 = lin_fn_JoinRel(v_depRoot, (v_depManifest).f_entry);
-                                } else {
-                                    _lin_b12 = v_depRoot;
-                                }
-                                LinString v_depTarget = _lin_b12;
-                                LIN_GC_TRACE(3, &v_depTarget, lin_gc_trace_str);
-                                if (lin_fn_mod_fs_IsDirectory(v_depTarget)) {
-                                    {
-                                        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                        LinList * _lin_b13 = lin_fn_ResolveInputFiles(v_depTarget, false);
-                                        LIN_GC_ROOT(1, &_lin_b13);
-                                        for (int64_t _lin_b14 = 0; _lin_b14 < _lin_b13->len; _lin_b14++) {
-                                            LinString v_f = ((LinString *)_lin_b13->data)[_lin_b14];
-                                            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-                                            (void)_lin_loop_frame;
-                                            LIN_GC_TRACE(1, &v_f, lin_gc_trace_str);
-                                            lin_list_push_String(v_depFiles, v_f);
-                                            lin_gc_top_frame = _lin_loop_frame;
-                                        }
-                                        lin_gc_top_frame = _lin_iter_frame;
-                                    }
-                                } else {
-                                    if ((lin_str_len(lin_fn_mod_fs_ReadText(v_depTarget)) > ((int64_t)0))) {
-                                        lin_list_push_String(v_depFiles, v_depTarget);
-                                    }
-                                }
+                                LinString v_stdCand = _lin_b18;
+                                LIN_GC_TRACE(2, &v_stdCand, lin_gc_trace_str);
+                                lin_fn_TryAppendModuleFiles(v_stdCand, (v_curFile).f_pkgName, lin_str_lit("std", 3), v_depFiles, &(v_depPkg));
                                 lin_gc_top_frame = _lin_blk_frame;
                             }
                             if ((lin_list_len(v_depFiles) == ((int64_t)0))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                bool v_isStdImp = (lin_str_eq(v_impPath, lin_str_lit("std", 3)) || lin_str_starts_with(v_impPath, lin_str_lit("std.", 4)));
-                                LinString _lin_b15 = {0};
-                                if (v_isStdImp) {
-                                    _lin_b15 = lin_fn_FindStdRootDir(v_explicitStdDir);
+                                LinString v_depKey = lin_str_lit("", 0);
+                                LIN_GC_TRACE(1, &v_depKey, lin_gc_trace_str);
+                                LinString v_depSubRel = lin_str_lit("", 0);
+                                LIN_GC_TRACE(2, &v_depSubRel, lin_gc_trace_str);
+                                if (lin_map_has_Map_String_String(v_effectiveDeps, v_impPath)) {
+                                    v_depKey = v_impPath;
                                 } else {
-                                    _lin_b15 = lin_str_lit("", 0);
-                                }
-                                LinString v_stdOverride = _lin_b15;
-                                LIN_GC_TRACE(1, &v_stdOverride, lin_gc_trace_str);
-                                if ((!lin_str_eq(v_stdOverride, lin_str_lit("", 0)))) {
-                                    LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                    LinString v_subRel = lin_fn_StdSubRelPath(v_impPath);
-                                    LIN_GC_TRACE(1, &v_subRel, lin_gc_trace_str);
-                                    LinString _lin_b16 = {0};
-                                    if (lin_str_eq(v_subRel, lin_str_lit(".", 1))) {
-                                        _lin_b16 = v_stdOverride;
-                                    } else {
-                                        _lin_b16 = lin_str_concat(lin_str_concat(v_stdOverride, lin_str_lit("/", 1)), v_subRel);
+                                    if (((!lin_str_eq(v_firstSeg, lin_str_lit("", 0))) && lin_map_has_Map_String_String(v_effectiveDeps, v_firstSeg))) {
+                                        v_depKey = v_firstSeg;
+                                        v_depSubRel = lin_fn_ImportRelDir(v_restPath);
                                     }
-                                    LinString v_stdCand = _lin_b16;
-                                    LIN_GC_TRACE(2, &v_stdCand, lin_gc_trace_str);
-                                    lin_fn_TryAppendModuleFiles(v_stdCand, v_impPath, (v_curFile).f_pkgName, v_depFiles, &(v_depPkg));
+                                }
+                                if ((!lin_str_eq(v_depKey, lin_str_lit("", 0)))) {
+                                    LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                    LinString v_depRoot = lin_fn_JoinRel(v_effectivePkgDir, lin_map_get_or_Map_String_String(v_effectiveDeps, v_depKey, lin_str_lit("", 0)));
+                                    LIN_GC_TRACE(1, &v_depRoot, lin_gc_trace_str);
+                                    lin_T_Manifest v_dm = lin_fn_LoadManifest(v_depRoot);
+                                    LIN_GC_TRACE(2, &v_dm, lin_trace_S_Manifest);
+                                    LinString _lin_b19 = {0};
+                                    if ((!lin_str_eq(v_depSubRel, lin_str_lit("", 0)))) {
+                                        _lin_b19 = lin_fn_JoinRel(v_depRoot, v_depSubRel);
+                                    } else {
+                                        LinString _lin_b20 = {0};
+                                        if (((v_dm).f_found && (!lin_str_eq((v_dm).f_entry, lin_str_lit("", 0))))) {
+                                            _lin_b20 = lin_fn_JoinRel(v_depRoot, (v_dm).f_entry);
+                                        } else {
+                                            _lin_b20 = v_depRoot;
+                                        }
+                                        _lin_b19 = _lin_b20;
+                                    }
+                                    LinString v_depTarget = _lin_b19;
+                                    LIN_GC_TRACE(3, &v_depTarget, lin_gc_trace_str);
+                                    LinString _lin_b21 = {0};
+                                    if (((v_dm).f_found && (!lin_str_eq((v_dm).f_name, lin_str_lit("", 0))))) {
+                                        _lin_b21 = (v_dm).f_name;
+                                    } else {
+                                        _lin_b21 = lin_str_concat(lin_str_lit("dep:", 4), v_depKey);
+                                    }
+                                    LinString v_fbDep = _lin_b21;
+                                    LIN_GC_TRACE(4, &v_fbDep, lin_gc_trace_str);
+                                    lin_fn_TryAppendModuleFiles(v_depTarget, (v_curFile).f_pkgName, v_fbDep, v_depFiles, &(v_depPkg));
                                     lin_gc_top_frame = _lin_blk_frame;
-                                } else {
-                                    if ((!(lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_baseDir, lin_str_lit("/", 1)), v_relDir), v_impPath, (v_curFile).f_pkgName, v_depFiles, &(v_depPkg))))) {
-                                        if (((!(lin_fn_TryAppendModuleFiles(v_relDir, v_impPath, (v_curFile).f_pkgName, v_depFiles, &(v_depPkg)))) && v_isStdImp)) {
+                                }
+                                lin_gc_top_frame = _lin_blk_frame;
+                            }
+                            if (((((lin_list_len(v_depFiles) == ((int64_t)0)) && (!lin_str_eq(v_rootPkg, lin_str_lit("_root_", 6)))) && lin_str_eq(v_firstSeg, v_rootPkg)) && (!lin_str_eq(v_restPath, lin_str_lit("", 0))))) {
+                                lin_fn_TryAppendModuleFiles(lin_fn_JoinRel(v_effectivePkgDir, lin_fn_ImportRelDir(v_restPath)), (v_curFile).f_pkgName, lin_str_lit("", 0), v_depFiles, &(v_depPkg));
+                            }
+                            if ((lin_list_len(v_depFiles) == ((int64_t)0))) {
+                                if ((!(lin_fn_TryAppendModuleFiles(lin_fn_JoinRel(v_baseDir, v_relDir), (v_curFile).f_pkgName, lin_str_lit("", 0), v_depFiles, &(v_depPkg))))) {
+                                    if ((lin_str_eq(v_effectivePkgDir, lin_str_lit("", 0)) || (!(lin_fn_TryAppendModuleFiles(lin_fn_JoinRel(v_effectivePkgDir, v_relDir), (v_curFile).f_pkgName, lin_str_lit("", 0), v_depFiles, &(v_depPkg)))))) {
+                                        if (((!(lin_fn_TryAppendModuleFiles(v_relDir, (v_curFile).f_pkgName, lin_str_lit("", 0), v_depFiles, &(v_depPkg)))) && v_isStdImp)) {
                                             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                             LinString v_linHome = lin_fn_mod_os_Env(lin_str_lit("LIN_HOME", 8));
                                             LIN_GC_TRACE(1, &v_linHome, lin_gc_trace_str);
-                                            bool _lin_b17 = {0};
+                                            bool _lin_b22 = {0};
                                             if ((!lin_str_eq(v_linHome, lin_str_lit("", 0)))) {
-                                                _lin_b17 = lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_linHome, lin_str_lit("/", 1)), v_relDir), v_impPath, (v_curFile).f_pkgName, v_depFiles, &(v_depPkg));
+                                                _lin_b22 = lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_linHome, lin_str_lit("/", 1)), v_relDir), (v_curFile).f_pkgName, lin_str_lit("std", 3), v_depFiles, &(v_depPkg));
                                             } else {
-                                                _lin_b17 = false;
+                                                _lin_b22 = false;
                                             }
-                                            bool v_foundStd = _lin_b17;
+                                            bool v_foundStd = _lin_b22;
                                             if ((!(v_foundStd))) {
                                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                 LinList * v_args = lin_fn_mod_os_Args();
@@ -6411,12 +6532,12 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
                                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                                     LinString v_exeDir = lin_fn_DirOfPath((*lin_list_at_String(v_args, ((int64_t)0))));
                                                     LIN_GC_TRACE(1, &v_exeDir, lin_gc_trace_str);
-                                                    v_foundStd = lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_exeDir, lin_str_lit("/", 1)), v_relDir), v_impPath, (v_curFile).f_pkgName, v_depFiles, &(v_depPkg));
+                                                    v_foundStd = lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_exeDir, lin_str_lit("/", 1)), v_relDir), (v_curFile).f_pkgName, lin_str_lit("std", 3), v_depFiles, &(v_depPkg));
                                                     if ((!(v_foundStd))) {
-                                                        v_foundStd = lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_exeDir, lin_str_lit("/../", 4)), v_relDir), v_impPath, (v_curFile).f_pkgName, v_depFiles, &(v_depPkg));
+                                                        v_foundStd = lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_exeDir, lin_str_lit("/../", 4)), v_relDir), (v_curFile).f_pkgName, lin_str_lit("std", 3), v_depFiles, &(v_depPkg));
                                                     }
                                                     if ((!(v_foundStd))) {
-                                                        lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_exeDir, lin_str_lit("/../../", 7)), v_relDir), v_impPath, (v_curFile).f_pkgName, v_depFiles, &(v_depPkg));
+                                                        lin_fn_TryAppendModuleFiles(lin_str_concat(lin_str_concat(v_exeDir, lin_str_lit("/../../", 7)), v_relDir), (v_curFile).f_pkgName, lin_str_lit("std", 3), v_depFiles, &(v_depPkg));
                                                     }
                                                     lin_gc_top_frame = _lin_blk_frame;
                                                 }
@@ -6426,7 +6547,6 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
                                         }
                                     }
                                 }
-                                lin_gc_top_frame = _lin_blk_frame;
                             }
                             if ((lin_list_len(v_depFiles) == ((int64_t)0))) {
                                 lin_print_str(lin_str_concat(lin_str_lit("PKG001: 无法加载导入模块 ", 33), v_impPath), true);
@@ -6434,10 +6554,10 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
                             }
                             {
                                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                LinList * _lin_b18 = v_depFiles;
-                                LIN_GC_ROOT(1, &_lin_b18);
-                                for (int64_t _lin_b19 = 0; _lin_b19 < _lin_b18->len; _lin_b19++) {
-                                    LinString v_depPath = ((LinString *)_lin_b18->data)[_lin_b19];
+                                LinList * _lin_b23 = v_depFiles;
+                                LIN_GC_ROOT(1, &_lin_b23);
+                                for (int64_t _lin_b24 = 0; _lin_b24 < _lin_b23->len; _lin_b24++) {
+                                    LinString v_depPath = ((LinString *)_lin_b23->data)[_lin_b24];
                                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                     (void)_lin_loop_frame;
                                     LIN_GC_TRACE(1, &v_depPath, lin_gc_trace_str);
@@ -6448,10 +6568,10 @@ static LinList * lin_fn_LoadAndParseEntryWithStd(LinString v_entry, LinString v_
                                     if ((lin_list_len((v_depRes).f_errors) > ((int64_t)0))) {
                                         {
                                             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                            LinList * _lin_b20 = (v_depRes).f_errors;
-                                            LIN_GC_ROOT(1, &_lin_b20);
-                                            for (int64_t _lin_b21 = 0; _lin_b21 < _lin_b20->len; _lin_b21++) {
-                                                LinString v_err = ((LinString *)_lin_b20->data)[_lin_b21];
+                                            LinList * _lin_b25 = (v_depRes).f_errors;
+                                            LIN_GC_ROOT(1, &_lin_b25);
+                                            for (int64_t _lin_b26 = 0; _lin_b26 < _lin_b25->len; _lin_b26++) {
+                                                LinString v_err = ((LinString *)_lin_b25->data)[_lin_b26];
                                                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                                 (void)_lin_loop_frame;
                                                 LIN_GC_TRACE(1, &v_err, lin_gc_trace_str);
@@ -9263,6 +9383,32 @@ static LinString lin_fn_ExeSuffix(void) {
     return _lin_ret;
 }
 
+static LinString lin_fn_JoinRel(LinString v_base, LinString v_rel) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_base, lin_gc_trace_str);
+    LIN_GC_TRACE(2, &v_rel, lin_gc_trace_str);
+    if ((lin_str_eq(v_rel, lin_str_lit("", 0)) || lin_str_eq(v_rel, lin_str_lit(".", 1)))) {
+        LinString _lin_b1 = {0};
+        if (lin_str_eq(v_base, lin_str_lit("", 0))) {
+            _lin_b1 = lin_str_lit(".", 1);
+        } else {
+            _lin_b1 = v_base;
+        }
+        LinString _lin_ret = _lin_b1;
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    if ((lin_str_eq(v_base, lin_str_lit("", 0)) || lin_str_eq(v_base, lin_str_lit(".", 1)))) {
+        LinString _lin_ret = v_rel;
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    LinString _lin_ret = lin_str_concat(lin_str_concat(v_base, lin_str_lit("/", 1)), v_rel);
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
 static LinString lin_fn_StripExt(LinString v_p) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -11106,13 +11252,9 @@ static lin_T_Manifest lin_fn_LoadManifest(LinString v_dir) {
     LinString v_src = lin_fn_mod_fs_ReadText(v_path);
     LIN_GC_TRACE(3, &v_src, lin_gc_trace_str);
     if ((lin_str_len(v_src) == ((int64_t)0))) {
-        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinMap * _lin_t1 = lin_map_new_Map_String_String();
-        LIN_GC_ROOT(1, &_lin_t1);
-        lin_T_Manifest _lin_ret = ((lin_T_Manifest){ .f_found = false, .f_name = lin_str_lit("", 0), .f_version = lin_str_lit("", 0), .f_entry = lin_str_lit("", 0), .f_deps = _lin_t1, .f_members = lin_list_new_String(4) });
+        lin_T_Manifest _lin_ret = lin_fn_EmptyManifest();
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
-        lin_gc_top_frame = _lin_blk_frame;
     }
     lin_T_Manifest _lin_ret = lin_fn_ParseManifest(v_src);
     lin_gc_top_frame = _lin_entry_frame;
@@ -11125,6 +11267,32 @@ static _Noreturn void lin_fn_mod_os_Exit(int64_t v_code) {
     {
         lin_os_exit(v_code);
     }
+}
+
+static lin_T_EnclosingManifest lin_fn_FindEnclosingPackage(LinString v_startDir) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_startDir, lin_gc_trace_str);
+    LinString v_cur = lin_fn_ManifestCleanDir(v_startDir);
+    LIN_GC_TRACE(2, &v_cur, lin_gc_trace_str);
+    int64_t v_depth = ((int64_t)0);
+    while (((!lin_str_eq(v_cur, lin_str_lit("", 0))) && (v_depth < ((int64_t)16)))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_T_Manifest v_m = lin_fn_LoadManifest(v_cur);
+        LIN_GC_TRACE(1, &v_m, lin_trace_S_Manifest);
+        if (((v_m).f_found && (v_m).f_hasPackage)) {
+            lin_T_EnclosingManifest _lin_ret = ((lin_T_EnclosingManifest){ .f_manifest = v_m, .f_pkgDir = v_cur });
+            lin_gc_top_frame = _lin_entry_frame;
+            return _lin_ret;
+        }
+        v_cur = lin_fn_ManifestParentDir(v_cur);
+        v_depth += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_T_EnclosingManifest _lin_ret = ((lin_T_EnclosingManifest){ .f_manifest = lin_fn_EmptyManifest(), .f_pkgDir = lin_str_lit("", 0) });
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
 }
 
 static LinString lin_fn_DefaultImportAlias(LinString v_impPath) {
@@ -11216,22 +11384,24 @@ static LinString lin_fn_StdSubRelPath(LinString v_impPath) {
     return _lin_ret;
 }
 
-static bool lin_fn_TryAppendModuleFiles(LinString v_candBase, LinString v_impPath, LinString v_curPkg, LinList * v_depFiles, LinString *v_depPkg) {
+static bool lin_fn_TryAppendModuleFiles(LinString v_candBase, LinString v_curPkg, LinString v_fallbackExternalPkg, LinList * v_depFiles, LinString *v_depPkg) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
     LIN_GC_TRACE(1, &v_candBase, lin_gc_trace_str);
-    LIN_GC_TRACE(2, &v_impPath, lin_gc_trace_str);
-    LIN_GC_TRACE(3, &v_curPkg, lin_gc_trace_str);
+    LIN_GC_TRACE(2, &v_curPkg, lin_gc_trace_str);
+    LIN_GC_TRACE(3, &v_fallbackExternalPkg, lin_gc_trace_str);
     LIN_GC_ROOT(4, &v_depFiles);
     if (lin_fn_mod_fs_IsDirectory(v_candBase)) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        lin_T_Manifest v_candManifest = lin_fn_LoadManifest(v_candBase);
-        LIN_GC_TRACE(1, &v_candManifest, lin_trace_S_Manifest);
-        if (((v_candManifest).f_found && (!lin_str_eq((v_candManifest).f_name, lin_str_lit("", 0))))) {
-            (*v_depPkg) = (v_candManifest).f_name;
+        lin_T_EnclosingManifest v_enc = lin_fn_FindEnclosingPackage(v_candBase);
+        LIN_GC_TRACE(1, &v_enc, lin_trace_S_EnclosingManifest);
+        if ((((v_enc).f_manifest).f_found && (!lin_str_eq(((v_enc).f_manifest).f_name, lin_str_lit("", 0))))) {
+            (*v_depPkg) = ((v_enc).f_manifest).f_name;
         } else {
-            if ((lin_str_starts_with(v_impPath, lin_str_lit("std.", 4)) && (!lin_str_eq(v_curPkg, lin_str_lit("std", 3))))) {
-                (*v_depPkg) = lin_str_lit("std", 3);
+            if ((!lin_str_eq(v_fallbackExternalPkg, lin_str_lit("", 0)))) {
+                (*v_depPkg) = v_fallbackExternalPkg;
+            } else {
+                (*v_depPkg) = v_curPkg;
             }
         }
         {
@@ -11256,13 +11426,23 @@ static bool lin_fn_TryAppendModuleFiles(LinString v_candBase, LinString v_impPat
     LinString v_candFile = lin_str_concat(v_candBase, lin_str_lit(".lin", 4));
     LIN_GC_TRACE(5, &v_candFile, lin_gc_trace_str);
     if ((lin_str_len(lin_fn_mod_fs_ReadText(v_candFile)) > ((int64_t)0))) {
-        if ((lin_str_starts_with(v_impPath, lin_str_lit("std.", 4)) && (!lin_str_eq(v_curPkg, lin_str_lit("std", 3))))) {
-            (*v_depPkg) = lin_str_lit("std", 3);
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        lin_T_EnclosingManifest v_enc = lin_fn_FindEnclosingPackage(lin_fn_DirOfPath(v_candFile));
+        LIN_GC_TRACE(1, &v_enc, lin_trace_S_EnclosingManifest);
+        if ((((v_enc).f_manifest).f_found && (!lin_str_eq(((v_enc).f_manifest).f_name, lin_str_lit("", 0))))) {
+            (*v_depPkg) = ((v_enc).f_manifest).f_name;
+        } else {
+            if ((!lin_str_eq(v_fallbackExternalPkg, lin_str_lit("", 0)))) {
+                (*v_depPkg) = v_fallbackExternalPkg;
+            } else {
+                (*v_depPkg) = v_curPkg;
+            }
         }
         lin_list_push_String(v_depFiles, v_candFile);
         bool _lin_ret = true;
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
+        lin_gc_top_frame = _lin_blk_frame;
     }
     bool _lin_ret = false;
     lin_gc_top_frame = _lin_entry_frame;
@@ -21640,6 +21820,16 @@ static LinString lin_fn_TypeConstExprTag(lin_E_ExprNode * v_e) {
     return _lin_ret;
 }
 
+static lin_T_Manifest lin_fn_EmptyManifest(void) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LinMap * _lin_t1 = lin_map_new_Map_String_String();
+    LIN_GC_ROOT(1, &_lin_t1);
+    lin_T_Manifest _lin_ret = ((lin_T_Manifest){ .f_found = false, .f_hasPackage = false, .f_hasWorkspace = false, .f_name = lin_str_lit("", 0), .f_version = lin_str_lit("", 0), .f_entry = lin_str_lit("", 0), .f_deps = _lin_t1, .f_members = lin_list_new_String(4) });
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
 static lin_T_Manifest lin_fn_ParseManifest(LinString v_src) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -21655,6 +21845,7 @@ static lin_T_Manifest lin_fn_ParseManifest(LinString v_src) {
     LinString v_entry = lin_str_lit("", 0);
     LIN_GC_TRACE(6, &v_entry, lin_gc_trace_str);
     bool v_hasPackage = false;
+    bool v_hasWorkspace = false;
     bool v_hasEntry = false;
     LinString v_section = lin_str_lit("", 0);
     LIN_GC_TRACE(7, &v_section, lin_gc_trace_str);
@@ -21690,6 +21881,10 @@ static lin_T_Manifest lin_fn_ParseManifest(LinString v_src) {
             v_section = lin_fn_TrimSpaces(lin_str_slice(v_line, ((int64_t)1), (lin_str_len(v_line) - ((int64_t)1))));
             if (lin_str_eq(v_section, lin_str_lit("package", 7))) {
                 v_hasPackage = true;
+            } else {
+                if (lin_str_eq(v_section, lin_str_lit("workspace", 9))) {
+                    v_hasWorkspace = true;
+                }
             }
             lin_gc_top_frame = _lin_loop_frame;
             continue;
@@ -21740,6 +21935,7 @@ static lin_T_Manifest lin_fn_ParseManifest(LinString v_src) {
                 lin_gc_top_frame = _lin_blk_frame;
             } else {
                 if (lin_str_eq(v_section, lin_str_lit("workspace", 9))) {
+                    v_hasWorkspace = true;
                     if (lin_str_eq(v_key, lin_str_lit("members", 7))) {
                         if ((!(lin_fn_ExtractArrayStrings(v_val, v_members)))) {
                             v_inMembersArray = true;
@@ -21753,7 +21949,76 @@ static lin_T_Manifest lin_fn_ParseManifest(LinString v_src) {
     if ((v_hasPackage && (!(v_hasEntry)))) {
         v_entry = lin_str_lit("src", 3);
     }
-    lin_T_Manifest _lin_ret = ((lin_T_Manifest){ .f_found = true, .f_name = v_name, .f_version = v_version, .f_entry = v_entry, .f_deps = v_deps, .f_members = v_members });
+    lin_T_Manifest _lin_ret = ((lin_T_Manifest){ .f_found = true, .f_hasPackage = v_hasPackage, .f_hasWorkspace = v_hasWorkspace, .f_name = v_name, .f_version = v_version, .f_entry = v_entry, .f_deps = v_deps, .f_members = v_members });
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
+static LinString lin_fn_ManifestCleanDir(LinString v_dirIn) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_dirIn, lin_gc_trace_str);
+    if (lin_str_eq(v_dirIn, lin_str_lit("", 0))) {
+        LinString _lin_ret = lin_str_lit(".", 1);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    LinString v_s = v_dirIn;
+    LIN_GC_TRACE(2, &v_s, lin_gc_trace_str);
+    while (((lin_str_len(v_s) > ((int64_t)1)) && ((lin_str_byte_at(v_s, (lin_str_len(v_s) - ((int64_t)1))) == ((uint8_t)47)) || (lin_str_byte_at(v_s, (lin_str_len(v_s) - ((int64_t)1))) == ((uint8_t)92))))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        if (((lin_str_len(v_s) == ((int64_t)3)) && (lin_str_byte_at(v_s, ((int64_t)1)) == ((uint8_t)58)))) {
+            lin_gc_top_frame = _lin_loop_frame;
+            break;
+        }
+        v_s = lin_str_slice(v_s, ((int64_t)0), (lin_str_len(v_s) - ((int64_t)1)));
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    LinString _lin_ret = v_s;
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
+static LinString lin_fn_ManifestParentDir(LinString v_p) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_p, lin_gc_trace_str);
+    LinString v_s = lin_fn_ManifestCleanDir(v_p);
+    LIN_GC_TRACE(2, &v_s, lin_gc_trace_str);
+    if (((lin_str_eq(v_s, lin_str_lit(".", 1)) || lin_str_eq(v_s, lin_str_lit("/", 1))) || (((lin_str_len(v_s) <= ((int64_t)3)) && (lin_str_len(v_s) >= ((int64_t)2))) && (lin_str_byte_at(v_s, ((int64_t)1)) == ((uint8_t)58))))) {
+        LinString _lin_ret = lin_str_lit("", 0);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    int64_t v_lastSep = (-((int64_t)1));
+    int64_t v_i = ((int64_t)0);
+    while ((v_i < lin_str_len(v_s))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        uint8_t v_b = lin_str_byte_at(v_s, v_i);
+        if (((v_b == ((uint8_t)47)) || (v_b == ((uint8_t)92)))) {
+            v_lastSep = v_i;
+        }
+        v_i += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    if ((v_lastSep < ((int64_t)0))) {
+        LinString _lin_ret = lin_str_lit(".", 1);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    if ((v_lastSep == ((int64_t)0))) {
+        LinString _lin_ret = lin_str_lit("/", 1);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    if (((v_lastSep == ((int64_t)2)) && (lin_str_byte_at(v_s, ((int64_t)1)) == ((uint8_t)58)))) {
+        LinString _lin_ret = lin_str_slice(v_s, ((int64_t)0), ((int64_t)3));
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    LinString _lin_ret = lin_str_slice(v_s, ((int64_t)0), v_lastSep);
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -83907,22 +84172,69 @@ static LinString lin_fn_LspCheckDepInDir(LinString v_dir, LinString v_impPath) {
     }
     lin_T_Manifest v_m = lin_fn_LoadManifest(v_dir);
     LIN_GC_TRACE(3, &v_m, lin_trace_S_Manifest);
-    if (((v_m).f_found && lin_map_has_Map_String_String((v_m).f_deps, v_impPath))) {
+    if ((!((v_m).f_found))) {
+        LinString _lin_ret = lin_str_lit("", 0);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    LinString v_depKey = lin_str_lit("", 0);
+    LIN_GC_TRACE(4, &v_depKey, lin_gc_trace_str);
+    LinString v_subRel = lin_str_lit("", 0);
+    LIN_GC_TRACE(5, &v_subRel, lin_gc_trace_str);
+    if (lin_map_has_Map_String_String((v_m).f_deps, v_impPath)) {
+        v_depKey = v_impPath;
+    } else {
+        int64_t v_dotPos = (-((int64_t)1));
+        int64_t v_di = ((int64_t)0);
+        while ((v_di < lin_str_len(v_impPath))) {
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            if ((lin_str_byte_at(v_impPath, v_di) == ((uint8_t)46u))) {
+                v_dotPos = v_di;
+                lin_gc_top_frame = _lin_loop_frame;
+                break;
+            }
+            v_di += ((int64_t)1);
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        if ((v_dotPos > ((int64_t)0))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            LinString v_firstSeg = lin_str_slice(v_impPath, ((int64_t)0), v_dotPos);
+            LIN_GC_TRACE(1, &v_firstSeg, lin_gc_trace_str);
+            if (lin_map_has_Map_String_String((v_m).f_deps, v_firstSeg)) {
+                v_depKey = v_firstSeg;
+                v_subRel = lin_fn_ImportRelDir(lin_str_slice(v_impPath, (v_dotPos + ((int64_t)1)), lin_str_len(v_impPath)));
+            }
+            lin_gc_top_frame = _lin_blk_frame;
+        }
+    }
+    if ((!lin_str_eq(v_depKey, lin_str_lit("", 0)))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-        LinString v_depRoot = lin_fn_LspCleanPath(lin_fn_JoinRel(v_dir, lin_map_get_or_Map_String_String((v_m).f_deps, v_impPath, lin_str_lit("", 0))));
+        LinString v_depRoot = lin_fn_LspCleanPath(lin_fn_JoinRel(v_dir, lin_map_get_or_Map_String_String((v_m).f_deps, v_depKey, lin_str_lit("", 0))));
         LIN_GC_TRACE(1, &v_depRoot, lin_gc_trace_str);
         lin_T_Manifest v_dm = lin_fn_LoadManifest(v_depRoot);
         LIN_GC_TRACE(2, &v_dm, lin_trace_S_Manifest);
         LinString _lin_b1 = {0};
-        if ((v_dm).f_found) {
-            _lin_b1 = lin_fn_JoinRel(v_depRoot, (v_dm).f_entry);
+        if ((!lin_str_eq(v_subRel, lin_str_lit("", 0)))) {
+            _lin_b1 = lin_fn_LspCleanPath(lin_fn_JoinRel(v_depRoot, v_subRel));
         } else {
-            _lin_b1 = v_depRoot;
+            LinString _lin_b2 = {0};
+            if ((v_dm).f_found) {
+                _lin_b2 = lin_fn_LspCleanPath(lin_fn_JoinRel(v_depRoot, (v_dm).f_entry));
+            } else {
+                _lin_b2 = v_depRoot;
+            }
+            _lin_b1 = _lin_b2;
         }
-        LinString v_depTarget = lin_fn_LspCleanPath(_lin_b1);
+        LinString v_depTarget = _lin_b1;
         LIN_GC_TRACE(3, &v_depTarget, lin_gc_trace_str);
         if ((lin_fn_mod_fs_IsDirectory(v_depTarget) || (lin_str_len(lin_fn_mod_fs_ReadText(v_depTarget)) > ((int64_t)0)))) {
             LinString _lin_ret = v_depTarget;
+            lin_gc_top_frame = _lin_entry_frame;
+            return _lin_ret;
+        }
+        if (((!lin_str_eq(v_subRel, lin_str_lit("", 0))) && (lin_str_len(lin_fn_mod_fs_ReadText(lin_str_concat(v_depTarget, lin_str_lit(".lin", 4)))) > ((int64_t)0)))) {
+            LinString _lin_ret = lin_str_concat(v_depTarget, lin_str_lit(".lin", 4));
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
         }

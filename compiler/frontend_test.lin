@@ -3113,6 +3113,51 @@ fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
 	_ = fs.Remove(customStd + "/demo/demo.lin")
 }
 
+@Test
+fun TestPackageBoundaryAndPrefixDepsVisibility(t: *testing.Test) {
+	let dir = t.TempDir()
+	let pkgA = dir + "/pkga"
+	let pkgASub = pkgA + "/sub"
+	let pkgB = dir + "/pkgb"
+	_ = fs.EnsureDir(pkgA)
+	_ = fs.EnsureDir(pkgASub)
+	_ = fs.EnsureDir(pkgB)
+
+	_ = fs.WriteText(pkgA + "/lin.toml", "[package]\nname = \"pkga\"\nversion = \"0.1.0\"\nentry = \".\"\n")
+	_ = fs.WriteText(pkgASub + "/sub.lin", "internal fun Secret() -> I64 { 7 }\npub fun PubVal() -> I64 { 42 }\n")
+	_ = fs.WriteText(pkgA + "/main.lin", "import pkga.sub\nfun Main() -> I64 { sub.Secret() + sub.PubVal() }\n")
+
+	_ = fs.WriteText(pkgB + "/lin.toml", "[package]\nname = \"pkgb\"\nversion = \"0.1.0\"\nentry = \".\"\n\n[dependencies]\npkga = { path = \"../pkga\" }\n")
+	_ = fs.WriteText(pkgB + "/ok.lin", "import pkga.sub\nfun UsePub() -> I64 { sub.PubVal() }\n")
+	_ = fs.WriteText(pkgB + "/bad.lin", "import pkga.sub\nfun UsePriv() -> I64 { sub.Secret() }\n")
+
+	let samePkgFiles = LoadAndParseEntryWithStd(pkgA + "/main.lin", pkgA, Map[String, String].New(), false, "")
+	let sameEnv = BuildTypeEnv(samePkgFiles)
+	sameEnv.CheckAll()
+	t.Assert(sameEnv.errors.Len() == 0, "expected same-package internal access to succeed")
+
+	let crossOkFiles = LoadAndParseEntryWithStd(pkgB + "/ok.lin", pkgB, Map[String, String].New(), false, "")
+	let crossOkEnv = BuildTypeEnv(crossOkFiles)
+	crossOkEnv.CheckAll()
+	t.Assert(crossOkEnv.errors.Len() == 0, "expected cross-package pub access via prefix dep to succeed")
+
+	let crossBadFiles = LoadAndParseEntryWithStd(pkgB + "/bad.lin", pkgB, Map[String, String].New(), false, "")
+	let crossBadEnv = BuildTypeEnv(crossBadFiles)
+	crossBadEnv.CheckAll()
+	var hasSem031 = false
+	for err in crossBadEnv.errors {
+		if err.Contains("SEM031") { hasSem031 = true }
+	}
+	t.Assert(hasSem031, "expected SEM031 for cross-package internal access")
+
+	_ = fs.Remove(pkgA + "/lin.toml")
+	_ = fs.Remove(pkgASub + "/sub.lin")
+	_ = fs.Remove(pkgA + "/main.lin")
+	_ = fs.Remove(pkgB + "/lin.toml")
+	_ = fs.Remove(pkgB + "/ok.lin")
+	_ = fs.Remove(pkgB + "/bad.lin")
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"

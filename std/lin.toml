@@ -1,0 +1,19 @@
+[package]
+name = "std"
+version = "0.1.0"
+entry = "."
+
+[workspace]
+members = [
+	"path",
+	"fs",
+	"os",
+	"time",
+	"ffi",
+	"strings",
+	"net",
+	"json",
+	"alloc",
+	"sync",
+	"testing",
+]

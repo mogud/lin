@@ -1,21 +1,7 @@
-[package]
-name = "lin"
-version = "0.1.0"
-entry = "compiler"
-
 [workspace]
 members = [
 	"compiler",
-	"std/path",
-	"std/fs",
-	"std/os",
-	"std/time",
-	"std/ffi",
-	"std/strings",
-	"std/net",
-	"std/json",
-	"std/alloc",
-	"std/sync",
-	"std/testing",
+	"std",
+	"runtime",
 	"tests",
 ]
