@@ -45,7 +45,7 @@ pub fun Remove(path: String) -> Bool {
 }
 
 pub fun ListWithExt(dir: String, ext: String) -> List[String] {
-	let out = List[String].New()
+	let out: List[String] = []
 	for name in ListEntries(dir) {
 		if name.EndsWith(ext) {
 			out.Push(name)

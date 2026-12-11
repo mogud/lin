@@ -26,16 +26,16 @@ struct FmtScanData {
 }
 
 fun ScanSourceCommentsAndBlanks(src: String) -> FmtScanData {
-	let out = List[FmtComment].New()
-	let blanks = List[Bool].New()
+	let out: List[FmtComment] = []
+	let blanks: List[Bool] = []
 	blanks.Push(false)
 	let n = src.Len()
 	var i = 0
 	var line = 1
 	var hasCodeOnLine = false
 	var hasCommentOnLine = false
-	let interpBraces = List[I64].New()
-	let interpHashes = List[I64].New()
+	let interpBraces: List[I64] = []
+	let interpHashes: List[I64] = []
 	for i < n {
 		let b = src.ByteAt(i)
 		if b == b'\n' {
@@ -291,7 +291,7 @@ fun ScanStringBody(src: String, start: I64, startLine: I64, hashes: I64, isMulti
 }
 
 fun CollectDeclHints(tokens: List[Token]) -> List[FmtDeclHint] {
-	let out = List[FmtDeclHint].New()
+	let out: List[FmtDeclHint] = []
 	var n = tokens.Len()
 	var i = 0
 	var braceDepth = 0
@@ -302,7 +302,7 @@ fun CollectDeclHints(tokens: List[Token]) -> List[FmtDeclHint] {
 	var startLine = 0
 	var openLine = 0
 	var lastLine = 0
-	var itemLines = List[I64].New()
+	var itemLines: List[I64] = []
 	var expectItem = false
 	for i < n {
 		let t = tokens[i]
@@ -330,7 +330,7 @@ fun CollectDeclHints(tokens: List[Token]) -> List[FmtDeclHint] {
 					sawBodyKw = false
 					startLine = 0
 					openLine = 0
-					itemLines = List[I64].New()
+					itemLines = []
 				}
 			}
 			i += 1
@@ -342,7 +342,7 @@ fun CollectDeclHints(tokens: List[Token]) -> List[FmtDeclHint] {
 			startLine = t.line
 			openLine = 0
 			lastLine = t.line
-			itemLines = List[I64].New()
+			itemLines = []
 			expectItem = false
 		}
 		lastLine = t.line
@@ -390,11 +390,11 @@ fun CollectDeclHints(tokens: List[Token]) -> List[FmtDeclHint] {
 							sawBodyKw = false
 							startLine = 0
 							openLine = 0
-							itemLines = List[I64].New()
+							itemLines = []
 							expectItem = false
 						} else {
 							openLine = 0
-							itemLines = List[I64].New()
+							itemLines = []
 							expectItem = false
 						}
 					}
@@ -447,13 +447,13 @@ pub fun NewEmptyFormatter(indentLevel: I64) -> LinFormatter {
 	LinFormatter{
 		sb: StringBuilder.New()
 		indent: indentLevel
-		comments: List[FmtComment].New()
-		blanks: List[Bool].New()
+		comments: []
+		blanks: []
 		cidx: 0
 		curLine: 0
 		lastSrcLine: 0
 		lastEmittedBlank: true
-		curDeclItemLines: List[I64].New()
+		curDeclItemLines: []
 		curDeclItemIdx: 0
 	}
 }
@@ -553,7 +553,7 @@ def LinFormatter {
 			let startLine = if hasHint { hints[i].startLine } else { 0 }
 			let openLine = if hasHint { hints[i].openLine } else { 0 }
 			let endLine = if hasHint { hints[i].endLine } else { 0 }
-			self.curDeclItemLines = if hasHint { hints[i].itemLines } else { List[I64].New() }
+			self.curDeclItemLines = if hasHint { hints[i].itemLines } else { [] }
 			self.curDeclItemIdx = 0
 			let curGroup = self.DeclGroupKind(f.decls[i])
 			let isSameCompactGroup = curGroup > 0 && curGroup == prevGroup
@@ -1769,7 +1769,7 @@ def LinFormatter {
 			.FloatLit(raw, _, _) => raw
 			.StrLit(v) => {
 				if ShouldFormatMultilineStr(v) {
-					return FormatMultilineParts(List[String].New(), v, self.indent + 1)
+					return FormatMultilineParts([], v, self.indent + 1)
 				}
 				"\"" + EscapeInterpInlinePart(v) + "\""
 			}
@@ -1818,8 +1818,8 @@ def LinFormatter {
 			.BoolLit(v) => if v { "true" } else { "false" }
 			.Ident(name) => name
 			.Unary(op, sub) => {
-				let pfx = if op == "new" { "new " } else { op }
-				let subPrec = if op == "new" { 105 } else { 110 }
+				let pfx = if op == "box" { "box " } else { op }
+				let subPrec = if op == "box" { 105 } else { 110 }
 				let res = pfx + self.FormatExprWithPrec(sub, subPrec)
 				if minPrec >= 110 { return "(" + res + ")" }
 				res
@@ -2261,13 +2261,13 @@ pub fun TryFormatSource(src: String) -> FormatResult {
 		curLine: 0
 		lastSrcLine: 0
 		lastEmittedBlank: true
-		curDeclItemLines: List[I64].New()
+		curDeclItemLines: []
 		curDeclItemIdx: 0
 	}
 	FormatResult{
 		ok: true
 		formatted: fm.FormatFile(res.file, hints)
-		errors: List[String].New()
+		errors: []
 	}
 }
 

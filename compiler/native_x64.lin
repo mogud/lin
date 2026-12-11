@@ -63,7 +63,7 @@ struct NatBuf {
 
 def NatBuf {
 	fun New() -> NatBuf {
-		NatBuf{ bytes: List[U8].New() }
+		NatBuf{ bytes: [] }
 	}
 
 	fun Len(self) -> I64 {
@@ -152,7 +152,7 @@ def X64Asm {
 	fun New() -> X64Asm {
 		X64Asm{
 			code: NatBuf.New()
-			relocs: List[NatReloc].New()
+			relocs: []
 		}
 	}
 
@@ -996,8 +996,8 @@ fun NatAllocSpillSlot(var cursorRef: I64, activeSpills: List[NatSpillSlot], free
 fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[String, I64], fnCanGc: Bool) -> NatFuncPlan {
 	let nV = fn.vregs.Len()
 	let nSlots = fn.slots.Len()
-	let starts = List[I64].New()
-	let ends = List[I64].New()
+	let starts: List[I64] = []
+	let ends: List[I64] = []
 	var vi = 0
 	for vi < nV {
 		starts.Push(-1)
@@ -1005,7 +1005,7 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 		vi += 1
 	}
 
-	let slotUsed = List[Bool].New()
+	let slotUsed: List[Bool] = []
 	var siInit = 0
 	for siInit < nSlots {
 		slotUsed.Push(false)
@@ -1017,10 +1017,10 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 		}
 	}
 
-	let clobbers = List[I64].New()
-	let backStarts = List[I64].New()
-	let backEnds = List[I64].New()
-	let blockStartPos = List[I64].New()
+	let clobbers: List[I64] = []
+	let backStarts: List[I64] = []
+	let backEnds: List[I64] = []
+	let blockStartPos: List[I64] = []
 	var pos = 0
 	for blk in fn.blocks {
 		blockStartPos.Push(pos)
@@ -1224,7 +1224,7 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 	}
 
 	// Build sorted intervals (by startPos) before backedge extension for early exit
-	let intervals = List[NatInterval].New()
+	let intervals: List[NatInterval] = []
 	vi = 0
 	for vi < nV {
 		if starts[vi] >= 0 {
@@ -1290,11 +1290,11 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 	// Reserve max callee save area upfront for up to 7 callee-saved GPRs; actual count packed below
 	let calleePool = [REG_RBX, REG_R12, REG_R13, REG_R14, REG_R15, REG_RSI, REG_RDI]
 	let callerPool = [REG_RCX, REG_RDX, REG_R8, REG_R9]
-	let activeGpr = List[NatInterval].New()
-	let activeSpills = List[NatSpillSlot].New()
-	let freeSpills = List[NatSpillSlot].New()
+	let activeGpr: List[NatInterval] = []
+	let activeSpills: List[NatSpillSlot] = []
+	let freeSpills: List[NatSpillSlot] = []
 
-	let locs = List[NatVRegLoc].New()
+	let locs: List[NatVRegLoc] = []
 	vi = 0
 	for vi < nV {
 		let vr = fn.vregs[vi]
@@ -1314,7 +1314,7 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 	// Keep temporary cursor starting at 0, then shift spill offsets by saveBytes after register scan!
 	var spillCursor: I64 = 0
 	let calleeUsed = [false, false, false, false, false, false, false]
-	let spillVRegs = List[I64].New()
+	let spillVRegs: List[I64] = []
 
 	for iv in intervals {
 		// Expire finished active spills for slot reuse
@@ -1424,7 +1424,7 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 		}
 	}
 
-	let saveRegs = List[I64].New()
+	let saveRegs: List[I64] = []
 	var cidx = 0
 	for cidx < calleePool.Len() {
 		if calleeUsed[cidx] { saveRegs.Push(calleePool[cidx]) }
@@ -1437,7 +1437,7 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 	var stackCursor: I64 = saveBytes + spillCursor
 
 	// Assign frame offsets ONLY for active (non-promoted) function local slots
-	let slotOffs = List[I64].New()
+	let slotOffs: List[I64] = []
 	var ssi = 0
 	for sl in fn.slots {
 		if ssi < slotUsed.Len() && !slotUsed[ssi] {
@@ -1506,13 +1506,13 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[Stri
 	}
 
 	// Plan GC root frame (direct pointer slots & String/Enum trace slots) for non-NoGC functions
-	let gcPtrSlotOffs = List[I64].New()
-	let gcTraceSlotOffs = List[I64].New()
-	let gcTraceSlotSyms = List[String].New()
-	let gcZeroOffs = List[I64].New()
-	let gcZeroSizes = List[I64].New()
+	let gcPtrSlotOffs: List[I64] = []
+	let gcTraceSlotOffs: List[I64] = []
+	let gcTraceSlotSyms: List[String] = []
+	let gcZeroOffs: List[I64] = []
+	let gcZeroSizes: List[I64] = []
 	if !fn.isNoGC && fnCanGc && fn.slots.Len() > 0 {
-		let paramSlotSet = Set[I64].New()
+		let paramSlotSet: Set[I64] = []
 		for prm in fn.params {
 			if prm.slotId >= 0 { paramSlotSet.Add(prm.slotId) }
 		}
@@ -1629,29 +1629,29 @@ def NatLinker {
 			asm: X64Asm.New()
 			rdata: NatBuf.New()
 			data: NatBuf.New()
-			fnAddrs: Map[String, I64].New()
-			rdataAddrs: Map[String, I64].New()
-			dataAddrs: Map[String, I64].New()
-			tlsOffsets: Map[String, I64].New()
+			fnAddrs: [:]
+			rdataAddrs: [:]
+			dataAddrs: [:]
+			tlsOffsets: [:]
 			tlsTotalSize: 0
-			externLibs: Map[String, String].New()
-			usedExterns: List[String].New()
-			usedExternSet: Set[String].New()
-			definedSyms: Set[String].New()
-			allFuncs: Map[String, *IrFunc].New()
-			canTriggerGc: Map[String, Bool].New()
-			errors: List[String].New()
+			externLibs: [:]
+			usedExterns: []
+			usedExternSet: []
+			definedSyms: []
+			allFuncs: [:]
+			canTriggerGc: [:]
+			errors: []
 			traceHelperSeq: 0
 		}
 	}
 
 	/// Computes per-function whether any reachable call/instruction can trigger GC.
 	fun ComputeCanTriggerGc(var self) {
-		self.canTriggerGc = Map[String, Bool].New()
-		let directEdges = Map[String, List[String]].New()
-		let funcNames = List[String].New()
-		let changedQueue = List[String].New()
-		let inQueue = Set[String].New()
+		self.canTriggerGc = [:]
+		let directEdges: Map[String, List[String]] = [:]
+		let funcNames: List[String] = []
+		let changedQueue: List[String] = []
+		let inQueue: Set[String] = []
 		for name in self.allFuncs.Keys() {
 			funcNames.Push(name)
 		}
@@ -1660,7 +1660,7 @@ def NatLinker {
 			match self.allFuncs.Get(name) {
 				.Some(fn) => {
 					var direct = false
-					let callees = List[String].New()
+					let callees: List[String] = []
 					for blk in fn.blocks {
 						for inst in blk.insts {
 							match inst {
@@ -1701,11 +1701,11 @@ def NatLinker {
 				.None => {}
 			}
 		}
-		let callers = Map[String, List[String]].New()
+		let callers: Map[String, List[String]] = [:]
 		for callerName in funcNames {
-			let cs = directEdges.GetOr(callerName, List[String].New())
+			let cs = directEdges.GetOr(callerName, [])
 			for callee in cs {
-				var rev = callers.GetOr(callee, List[String].New())
+				var rev = callers.GetOr(callee, [])
 				rev.Push(callerName)
 				callers.Set(callee, rev)
 			}
@@ -1714,7 +1714,7 @@ def NatLinker {
 		for qi < changedQueue.Len() {
 			let cur = changedQueue[qi]
 			qi += 1
-			let cs = callers.GetOr(cur, List[String].New())
+			let cs = callers.GetOr(cur, [])
 			for caller in cs {
 				if !self.canTriggerGc.GetOr(caller, false) {
 					self.canTriggerGc.Set(caller, true)
@@ -2102,8 +2102,8 @@ def NatLinker {
 			self.asm.StoreMem(REG_RAX, 0, REG_R10, 8)
 		}
 
-		let blockOffsets = List[I64].New()
-		let jumpPatches = List[NatJumpPatch].New()
+		let blockOffsets: List[I64] = []
+		let jumpPatches: List[NatJumpPatch] = []
 
 		var curBlkIdx = 0
 		for curBlkIdx < fn.blocks.Len() {
@@ -3717,15 +3717,15 @@ def NatLinker {
 	/// Builds PE32+ executable bytes in memory: .text, .rdata (w/ IAT & Imports), .data, .reloc.
 	fun LinkPE64Exe(var self) -> List[U8] {
 		// Group imported externs deterministically by DLL
-		let dllOrder = List[String].New()
-		let dllSyms = Map[String, List[String]].New()
+		let dllOrder: List[String] = []
+		let dllSyms: Map[String, List[String]] = [:]
 		for sym in self.usedExterns {
 			let dll = self.externLibs.GetOr(sym, "kernel32.dll")
 			if !dllSyms.Has(dll) {
 				dllOrder.Push(dll)
-				dllSyms.Set(dll, List[String].New())
+				dllSyms.Set(dll, [])
 			}
-			dllSyms.GetOr(dll, List[String].New()).Push(sym)
+			dllSyms.GetOr(dll, []).Push(sym)
 		}
 
 		// Emit PE Import tables inside .rdata
@@ -3738,14 +3738,14 @@ def NatLinker {
 		let idtEndOff = self.rdata.Len()
 
 		// DLL ASCII name offsets
-		let dllNameOffs = List[I64].New()
+		let dllNameOffs: List[I64] = []
 		for dll in dllOrder {
 			dllNameOffs.Push(self.rdata.Len())
 			self.rdata.EmitCStr(dll)
 		}
 
 		// Hint/Name entries
-		let hintOffs = Map[String, I64].New()
+		let hintOffs: Map[String, I64] = [:]
 		for sym in self.usedExterns {
 			self.rdata.AlignTo(2, 0)
 			hintOffs.Set(sym, self.rdata.Len())
@@ -3755,21 +3755,21 @@ def NatLinker {
 
 		// ILT (OriginalFirstThunk) & IAT (FirstThunk) arrays
 		self.rdata.AlignTo(8, 0)
-		let iltOffs = List[I64].New()
+		let iltOffs: List[I64] = []
 		for dll in dllOrder {
 			iltOffs.Push(self.rdata.Len())
-			for sym in dllSyms.GetOr(dll, List[String].New()) {
+			for sym in dllSyms.GetOr(dll, []) {
 				self.rdata.Emit64LE(hintOffs.GetOr(sym, 0)) // patched with rdataRva below
 			}
 			self.rdata.Emit64LE(0)
 		}
 
 		let iatStartOff = self.rdata.Len()
-		let iatOffs = List[I64].New()
-		let iatSymOff = Map[String, I64].New()
+		let iatOffs: List[I64] = []
+		let iatSymOff: Map[String, I64] = [:]
 		for dll in dllOrder {
 			iatOffs.Push(self.rdata.Len())
-			for sym in dllSyms.GetOr(dll, List[String].New()) {
+			for sym in dllSyms.GetOr(dll, []) {
 				let off = self.rdata.Len()
 				self.rdataAddrs.Set("__imp_" + sym, off)
 				iatSymOff.Set(sym, off)
@@ -3811,7 +3811,7 @@ def NatLinker {
 			self.rdata.Patch32LE(descOff + 0, rdataRva + iltOffs[di])
 			self.rdata.Patch32LE(descOff + 12, rdataRva + dllNameOffs[di])
 			self.rdata.Patch32LE(descOff + 16, rdataRva + iatOffs[di])
-			let syms = dllSyms.GetOr(dllOrder[di], List[String].New())
+			let syms = dllSyms.GetOr(dllOrder[di], [])
 			var si = 0
 			for si < syms.Len() {
 				let hRva = rdataRva + hintOffs.GetOr(syms[si], 0)
@@ -3823,7 +3823,7 @@ def NatLinker {
 		}
 
 		// Resolve all Rel32 and Abs64 relocations and collect base relocations for .reloc
-		let relocTargetRvas = List[I64].New()
+		let relocTargetRvas: List[I64] = []
 		for rel in self.asm.relocs {
 			var targetRva = -1
 			if self.fnAddrs.Has(rel.sym) {
@@ -3884,7 +3884,7 @@ def NatLinker {
 			var idx = 0
 			for idx < relocTargetRvas.Len() {
 				let pageRva = relocTargetRvas[idx] & (-4096)
-				let entries = List[I64].New()
+				let entries: List[I64] = []
 				for idx < relocTargetRvas.Len() && (relocTargetRvas[idx] & (-4096)) == pageRva {
 					entries.Push(relocTargetRvas[idx] - pageRva)
 					idx += 1
@@ -4016,7 +4016,7 @@ fun EmitPESectionHdr(var pe: NatBuf, name: String, vSize: I64, vAddr: I64, rawSi
 
 fun NamespaceAnonymousSymbols(prog: *IrProgram, pfx: String) {
 	if pfx == "" { return }
-	let renames = Map[String, String].New()
+	let renames: Map[String, String] = [:]
 	var i = 0
 	for i < prog.globals.Len() {
 		let g = prog.globals[i]
@@ -4094,14 +4094,14 @@ fun NamespaceAnonymousSymbols(prog: *IrProgram, pfx: String) {
 
 /// Compiles Lin AST + optional pure-Lin runtime AST directly into a standalone Windows PE64 `.exe` without calling gcc/ld.
 pub fun CompileNativePE64(files: List[FileNode], rtFilesIn: List[FileNode], outExe: String, testMode: Bool, benchMode: Bool, filter: String) -> List[String] {
-	let errs = List[String].New()
+	let errs: List[String] = []
 	let userIr = LowerProgramToIR(files, testMode, benchMode, filter, false)
 	if userIr.errors.Len() > 0 {
 		for e in userIr.errors { errs.Push(e) }
 		return errs
 	}
 
-	let rtFiles = List[FileNode].New()
+	let rtFiles: List[FileNode] = []
 	for rf in rtFilesIn { rtFiles.Push(rf) }
 	if rtFiles.Len() > 0 {
 		let shimSrc = fs.ReadText("runtime/native/native_shim.lin")
@@ -4116,25 +4116,25 @@ pub fun CompileNativePE64(files: List[FileNode], rtFilesIn: List[FileNode], outE
 	}
 
 	var lk = NatLinker.New()
-	var rtIr = new IrProgram{
-		layouts: List[*IrTypeLayout].New()
-		layoutByType: Map[String, I64].New()
-		globals: List[IrGlobal].New()
-		globalBySym: Map[String, I64].New()
-		externs: List[IrExternSym].New()
-		externBySym: Map[String, I64].New()
-		vtables: List[IrVtable].New()
-		vtableByKey: Map[String, I64].New()
-		funcs: List[*IrFunc].New()
-		funcByName: Map[String, I64].New()
-		strPool: Map[String, String].New()
-		byteStrPool: Map[String, String].New()
-		testEntries: List[String].New()
-		benchEntries: List[String].New()
+	var rtIr = box IrProgram{
+		layouts: []
+		layoutByType: [:]
+		globals: []
+		globalBySym: [:]
+		externs: []
+		externBySym: [:]
+		vtables: []
+		vtableByKey: [:]
+		funcs: []
+		funcByName: [:]
+		strPool: [:]
+		byteStrPool: [:]
+		testEntries: []
+		benchEntries: []
 		hasMain: false
 		testMode: false
 		benchMode: false
-		errors: List[String].New()
+		errors: []
 	}
 	if rtFiles.Len() > 0 {
 		rtIr = LowerProgramToIR(rtFiles, false, false, "", true)

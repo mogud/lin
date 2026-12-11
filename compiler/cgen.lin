@@ -358,7 +358,7 @@ def CEmitter {
 			.BoolLit(_) => false
 			.Ident(_) => false
 			.Unary(op, sub) => {
-				if op == "new" { return true }
+				if op == "box" { return true }
 				self.ExprMayAllocate(sub, locals)
 			}
 			.Binary(op, l, r) => {
@@ -543,7 +543,7 @@ def CEmitter {
 
 	fun SubstTypeNodes(self, targs: List[*TypeNode]) -> List[*TypeNode] {
 		if targs.Len() == 0 || self.curTypeSubst.Len() == 0 { return targs }
-		let out = List[*TypeNode].New()
+		let out: List[*TypeNode] = []
 		for ta in targs {
 			out.Push(self.env.SubstTypeNode(ta, self.curTypeSubst))
 		}
@@ -553,7 +553,7 @@ def CEmitter {
 	fun SubstGenericFuncValueExpr(self, e: *ExprNode) -> *ExprNode {
 		if self.curTypeSubst.Len() == 0 { return e }
 		match *e {
-			.GenericRef(inner, targs) => new ExprNode.GenericRef(inner, self.SubstTypeNodes(targs))
+			.GenericRef(inner, targs) => box ExprNode.GenericRef(inner, self.SubstTypeNodes(targs))
 			_ => e
 		}
 	}
@@ -561,13 +561,13 @@ def CEmitter {
 	fun SubstCallOrFieldGenericArgs(self, e: *ExprNode) -> *ExprNode {
 		if self.curTypeSubst.Len() == 0 { return e }
 		match *e {
-			.Field(b, m) => new ExprNode.Field(self.SubstGenericFuncValueExpr(b), m)
+			.Field(b, m) => box ExprNode.Field(self.SubstGenericFuncValueExpr(b), m)
 			.Call(c, ta, args) => {
 				let ec = match *c {
-					.Field(b, m) => new ExprNode.Field(self.SubstGenericFuncValueExpr(b), m)
+					.Field(b, m) => box ExprNode.Field(self.SubstGenericFuncValueExpr(b), m)
 					_ => c
 				}
-				new ExprNode.Call(ec, self.SubstTypeNodes(ta), args)
+				box ExprNode.Call(ec, self.SubstTypeNodes(ta), args)
 			}
 			_ => e
 		}
@@ -957,13 +957,13 @@ def CEmitter {
 		let prevMod = self.env.curModAlias
 		self.curTypeSubst = fm.typeSubst
 		self.env.curModAlias = fm.modAlias
-		self.env.localConstIntVals = Map[String, I64].New()
+		self.env.localConstIntVals = [:]
 		self.RegisterType(fm.retType)
 		for pt in fm.paramTypes {
 			self.RegisterType(pt)
 		}
 		if fm.decl.hasBody {
-			let locals = Map[String, String].New()
+			let locals: Map[String, String] = [:]
 			var i = 0
 			for i < fm.decl.params.Len() {
 				locals.Set(fm.decl.params[i].name, fm.paramTypes[i])
@@ -988,7 +988,7 @@ def CEmitter {
 			if !self.useDce {
 				for fl in sm.fields {
 					if fl.hasDefault {
-						self.ScanExpr(fl.defaultVal, Map[String, String].New())
+						self.ScanExpr(fl.defaultVal, [:])
 					}
 				}
 			}
@@ -1005,7 +1005,7 @@ def CEmitter {
 				for v in em.variants {
 					for fl in v.namedFields {
 						if fl.hasDefault {
-							self.ScanExpr(fl.defaultVal, Map[String, String].New())
+							self.ScanExpr(fl.defaultVal, [:])
 						}
 					}
 				}
@@ -1014,19 +1014,19 @@ def CEmitter {
 		for cm in self.env.constOrder {
 			self.RegisterType(cm.typ)
 			if !self.useDce {
-				self.ScanExpr(cm.value, Map[String, String].New())
+				self.ScanExpr(cm.value, [:])
 			}
 		}
 		for dc in self.env.defConstOrder {
 			self.RegisterType(dc.typ)
 			if !self.useDce {
-				self.ScanExpr(dc.value, Map[String, String].New())
+				self.ScanExpr(dc.value, [:])
 			}
 		}
 		for gv in self.env.globalVarOrder {
 			self.RegisterType(gv.typ)
 			if !self.useDce && !HasExternAttr(gv.attrs) {
-				self.ScanExpr(gv.value, Map[String, String].New())
+				self.ScanExpr(gv.value, [:])
 			}
 		}
 		for tName in self.env.traitOrder {
@@ -1050,14 +1050,14 @@ def CEmitter {
 				self.ScanFuncTypes(fm)
 			}
 		}
-		self.curTypeSubst = Map[String, String].New()
+		self.curTypeSubst = [:]
 		self.env.curModAlias = ""
 	}
 
 	fun ScanExpr(var self, e: *ExprNode, locals: Map[String, String]) {
 		match *e {
 			.Unary(op, sub) => {
-				if op == "new" {
+				if op == "box" {
 					let st = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(sub, locals), self.curTypeSubst))
 					self.RegisterType("*" + st)
 				} else if op == "&" {
@@ -1153,10 +1153,10 @@ def CEmitter {
 			.Call(callee, targs, args) => {
 				let effTargs = self.SubstTypeNodes(targs)
 				let effCallee = match *callee {
-					.Field(cb, cm) => new ExprNode.Field(self.SubstGenericFuncValueExpr(cb), cm)
+					.Field(cb, cm) => box ExprNode.Field(self.SubstGenericFuncValueExpr(cb), cm)
 					_ => callee
 				}
-				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(new ExprNode.Call(effCallee, effTargs, args), locals), self.curTypeSubst)))
+				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(box ExprNode.Call(effCallee, effTargs, args), locals), self.curTypeSubst)))
 				match *callee {
 					.Field(base, mname) => {
 						let baseIdent = match *base {
@@ -1267,7 +1267,7 @@ def CEmitter {
 			}
 			.StructLit(name, targs, fields) => {
 				let effTargs = self.SubstTypeNodes(targs)
-				let stExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { new ExprNode.StructLit(name, effTargs, fields) } else { e }
+				let stExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { box ExprNode.StructLit(name, effTargs, fields) } else { e }
 				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(stExpr, locals), self.curTypeSubst)))
 				for fi in fields {
 					self.ScanExpr(fi.value, locals)
@@ -1275,7 +1275,7 @@ def CEmitter {
 			}
 			.VariantStructLit(enName, vName, targs, fields) => {
 				let effTargs = self.SubstTypeNodes(targs)
-				let vstExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { new ExprNode.VariantStructLit(enName, vName, effTargs, fields) } else { e }
+				let vstExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { box ExprNode.VariantStructLit(enName, vName, effTargs, fields) } else { e }
 				self.RegisterType(self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(vstExpr, locals), self.curTypeSubst)))
 				for fi in fields {
 					self.ScanExpr(fi.value, locals)
@@ -1360,9 +1360,9 @@ def CEmitter {
 				let st = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(scrut, locals), self.curTypeSubst))
 				self.ScanExpr(scrut, locals)
 				self.ScanPatternTypes(pat, st, locals)
-				let patNames = List[String].New()
-				let savedHas = List[Bool].New()
-				let savedVals = List[String].New()
+				let patNames: List[String] = []
+				let savedHas: List[Bool] = []
+				let savedVals: List[String] = []
 				self.env.CollectPatternBoundNames(pat, patNames)
 				self.env.SaveLocalBindings(patNames, locals, savedHas, savedVals)
 				self.env.BindPatternLocals(pat, st, locals)
@@ -1413,9 +1413,9 @@ def CEmitter {
 				let st = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(scrut, locals), self.curTypeSubst))
 				self.ScanExpr(scrut, locals)
 				self.ScanPatternTypes(pat, st, locals)
-				let patNames = List[String].New()
-				let savedHas = List[Bool].New()
-				let savedVals = List[String].New()
+				let patNames: List[String] = []
+				let savedHas: List[Bool] = []
+				let savedVals: List[String] = []
 				self.env.CollectPatternBoundNames(pat, patNames)
 				self.env.SaveLocalBindings(patNames, locals, savedHas, savedVals)
 				self.env.BindPatternLocals(pat, st, locals)
@@ -1427,9 +1427,9 @@ def CEmitter {
 				self.ScanExpr(scrut, locals)
 				for arm in arms {
 					self.ScanPatternTypes(arm.pat, st, locals)
-					let patNames = List[String].New()
-					let savedHas = List[Bool].New()
-					let savedVals = List[String].New()
+					let patNames: List[String] = []
+					let savedHas: List[Bool] = []
+					let savedVals: List[String] = []
 					self.env.CollectPatternBoundNames(arm.pat, patNames)
 					self.env.SaveLocalBindings(patNames, locals, savedHas, savedVals)
 					self.env.BindPatternLocals(arm.pat, st, locals)
@@ -1458,9 +1458,9 @@ def CEmitter {
 					}
 					if arm.hasBind {
 						self.ScanPatternTypes(arm.pat, bindT, locals)
-						let patNames = List[String].New()
-						let savedHas = List[Bool].New()
-						let savedVals = List[String].New()
+						let patNames: List[String] = []
+						let savedHas: List[Bool] = []
+						let savedVals: List[String] = []
 						self.env.CollectPatternBoundNames(arm.pat, patNames)
 						self.env.SaveLocalBindings(patNames, locals, savedHas, savedVals)
 						self.env.BindPatternLocals(arm.pat, bindT, locals)
@@ -1504,7 +1504,7 @@ def CEmitter {
 					ct = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(val, locals), self.curTypeSubst))
 				}
 				if IsIntType(ct) {
-					let ev = self.env.EvalConstI64Ast(val, Set[String].New())
+					let ev = self.env.EvalConstI64Ast(val, [])
 					if ev.ok { self.env.localConstIntVals.Set(name, ev.val) }
 				}
 				self.RegisterType(ct)
@@ -1671,7 +1671,7 @@ def CEmitter {
 		let globalsSb = StringBuilder.New()
 		self.sb = globalsSb
 		for cm in self.env.constOrder {
-			let locals = Map[String, String].New()
+			let locals: Map[String, String] = [:]
 			let initExpr = match *cm.value {
 				.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
 				_ => self.EmitExprExpected(cm.value, locals, cm.typ)
@@ -1679,7 +1679,7 @@ def CEmitter {
 			self.Line("static const " + CTypeOf(self.env, cm.typ) + " lin_c_" + cm.name + " = " + initExpr + ";")
 		}
 		for dc in self.env.defConstOrder {
-			let locals = Map[String, String].New()
+			let locals: Map[String, String] = [:]
 			self.env.curModAlias = if dc.ownerMod == "_root_" { "" } else { dc.ownerMod }
 			let initExpr = match *dc.value {
 				.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
@@ -1694,7 +1694,7 @@ def CEmitter {
 			if HasExternAttr(gv.attrs) {
 				self.Line("extern " + tl + CTypeOf(self.env, gv.typ) + " " + cName + ";")
 			} else {
-				let locals = Map[String, String].New()
+				let locals: Map[String, String] = [:]
 				let initExpr = match *gv.value {
 					.StrLit(sv) => "{ " + QuoteCString(sv) + ", " + I64ToString(sv.Len()) + ", 0 }"
 					_ => self.EmitExprExpected(gv.value, locals, gv.typ)
@@ -1776,7 +1776,7 @@ def CEmitter {
 			if !self.useDce {
 				for fl in sm.fields {
 					if fl.hasDefault {
-						self.ScanExpr(fl.defaultVal, Map[String, String].New())
+						self.ScanExpr(fl.defaultVal, [:])
 					}
 				}
 			}
@@ -1792,7 +1792,7 @@ def CEmitter {
 				for v in em.variants {
 					for fl in v.namedFields {
 						if fl.hasDefault {
-							self.ScanExpr(fl.defaultVal, Map[String, String].New())
+							self.ScanExpr(fl.defaultVal, [:])
 						}
 					}
 				}
@@ -1895,10 +1895,10 @@ def CEmitter {
 		}
 
 		// 2. Define structs, enums & trait vtables (unified value-dependency order)
-		let emittedStructs = Set[String].New()
-		let visitingStructs = Set[String].New()
-		let emittedEnums = Set[String].New()
-		let visitingEnums = Set[String].New()
+		let emittedStructs: Set[String] = []
+		let visitingStructs: Set[String] = []
+		let emittedEnums: Set[String] = []
+		let visitingEnums: Set[String] = []
 		for sName in self.env.structOrder {
 			self.EmitStructDef(sName, emittedStructs, visitingStructs, emittedEnums, visitingEnums)
 		}
@@ -2781,9 +2781,9 @@ def CEmitter {
 	fun EmitDeferStmt(var self, e: *ExprNode, locals: Map[String, String]) {
 		self.deferSeq += 1
 		let did = I64ToString(self.deferSeq)
-		let caps = List[String].New()
-		let seen = Set[String].New()
-		self.CollectFreeExpr(e, Set[String].New(), locals, caps, seen)
+		let caps: List[String] = []
+		let seen: Set[String] = []
+		self.CollectFreeExpr(e, [], locals, caps, seen)
 
 		let prevSb = self.sb
 		let prevIndent = self.indent
@@ -2803,9 +2803,9 @@ def CEmitter {
 		self.rootSeq = 0
 		self.tmpSeq = 0
 		self.resSeq = 0
-		self.curVarParams = Set[String].New()
-		self.curVarLocals = Set[String].New()
-		self.curRootedLocals = Set[String].New()
+		self.curVarParams = []
+		self.curVarLocals = []
+		self.curRootedLocals = []
 		self.curHasDefer = HasDeferInExpr(e)
 
 		var hasByValTrace = false
@@ -2850,7 +2850,7 @@ def CEmitter {
 			self.Line("size_t _lin_entry_defer = lin_defer_mark();")
 			self.Line("(void)_lin_entry_defer;")
 		}
-		let innerLocals = Map[String, String].New()
+		let innerLocals: Map[String, String] = [:]
 		if caps.Len() > 0 {
 			self.Line("lin_dfenv_" + did + " *_e = (lin_dfenv_" + did + " *)_raw;")
 			for cn in caps {
@@ -2929,9 +2929,9 @@ def CEmitter {
 		let rid = I64ToString(self.recoverSeq)
 		let okT = self.env.ResolveTypeStr(self.env.InferExpr(blk, locals))
 		let hasOutOk = okT != "Unit" && !self.env.ExprDiverges(blk)
-		let caps = List[String].New()
-		let seen = Set[String].New()
-		self.CollectFreeExpr(blk, Set[String].New(), locals, caps, seen)
+		let caps: List[String] = []
+		let seen: Set[String] = []
+		self.CollectFreeExpr(blk, [], locals, caps, seen)
 		let hasEnv = caps.Len() > 0 || hasOutOk
 
 		let prevSb = self.sb
@@ -2953,11 +2953,11 @@ def CEmitter {
 		self.rootSeq = 0
 		self.tmpSeq = 0
 		self.resSeq = 0
-		self.curVarParams = Set[String].New()
-		self.curVarLocals = Set[String].New()
-		self.curRootedLocals = Set[String].New()
+		self.curVarParams = []
+		self.curVarLocals = []
+		self.curRootedLocals = []
 		self.curHasDefer = HasDeferInExpr(blk)
-		self.funcDeferDecls = List[String].New()
+		self.funcDeferDecls = []
 
 		if hasEnv {
 			self.Line("typedef struct lin_recenv_" + rid + " {")
@@ -2989,7 +2989,7 @@ def CEmitter {
 		if hasEnv {
 			self.Line("lin_recenv_" + rid + " *_e = (lin_recenv_" + rid + " *)_raw;")
 		}
-		let innerLocals = Map[String, String].New()
+		let innerLocals: Map[String, String] = [:]
 		for cn in caps {
 			let ct = self.env.ResolveTypeStr(locals.GetOr(cn, "I64"))
 			innerLocals.Set(cn, ct)
@@ -3087,7 +3087,7 @@ def CEmitter {
 			retT = if rawT == "" { "Unit" } else { rawT }
 		}
 		self.RegisterType("Task[" + retT + "]")
-		let clExpr = self.EmitClosure(List[ParamNode].New(), blk, locals, "Func()->" + retT)
+		let clExpr = self.EmitClosure([], blk, locals, "Func()->" + retT)
 		"lin_task_spawn_" + TypeKeyStr(retT) + "(" + clExpr + ")"
 	}
 
@@ -3103,21 +3103,21 @@ def CEmitter {
 	fun EmitFunc(var self, fm: *FuncMeta) {
 		self.curRet = fm.retType
 		self.curAssignType = ""
-		self.curVarParams = Set[String].New()
-		self.curVarLocals = Set[String].New()
-		self.curRootedLocals = Set[String].New()
-		self.loopLabels = List[String].New()
-		self.loopIds = List[String].New()
-		self.env.localConstIntVals = Map[String, I64].New()
+		self.curVarParams = []
+		self.curVarLocals = []
+		self.curRootedLocals = []
+		self.loopLabels = []
+		self.loopIds = []
+		self.env.localConstIntVals = [:]
 		self.curHasDefer = HasDeferInExpr(fm.decl.body)
-		self.funcDeferDecls = List[String].New()
+		self.funcDeferDecls = []
 		self.curTypeSubst = fm.typeSubst
 		self.env.curModAlias = fm.modAlias
-		self.env.localConstIntVals = Map[String, I64].New()
+		self.env.localConstIntVals = [:]
 		self.rootSeq = 0
 		self.tmpSeq = 0
 		self.resSeq = 0
-		let locals = Map[String, String].New()
+		let locals: Map[String, String] = [:]
 		self.inNoGC = HasAttrName(fm.decl.attrs, "NoGC")
 		let fvis = if HasExportAttr(fm.decl.attrs) { "" } else { "static " }
 		self.Line(fvis + self.FuncHeader(fm) + " {")
@@ -3212,7 +3212,7 @@ def CEmitter {
 							self.Line(assignTarget + " = " + rv + ";")
 						}
 					} else {
-						self.EmitStmt(new StmtNode.Expr(tail), locals)
+						self.EmitStmt(box StmtNode.Expr(tail), locals)
 					}
 				}
 			}
@@ -3366,9 +3366,9 @@ def CEmitter {
 				let tmp = self.NextRes()
 				self.Line(CFieldTypeOf(self.env, st) + " " + tmp + " = " + sv + ";")
 				self.EmitRootPush(tmp, st)
-				let patNames = List[String].New()
+				let patNames: List[String] = []
 				self.env.CollectPatternBoundNames(pat, patNames)
-				let bmap = Map[String, String].New()
+				let bmap: Map[String, String] = [:]
 				self.env.BindPatternLocals(pat, st, bmap)
 				for bn in patNames {
 					let bt = self.env.ResolveTypeStr(SubstTypeStr(bmap.GetOr(bn, "I64"), self.curTypeSubst))
@@ -3390,7 +3390,7 @@ def CEmitter {
 					ct = self.env.ResolveTypeStr(self.env.InferExpr(val, locals))
 				}
 				if IsIntType(ct) {
-					let ev = self.env.EvalConstI64Ast(val, Set[String].New())
+					let ev = self.env.EvalConstI64Ast(val, [])
 					if ev.ok { self.env.localConstIntVals.Set(name, ev.val) }
 				}
 				self.RegisterType(ct)
@@ -3554,8 +3554,8 @@ def CEmitter {
 				let lid = I64ToString(self.loopSeq)
 				let prevLabels = self.loopLabels
 				let prevIds = self.loopIds
-				let nextLabels = List[String].New()
-				let nextIds = List[String].New()
+				let nextLabels: List[String] = []
+				let nextIds: List[String] = []
 				var li = 0
 				for li < prevLabels.Len() {
 					nextLabels.Push(prevLabels[li])
@@ -3924,7 +3924,7 @@ def CEmitter {
 	fun EmitPatternDecls(var self, pat: *PatternNode, valType: String, locals: Map[String, String], patNames: List[String], savedHas: List[Bool], savedVals: List[String], shadowed: List[String]) {
 		self.env.CollectPatternBoundNames(pat, patNames)
 		self.env.SaveLocalBindings(patNames, locals, savedHas, savedVals)
-		let bmap = Map[String, String].New()
+		let bmap: Map[String, String] = [:]
 		self.env.BindPatternLocals(pat, valType, bmap)
 		for bn in patNames {
 			let bt = self.env.ResolveTypeStr(SubstTypeStr(bmap.GetOr(bn, "I64"), self.curTypeSubst))
@@ -4139,10 +4139,10 @@ def CEmitter {
 		self.EmitRootPush(scrutTmp, st)
 		let okVar = self.NextRes()
 		self.Line("uint8_t " + okVar + " = 1;")
-		let patNames = List[String].New()
-		let savedHas = List[Bool].New()
-		let savedVals = List[String].New()
-		let shadowed = List[String].New()
+		let patNames: List[String] = []
+		let savedHas: List[Bool] = []
+		let savedVals: List[String] = []
+		let shadowed: List[String] = []
 		self.EmitPatternDecls(pat, st, locals, patNames, savedHas, savedVals, shadowed)
 		self.EmitPatternTest(pat, scrutTmp, st, okVar, locals)
 		self.Line("if (" + okVar + ") {")
@@ -4198,8 +4198,8 @@ def CEmitter {
 		let lid = I64ToString(self.loopSeq)
 		let prevLabels = self.loopLabels
 		let prevIds = self.loopIds
-		let nextLabels = List[String].New()
-		let nextIds = List[String].New()
+		let nextLabels: List[String] = []
+		let nextIds: List[String] = []
 		var li = 0
 		for li < prevLabels.Len() {
 			nextLabels.Push(prevLabels[li])
@@ -4228,10 +4228,10 @@ def CEmitter {
 		self.EmitRootPush(scrutTmp, st)
 		let okVar = self.NextRes()
 		self.Line("uint8_t " + okVar + " = 1;")
-		let patNames = List[String].New()
-		let savedHas = List[Bool].New()
-		let savedVals = List[String].New()
-		let shadowed = List[String].New()
+		let patNames: List[String] = []
+		let savedHas: List[Bool] = []
+		let savedVals: List[String] = []
+		let shadowed: List[String] = []
 		self.EmitPatternDecls(pat, st, locals, patNames, savedHas, savedVals, shadowed)
 		self.EmitPatternTest(pat, scrutTmp, st, okVar, locals)
 		self.Line("if (!" + okVar + ") {")
@@ -4297,7 +4297,7 @@ def CEmitter {
 					} else if self.env.VariantIndex(st, varName) < 0 {
 						false
 					} else {
-						let seen = List[String].New()
+						let seen: List[String] = []
 						self.CheckFlatPatItems(patArgs, seen)
 					}
 				}
@@ -4319,7 +4319,7 @@ def CEmitter {
 							if !allFieldsOk {
 								false
 							} else {
-								let seen = List[String].New()
+								let seen: List[String] = []
 								self.CheckFlatPatItems(fPats, seen)
 							}
 						}
@@ -4340,7 +4340,7 @@ def CEmitter {
 		}
 		if bn == "_" { return }
 		let bt = self.env.ResolveTypeStr(SubstTypeStr(valType, self.curTypeSubst))
-		let one = List[String].New()
+		let one: List[String] = []
 		one.Push(bn)
 		self.env.SaveLocalBindings(one, locals, savedHas, savedVals)
 		patNames.Push(bn)
@@ -4402,10 +4402,10 @@ def CEmitter {
 			self.tmpSeq = 0
 			self.rootSeq = 0
 			let armGc = self.BeginLexicalGcScope()
-			let patNames = List[String].New()
-			let savedHas = List[Bool].New()
-			let savedVals = List[String].New()
-			let shadowed = List[String].New()
+			let patNames: List[String] = []
+			let savedHas: List[Bool] = []
+			let savedVals: List[String] = []
+			let shadowed: List[String] = []
 			match *(arm.pat) {
 				.Ident(nm) => {
 					if nm != "_" {
@@ -4468,10 +4468,10 @@ def CEmitter {
 				let marmGc = self.BeginLexicalGcScope()
 				let okVar = self.NextRes()
 				self.Line("uint8_t " + okVar + " = 1;")
-				let patNames = List[String].New()
-				let savedHas = List[Bool].New()
-				let savedVals = List[String].New()
-				let shadowed = List[String].New()
+				let patNames: List[String] = []
+				let savedHas: List[Bool] = []
+				let savedVals: List[String] = []
+				let shadowed: List[String] = []
 				self.EmitPatternDecls(arm.pat, st, locals, patNames, savedHas, savedVals, shadowed)
 				self.EmitPatternTest(arm.pat, scrutTmp, st, okVar, locals)
 				if arm.hasGuard {
@@ -4539,8 +4539,8 @@ def CEmitter {
 
 		var hasDefault: I64 = 0
 		var defaultIdx: I64 = -1
-		let armElemTypes = List[String].New()
-		let armValVars = List[String].New()
+		let armElemTypes: List[String] = []
+		let armValVars: List[String] = []
 
 		var ai = 0
 		for ai < n {
@@ -4623,10 +4623,10 @@ def CEmitter {
 						self.Line(bindCT + " " + bindVar + " = " + okVar + " ? ((" + bindCT + "){ .tag = 0, .payload.v_Ok = { .f_0 = 0 } }) : ((" + bindCT + "){ .tag = 1, .payload.v_Err = { .f_0 = ((lin_E_ChanSendError){ .tag = 0 }) } });")
 					}
 					let patGc = self.BeginLexicalGcScope()
-					let patNames = List[String].New()
-					let savedHas = List[Bool].New()
-					let savedVals = List[String].New()
-					let shadowed = List[String].New()
+					let patNames: List[String] = []
+					let savedHas: List[Bool] = []
+					let savedVals: List[String] = []
+					let shadowed: List[String] = []
 					self.EmitPatternDecls(arm.pat, bindT, locals, patNames, savedHas, savedVals, shadowed)
 					let patOk = self.NextTmp()
 					self.Line("int " + patOk + " = 1;")
@@ -4773,7 +4773,7 @@ def CEmitter {
 			.Unary(op, sub) => {
 				let st = self.env.ResolveTypeStr(self.env.InferExpr(sub, locals))
 				let sv = self.EmitExpr(sub, locals)
-				if op == "new" {
+				if op == "box" {
 					self.RegisterType("*" + st)
 					return "lin_alloc_" + TypeKeyStr(st) + "(" + sv + ")"
 				}
@@ -5080,13 +5080,13 @@ def CEmitter {
 				"lin_slice_sub(" + bs + ", " + ss + ", " + es + ", sizeof(" + CTypeOf(self.env, SliceElemType(bt)) + "))"
 			}
 			.StructLit(name, targs, fields) => {
-				let stExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { new ExprNode.StructLit(name, self.SubstTypeNodes(targs), fields) } else { e }
+				let stExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { box ExprNode.StructLit(name, self.SubstTypeNodes(targs), fields) } else { e }
 				let resolvedName = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(stExpr, locals), self.curTypeSubst))
 				if resolvedName == "Unit" { return "((uint8_t)0)" }
 				self.EmitNamedStructCtor(resolvedName, fields, locals)
 			}
 			.VariantStructLit(enName, vName, targs, fields) => {
-				let vstExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { new ExprNode.VariantStructLit(enName, vName, self.SubstTypeNodes(targs), fields) } else { e }
+				let vstExpr = if targs.Len() > 0 && self.curTypeSubst.Len() > 0 { box ExprNode.VariantStructLit(enName, vName, self.SubstTypeNodes(targs), fields) } else { e }
 				let resolvedEnum = self.env.ResolveTypeStr(SubstTypeStr(self.env.InferExpr(vstExpr, locals), self.curTypeSubst))
 				self.EmitVariantStructLit(resolvedEnum, vName, fields, locals)
 			}
@@ -5190,18 +5190,18 @@ def CEmitter {
 			.Call(callee, targs, args) => self.EmitCall(callee, targs, args, locals)
 			.OptField(base, fld) => {
 				let synName = self.NextRes()
-				self.EmitOptInner(e, base, synName, new ExprNode.Field(new ExprNode.Ident(synName), fld), locals)
+				self.EmitOptInner(e, base, synName, box ExprNode.Field(box ExprNode.Ident(synName), fld), locals)
 			}
 			.ArrowField(base, fld) => {
 				"(" + self.EmitExpr(base, locals) + ")->f_" + fld
 			}
 			.OptIndex(base, idx) => {
 				let synName = self.NextRes()
-				self.EmitOptInner(e, base, synName, new ExprNode.Index(new ExprNode.Ident(synName), idx), locals)
+				self.EmitOptInner(e, base, synName, box ExprNode.Index(box ExprNode.Ident(synName), idx), locals)
 			}
 			.OptSlice(base, hs, s, he, en, inc) => {
 				let synName = self.NextRes()
-				self.EmitOptInner(e, base, synName, new ExprNode.Slice(new ExprNode.Ident(synName), hs, s, he, en, inc), locals)
+				self.EmitOptInner(e, base, synName, box ExprNode.Slice(box ExprNode.Ident(synName), hs, s, he, en, inc), locals)
 			}
 			.NullCoalesce(l, r) => self.EmitNullCoalesce(e, l, r, locals, "")
 			.Try(sub) => self.EmitTryExpr(sub, locals)
@@ -5235,9 +5235,9 @@ def CEmitter {
 			return "((lin_E_" + targetEnum + "){0})"
 		}
 		let vdecl = em.variants[vi]
-		let idxs = List[I64].New()
-		let exprs = List[*ExprNode].New()
-		let provided = Set[String].New()
+		let idxs: List[I64] = []
+		let exprs: List[*ExprNode] = []
+		let provided: Set[String] = []
 		for fi in fields {
 			let idx = self.env.VariantFieldIndex(targetEnum, vi, fi.name)
 			if idx >= 0 {
@@ -5261,7 +5261,7 @@ def CEmitter {
 			}
 			return "((lin_E_" + targetEnum + "){ .tag = " + I64ToString(vi) + " })"
 		}
-		let vals = List[String].New()
+		let vals: List[String] = []
 		var i = 0
 		for i < exprs.Len() {
 			let ft = self.env.VariantFieldType(targetEnum, vi, idxs[i])
@@ -5293,7 +5293,7 @@ def CEmitter {
 			let k = TypeKeyStr(elem)
 			let ct = CFieldTypeOf(self.env, elem)
 			if elems.Len() == 0 { return "lin_list_new_" + k + "(4)" }
-			let vals = List[String].New()
+			let vals: List[String] = []
 			var i = 0
 			for i < elems.Len() {
 				var fv = self.EmitExprExpected(elems[i], locals, elem)
@@ -5333,7 +5333,7 @@ def CEmitter {
 			let elem = SliceElemType(targetType)
 			let ct = CFieldTypeOf(self.env, elem)
 			if elems.Len() == 0 { return "((LinSlice){ .data = NULL, .len = 0 })" }
-			let vals = List[String].New()
+			let vals: List[String] = []
 			var i = 0
 			for i < elems.Len() {
 				var ev = self.EmitExprExpected(elems[i], locals, elem)
@@ -5359,7 +5359,7 @@ def CEmitter {
 		if IsArrayType(targetType) {
 			let elem = ArrayElemType(targetType)
 			if elems.Len() == 0 { return "((" + CTypeOf(self.env, targetType) + "){0})" }
-			let vals = List[String].New()
+			let vals: List[String] = []
 			var i = 0
 			for i < elems.Len() {
 				var fv = self.EmitExprExpected(elems[i], locals, elem)
@@ -5562,7 +5562,7 @@ def CEmitter {
 				if op == "-" && IsUntypedIntLit(e) && IsIntType(resolvedExp) {
 					return "(-" + self.EmitExprExpected(sub, locals, resolvedExp) + ")"
 				}
-				if op == "new" {
+				if op == "box" {
 					let expInner = if IsPtrType(resolvedExp) {
 						StripPtr(resolvedExp)
 					} else {
@@ -5674,7 +5674,7 @@ def CEmitter {
 					}
 					return "((lin_E_" + targetEnum + "){ .tag = " + I64ToString(vi) + " })"
 				}
-				let vals = List[String].New()
+				let vals: List[String] = []
 				var ai = 0
 				for ai < posArgs.Len() {
 					let ft = self.env.VariantFieldType(targetEnum, vi, ai)
@@ -5842,7 +5842,7 @@ def CEmitter {
 				self.CollectFreeExpr(blk, bound, outer, out, seen)
 			}
 			.Block(stmts, hasTail, tail) => {
-				let innerBound = Set[String].New()
+				let innerBound: Set[String] = []
 				for st in stmts {
 					match *st {
 						.Binding(isVar, bname, ht, bt, bval) => {
@@ -5852,7 +5852,7 @@ def CEmitter {
 						}
 						.Destruct(pat, bval) => {
 							self.CollectFreeExpr(bval, bound, outer, out, seen)
-							let pns = List[String].New()
+							let pns: List[String] = []
 							self.env.CollectPatternBoundNames(pat, pns)
 							for pn in pns {
 								bound.Add(pn)
@@ -5892,7 +5892,7 @@ def CEmitter {
 			}
 			.IfLet(pat, scrut, tb, he, eb) => {
 				self.CollectFreeExpr(scrut, bound, outer, out, seen)
-				let pns = List[String].New()
+				let pns: List[String] = []
 				self.env.CollectPatternBoundNames(pat, pns)
 				for pn in pns { bound.Add(pn) }
 				self.CollectFreeExpr(tb, bound, outer, out, seen)
@@ -5917,7 +5917,7 @@ def CEmitter {
 			}
 			.ForLet(_, pat, scrut, body) => {
 				self.CollectFreeExpr(scrut, bound, outer, out, seen)
-				let pns = List[String].New()
+				let pns: List[String] = []
 				self.env.CollectPatternBoundNames(pat, pns)
 				for pn in pns { bound.Add(pn) }
 				self.CollectFreeExpr(body, bound, outer, out, seen)
@@ -5925,7 +5925,7 @@ def CEmitter {
 			.Match(scrut, arms) => {
 				self.CollectFreeExpr(scrut, bound, outer, out, seen)
 				for arm in arms {
-					let pns = List[String].New()
+					let pns: List[String] = []
 					self.env.CollectPatternBoundNames(arm.pat, pns)
 					for pn in pns { bound.Add(pn) }
 					if arm.hasGuard { self.CollectFreeExpr(arm.guard, bound, outer, out, seen) }
@@ -5937,9 +5937,9 @@ def CEmitter {
 					if arm.hasGuard { self.CollectFreeExpr(arm.guard, bound, outer, out, seen) }
 					if arm.kind != 0 { self.CollectFreeExpr(arm.chan, bound, outer, out, seen) }
 					if arm.hasVal { self.CollectFreeExpr(arm.val, bound, outer, out, seen) }
-					let added = List[String].New()
+					let added: List[String] = []
 					if arm.hasBind {
-						let pns = List[String].New()
+						let pns: List[String] = []
 						self.env.CollectPatternBoundNames(arm.pat, pns)
 						for pn in pns {
 							if !bound.Has(pn) {
@@ -5967,9 +5967,9 @@ def CEmitter {
 		let cid = I64ToString(self.closureSeq)
 
 		let expParams = FuncParamTypes(expected)
-		let paramTypes = List[String].New()
-		let innerLocals = Map[String, String].New()
-		let bound = Set[String].New()
+		let paramTypes: List[String] = []
+		let innerLocals: Map[String, String] = [:]
+		let bound: Set[String] = []
 		var i = 0
 		for i < params.Len() {
 			let pIsVar = params[i].isVar || (i < expParams.Len() && FuncParamIsVar(expParams[i]))
@@ -5987,8 +5987,8 @@ def CEmitter {
 			i += 1
 		}
 
-		let caps = List[String].New()
-		let capSeen = Set[String].New()
+		let caps: List[String] = []
+		let capSeen: Set[String] = []
 		self.CollectFreeExpr(body, bound, outerLocals, caps, capSeen)
 		for cn in caps {
 			innerLocals.Set(cn, outerLocals.GetOr(cn, "I64"))
@@ -6038,11 +6038,11 @@ def CEmitter {
 		self.rootSeq = 0
 		self.tmpSeq = 0
 		self.resSeq = 0
-		self.curVarParams = Set[String].New()
-		self.curVarLocals = Set[String].New()
-		self.curRootedLocals = Set[String].New()
+		self.curVarParams = []
+		self.curVarLocals = []
+		self.curRootedLocals = []
 		self.curHasDefer = HasDeferInExpr(body)
-		self.funcDeferDecls = List[String].New()
+		self.funcDeferDecls = []
 
 		if caps.Len() > 0 {
 			self.Line("typedef struct lin_env_" + cid + " {")
@@ -6218,10 +6218,10 @@ def CEmitter {
 
 	fun EmitNamedStructCtor(var self, resolvedName: String, fields: List[FieldInitNode], locals: Map[String, String]) -> String {
 		self.RegisterType(resolvedName)
-		let initNames = List[String].New()
-		let initExprs = List[*ExprNode].New()
-		let initTypes = List[String].New()
-		let provided = Set[String].New()
+		let initNames: List[String] = []
+		let initExprs: List[*ExprNode] = []
+		let initTypes: List[String] = []
+		let provided: Set[String] = []
 		var sm = DummyStructMeta()
 		if self.env.structs.Has(resolvedName) {
 			sm = self.env.structs.GetOr(resolvedName, DummyStructMeta())
@@ -6254,7 +6254,7 @@ def CEmitter {
 			}
 		}
 		if initNames.Len() == 0 { return "((lin_T_" + resolvedName + "){0})" }
-		let vals = List[String].New()
+		let vals: List[String] = []
 		var vi = 0
 		for vi < initExprs.Len() {
 			var fv = self.EmitExprExpected(initExprs[vi], locals, initTypes[vi])
@@ -6281,9 +6281,9 @@ def CEmitter {
 	fun EmitStructPositionalCtor(var self, resolvedStruct: String, args: List[*ExprNode], locals: Map[String, String]) -> String {
 		self.RegisterType(resolvedStruct)
 		let sm = self.env.structs.GetOr(resolvedStruct, DummyStructMeta())
-		let initNames = List[String].New()
-		let initExprs = List[*ExprNode].New()
-		let initTypes = List[String].New()
+		let initNames: List[String] = []
+		let initExprs: List[*ExprNode] = []
+		let initTypes: List[String] = []
 		var ai = 0
 		for ai < args.Len() && ai < sm.fields.Len() {
 			initNames.Push(sm.fields[ai].name)
@@ -6300,7 +6300,7 @@ def CEmitter {
 			ai += 1
 		}
 		if initNames.Len() == 0 { return "((lin_T_" + resolvedStruct + "){0})" }
-		let vals = List[String].New()
+		let vals: List[String] = []
 		var vi = 0
 		for vi < initExprs.Len() {
 			var fv = self.EmitExprExpected(initExprs[vi], locals, initTypes[vi])
@@ -6396,7 +6396,7 @@ def CEmitter {
 	}
 
 	fun EmitCallArgList(var self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode], locals: Map[String, String]) -> List[String] {
-		let argVals = List[String].New()
+		let argVals: List[String] = []
 		if fm.decl.isCVarArgs {
 			let fixedCount = fm.paramTypes.Len() - paramOffset
 			var ai = 0
@@ -6454,7 +6454,7 @@ def CEmitter {
 					return argVals
 				}
 			}
-			let elems = List[String].New()
+			let elems: List[String] = []
 			var ei = fixedCount
 			for ei < args.Len() {
 				var ev = self.EmitExprExpected(args[ei], locals, elemT)
@@ -6500,11 +6500,11 @@ def CEmitter {
 		match *callee {
 			.OptField(optBase, mname) => {
 				let synName = self.NextRes()
-				let synExpr = new ExprNode.Call(new ExprNode.Field(new ExprNode.Ident(synName), mname), targs, args)
-				return self.EmitOptInner(new ExprNode.Call(callee, targs, args), optBase, synName, synExpr, locals)
+				let synExpr = box ExprNode.Call(box ExprNode.Field(box ExprNode.Ident(synName), mname), targs, args)
+				return self.EmitOptInner(box ExprNode.Call(callee, targs, args), optBase, synName, synExpr, locals)
 			}
 			.ArrowField(aBase, mname) => {
-				let derefCallee = new ExprNode.Field(new ExprNode.Unary("*", aBase), mname)
+				let derefCallee = box ExprNode.Field(box ExprNode.Unary("*", aBase), mname)
 				return self.EmitCall(derefCallee, targs, args, locals)
 			}
 			.Ident(name) => {
@@ -6617,7 +6617,7 @@ def CEmitter {
 				}
 
 				if !self.env.funcs.Has(name) && !self.env.genericFuncs.Has(name) && !(self.env.curModAlias != "" && self.env.moduleFuncs.Has(self.env.curModAlias + "." + name)) && (self.env.structs.Has(name) || self.env.genericStructs.Has(name) || self.env.selectiveTypes.Has(name) || self.env.curModAlias != "" && self.env.structs.Has("mod_" + self.env.curModAlias + "_" + name)) {
-					let resolvedStruct = self.env.ResolveTypeStr(self.env.InferExpr(new ExprNode.Call(callee, targs, args), locals))
+					let resolvedStruct = self.env.ResolveTypeStr(self.env.InferExpr(box ExprNode.Call(callee, targs, args), locals))
 					return self.EmitStructPositionalCtor(resolvedStruct, args, locals)
 				}
 
@@ -6663,7 +6663,7 @@ def CEmitter {
 					}
 					let vi = self.env.VariantIndex(enumBase, mname)
 					if vi >= 0 {
-						let vals = List[String].New()
+						let vals: List[String] = []
 						var ai = 0
 						for ai < args.Len() {
 							let ft = self.env.VariantFieldType(enumBase, vi, ai)
@@ -6696,7 +6696,7 @@ def CEmitter {
 				let genEnum = self.env.TryResolveGenericEnumRef(effBase)
 				if genEnum != "" {
 					let vi = self.env.VariantIndex(genEnum, mname)
-					let vals = List[String].New()
+					let vals: List[String] = []
 					var ai = 0
 					for ai < args.Len() {
 						let ft = self.env.VariantFieldType(genEnum, vi, ai)
@@ -6792,8 +6792,8 @@ def CEmitter {
 						return sb.Build()
 					}
 					if self.env.importedTypes.Has(qkey) {
-						let effCallee = new ExprNode.Field(effBase, mname)
-						let resolvedStruct = self.env.ResolveTypeStr(self.env.InferExpr(new ExprNode.Call(effCallee, self.SubstTypeNodes(targs), args), locals))
+						let effCallee = box ExprNode.Field(effBase, mname)
+						let resolvedStruct = self.env.ResolveTypeStr(self.env.InferExpr(box ExprNode.Call(effCallee, self.SubstTypeNodes(targs), args), locals))
 						return self.EmitStructPositionalCtor(resolvedStruct, args, locals)
 					}
 					if self.env.privateImported.Has(qkey) {
@@ -6859,7 +6859,7 @@ def CEmitter {
 						return "lin_downcast_" + traitName + "_" + TypeKeyStr(self.env.ResolveTypeStr(targetT)) + "(" + rv + ")"
 					}
 					let dfm = self.env.LookupDynTraitMethodMeta(DynTraitName(rt), mname)
-					let argVals = if dfm.name != "" { self.EmitCallArgList(dfm, 1, args, locals) } else { List[String].New() }
+					let argVals: List[String] = if dfm.name != "" { self.EmitCallArgList(dfm, 1, args, locals) } else { [] }
 					let dtmp = self.NextTmp()
 					self.Line(CTypeOf(self.env, rt) + " " + dtmp + " = " + rv + ";")
 					let sb = StringBuilder.New()
@@ -7606,88 +7606,88 @@ fun EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool,
 		rootSeq: 0
 		resSeq: 0
 		closureSeq: 0
-		allocList: List[String].New()
-		allocSet: Set[String].New()
-		listElems: List[String].New()
-		listSet: Set[String].New()
-		arrayList: List[String].New()
-		arraySet: Set[String].New()
-		mapList: List[String].New()
-		mapSet: Set[String].New()
-		setElems: List[String].New()
-		setSet: Set[String].New()
-		chanElems: List[String].New()
-		chanSet: Set[String].New()
-		taskElems: List[String].New()
-		taskSet: Set[String].New()
-		mutexElems: List[String].New()
-		mutexSet: Set[String].New()
-		funcTypeList: List[String].New()
-		funcTypeSet: Set[String].New()
-		cfnList: List[String].New()
-		cfnSet: Set[String].New()
-		eqStructList: List[String].New()
-		eqStructSet: Set[String].New()
-		eqEnumList: List[String].New()
-		eqEnumSet: Set[String].New()
-		eqArrayList: List[String].New()
-		eqArraySet: Set[String].New()
-		downcastList: List[String].New()
-		downcastSet: Set[String].New()
-		hashEqKeyList: List[String].New()
-		hashEqKeySet: Set[String].New()
-		listGetList: List[String].New()
-		listGetSet: Set[String].New()
-		sliceGetList: List[String].New()
-		sliceGetSet: Set[String].New()
-		arrGetList: List[String].New()
-		arrGetSet: Set[String].New()
-		mapGetList: List[String].New()
-		mapGetSet: Set[String].New()
-		listUpdateList: List[String].New()
-		listUpdateSet: Set[String].New()
-		arrUpdateList: List[String].New()
-		arrUpdateSet: Set[String].New()
-		listSortList: List[String].New()
-		listSortSet: Set[String].New()
-		mapKeysList: List[String].New()
-		mapKeysSet: Set[String].New()
-		mapValsList: List[String].New()
-		mapValsSet: Set[String].New()
+		allocList: []
+		allocSet: []
+		listElems: []
+		listSet: []
+		arrayList: []
+		arraySet: []
+		mapList: []
+		mapSet: []
+		setElems: []
+		setSet: []
+		chanElems: []
+		chanSet: []
+		taskElems: []
+		taskSet: []
+		mutexElems: []
+		mutexSet: []
+		funcTypeList: []
+		funcTypeSet: []
+		cfnList: []
+		cfnSet: []
+		eqStructList: []
+		eqStructSet: []
+		eqEnumList: []
+		eqEnumSet: []
+		eqArrayList: []
+		eqArraySet: []
+		downcastList: []
+		downcastSet: []
+		hashEqKeyList: []
+		hashEqKeySet: []
+		listGetList: []
+		listGetSet: []
+		sliceGetList: []
+		sliceGetSet: []
+		arrGetList: []
+		arrGetSet: []
+		mapGetList: []
+		mapGetSet: []
+		listUpdateList: []
+		listUpdateSet: []
+		arrUpdateList: []
+		arrUpdateSet: []
+		listSortList: []
+		listSortSet: []
+		mapKeysList: []
+		mapKeysSet: []
+		mapValsList: []
+		mapValsSet: []
 		usesSpawn: false
 		usesTestSubrun: false
 		usesBenchIter: false
 		usesAtomics: false
 		noRuntime: noRuntime
 		inNoGC: false
-		closureDefs: List[String].New()
+		closureDefs: []
 		deferSeq: 0
 		recoverSeq: 0
 		loopSeq: 0
-		loopLabels: List[String].New()
-		loopIds: List[String].New()
+		loopLabels: []
+		loopIds: []
 		curRet: "Unit"
 		curAssignType: ""
-		curVarParams: Set[String].New()
-		curVarLocals: Set[String].New()
-		curRootedLocals: Set[String].New()
+		curVarParams: []
+		curVarLocals: []
+		curRootedLocals: []
 		curHasDefer: false
-		funcDeferDecls: List[String].New()
-		curTypeSubst: Map[String, String].New()
+		funcDeferDecls: []
+		curTypeSubst: [:]
 		testMode: testMode
 		benchMode: benchMode
 		testFilter: filter
 		useDce: dceActive
-		reachableFuncs: Set[String].New()
-		funcQueue: List[String].New()
-		funcByMangled: Map[String, *FuncMeta].New()
-		usedBoxes: Set[String].New()
-		usedBoxList: List[String].New()
-		funcRefSet: Set[String].New()
-		funcRefList: List[*FuncMeta].New()
-		fromRawSet: Set[String].New()
-		fromRawList: List[String].New()
-		scopeRootCounts: List[I64].New()
+		reachableFuncs: []
+		funcQueue: []
+		funcByMangled: [:]
+		usedBoxes: []
+		usedBoxList: []
+		funcRefSet: []
+		funcRefList: []
+		fromRawSet: []
+		fromRawList: []
+		scopeRootCounts: []
 	}
 	let out = em.EmitProgram()
 	if env.errors.Len() > 0 {

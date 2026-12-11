@@ -101,7 +101,7 @@ fun TestControlFlowAndContainers(t: *testing.Test) {
 	}
 	t.Equal(sum, 50)
 
-	let list = List[I64].New()
+	let list: List[I64] = []
 	list.Push(10)
 	list.Push(20)
 	list.Push(30)
@@ -110,14 +110,14 @@ fun TestControlFlowAndContainers(t: *testing.Test) {
 	t.Equal(sl[0], 20)
 	t.Equal(sl[1], 30)
 
-	let m = Map[String, I64].New()
+	let m: Map[String, I64] = [:]
 	m.Set("a", 1)
 	m.Set("b", 2)
 	t.Assert(m.Has("a"))
 	t.Equal(m.GetOr("b", 0), 2)
 	t.Equal(m.GetOr("c", 99), 99)
 
-	let s = Set[String].New()
+	let s: Set[String] = []
 	s.Add("lin")
 	s.Add("lin")
 	t.Equal(s.Len(), 1)
@@ -131,7 +131,7 @@ fun TestControlFlowAndContainers(t: *testing.Test) {
 
 @Test
 fun TestRecursiveEnumAndGC(t: *testing.Test) {
-	let tree = Expr.Add(new Expr.Num(19), new Expr.Num(23))
+	let tree = Expr.Add(box Expr.Num(19), box Expr.Num(23))
 	ffi.GcCollect()
 	t.Equal(tree.Eval(), 42)
 }
@@ -142,7 +142,7 @@ fun TestClosuresDeferAndTypeName(t: *testing.Test) {
 	let add = (x: I64) => x + base
 	t.Equal(add(32), 42)
 
-	let c = new Counter{ val: 5 }
+	let c = box Counter{ val: 5 }
 	let mid = BumpWithDefer(c)
 	t.Equal(mid, 6)
 	t.Equal(c.val, 16)
@@ -335,16 +335,16 @@ fun TestAssociatedFunctionsAndISizeUSize(t: *testing.Test) {
 	t.Equal(v.x, 12)
 	t.Equal(v.y, 34)
 
-	let xs = List[I64].New()
+	let xs: List[I64] = []
 	xs.Push(10)
 	xs.Push(20)
 	t.Equal(xs.Len(), 2)
 
-	let m = Map[String, I64].New()
+	let m: Map[String, I64] = [:]
 	m.Set("k", 99)
 	t.Equal(m.GetOr("k", 0), 99)
 
-	let s = Set[String].New()
+	let s: Set[String] = []
 	s.Add("a")
 	t.Assert(s.Has("a"))
 
@@ -386,11 +386,11 @@ fun PinAndBarrierNoGC(s: String, p: *Vec2) -> I64 {
 
 @Test
 fun TestPinAndInlineAsm(t: *testing.Test) {
-	let box = new Vec2{ x: 40; y: 2 }
-	let sum = PinAndBarrierNoGC("A", box)
+	let vecBox = box Vec2{ x: 40; y: 2 }
+	let sum = PinAndBarrierNoGC("A", vecBox)
 	t.Equal(sum, 105)
 
-	let xs = List[I64].New()
+	let xs: List[I64] = []
 	xs.Push(11)
 	xs.Push(22)
 	xs.Push(33)
@@ -737,8 +737,8 @@ fun TestNoReturnPanicAndDivergence(t: *testing.Test) {
 
 @Test
 fun TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
-	let c = new Counter{ val: 0 }
-	let log = List[String].New()
+	let c = box Counter{ val: 0 }
+	let log: List[String] = []
 	let r1 = recover OuterCallWithDefer(c, log, 0)
 	let msg1 = match r1 {
 		.Ok(_) => ""
@@ -799,7 +799,7 @@ fun TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	t.Equal(firstByte as I64, 108)
 
 	// Loop defer must push an independent snapshot per iteration (LIFO)
-	let loopOut = List[I64].New()
+	let loopOut: List[I64] = []
 	RunLoopDefer(loopOut, -1)
 	t.Equal(loopOut.Len(), 3)
 	t.Equal(loopOut[0], 2)
@@ -807,7 +807,7 @@ fun TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	t.Equal(loopOut[2], 0)
 
 	// Loop defer unwind on panic also preserves pushed snapshots in LIFO order
-	let loopPanicOut = List[I64].New()
+	let loopPanicOut: List[I64] = []
 	let rLoop = recover RunLoopDefer(loopPanicOut, 2)
 	let msgLoop = match rLoop {
 		.Ok(_) => ""
@@ -820,7 +820,7 @@ fun TestRecoverUnwindDivZeroBoundsAndPinExpr(t: *testing.Test) {
 	t.Equal(loopPanicOut[2], 0)
 
 	// Panic inside defer supersedes previous panic while still running remaining defers
-	let deferOrder = List[String].New()
+	let deferOrder: List[String] = []
 	let r4 = recover {
 		defer deferOrder.Push("first-survived")
 		defer {
@@ -932,7 +932,7 @@ fun TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	t.Assert(.{ x: 8; y: 14 } == rec)
 	t.Assert(.{ x: 1; y: 2 } != rec)
 
-	let pairs = List[struct(I64, String)].New()
+	let pairs: List[struct(I64, String)] = []
 	pairs.Push(.(1, "one"))
 	pairs.Push(.(2, "two"))
 	t.Equal(pairs.Len(), 2)
@@ -952,7 +952,7 @@ fun TestAnonStructAndUnitUnificationE2E(t: *testing.Test) {
 	}
 	t.Equal(okCode, 1)
 
-	let unitList = List[Unit].New()
+	let unitList: List[Unit] = []
 	unitList.Push(.())
 	unitList.Push(.{})
 	t.Equal(unitList.Len(), 2)
@@ -1406,10 +1406,10 @@ fun ExportedScaleNoGC(x: I64) -> I64 {
 fun c_call_exported_scale(x: I64) -> I64
 
 @NoGC
-fun RunCallbackNoGC(box: CallbackBox, x: I64, y: I64) -> I64 {
+fun RunCallbackNoGC(cbBox: CallbackBox, x: I64, y: I64) -> I64 {
 	unsafe {
-		let f = box.cb
-		f(x, y) + box.cb.Call(y, x) + box.tag
+		let f = cbBox.cb
+		f(x, y) + cbBox.cb.Call(y, x) + cbBox.tag
 	}
 }
 
@@ -1425,8 +1425,8 @@ fun TestRuntimePrerequisitesE2E(t: *testing.Test) {
 	let cLit = ffi.CStr("hello-cstr")
 	t.Assert(!cLit.IsNull())
 
-	let box = CallbackBox{ cb: mulFn; tag: 5 }
-	t.Equal(RunCallbackNoGC(box, 3, 4), 29)
+	let cbBox = CallbackBox{ cb: mulFn; tag: 5 }
+	t.Equal(RunCallbackNoGC(cbBox, 3, 4), 29)
 	unsafe {
 		let rebound: ffi.CFunc[(I64, I64) -> I64] = ffi.CFunc.FromAddr(addFn.Addr())
 		t.Equal(rebound(10, 20), 30)
@@ -1644,7 +1644,7 @@ fun HelperChainResult(flag: Bool) -> I64 ! String {
 @Test
 fun TestOptionalResultSugarAndTryControlFlowE2E(t: *testing.Test) {
 	// 1. ?T, ??T, T ! E, ?T ! E type syntax & ?. / ?[i] / auto-flatten
-	let leaf = new OptProfile{ name: "leaf"; nick: .Some("mini"); tags: ["t0", "t1"]; next: .None }
+	let leaf = box OptProfile{ name: "leaf"; nick: .Some("mini"); tags: ["t0", "t1"]; next: .None }
 	let root = OptProfile{ name: "root"; nick: .None; tags: ["alpha", "beta", "gamma"]; next: .Some(leaf) }
 	let optRoot: ?OptProfile = .Some(root)
 	let emptyRoot: ?OptProfile = .None
@@ -1663,7 +1663,7 @@ fun TestOptionalResultSugarAndTryControlFlowE2E(t: *testing.Test) {
 	t.Equal(slicedLen, 2)
 
 	// 2. Short-circuit laziness on ?. and ??
-	let sideHits = new OptProfile{ name: "hits"; nick: .None; tags: []; next: .None }
+	let sideHits = box OptProfile{ name: "hits"; nick: .None; tags: []; next: .None }
 	let bumpStr = () => {
 		sideHits.tags.Push("str")
 		"bumped"
@@ -1705,7 +1705,7 @@ fun TestOptionalResultSugarAndTryControlFlowE2E(t: *testing.Test) {
 	t.Equal(HelperTryOptSimple(.Some(4), .Some(6)) ?? -1, 10)
 	t.Equal(HelperTryOptSimple(.Some(4), .None) ?? -1, -1)
 
-	let trace = List[String].New()
+	let trace: List[String] = []
 	let r1 = HelperTryResult(.Some(3), .Some(4), trace)
 	t.Equal(r1.Ok() ?? -1, 34)
 	t.Equal(trace.Len(), 1)
@@ -1944,7 +1944,7 @@ fun TestBatch1CTypeAliasLabeledLoopConstArrayDefConstAndDiscardE2E(t: *testing.T
 	t.Equal(condHits, 11)
 
 	// 5. Explicit discard `_ = expr` executes side effects
-	var sideLog = List[I64].New()
+	var sideLog: List[I64] = []
 	_ = HelperBatch1CSideEffect(var sideLog, 99)
 	t.Equal(sideLog.Len(), 1)
 	t.Equal(sideLog[0], 99)
@@ -2093,7 +2093,7 @@ fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntE2E(t: *testing.Test) {
 	let idFn: (I64) -> I64 = Identity[I64]
 	t.Equal(idFn(77), 77)
 
-	let n2 = new ChainNode[I64]{ head: 20; tail: .None }
+	let n2 = box ChainNode[I64]{ head: 20; tail: .None }
 	let n1 = ChainNode[I64]{ head: 10; tail: .Some(n2) }
 	let tailHead = match n1.tail {
 		.Some(p) => p.head
@@ -2180,12 +2180,12 @@ def Pt3AE2E {
 
 @Test
 fun TestBatch3ANewAndUnsafeRawPtrE2E(t: *testing.Test) {
-	// 1. new Expr heap allocation + expected-type pushdown to *Array[T, N] + (*managed).Method()
-	let gp = new Pt3AE2E{ x: 10; y: 32 }
+	// 1. box Expr heap allocation + expected-type pushdown to *Array[T, N] + (*managed).Method()
+	let gp = box Pt3AE2E{ x: 10; y: 32 }
 	t.Equal(gp.x + gp.y, 42)
 	t.Equal((*gp).Sum(), 42)
 
-	let gArr: *Array[I64, 3] = new [11, 22, 33]
+	let gArr: *Array[I64, 3] = box [11, 22, 33]
 	t.Equal((*gArr)[0] + (*gArr)[2], 44)
 
 	// 2. unsafe &lvalue physical address-of (let, var, value struct field, stack Array) & RawPtr arithmetic
@@ -2392,7 +2392,7 @@ fun TestBatch3CDestructuringForExtAndStackSliceE2E(t: *testing.Test) {
 	}
 	t.Equal(arrSum, 19)
 
-	let st = Set[String].New()
+	let st: Set[String] = []
 	st.Add("aa")
 	st.Add("bbb")
 	var lenSum = 0
@@ -2401,7 +2401,7 @@ fun TestBatch3CDestructuringForExtAndStackSliceE2E(t: *testing.Test) {
 	}
 	t.Equal(lenSum, 5)
 
-	let mp = Map[String, I64].New()
+	let mp: Map[String, I64] = [:]
 	mp.Set("one", 1)
 	mp.Set("two", 2)
 	mp.Set("ten", 10)
@@ -2489,7 +2489,7 @@ fun TestBatch4AContainersHashSeqMutSeqSortRangeE2E(t: *testing.Test) {
 	let ck1 = CustomKey4AE2E{ ns: "alpha" + "_1"; id: 7 }
 	let ck2 = CustomKey4AE2E{ ns: "beta" + "_2"; id: 19 }
 	let ckLookup = CustomKey4AE2E{ ns: "alpha_" + "1"; id: 7 }
-	let cmap = Map[CustomKey4AE2E, String].New()
+	let cmap: Map[CustomKey4AE2E, String] = [:]
 	cmap.Set(ck1, "val-alpha")
 	cmap.Set(ck2, "val-beta")
 	t.Equal(cmap.Len(), 2)
@@ -2511,16 +2511,16 @@ fun TestBatch4AContainersHashSeqMutSeqSortRangeE2E(t: *testing.Test) {
 	}
 	t.Equal(cmap.Get(ckLookup) ?? "miss", "val-alpha")
 
-	let cset = Set[CustomKey4AE2E].New()
+	let cset: Set[CustomKey4AE2E] = []
 	cset.Add(ck1)
 	t.Assert(cset.Has(ckLookup))
 	t.Assert(!cset.Has(ck2))
 
-	let i32Map = Map[I32, String].New()
+	let i32Map: Map[I32, String] = [:]
 	i32Map.Set(10, "ten")
 	i32Map.Set(20, "twenty")
 	t.Equal(i32Map.Get(10) ?? "", "ten")
-	let boolMap = Map[Bool, I64].New()
+	let boolMap: Map[Bool, I64] = [:]
 	boolMap.Set(true, 11)
 	boolMap.Set(false, 22)
 	t.Equal(boolMap.Get(true) ?? 0, 11)
@@ -2685,7 +2685,7 @@ fun TestBatch4CSpawnTaskResultPanicAndChannelE2E(t: *testing.Test) {
 		.Err(msg) => t.Equal(msg, "inner-recover-4c")
 	}
 
-	let flag = new AtomicI64.New(0)
+	let flag = box AtomicI64.New(0)
 	let tDiscard = spawn {
 		_ = (*flag).FetchAdd(1)
 		999

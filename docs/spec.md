@@ -18,11 +18,11 @@
 - **`Option`、`Result` 与透明类型别名**：
   - 类型层统一推荐使用前缀 **`?T`**（⇔ `Option[T]`）与中缀 **`T ! E`**（⇔ `Result[T, E]`，`!` 优先级低于 `*` 与 `?`），并支持 `(T)` 括号分组消除嵌套歧义（如 `?(I64 ! String)`、`*(A ! B)`、`(A ! B) ! C`；底层仍保留 `Option[T]`/`Result[T, E]` 枚举名用于无预期类型显式构造与通用类型表示）；控制流采用 Kotlin 空安全链 **`?.` / `?[i]`**、惰性兜底 **`??`** 与 Zig 式同构早退 **`try expr`**（单目高优先级前缀，同 `unsafe expr`）。
   - 支持上下文关键字 **`type Alias = Target`**（与 `type Alias[T] = Target`）定义纯透明类型别名（O(1) 展开、同 `TypeId`、禁止 `def Alias`，保留 `type` 作为字段名和局部变量名零冲突）；独立 ID 新类型使用单字段 `struct Path(String)`。
-- **Go 风格托管引用 `*T` 与 `new` 堆分配**：
+- **Go 风格托管引用 `*T` 与 `box` 堆分配**：
   - 不引入 `class` 与类继承，多态统一通过 `trait` 表达。
   - 需要引用语义、共享可变状态或递归结构（链表、树等）时，使用 GC 托管指针 `*T`（支持 1 层自动解引用 `StripPtr` 读写字段与调用方法、外层元方法优先与 `(*p).Method()` 显式内层调用，不允许用户写 `def *T` 或对 `*T` 做指针算术）。
-  - 托管堆分配统一使用 **`new Expr`**（如 `new Point{...}`、`new p`、`new [1, 2, 3]`、`new Array.Zero()`，期望类型 `*U` 穿透至子表达式），取代原一元 `&` 堆分配语义，彻底消除 `&p` 被误解为取栈地址的歧义；安全世界中不再保留一元 `&`。
-  - 标准库容器（`List[T]`、`Map[K, V]`、`Set[T]`）及并发原语（`Sender[T]`、`Receiver[T]`、`Channel[T]`、`Mutex[T]`）内部持有 GC 托管引用句柄，对外天然呈现引用语义，无 CoW 陷阱。
+  - 托管堆分配统一使用 **`box Expr`**（如 `box Point{...}`、`box Point.New(...)`、`box p`、`box [1, 2, 3]`、`box Array.Zero()`，期望类型 `*U` 穿透至子表达式），彻底消除与 `.New()` 构造器或 `&` 取址的混淆；安全世界中不再保留一元 `&`。
+  - 标准库容器（`List[T]`、`Map[K, V]`、`Set[T]`）及并发原语（`Sender[T]`、`Receiver[T]`、`Channel[T]`、`Mutex[T]`）本质上为内部持有 GC 堆成员的轻量值句柄，赋值与传参自然呈现引用语义、无 CoW 陷阱，构造时直接写 `List[I64].New()` 无需再包一层 `box`。
 - **Tracing GC**：
   - 内存安全由运行时 **自研极简 Mark-Sweep GC** 兜底，物理上消除悬垂指针与 UAF，无需 `weak` / 循环引用心智负担。
   - `var` 参数提供简单的原位修改能力（类似 C# `ref`）：形参默认不可变（禁止写显式 `let` 参数），只有需要原位修改时写 `var x: T` 或 `var self`；非 `self` 的 `var` 参数在调用点**必须显式写 `var <lvalue>`**（`SEM056`），禁止传入右值、`let` 绑定或 `struct` 的 `let` 字段（`SEM016`）；内存安全由 GC 保障，不需要跨函数借用来源证明。
@@ -131,7 +131,7 @@
 - **托管与非托管严格隔离**：`*T`（GC 托管）与 `RawPtr[T]`（非托管）禁止隐式互转；`String` 是纯粹的 `{ ptr, len }` 视图，**不承诺 `\0` 结尾**（`(ptr, len)` 类 API 用 `pin` + `AsRawPtr` + `Len` 零拷贝传递，`\0` 结尾 C API 显式用 `ToCString` / `StringFromC` / `StringFromBytes` 转换）。托管对象临时移交底层接口时通过作用域 `pin` 保活；长期 GC 演进明确采用 **Go 式非分代、非移动并发三色标记-清除 + Size-Class 分页 + 混合写屏障**（在 Native / M:N 调度阶段落地，后续配合逃逸分析栈分配与 Span 页级批扫描降低访存开销，不做并发搬迁压缩与分代写屏障）。
 - **C FFI（`@Extern("symbol", lib: "...")` 与 `std.ffi` C ABI 类型）**：复用注解 + 无函数体 `fun` 声明外部 C 符号与可选系统链接库（`lib` 由编译器自动收集并传递给链接器，配合 `@When` 按平台条件生效）；支持仅用于无函数体 `@Extern` 末位参数的无类型 C 可变参数 `, ...`（`SEM058` 约束至少含一个固定参数、禁止 `...expr` 展开，所有变参实参须通过 `IsFfiSafeType` 检查 `SEM043`）；`std.ffi` 提供平台相关 C ABI 类型（`CVoid`、`CChar`、`CShort`/`CUShort`、`CInt`/`CUInt`、`CLong`/`CULong`、`CLongLong`/`CULongLong`、`CSize`/`CSSize`、`CFunc[F]` 与 `CStr`），在 C17 后端直接映射为原生 C 类型以自动适配 LLP64/LP64；调用 `@Extern` 函数必须在 `unsafe` 内，且 `@Extern` 默认满足 `@NoGC`（无需重复标注）。暂不引入 `@CConst` 等参数级 C `const` 指针修饰注解（当前由编译器独立生成 `extern` 声明且 C ABI 布局等价，仅在未来直连第三方 C 头文件出现原型冲突时再考虑）。
 - **控制流发散、`panic` / `recover` 与 `@NoReturn`（替代底类型 `Never`）**：不引入一等底类型 `Never` / `!` 及全局子类型统一；提供成对关键字 `panic expr`（要求 `String`，发散控制流）与 `recover { ... }` / `recover expr`（同 `unsafe` / `try` / `spawn` 块/前缀优先级，返回 `T ! String`，零 GC 闭包分配且支持 `@NoGC`），配合线程局部连续 Defer 栈（支持循环多次压栈、GC 追踪捕获快照及跨帧确定性 `defer` unwind；`defer` 内部发生 `panic` 时按弹出顺序由外层接管并继续清理余下 `defer`）；整数 `/` / `%` 除 0 与运行时越界统一进入 `lin_panic` 展开流程。`@NoReturn` 注解用于 `os.Exit`、FFI `@Extern` 及自定义永不返回函数（映射为 C17 `_Noreturn void`），结合 `return`/`break`/`continue` 局部发散识别让早退分支自动跳过值类型合并。
-- **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配（`new`、闭包、GC 集合/映射字面量、容器/`StringBuilder`/`Seq` 等分配方法、字符串拼接/+=/内插、`spawn`、`as dyn Trait` 与隐式 `dyn` 装箱等）及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。
+- **`@NoGC` 局部约束**：`@NoGC` 函数内禁止触发 GC 堆分配（`box`、闭包、GC 集合/映射字面量、容器/`StringBuilder`/`Seq` 等分配方法、字符串拼接/+=/内插、`spawn`、`as dyn Trait` 与隐式 `dyn` 装箱等）及调用未标 `@NoGC` 的函数，由语义检查在单次线性遍历中校验，几乎零编译耗时开销。
 - **语言级 `pin` 作用域与内嵌 `asm`**：支持 `pin (a, b, ...) { ... }` 与 `pin (a, b, ...) expr`（同 `unsafe` 前缀优先级），在 Go 式非移动 GC 模型下作为词法级 GC 根保活边界（Keep-Alive Scope），保证目标对象在离开作用域（含嵌套调用期间，不含内层新建闭包或 `spawn`）之前不被回收，**不改变变量类型**（职责正交、零堆分配、满足 `@NoGC`）：
   - **目标约束**：`pin (...)` 仅接收含 GC 托管存储的对象（`*T`、`String`、`List[T]`、`Map`、`Set`、`Channel`/`Mutex`/`Task`、`dyn`/闭包及包含这些字段的复合类型）；禁止对标量、`RawPtr`、`CFunc`、纯值复合类型调用（`SEM010`），并禁止直接 `pin (slice)`（`Slice[T]` 为非持有视图且无独立宿主头，需改为 `pin` 其宿主容器，`SEM040`）。
   - **`.AsRawPtr()` 规则**：`*T`、`String`、`List[T]` 调用 `.AsRawPtr()` 必须在 `unsafe` 且处于 `pin (...)` 作用域内（`SEM040`）；局部栈 `Array[T, N].AsRawPtr()` 仅需 `unsafe`（若宿主来自 `*T` 堆对象内部字段仍须在 `pin` 内）；移除无独立宿主追踪的 `Slice[T].AsRawPtr()`。内嵌汇编 `asm("...")` / `asm("...", "memory")` 强制在 `unsafe` 内调用且满足 `@NoGC`。

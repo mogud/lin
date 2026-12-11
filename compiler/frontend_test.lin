@@ -31,7 +31,7 @@ fun TestSemAndCodegenSmoke(t: *testing.Test) {
 	let src = "pub fun Main() -> I64 { let x = 40 + 2\n x }\n"
 	let res = ParseSource(src)
 	t.Equal(res.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(res.file)
 	let env = BuildTypeEnv(files)
 	t.Equal(env.errors.Len(), 0)
@@ -61,7 +61,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badUnsafe = "@Extern(\"strlen\")\nfun c_strlen(s: RawPtr[U8]) -> I64\nfun Bad() -> I64 {\n\tlet p = RawPtr[U8].Alloc(4)\n\tc_strlen(p)\n}\n"
 	let r1 = ParseSource(badUnsafe)
 	t.Equal(r1.errors.Len(), 0)
-	let f1 = List[FileNode].New()
+	let f1: List[FileNode] = []
 	f1.Push(r1.file)
 	let e1 = BuildTypeEnv(f1)
 	e1.CheckAll()
@@ -72,7 +72,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badNoGC = "fun AllocHelper() -> I64 { 1 }\n@NoGC\nfun Fast() -> I64 {\n\tlet xs = [1, 2]\n\tAllocHelper()\n}\n"
 	let r2 = ParseSource(badNoGC)
 	t.Equal(r2.errors.Len(), 0)
-	let f2 = List[FileNode].New()
+	let f2: List[FileNode] = []
 	f2.Push(r2.file)
 	let e2 = BuildTypeEnv(f2)
 	e2.CheckAll()
@@ -83,7 +83,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let goodNoGCExtern = "@Extern(\"strlen\")\nfun c_strlen(s: RawPtr[U8]) -> I64\n@NoGC\nfun Ok(p: RawPtr[U8]) -> I64 {\n\tunsafe { c_strlen(p) }\n}\n"
 	let r3 = ParseSource(goodNoGCExtern)
 	t.Equal(r3.errors.Len(), 0)
-	let f3 = List[FileNode].New()
+	let f3: List[FileNode] = []
 	f3.Push(r3.file)
 	let e3 = BuildTypeEnv(f3)
 	e3.CheckAll()
@@ -98,7 +98,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badReprC = "@ReprC\nstruct BadC { name: String }\n@Extern(\"c_foo\")\nfun c_foo(s: String) -> I64\n"
 	let r5 = ParseSource(badReprC)
 	t.Equal(r5.errors.Len(), 0)
-	let f5 = List[FileNode].New()
+	let f5: List[FileNode] = []
 	f5.Push(r5.file)
 	let e5 = BuildTypeEnv(f5)
 	e5.CheckAll()
@@ -109,7 +109,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let goodFfi = "@ReprC\nstruct GoodC { x: ISize; y: USize; p: RawPtr[U8] }\n@Extern(\"c_bar\")\nfun c_bar(v: GoodC) -> I32\n"
 	let r6 = ParseSource(goodFfi)
 	t.Equal(r6.errors.Len(), 0)
-	let f6 = List[FileNode].New()
+	let f6: List[FileNode] = []
 	f6.Push(r6.file)
 	let e6 = BuildTypeEnv(f6)
 	e6.CheckAll()
@@ -123,7 +123,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badPinAsm = "fun Bad(s: String, xs: List[I64]) {\n\tasm(\"nop\")\n\tpin (s, xs) {\n\t\t_ = xs.AsRawPtr()\n\t\tunsafe { asm(s) }\n\t}\n}\n"
 	let r8 = ParseSource(badPinAsm)
 	t.Equal(r8.errors.Len(), 0)
-	let f8 = List[FileNode].New()
+	let f8: List[FileNode] = []
 	f8.Push(r8.file)
 	let e8 = BuildTypeEnv(f8)
 	e8.CheckAll()
@@ -135,7 +135,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badUnsafeFn = "unsafe fun Danger(p: RawPtr[I64]) -> I64 {\n\t*p\n}\nfun Caller(p: RawPtr[I64]) -> I64 {\n\tDanger(p)\n}\n"
 	let r9 = ParseSource(badUnsafeFn)
 	t.Equal(r9.errors.Len(), 0)
-	let f9 = List[FileNode].New()
+	let f9: List[FileNode] = []
 	f9.Push(r9.file)
 	let e9 = BuildTypeEnv(f9)
 	e9.CheckAll()
@@ -148,7 +148,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badUnsafePrec = "fun Prec(p: RawPtr[I64]) -> I64 {\n\tunsafe *p + p[1]\n}\n"
 	let r10 = ParseSource(badUnsafePrec)
 	t.Equal(r10.errors.Len(), 0)
-	let f10 = List[FileNode].New()
+	let f10: List[FileNode] = []
 	f10.Push(r10.file)
 	let e10 = BuildTypeEnv(f10)
 	e10.CheckAll()
@@ -159,7 +159,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badAttrs = "@Attribute\nstruct BadSchema {\n\titems: List[I64]\n}\n@Attribute\nstruct Tag {\n\tkey: String\n\tweight: I64 = 1\n}\n@UnknownAttr\nstruct S1 {\n\t@Tag\n\tx: I64\n\t@Tag(key: 123)\n\ty: I64\n\t@Tag(\"ok\", nope: true)\n\tz: I64\n}\n"
 	let r11 = ParseSource(badAttrs)
 	t.Equal(r11.errors.Len(), 0)
-	let f11 = List[FileNode].New()
+	let f11: List[FileNode] = []
 	f11.Push(r11.file)
 	let e11 = BuildTypeEnv(f11)
 	e11.CheckAll()
@@ -184,7 +184,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badImplicit = "enum Color { Red; Blue }\nfun F() -> Color {\n\tlet x = .Red\n\tlet y: Color = .Green\n\ty\n}\n"
 	let r12 = ParseSource(badImplicit)
 	t.Equal(r12.errors.Len(), 0)
-	let f12 = List[FileNode].New()
+	let f12: List[FileNode] = []
 	f12.Push(r12.file)
 	let e12 = BuildTypeEnv(f12)
 	e12.CheckAll()
@@ -204,7 +204,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badRawOf = "fun BadOf() -> I64 {\n\tvar x = 1\n\tlet p = &x\n\t*p\n}\n"
 	let r13 = ParseSource(badRawOf)
 	t.Equal(r13.errors.Len(), 0)
-	let f13 = List[FileNode].New()
+	let f13: List[FileNode] = []
 	f13.Push(r13.file)
 	let e13 = BuildTypeEnv(f13)
 	e13.CheckAll()
@@ -214,7 +214,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badGlobalAndLet = "unsafe var gX: I64 = 0\nstruct Pt { x: I64 }\nfun Bad() -> I64 {\n\tlet a = gX\n\tlet p = Pt{ x: 1 }\n\tp.x = 2\n\ta\n}\n"
 	let r14 = ParseSource(badGlobalAndLet)
 	t.Equal(r14.errors.Len(), 0)
-	let f14 = List[FileNode].New()
+	let f14: List[FileNode] = []
 	f14.Push(r14.file)
 	let e14 = BuildTypeEnv(f14)
 	e14.CheckAll()
@@ -238,7 +238,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badWhenEnum = "@When(os: .Window)\nfun F() {}\n"
 	let r16 = ParseSource(badWhenEnum)
 	t.Equal(r16.errors.Len(), 0)
-	let f16 = List[FileNode].New()
+	let f16: List[FileNode] = []
 	f16.Push(r16.file)
 	let e16 = BuildTypeEnv(f16)
 	e16.CheckAll()
@@ -248,7 +248,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badCasts = "enum E { A(I64) }\nfun BadCast(p: RawPtr[I64], e: E) -> I64 {\n\tlet x = p as I64\n\tlet y = 1 as Bool\n\tlet z = 65 as Char\n\tlet w = e as I64\n\tlet q = Char.FromCodeUnchecked(65 as U32)\n\tx + (z as I64) + w + (q as I64) + (if y { 1 } else { 0 })\n}\n"
 	let r17 = ParseSource(badCasts)
 	t.Equal(r17.errors.Len(), 0)
-	let f17 = List[FileNode].New()
+	let f17: List[FileNode] = []
 	f17.Push(r17.file)
 	let e17 = BuildTypeEnv(f17)
 	e17.CheckAll()
@@ -268,7 +268,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badOrphan = "def String: Eq {\n\tfun Eq(self, other: String) -> Bool { true }\n}\n"
 	let r18 = ParseSource(badOrphan)
 	t.Equal(r18.errors.Len(), 0)
-	let f18 = List[FileNode].New()
+	let f18: List[FileNode] = []
 	f18.Push(r18.file)
 	let e18 = BuildTypeEnv(f18)
 	e18.CheckAll()
@@ -278,7 +278,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let ambRoot = ParseSource("import a\nimport b\nfun F() -> String { \"x\".ExtDup() }\n")
 	let extA = ParseSource("def String { pub fun ExtDup(self) -> String { self } }\n")
 	let extB = ParseSource("def String { pub fun ExtDup(self) -> String { self } }\n")
-	let f19 = List[FileNode].New()
+	let f19: List[FileNode] = []
 	f19.Push(ambRoot.file)
 	f19.Push(FileNode{ modAlias: "a"; decls: extA.file.decls; fileDoc: extA.file.fileDoc; docs: extA.file.docs; pkgName: "" })
 	f19.Push(FileNode{ modAlias: "b"; decls: extB.file.decls; fileDoc: extB.file.fileDoc; docs: extB.file.docs; pkgName: "" })
@@ -290,7 +290,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badNoRetType = "@NoReturn\nfun BadRet() -> I64 { panic \"x\" }\n"
 	let r20 = ParseSource(badNoRetType)
 	t.Equal(r20.errors.Len(), 0)
-	let f20 = List[FileNode].New()
+	let f20: List[FileNode] = []
 	f20.Push(r20.file)
 	let e20 = BuildTypeEnv(f20)
 	e20.CheckAll()
@@ -300,7 +300,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badNoRetBody = "@NoReturn\nfun BadBody(x: Bool) {\n\tif x { panic \"x\" }\n}\n"
 	let r21 = ParseSource(badNoRetBody)
 	t.Equal(r21.errors.Len(), 0)
-	let f21 = List[FileNode].New()
+	let f21: List[FileNode] = []
 	f21.Push(r21.file)
 	let e21 = BuildTypeEnv(f21)
 	e21.CheckAll()
@@ -310,7 +310,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let goodNoRet = "@NoReturn\nfun Die(m: String) { panic m }\nfun Pick(c: Bool) -> I64 {\n\tif c { Die(\"bad\") } else { 7 }\n}\nfun Main() { Println(I64ToString(Pick(false))) }\n"
 	let r22 = ParseSource(goodNoRet)
 	t.Equal(r22.errors.Len(), 0)
-	let f22 = List[FileNode].New()
+	let f22: List[FileNode] = []
 	f22.Push(r22.file)
 	let c22 = EmitCProgram(f22)
 	t.Assert(c22.Contains("_Noreturn void lin_fn_Die"))
@@ -318,7 +318,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badPanicType = "fun BadPanic() { panic 123 }\n"
 	let r23 = ParseSource(badPanicType)
 	t.Equal(r23.errors.Len(), 0)
-	let f23 = List[FileNode].New()
+	let f23: List[FileNode] = []
 	f23.Push(r23.file)
 	let e23 = BuildTypeEnv(f23)
 	e23.CheckAll()
@@ -328,7 +328,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badRecoverEscape = "fun BadEsc() -> I64 {\n\t_ = recover {\n\t\treturn 1\n\t}\n\t0\n}\n"
 	let r24 = ParseSource(badRecoverEscape)
 	t.Equal(r24.errors.Len(), 0)
-	let f24 = List[FileNode].New()
+	let f24: List[FileNode] = []
 	f24.Push(r24.file)
 	let e24 = BuildTypeEnv(f24)
 	e24.CheckAll()
@@ -338,7 +338,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let badDeferReturn = "fun BadDef() -> I64 {\n\tdefer { return 1 }\n\t0\n}\n"
 	let r25 = ParseSource(badDeferReturn)
 	t.Equal(r25.errors.Len(), 0)
-	let f25 = List[FileNode].New()
+	let f25: List[FileNode] = []
 	f25.Push(r25.file)
 	let e25 = BuildTypeEnv(f25)
 	e25.CheckAll()
@@ -360,7 +360,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 		pub struct SecretTuple(I64)
 		""").file
 	modPriv.modAlias = "sec"
-	let f26 = List[FileNode].New()
+	let f26: List[FileNode] = []
 	f26.Push(modPriv)
 	let r26Imp = ParseSource("""
 		import sec { SecretBox }
@@ -407,7 +407,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 		}
 		""")
 	t.Equal(r27.errors.Len(), 0)
-	let f27 = List[FileNode].New()
+	let f27: List[FileNode] = []
 	f27.Push(modPub)
 	f27.Push(r27.file)
 	let e27 = BuildTypeEnv(f27)
@@ -462,7 +462,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 		"""
 	let r28 = ParseSource(letFieldAndVarSrc)
 	t.Equal(r28.errors.Len(), 0)
-	let f28 = List[FileNode].New()
+	let f28: List[FileNode] = []
 	f28.Push(r28.file)
 	let e28 = BuildTypeEnv(f28)
 	e28.CheckAll()
@@ -524,7 +524,7 @@ fun TestAnonStructAndUnitUnification(t: *testing.Test) {
 		"""
 	let rOk = ParseSource(okSrc)
 	t.Equal(rOk.errors.Len(), 0)
-	let fOk = List[FileNode].New()
+	let fOk: List[FileNode] = []
 	fOk.Push(rOk.file)
 	let eOk = BuildTypeEnv(fOk)
 	eOk.CheckAll()
@@ -546,7 +546,7 @@ fun TestAnonStructAndUnitUnification(t: *testing.Test) {
 		"""
 	let rBad = ParseSource(badSrc)
 	t.Equal(rBad.errors.Len(), 0)
-	let fBad = List[FileNode].New()
+	let fBad: List[FileNode] = []
 	fBad.Push(rBad.file)
 	let eBad = BuildTypeEnv(fBad)
 	eBad.CheckAll()
@@ -624,7 +624,7 @@ fun TestMultilineStringsAndInterpolation(t: *testing.Test) {
 		"""
 	let rInt = ParseSource(interpSrc)
 	t.Equal(rInt.errors.Len(), 0)
-	let fInt = List[FileNode].New()
+	let fInt: List[FileNode] = []
 	fInt.Push(rInt.file)
 	let eInt = BuildTypeEnv(fInt)
 	eInt.CheckAll()
@@ -694,7 +694,7 @@ fun TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
 		}
 		""")
 	t.Equal(semGood.errors.Len(), 0)
-	let fg = List[FileNode].New()
+	let fg: List[FileNode] = []
 	fg.Push(semGood.file)
 	let eg = BuildTypeEnv(fg)
 	eg.CheckAll()
@@ -707,7 +707,7 @@ fun TestCompleteNumericAndEscapeLiterals(t: *testing.Test) {
 		}
 		""")
 	t.Equal(semBad.errors.Len(), 0)
-	let fb = List[FileNode].New()
+	let fb: List[FileNode] = []
 	fb.Push(semBad.file)
 	let eb = BuildTypeEnv(fb)
 	eb.CheckAll()
@@ -763,7 +763,7 @@ fun TestVariadicParamsAndSpread(t: *testing.Test) {
 	t.Assert(formatted.Contains("fun Sum(prefix: I64, nums: ...I64) -> I64"), "formatted Lin varargs: " + formatted)
 	t.Assert(formatted.Contains("Sum(1, ...s)"), "formatted spread: " + formatted)
 
-	let fGood = List[FileNode].New()
+	let fGood: List[FileNode] = []
 	fGood.Push(prs.file)
 	let envGood = BuildTypeEnv(fGood)
 	envGood.CheckAll()
@@ -810,7 +810,7 @@ fun TestVariadicParamsAndSpread(t: *testing.Test) {
 		"""
 	let pBad = ParseSource(badSrc)
 	t.Equal(pBad.errors.Len(), 0)
-	let fBad = List[FileNode].New()
+	let fBad: List[FileNode] = []
 	fBad.Push(pBad.file)
 	let envBad = BuildTypeEnv(fBad)
 	envBad.CheckAll()
@@ -866,7 +866,7 @@ fun TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
 	t.Assert(formatted.Contains("let st: Set = [\"a\", \"b\"]"), formatted)
 	t.Assert(formatted.Contains("let m2: Map[String, I64] = [:]"), formatted)
 	t.Assert(formatted.Contains("let mp = [\"k\": 10, \"v\": 20]"), formatted)
-	let fg = List[FileNode].New()
+	let fg: List[FileNode] = []
 	fg.Push(pGood.file)
 	let eg = BuildTypeEnv(fg)
 	eg.CheckAll()
@@ -917,7 +917,7 @@ fun TestCollectionLiteralsAndPartialTypes(t: *testing.Test) {
 		"""
 	let pBad = ParseSource(badSrc)
 	t.Equal(pBad.errors.Len(), 0)
-	let fb = List[FileNode].New()
+	let fb: List[FileNode] = []
 	fb.Push(pBad.file)
 	let eb = BuildTypeEnv(fb)
 	eb.CheckAll()
@@ -1123,7 +1123,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 		"""
 	let parseRes = ParseSource(src)
 	t.Equal(parseRes.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(ffiFile)
 	files.Push(parseRes.file)
 	let env = BuildTypeEnv(files)
@@ -1168,7 +1168,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 			}
 		}
 		"""
-	let nrFiles = List[FileNode].New()
+	let nrFiles: List[FileNode] = []
 	nrFiles.Push(ffiFile)
 	nrFiles.Push(ParseSource(noRtSrc).file)
 	let nrEnv = BuildTypeEnv(nrFiles)
@@ -1205,7 +1205,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 			_ = a.Load()
 		}
 		"""
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(ffiFile)
 	badFiles.Push(ParseSource(badSrc).file)
 	let badEnv = BuildTypeEnv(badFiles)
@@ -1230,7 +1230,7 @@ fun TestRuntimePrerequisitesSemAndCgen(t: *testing.Test) {
 			_ = s
 		}
 		"""
-	let niFiles = List[FileNode].New()
+	let niFiles: List[FileNode] = []
 	niFiles.Push(ParseSource(noImportSrc).file)
 	let niEnv = BuildTypeEnv(niFiles)
 	niEnv.CheckAll()
@@ -1296,7 +1296,7 @@ fun TestReachabilityDcePrunesDeadCode(t: *testing.Test) {
 		"""
 	let parseRes = ParseSource(src)
 	t.Equal(parseRes.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(parseRes.file)
 	let csrc = EmitCProgram(files)
 	t.Assert(csrc.Contains("lin_fn_Main("), "Main must remain")
@@ -1345,7 +1345,7 @@ fun TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
 		"""
 	let pr = ParseSource(badOpsSrc)
 	t.Equal(pr.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -1390,7 +1390,7 @@ fun TestOpsWhereBoundsEqAndDynDowncastSemAndFmt(t: *testing.Test) {
 		"""
 	let dupPr = ParseSource(dupOnSrc)
 	t.Equal(dupPr.errors.Len(), 0)
-	let dupFiles = List[FileNode].New()
+	let dupFiles: List[FileNode] = []
 	dupFiles.Push(dupPr.file)
 	let dupEnv = BuildTypeEnv(dupFiles)
 	dupEnv.CheckAll()
@@ -1439,7 +1439,7 @@ fun TestOptionalResultSugarSemFmtAndDiagnostics(t: *testing.Test) {
 		"""
 	let pr = ParseSource(badSrc)
 	t.Equal(pr.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -1526,7 +1526,7 @@ fun TestBatch1BBytesDocCommentsNestedTupleAndImportAliasSemFmtAndLsp(t: *testing
 	let okPr = ParseSource(okSrc)
 	t.Equal(extPr.errors.Len(), 0)
 	t.Assert(okPr.errors.Len() == 0, if okPr.errors.Len() > 0 { "okPr parse err: " + okPr.errors[0] } else { "" })
-	let okFiles = List[FileNode].New()
+	let okFiles: List[FileNode] = []
 	okFiles.Push(FileNode{ modAlias: "extmod"; decls: extPr.file.decls; fileDoc: extPr.file.fileDoc; docs: extPr.file.docs; pkgName: "" })
 	okFiles.Push(okPr.file)
 	let env = BuildTypeEnv(okFiles)
@@ -1552,7 +1552,7 @@ fun TestBatch1BBytesDocCommentsNestedTupleAndImportAliasSemFmtAndLsp(t: *testing
 		"""
 	let badPr = ParseSource(badArrSrc)
 	t.Equal(badPr.errors.Len(), 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -1635,9 +1635,9 @@ fun TestBatch1CTypeAliasInternalLabeledForConstArrayAttrTargetsDefConstAndDiscar
 	t.Equal(modPr.errors.Len(), 0)
 	t.Assert(okPr.errors.Len() == 0, if okPr.errors.Len() > 0 { "okPr parse err: " + okPr.errors[0] } else { "" })
 
-	let samePkgFiles = List[FileNode].New()
-	samePkgFiles.Push(FileNode{ modAlias: "submod"; decls: modPr.file.decls; fileDoc: ""; docs: List[DocEntry].New(); pkgName: "app" })
-	samePkgFiles.Push(FileNode{ modAlias: ""; decls: okPr.file.decls; fileDoc: ""; docs: List[DocEntry].New(); pkgName: "app" })
+	let samePkgFiles: List[FileNode] = []
+	samePkgFiles.Push(FileNode{ modAlias: "submod"; decls: modPr.file.decls; fileDoc: ""; docs: []; pkgName: "app" })
+	samePkgFiles.Push(FileNode{ modAlias: ""; decls: okPr.file.decls; fileDoc: ""; docs: []; pkgName: "app" })
 	let okEnv = BuildTypeEnv(samePkgFiles)
 	okEnv.CheckAll()
 	t.Assert(okEnv.errors.Len() == 0, if okEnv.errors.Len() > 0 { "okEnv sem err: " + okEnv.errors[0] } else { "" })
@@ -1650,9 +1650,9 @@ fun TestBatch1CTypeAliasInternalLabeledForConstArrayAttrTargetsDefConstAndDiscar
 	t.Assert(fmtRes.formatted.Contains("_ = opt"), "fmt discard: " + fmtRes.formatted)
 
 	// 2. Cross-package `internal` denial
-	let crossPkgFiles = List[FileNode].New()
-	crossPkgFiles.Push(FileNode{ modAlias: "submod"; decls: modPr.file.decls; fileDoc: ""; docs: List[DocEntry].New(); pkgName: "other_pkg" })
-	crossPkgFiles.Push(FileNode{ modAlias: ""; decls: okPr.file.decls; fileDoc: ""; docs: List[DocEntry].New(); pkgName: "main_pkg" })
+	let crossPkgFiles: List[FileNode] = []
+	crossPkgFiles.Push(FileNode{ modAlias: "submod"; decls: modPr.file.decls; fileDoc: ""; docs: []; pkgName: "other_pkg" })
+	crossPkgFiles.Push(FileNode{ modAlias: ""; decls: okPr.file.decls; fileDoc: ""; docs: []; pkgName: "main_pkg" })
 	let crossEnv = BuildTypeEnv(crossPkgFiles)
 	crossEnv.CheckAll()
 	let crossSb = StringBuilder.New()
@@ -1697,7 +1697,7 @@ fun TestBatch1CTypeAliasInternalLabeledForConstArrayAttrTargetsDefConstAndDiscar
 	let badPrSb = StringBuilder.New()
 	for er in badPr.errors { badPrSb.Append(er + "\n") }
 	t.Assert(badPr.errors.Len() == 0, badPrSb.Build())
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -1808,7 +1808,7 @@ fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntSemFmt(t: *testing.Test) {
 	let okPrSb = StringBuilder.New()
 	for er in okPr.errors { okPrSb.Append(er + "\n") }
 	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
-	let okFiles = List[FileNode].New()
+	let okFiles: List[FileNode] = []
 	okFiles.Push(okPr.file)
 	let okEnv = BuildTypeEnv(okFiles)
 	okEnv.CheckAll()
@@ -1879,7 +1879,7 @@ fun TestBatch2GenericsTraitsFuncVarOpsAndEnumIntSemFmt(t: *testing.Test) {
 	let badPrSb = StringBuilder.New()
 	for er in badPr.errors { badPrSb.Append(er + "\n") }
 	t.Assert(badPr.errors.Len() == 0, badPrSb.Build())
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -1909,9 +1909,10 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 		}
 
 		fun UseNewAndUnsafe() -> I64 {
-			let hp = new Pt3A{ x: 3; y: 4 }
-			let harr: *Array[I64, 3] = new [1, 2, 3]
-			_ = (*harr)[1]
+			let new = 7
+			let hp = box Pt3A{ x: 3; y: 4 }
+			let harr: *Array[I64, 3] = box [1, 2, 3]
+			_ = (*harr)[1] + new
 			let lv = 10
 			var vv = 20
 			var pt = Pt3A{ x: 1; y: 2 }
@@ -1949,7 +1950,7 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 	let okPrSb = StringBuilder.New()
 	for er in okPr.errors { okPrSb.Append(er + "\n") }
 	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
-	let okFiles = List[FileNode].New()
+	let okFiles: List[FileNode] = []
 	okFiles.Push(okPr.file)
 	let okEnv = BuildTypeEnv(okFiles)
 	okEnv.CheckAll()
@@ -1960,8 +1961,8 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 	t.Assert(okC.Contains("->f_x"), "expected C arrow field access: " + okC)
 
 	let formatted = FormatSource(okSrc)
-	t.Assert(formatted.Contains("new Pt3A{"))
-	t.Assert(formatted.Contains("new [1, 2, 3]"))
+	t.Assert(formatted.Contains("box Pt3A{"))
+	t.Assert(formatted.Contains("box [1, 2, 3]"))
 	t.Assert(formatted.Contains("&lv"))
 	t.Assert(formatted.Contains("pPt->x = 8"))
 	t.Assert(formatted.Contains("pPt->Bump(3)"))
@@ -1977,14 +1978,14 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 
 		@NoGC
 		fun BadNoGCAlloc() -> *I64 {
-			new 42
+			box 42
 		}
 
 		fun BadUnsafeAndPtrs() {
 			let a = 1
 			let badSafe = &a
 			_ = badSafe
-			let gp = new Boxed{ x: 5 }
+			let gp = box Boxed{ x: 5 }
 			_ = gp + 1
 			_ = gp[0]
 			_ = gp->x
@@ -2036,7 +2037,7 @@ fun TestBatch3ANewAndUnsafeRawPtrSemFmt(t: *testing.Test) {
 		"""
 	let badPr = ParseSource(badSrc)
 	t.Assert(badPr.errors.Len() == 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -2137,7 +2138,7 @@ fun TestBatch3BPatternMatchIfLetForLetSemFmt(t: *testing.Test) {
 	let okPrSb = StringBuilder.New()
 	for er in okPr.errors { okPrSb.Append(er + "\n") }
 	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
-	let okFiles = List[FileNode].New()
+	let okFiles: List[FileNode] = []
 	okFiles.Push(okPr.file)
 	let okEnv = BuildTypeEnv(okFiles)
 	okEnv.CheckAll()
@@ -2191,7 +2192,7 @@ fun TestBatch3BPatternMatchIfLetForLetSemFmt(t: *testing.Test) {
 		"""
 	let badPr = ParseSource(badSrc)
 	t.Assert(badPr.errors.Len() == 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -2265,7 +2266,7 @@ fun TestBatch3CDestructuringForExtAndStackSliceSemFmt(t: *testing.Test) {
 	let okPrSb = StringBuilder.New()
 	for er in okPr.errors { okPrSb.Append(er + "\n") }
 	t.Assert(okPr.errors.Len() == 0, okPrSb.Build())
-	let okFiles = List[FileNode].New()
+	let okFiles: List[FileNode] = []
 	okFiles.Push(okPr.file)
 	let okEnv = BuildTypeEnv(okFiles)
 	okEnv.CheckAll()
@@ -2320,7 +2321,7 @@ fun TestBatch3CDestructuringForExtAndStackSliceSemFmt(t: *testing.Test) {
 		"""
 	let badPr = ParseSource(badSrc)
 	t.Assert(badPr.errors.Len() == 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -2385,7 +2386,7 @@ fun TestBatch4AHashSortMutSeqAndPreludeSemFmt(t: *testing.Test) {
 		"""
 	let okPr = ParseSource(okSrc)
 	t.Assert(okPr.errors.Len() == 0, "Batch 4A okSrc parse errors")
-	let okFiles = List[FileNode].New()
+	let okFiles: List[FileNode] = []
 	okFiles.Push(okPr.file)
 	let okEnv = BuildTypeEnv(okFiles)
 	okEnv.CheckAll()
@@ -2412,7 +2413,7 @@ fun TestBatch4AHashSortMutSeqAndPreludeSemFmt(t: *testing.Test) {
 		"""
 	let badPr = ParseSource(badSrc)
 	t.Assert(badPr.errors.Len() == 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -2463,7 +2464,7 @@ fun TestBatch4CSpawnAndChannelFrontend(t: *testing.Test) {
 
 	let pr = ParseSource(src)
 	t.Equal(pr.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -2486,7 +2487,7 @@ fun TestBatch4CSpawnAndChannelFrontend(t: *testing.Test) {
 		"""
 	let badPr = ParseSource(badSrc)
 	t.Equal(badPr.errors.Len(), 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -2523,7 +2524,7 @@ fun NonPrefixedTestAndBenchDiscovery(t: *testing.Test) {
 		"""
 	let pr = ParseSource(src)
 	t.Equal(pr.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(testingFile)
 	files.Push(pr.file)
 	let testC = EmitCTestProgram(files, "")
@@ -2556,7 +2557,7 @@ fun GroupedTypesAndCharByteBuilderSemFmt(t: *testing.Test) {
 	t.Assert(formatted.Contains("Bool ! (I64 ! String)"), "formatted right nested result: " + formatted)
 	t.Assert(formatted.Contains("(?I64) -> String"), "formatted optional param func: " + formatted)
 
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -2582,7 +2583,7 @@ fun BinaryUntypedIntLiteralsAndStringByteApi(t: *testing.Test) {
 		"""
 	let pr = ParseSource(src)
 	t.Equal(pr.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -2604,7 +2605,7 @@ fun BinaryUntypedIntLiteralsAndStringByteApi(t: *testing.Test) {
 		"""
 	let badPr = ParseSource(badSrc)
 	t.Equal(badPr.errors.Len(), 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -2700,7 +2701,7 @@ fun MultiTraitDefSupertraitsAndWhereAmpersandSemFmt(t: *testing.Test) {
 		"""
 	let goodPr = ParseSource(goodSrc)
 	t.Equal(goodPr.errors.Len(), 0)
-	let goodFiles = List[FileNode].New()
+	let goodFiles: List[FileNode] = []
 	goodFiles.Push(goodPr.file)
 	let goodEnv = BuildTypeEnv(goodFiles)
 	goodEnv.CheckAll()
@@ -2756,7 +2757,7 @@ fun MultiTraitDefSupertraitsAndWhereAmpersandSemFmt(t: *testing.Test) {
 		"""
 	let badPr = ParseSource(badSrc)
 	t.Equal(badPr.errors.Len(), 0)
-	let badFiles = List[FileNode].New()
+	let badFiles: List[FileNode] = []
 	badFiles.Push(badPr.file)
 	let badEnv = BuildTypeEnv(badFiles)
 	badEnv.CheckAll()
@@ -2795,7 +2796,7 @@ fun NoGCAllocBypassGuardsSem(t: *testing.Test) {
 		"""
 	let pr = ParseSource(badNoGcSrc)
 	t.Equal(pr.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -2889,7 +2890,7 @@ fun TestIrLoweringAndValidation(t: *testing.Test) {
 		}
 
 		fun RunFeatureMix() -> I64 {
-			let bx = new Box[I64]{ val: 10 }
+			let bx = box Box[I64]{ val: 10 }
 			var total = bx.val
 			defer {
 				total += 1
@@ -2950,7 +2951,7 @@ fun TestIrLoweringAndValidation(t: *testing.Test) {
 	let pSb = StringBuilder.New()
 	for er in pr.errors { pSb.Append(er + "\n") }
 	t.Assert(pr.errors.Len() == 0, "parse errors: " + pSb.Build())
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let irProg = LowerProgramToIR(files, false, false, "", false)
 	let eSb = StringBuilder.New()
@@ -3064,7 +3065,7 @@ fun TestNativeX64PE64MinimalExe(t: *testing.Test) {
 	let pSb = StringBuilder.New()
 	for pe in pr.errors { pSb.Append(pe + "\n") }
 	t.Assert(pr.errors.Len() == 0, "parse errs: " + pSb.Build())
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let rtFiles = LoadAndParseEntry("runtime", false)
 	let dir = t.TempDir()
@@ -3104,7 +3105,7 @@ fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
 	let entryFile = dir + "/app.lin"
 	_ = fs.WriteText(entryFile, "import std.demo\nfun Main() -> I64 { demo.CustomMagic() }\n")
 
-	let files = LoadAndParseEntryWithStd(entryFile, dir, Map[String, String].New(), false, customStd)
+	let files = LoadAndParseEntryWithStd(entryFile, dir, [:], false, customStd)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
 	t.Assert(env.errors.Len() == 0, "expected custom --std override to typecheck cleanly")
@@ -3131,17 +3132,17 @@ fun TestPackageBoundaryAndPrefixDepsVisibility(t: *testing.Test) {
 	_ = fs.WriteText(pkgB + "/ok.lin", "import pkga.sub\nfun UsePub() -> I64 { sub.PubVal() }\n")
 	_ = fs.WriteText(pkgB + "/bad.lin", "import pkga.sub\nfun UsePriv() -> I64 { sub.Secret() }\n")
 
-	let samePkgFiles = LoadAndParseEntryWithStd(pkgA + "/main.lin", pkgA, Map[String, String].New(), false, "")
+	let samePkgFiles = LoadAndParseEntryWithStd(pkgA + "/main.lin", pkgA, [:], false, "")
 	let sameEnv = BuildTypeEnv(samePkgFiles)
 	sameEnv.CheckAll()
 	t.Assert(sameEnv.errors.Len() == 0, "expected same-package internal access to succeed")
 
-	let crossOkFiles = LoadAndParseEntryWithStd(pkgB + "/ok.lin", pkgB, Map[String, String].New(), false, "")
+	let crossOkFiles = LoadAndParseEntryWithStd(pkgB + "/ok.lin", pkgB, [:], false, "")
 	let crossOkEnv = BuildTypeEnv(crossOkFiles)
 	crossOkEnv.CheckAll()
 	t.Assert(crossOkEnv.errors.Len() == 0, "expected cross-package pub access via prefix dep to succeed")
 
-	let crossBadFiles = LoadAndParseEntryWithStd(pkgB + "/bad.lin", pkgB, Map[String, String].New(), false, "")
+	let crossBadFiles = LoadAndParseEntryWithStd(pkgB + "/bad.lin", pkgB, [:], false, "")
 	let crossBadEnv = BuildTypeEnv(crossBadFiles)
 	crossBadEnv.CheckAll()
 	var hasSem031 = false
@@ -3192,7 +3193,7 @@ fun TestSelectFrontendAndIr(t: *testing.Test) {
 
 	let pr = ParseSource(src)
 	t.Equal(pr.errors.Len(), 0)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	files.Push(pr.file)
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
@@ -3217,7 +3218,7 @@ fun TestSelectFrontendAndIr(t: *testing.Test) {
 		"""
 	let bpr = ParseSource(badSrc)
 	t.Equal(bpr.errors.Len(), 0)
-	let bfiles = List[FileNode].New()
+	let bfiles: List[FileNode] = []
 	bfiles.Push(bpr.file)
 	let benv = BuildTypeEnv(bfiles)
 	benv.CheckAll()

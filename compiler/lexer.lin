@@ -56,7 +56,7 @@ fun StripUnderscores(s: String) -> String {
 fun U64ToDecStr(n: U64) -> String {
 	if n == 0 { return "0" }
 	var x = n
-	let digits = List[I64].New()
+	let digits: List[I64] = []
 	for x > 0 {
 		let rem = (x % 10) as I64
 		digits.Push(rem)
@@ -673,9 +673,9 @@ def Lexer {
 		let slen = self.src.Len()
 		_ = self.Advance() // opening '"'
 		var curSb = StringBuilder.New()
-		let parts = List[String].New()
-		let exprSrcs = List[String].New()
-		let exprLines = List[I64].New()
+		let parts: List[String] = []
+		let exprSrcs: List[String] = []
+		let exprLines: List[I64] = []
 		for self.pos < slen {
 			let b = self.src.ByteAt(self.pos)
 			if b == b'\n' || (b == b'\r' && self.PeekAt(1) == .Some(b'\n')) {

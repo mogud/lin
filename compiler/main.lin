@@ -241,15 +241,17 @@ fun RuntimeSourcesArg(rtDir: String, optFlags: String) -> String {
 }
 
 fun ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
-	let out = List[String].New()
+	let out: List[String] = []
 	if fs.IsDirectory(entry) {
 		let entries = fs.ListEntries(entry)
 		for name in entries {
-			if name.EndsWith(".lin") {
+			if name.EndsWith(".lin") && !name.StartsWith(".") {
+				let full = entry + "/" + name
+				if fs.IsDirectory(full) { continue }
 				if !includeTests && name.EndsWith("_test.lin") {
 					continue
 				}
-				out.Push(entry + "/" + name)
+				out.Push(full)
 			}
 		}
 		return out
@@ -354,7 +356,7 @@ fun TempWorkDir(entry: String) -> String {
 fun CollectExternLinkFlags(files: List[FileNode]) -> String {
 	let hostOS = os.HostOS()
 	let hostArch = os.HostArch()
-	let seen = Set[String].New()
+	let seen: Set[String] = []
 	let sb = StringBuilder.New()
 	for f in files {
 		for d in f.decls {
@@ -419,7 +421,7 @@ fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDi
 }
 
 fun LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
-	let emptyDeps = Map[String, String].New()
+	let emptyDeps: Map[String, String] = [:]
 	LoadAndParseEntryWithStd(entry, ".", emptyDeps, includeTests, "")
 }
 
@@ -471,8 +473,8 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 	let effectivePkgDir = if encRoot.manifest.found { encRoot.pkgDir } else { projectDir }
 	let effectiveDeps = if deps.Len() > 0 { deps } else { rootManifest.deps }
 	let rootPkg = if rootManifest.found && rootManifest.name != "" { rootManifest.name } else { "_root_" }
-	let out = List[FileNode].New()
-	let seenAliases = Set[String].New()
+	let out: List[FileNode] = []
+	let seenAliases: Set[String] = []
 	for path in paths {
 		let src = fs.ReadText(path)
 		if src.Len() == 0 {
@@ -501,7 +503,7 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 					if !seenAliases.Has(alias) {
 						seenAliases.Add(alias)
 						let relDir = ImportRelDir(impPath)
-						let depFiles = List[String].New()
+						let depFiles: List[String] = []
 						var depPkg = curFile.pkgName
 						var dotPos = -1
 						var di = 0
@@ -703,7 +705,7 @@ pub fun Main() -> I64 {
 			return 2
 		}
 		let paths = ResolveInputFiles(target, false)
-		let rawFiles = List[FileNode].New()
+		let rawFiles: List[FileNode] = []
 		for p in paths {
 			let src = fs.ReadText(p)
 			let res = ParseSource(src)
@@ -744,7 +746,7 @@ pub fun Main() -> I64 {
 		}
 		let ctx = ResolveTargetContext(rawTarget)
 		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
-			let wsTargets = List[TargetContext].New()
+			let wsTargets: List[TargetContext] = []
 			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
 			for mctx in wsTargets {
 				let includeTests = ResolveInputFiles(mctx.entry, false).Len() == 0
@@ -920,7 +922,7 @@ pub fun Main() -> I64 {
 		let ctx = ResolveTargetContext(target)
 		let rtDir = if useNative { "" } else { FindRuntimeDir(rtDirArg) }
 		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
-			let wsTargets = List[TargetContext].New()
+			let wsTargets: List[TargetContext] = []
 			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
 			for mctx in wsTargets {
 				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, true)

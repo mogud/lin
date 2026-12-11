@@ -94,7 +94,7 @@
         },
         {
           "name": "string.quoted.double.raw.lin",
-          "begin": "(#+)\"",
+          "begin": "(?:\\bb)?(#+)\"",
           "end": "\"(\\1)",
           "patterns": [
             {
@@ -132,7 +132,7 @@
         },
         {
           "name": "string.quoted.double.lin",
-          "begin": "\"",
+          "begin": "(?:\\bb)?\"",
           "end": "\"",
           "patterns": [
             {
@@ -153,7 +153,7 @@
     },
     "chars": {
       "name": "string.quoted.single.lin",
-      "match": "'([^'\\\\]|\\\\([nrt\\\\\"'$0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\}))'"
+      "match": "(?:\\bb)?'([^'\\\\]|\\\\([nrt\\\\\"'$0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\}))'"
     },
     "numbers": {
       "patterns": [
@@ -208,6 +208,28 @@
           }
         },
         {
+          "match": "^\\s*(?:(pub|internal)\\s+)?(type)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:\\[|=(?!=)))",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.lin"
+            },
+            "2": {
+              "name": "keyword.declaration.type.lin"
+            },
+            "3": {
+              "name": "entity.name.type.lin"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(internal)\\s+(?=(?:fun|struct|enum|trait|const|unsafe|let|var)\\b|[A-Za-z_][A-Za-z0-9_]*\\s*:)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.lin"
+            }
+          }
+        },
+        {
           "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
@@ -224,18 +246,18 @@
       "patterns": [
         {
           "name": "keyword.control.lin",
-          "match": "\\b(if|else|for|in|match|return|break|continue|defer|panic|recover)\\b"
+          "match": "\\b(if|else|for|in|match|select|return|break|continue|defer|panic|recover|try|spawn)\\b"
         },
         {
           "name": "keyword.other.lin",
-          "match": "\\b(import|def|where|dyn|as|unsafe|pin|fun|struct|enum|trait)\\b"
+          "match": "\\b(import|def|where|dyn|as|unsafe|pin|box|fun|struct|enum|trait)\\b"
         },
         {
           "name": "storage.modifier.lin",
           "match": "\\b(pub|let|var|const)\\b"
         },
         {
-          "name": "variable.language.self.lin",
+          "name": "keyword.other.self.lin",
           "match": "\\bself\\b"
         }
       ]
@@ -246,7 +268,7 @@
     },
     "builtin-types": {
       "name": "support.type.primitive.lin",
-      "match": "\\b(I8|I16|I32|I64|ISize|U8|U16|U32|U64|USize|F32|F64|Bool|Char|String|Unit|CVoid|CChar|CShort|CUShort|CInt|CUInt|CLong|CULong|CLongLong|CULongLong|CSize|CSSize|RawPtr|Array|List|Slice|Map|Set|Option|Result|StringBuilder|Task|Channel|Mutex|TypeInfo)\\b"
+      "match": "\\b(I8|I16|I32|I64|ISize|U8|U16|U32|U64|USize|F32|F64|Bool|Char|String|Unit|CVoid|CChar|CShort|CUShort|CInt|CUInt|CLong|CULong|CLongLong|CULongLong|CSize|CSSize|RawPtr|Array|List|Slice|Map|Set|Option|Result|StringBuilder|Task|Channel|Sender|Receiver|Mutex|Any|TypeInfo)\\b"
     },
     "function-calls": {
       "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=(\\(|\\[[^\\]]*\\]\\s*\\())",

@@ -8,7 +8,7 @@ pub struct Once[T] {
 def[T] Once[T] {
 	pub fun New() -> Once[T] {
 		Once[T]{
-			state: new AtomicI64.New(0)
+			state: box AtomicI64.New(0)
 			mu: Mutex[?T].New(Option[T].None)
 		}
 	}

@@ -228,4 +228,18 @@ fun TestLspFormattingSafetyLexLineLocalsAndSymbols(t: *testing.Test) {
 	t.Assert(testComp[0].Contains("\"label\":\"Assert\"") && testComp[0].Contains("\"label\":\"Equal\""), "t. completion: " + testComp[0])
 	let bogusDef = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" + testDocUri + "\"},\"position\":{\"line\":6,\"character\":6}}}")
 	t.Assert(bogusDef[0].Contains("\"result\":null"), "unknown dot member must not fall back to prelude.Assert: " + bogusDef[0])
+
+	let selUri = "file:///d:/Projects/lin/compiler/_lsp_select_type_test.lin"
+	let selSrc = "pub type AliasNum = I64\nfun RunSel(ch: Channel[AliasNum]) -> I64 {\n\tlet type = 10\n\tlet v = select {\n\t\tlet r = <-ch {\n\t\t\tlet y = r ?? 0\n\t\t\ty + type\n\t\t}\n\t\t_ { 0 }\n\t}\n\tv\n}\n"
+	let selDiag = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + selUri + "\",\"text\":\"" + LspEscapeJson(selSrc) + "\"}}}")
+	t.Assert(selDiag[0].Contains("\"diagnostics\":[]"), "type/select doc diagnostics should be empty: " + selDiag[0])
+
+	let selSym = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"" + selUri + "\"}}}")
+	t.Assert(selSym[0].Contains("AliasNum"), "type alias must appear in documentSymbol: " + selSym[0])
+
+	let hoverR = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":25,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" + selUri + "\"},\"position\":{\"line\":5,\"character\":11}}}")
+	t.Assert(hoverR[0].Contains("let r: Option__I64") || hoverR[0].Contains("let r: ?I64"), "hover inside select arm must resolve binding r: " + hoverR[0])
+
+	let compSel = LspHandleRequest(var testSt, "{\"jsonrpc\":\"2.0\",\"id\":26,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + selUri + "\"},\"position\":{\"line\":2,\"character\":1}}}")
+	t.Assert(compSel[0].Contains("\"label\":\"select\""), "completion should suggest select keyword: " + compSel[0])
 }

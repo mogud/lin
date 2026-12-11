@@ -82,7 +82,7 @@ def String {
 	}
 
 	pub fun Split(self, sep: String) -> List[String] {
-		let out = List[String].New()
+		let out: List[String] = []
 		if sep.Len() == 0 {
 			var i = 0
 			for i < self.Len() {

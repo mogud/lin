@@ -38,15 +38,15 @@ def JsonParser {
 	fun ParseValue(var self) -> *JsonValue {
 		self.SkipWS()
 		match self.Peek() {
-			.None => new JsonValue.Null
+			.None => box JsonValue.Null
 			.Some(b) => {
 				if b == b'n' { return self.ParseNull() }
 				if b == b't' || b == b'f' { return self.ParseBool() }
-				if b == b'"' { return new JsonValue.Str(self.ParseString()) }
+				if b == b'"' { return box JsonValue.Str(self.ParseString()) }
 				if b == b'[' { return self.ParseArray() }
 				if b == b'{' { return self.ParseObject() }
 				if b == b'-' || (b >= b'0' && b <= b'9') { return self.ParseInt() }
-				new JsonValue.Null
+				box JsonValue.Null
 			}
 		}
 	}
@@ -55,19 +55,19 @@ def JsonParser {
 		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "null" {
 			self.pos += 4
 		}
-		new JsonValue.Null
+		box JsonValue.Null
 	}
 
 	fun ParseBool(var self) -> *JsonValue {
 		if self.pos + 4 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 4) == "true" {
 			self.pos += 4
-			return new JsonValue.Bool(true)
+			return box JsonValue.Bool(true)
 		}
 		if self.pos + 5 <= self.src.Len() && self.src.Slice(self.pos, self.pos + 5) == "false" {
 			self.pos += 5
-			return new JsonValue.Bool(false)
+			return box JsonValue.Bool(false)
 		}
-		new JsonValue.Bool(false)
+		box JsonValue.Bool(false)
 	}
 
 	fun ParseInt(var self) -> *JsonValue {
@@ -87,7 +87,7 @@ def JsonParser {
 			}
 		}
 		if neg { n = 0 - n }
-		new JsonValue.Int(n)
+		box JsonValue.Int(n)
 	}
 
 	fun ParseString(var self) -> String {
@@ -126,11 +126,11 @@ def JsonParser {
 
 	fun ParseArray(var self) -> *JsonValue {
 		self.pos += 1 // '['
-		let items = List[*JsonValue].New()
+		let items: List[*JsonValue] = []
 		self.SkipWS()
 		if self.Peek() == .Some(b']') {
 			self.pos += 1
-			return new JsonValue.Arr(items)
+			return box JsonValue.Arr(items)
 		}
 		for self.pos < self.src.Len() {
 			items.Push(self.ParseValue())
@@ -142,16 +142,16 @@ def JsonParser {
 				break
 			}
 		}
-		new JsonValue.Arr(items)
+		box JsonValue.Arr(items)
 	}
 
 	fun ParseObject(var self) -> *JsonValue {
 		self.pos += 1 // '{'
-		let entries = List[JsonEntry].New()
+		let entries: List[JsonEntry] = []
 		self.SkipWS()
 		if self.Peek() == .Some(b'}') {
 			self.pos += 1
-			return new JsonValue.Obj(entries)
+			return box JsonValue.Obj(entries)
 		}
 		for self.pos < self.src.Len() {
 			self.SkipWS()
@@ -168,7 +168,7 @@ def JsonParser {
 				break
 			}
 		}
-		new JsonValue.Obj(entries)
+		box JsonValue.Obj(entries)
 	}
 }
 
@@ -251,9 +251,9 @@ def JsonValue {
 				for e in entries {
 					if e.key == key { return e.val }
 				}
-				new JsonValue.Null
+				box JsonValue.Null
 			}
-			_ => new JsonValue.Null
+			_ => box JsonValue.Null
 		}
 	}
 }

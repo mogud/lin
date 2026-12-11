@@ -6,8 +6,8 @@ struct SerializeTarget {
 }
 
 pub fun GenerateSerializeSource(files: List[FileNode]) -> String {
-	let targets = List[SerializeTarget].New()
-	let serializable = Set[String].New()
+	let targets: List[SerializeTarget] = []
+	let serializable: Set[String] = []
 	for f in files {
 		for d in f.decls {
 			match *d {

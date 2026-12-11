@@ -59,7 +59,7 @@ pub struct LspState {
 }
 
 pub fun NewLspState() -> LspState {
-	LspState{ docs: Map[String, String].New(); shutdown: false; exited: false; rootDir: "" }
+	LspState{ docs: [:]; shutdown: false; exited: false; rootDir: "" }
 }
 
 pub fun LspEscapeJson(s: String) -> String {
@@ -465,7 +465,7 @@ fun LspCleanPath(p: String) -> String {
 		prefix = "/"
 		start = 1
 	}
-	let segs = List[String].New()
+	let segs: List[String] = []
 	var i = start
 	for i <= p.Len() {
 		let atEnd = i == p.Len()
@@ -817,7 +817,7 @@ fun LspLineDeclares(trimmed: String, word: String) -> Bool {
 	if rest.StartsWith("unsafe ") {
 		rest = TrimSpaces(rest.Slice(7, rest.Len()))
 	}
-	let prefixes = List[String].New()
+	let prefixes: List[String] = []
 	prefixes.Push("fun ")
 	prefixes.Push("struct ")
 	prefixes.Push("enum ")
@@ -967,8 +967,8 @@ fun LspLoadFiles(uri: String, text: String, docs: Map[String, String]) -> List[L
 }
 
 fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], rootDir: String) -> List[LspDocEntry] {
-	let entries = List[LspDocEntry].New()
-	let seenPaths = Set[String].New()
+	let entries: List[LspDocEntry] = []
+	let seenPaths: Set[String] = []
 	let selfRes = ParseSource(text)
 	let filePath = LspCleanPath(LspUriToPath(uri))
 	seenPaths.Add(LspPathKey(filePath))
@@ -985,9 +985,10 @@ fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], r
 	if dir != "" && fs.IsDirectory(dir) {
 		let dirEntries = fs.ListEntries(dir)
 		for name in dirEntries {
-			if !name.EndsWith(".lin") { continue }
+			if !name.EndsWith(".lin") || name.StartsWith(".") { continue }
 			if !selfIsTest && name.EndsWith("_test.lin") { continue }
 			let sibPath = LspCleanPath(dir + "/" + name)
+			if fs.IsDirectory(sibPath) { continue }
 			let sibKey = LspPathKey(sibPath)
 			if seenPaths.Has(sibKey) { continue }
 			let sibUri = LspPathToUri(sibPath)
@@ -1005,7 +1006,7 @@ fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], r
 			})
 		}
 	}
-	let seenAliases = Set[String].New()
+	let seenAliases: Set[String] = []
 	var idx = 0
 	for idx < entries.Len() {
 		let cur = entries[idx]
@@ -1325,6 +1326,26 @@ fun LspMatchMemberInEntry(entry: LspDocEntry, typeName: String, member: String) 
 	}
 }
 
+fun LspCollectBodyWithPatLocals(pat: *PatternNode, st: String, body: *ExprNode, targetLine1: I64, env: *TypeEnv, localsMap: Map[String, String], out: List[LspLocalVar]) {
+	let patNames: List[String] = []
+	let savedHas: List[Bool] = []
+	let savedVals: List[String] = []
+	env.CollectPatternBoundNames(pat, patNames)
+	env.SaveLocalBindings(patNames, localsMap, savedHas, savedVals)
+	env.BindPatternLocals(pat, st, localsMap)
+	for pn in patNames {
+		out.Push(LspLocalVar{
+			name: pn
+			typ: localsMap.GetOr(pn, "I64")
+			line: targetLine1
+			isMut: false
+			isParam: false
+		})
+	}
+	LspCollectLocalsBeforeLine(body, targetLine1, env, localsMap, out)
+	env.RestoreLocalBindings(patNames, localsMap, savedHas, savedVals)
+}
+
 fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, localsMap: Map[String, String], out: List[LspLocalVar]) {
 	match *e {
 		.Block(stmts, hasTail, tail) => {
@@ -1336,6 +1357,7 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 					}
 					.Binding(isVar, name, hasType, typ, val) => {
 						if curLn == 0 || curLn <= targetLine1 {
+							LspCollectLocalsBeforeLine(val, targetLine1, env, localsMap, out)
 							let t = if hasType { env.ResolveTypeStr(TypeNodeToStr(typ)) } else { env.ResolveTypeStr(env.InferExpr(val, localsMap)) }
 							localsMap.Set(name, t)
 							out.Push(LspLocalVar{
@@ -1350,7 +1372,7 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 					.Destruct(pat, val) => {
 						if curLn == 0 || curLn <= targetLine1 {
 							let st = env.ResolveTypeStr(env.InferExpr(val, localsMap))
-							let pns = List[String].New()
+							let pns: List[String] = []
 							env.CollectPatternBoundNames(pat, pns)
 							env.BindPatternLocals(pat, st, localsMap)
 							for pn in pns {
@@ -1413,29 +1435,27 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 		.Match(scrut, arms) => {
 			let st = env.ResolveTypeStr(env.InferExpr(scrut, localsMap))
 			for arm in arms {
-				env.BindPatternLocals(arm.pat, st, localsMap)
-				LspCollectLocalsBeforeLine(arm.body, targetLine1, env, localsMap, out)
+				LspCollectBodyWithPatLocals(arm.pat, st, arm.body, targetLine1, env, localsMap, out)
 			}
 		}
 		.Select(arms) => {
 			for arm in arms {
 				if arm.hasBind {
 					let st = env.SelectArmBindType(arm, localsMap)
-					env.BindPatternLocals(arm.pat, st, localsMap)
+					LspCollectBodyWithPatLocals(arm.pat, st, arm.body, targetLine1, env, localsMap, out)
+				} else {
+					LspCollectLocalsBeforeLine(arm.body, targetLine1, env, localsMap, out)
 				}
-				LspCollectLocalsBeforeLine(arm.body, targetLine1, env, localsMap, out)
 			}
 		}
 		.IfLet(pat, scrut, tb, he, eb) => {
 			let st = env.ResolveTypeStr(env.InferExpr(scrut, localsMap))
-			env.BindPatternLocals(pat, st, localsMap)
-			LspCollectLocalsBeforeLine(tb, targetLine1, env, localsMap, out)
+			LspCollectBodyWithPatLocals(pat, st, tb, targetLine1, env, localsMap, out)
 			if he { LspCollectLocalsBeforeLine(eb, targetLine1, env, localsMap, out) }
 		}
 		.ForLet(_, pat, scrut, body) => {
 			let st = env.ResolveTypeStr(env.InferExpr(scrut, localsMap))
-			env.BindPatternLocals(pat, st, localsMap)
-			LspCollectLocalsBeforeLine(body, targetLine1, env, localsMap, out)
+			LspCollectBodyWithPatLocals(pat, st, body, targetLine1, env, localsMap, out)
 		}
 		.Unsafe(blk) => LspCollectLocalsBeforeLine(blk, targetLine1, env, localsMap, out)
 		.Pin(_, blk) => LspCollectLocalsBeforeLine(blk, targetLine1, env, localsMap, out)
@@ -1445,14 +1465,14 @@ fun LspCollectLocalsBeforeLine(e: *ExprNode, targetLine1: I64, env: *TypeEnv, lo
 
 fun LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> List[LspLocalVar] {
 	var bestFn = FuncDeclNode{
-		attrs: List[AttrNode].New()
+		attrs: []
 		vis: VIS_PRIVATE
 		isUnsafe: false
 		name: ""
 		line: -1
-		typeParams: List[String].New()
-		whereBounds: List[WhereBoundNode].New()
-		params: List[ParamNode].New()
+		typeParams: []
+		whereBounds: []
+		params: []
 		isCVarArgs: false
 		hasRet: false
 		retType: DummyType()
@@ -1476,9 +1496,9 @@ fun LspFindEnclosingLocals(file: FileNode, targetLine1: I64, env: *TypeEnv) -> L
 			_ => {}
 		}
 	}
-	let out = List[LspLocalVar].New()
+	let out: List[LspLocalVar] = []
 	if bestFn.line < 0 { return out }
-	let localsMap = Map[String, String].New()
+	let localsMap: Map[String, String] = [:]
 	for p in bestFn.params {
 		let pt = if p.hasType { env.ResolveTypeStr(TypeNodeToStr(p.typ)) } else { "I64" }
 		localsMap.Set(p.name, pt)
@@ -1605,7 +1625,7 @@ fun LspLoadPreludeEntry(baseDir: String, rootDir: String) -> LspDocEntry {
 		text: ""
 		modAlias: ""
 		parseOk: false
-		file: FileNode{ modAlias: ""; decls: List[*DeclNode].New(); fileDoc: ""; docs: List[DocEntry].New(); pkgName: "" }
+		file: FileNode{ modAlias: ""; decls: []; fileDoc: ""; docs: []; pkgName: "" }
 	}
 }
 
@@ -1626,10 +1646,10 @@ fun LspFindSymbolAtWithRoot(uri: String, text: String, line: I64, col: I64, docs
 		}
 	}
 	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
-	let allFiles = List[FileNode].New()
-	let importAliasPaths = Map[String, String].New()
-	let selectiveMap = Map[String, String].New()
-	let selectiveOrigMap = Map[String, String].New()
+	let allFiles: List[FileNode] = []
+	let importAliasPaths: Map[String, String] = [:]
+	let selectiveMap: Map[String, String] = [:]
+	let selectiveOrigMap: Map[String, String] = [:]
 	for ent in entries {
 		allFiles.Push(ent.file)
 		if ent.modAlias == "" {
@@ -1653,7 +1673,7 @@ fun LspFindSymbolAtWithRoot(uri: String, text: String, line: I64, col: I64, docs
 		}
 	}
 	let env = BuildTypeEnv(allFiles)
-	let locals = if entries.Len() > 0 { LspFindEnclosingLocals(entries[0].file, line + 1, env) } else { List[LspLocalVar].New() }
+	let locals: List[LspLocalVar] = if entries.Len() > 0 { LspFindEnclosingLocals(entries[0].file, line + 1, env) } else { [] }
 	let filePath = LspCleanPath(LspUriToPath(uri))
 	let dir = DirOfPath(filePath)
 	let preludeEnt = LspLoadPreludeEntry(dir, rootDir)
@@ -1795,7 +1815,7 @@ fun LspFindSymbol(word: String, uri: String, text: String, docs: Map[String, Str
 }
 
 fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
-	let out = List[LspDocSymbol].New()
+	let out: List[LspDocSymbol] = []
 	let res = ParseSource(text)
 	if res.errors.Len() > 0 { return out }
 	for d in res.file.decls {
@@ -1807,12 +1827,12 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					detail: LspFormatFuncSig(fn)
 					kind: 12
 					line: ln
-					children: List[LspDocSymbol].New()
+					children: []
 				})
 			}
 			.Struct(_, _, sName, _, fields) => {
 				let ln = LspLineForDeclText(text, "struct", sName)
-				let kids = List[LspDocSymbol].New()
+				let kids: List[LspDocSymbol] = []
 				for fl in fields {
 					if fl.name != "" {
 						let fln = LspFindLineInRange(text, ln, fl.name, true)
@@ -1821,7 +1841,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 							detail: LspFormatTypeNode(fl.typ)
 							kind: 8
 							line: fln
-							children: List[LspDocSymbol].New()
+							children: []
 						})
 					}
 				}
@@ -1835,7 +1855,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 			}
 			.Enum(_, _, eName, _, _, _, variants) => {
 				let ln = LspLineForDeclText(text, "enum", eName)
-				let kids = List[LspDocSymbol].New()
+				let kids: List[LspDocSymbol] = []
 				for v in variants {
 					let vln = LspFindLineInRange(text, ln, v.name, false)
 					kids.Push(LspDocSymbol{
@@ -1843,7 +1863,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 						detail: ""
 						kind: 22
 						line: vln
-						children: List[LspDocSymbol].New()
+						children: []
 					})
 				}
 				out.Push(LspDocSymbol{
@@ -1856,7 +1876,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 			}
 			.Trait(_, _, tName, _, _, _, methods) => {
 				let ln = LspLineForDeclText(text, "trait", tName)
-				let kids = List[LspDocSymbol].New()
+				let kids: List[LspDocSymbol] = []
 				for m in methods {
 					let mln = if m.line > 0 { m.line - 1 } else { LspFindLineInRange(text, ln, m.name, false) }
 					kids.Push(LspDocSymbol{
@@ -1864,7 +1884,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 						detail: LspFormatFuncSig(m)
 						kind: 6
 						line: mln
-						children: List[LspDocSymbol].New()
+						children: []
 					})
 				}
 				out.Push(LspDocSymbol{
@@ -1877,7 +1897,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 			}
 			.Def(_, _, _, traits, targetName, _, methods, consts) => {
 				let ln = LspLineForDeclText(text, "def", targetName)
-				let kids = List[LspDocSymbol].New()
+				let kids: List[LspDocSymbol] = []
 				for c in consts {
 					let cln = if c.line > 0 { c.line - 1 } else { LspFindLineInRange(text, ln, c.name, false) }
 					let cts = if c.hasType { LspFormatTypeNode(c.typ) } else { "const" }
@@ -1886,7 +1906,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 						detail: cts
 						kind: 14
 						line: cln
-						children: List[LspDocSymbol].New()
+						children: []
 					})
 				}
 				for m in methods {
@@ -1896,7 +1916,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 						detail: LspFormatFuncSig(m)
 						kind: 6
 						line: mln
-						children: List[LspDocSymbol].New()
+						children: []
 					})
 				}
 				let title = if traits.Len() > 0 {
@@ -1919,6 +1939,16 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					children: kids
 				})
 			}
+			.TypeAlias(_, _, aName, tps, target) => {
+				let ln = LspLineForDeclText(text, "type", aName)
+				out.Push(LspDocSymbol{
+					name: aName + LspFormatTypeParams(tps)
+					detail: "type " + aName + LspFormatTypeParams(tps) + " = " + LspFormatTypeNode(target)
+					kind: 23
+					line: ln
+					children: []
+				})
+			}
 			.Const(_, _, cName, hasType, typ, _) => {
 				let ln = LspLineForDeclText(text, "const", cName)
 				let det = if hasType { LspFormatTypeNode(typ) } else { "const" }
@@ -1927,7 +1957,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					detail: det
 					kind: 14
 					line: ln
-					children: List[LspDocSymbol].New()
+					children: []
 				})
 			}
 			.GlobalVar(_, _, gName, hasType, typ, _) => {
@@ -1938,7 +1968,7 @@ fun LspCollectDocumentSymbols(uri: String, text: String) -> List[LspDocSymbol] {
 					detail: det
 					kind: 13
 					line: ln
-					children: List[LspDocSymbol].New()
+					children: []
 				})
 			}
 			_ => {}
@@ -2068,12 +2098,12 @@ fun LspCollectCompletions(uri: String, text: String, line: I64, col: I64, docs: 
 }
 
 fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64, docs: Map[String, String], rootDir: String) -> List[LspCompletion] {
-	let items = List[LspCompletion].New()
-	let seen = Set[String].New()
+	let items: List[LspCompletion] = []
+	let seen: Set[String] = []
 	let ctx = LspWordContextAt(text, line, col)
 	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
-	let allFiles = List[FileNode].New()
-	let importAliases = Set[String].New()
+	let allFiles: List[FileNode] = []
+	let importAliases: Set[String] = []
 	for ent in entries {
 		allFiles.Push(ent.file)
 		if ent.modAlias == "" {
@@ -2089,7 +2119,7 @@ fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64
 		}
 	}
 	let env = BuildTypeEnv(allFiles)
-	let locals = if entries.Len() > 0 { LspFindEnclosingLocals(entries[0].file, line + 1, env) } else { List[LspLocalVar].New() }
+	let locals: List[LspLocalVar] = if entries.Len() > 0 { LspFindEnclosingLocals(entries[0].file, line + 1, env) } else { [] }
 	let filePath = LspCleanPath(LspUriToPath(uri))
 	let preludeEnt = LspLoadPreludeEntry(DirOfPath(filePath), rootDir)
 	if ctx.isDot && ctx.qualifier != "" {
@@ -2149,7 +2179,7 @@ fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64
 	if preludeEnt.uri != "" {
 		LspAddTopDeclCompletionsFromEntry(preludeEnt, true, items, seen)
 	}
-	let kws = ["fun", "struct", "enum", "trait", "def", "const", "let", "var", "pub", "import", "if", "else", "for", "in", "match", "return", "break", "continue", "defer", "unsafe", "pin", "panic", "recover", "spawn", "try", "new", "dyn", "as", "self", "true", "false"]
+	let kws = ["fun", "struct", "enum", "trait", "type", "def", "const", "let", "var", "pub", "internal", "import", "if", "else", "for", "in", "match", "select", "return", "break", "continue", "defer", "unsafe", "pin", "panic", "recover", "spawn", "try", "box", "dyn", "as", "self", "true", "false"]
 	for kw in kws {
 		LspAddCompletion(items, seen, kw, 14, "keyword")
 	}
@@ -2161,7 +2191,7 @@ fun LspCollectDiagnostics(uri: String, text: String, docs: Map[String, String]) 
 }
 
 fun LspCollectDiagnosticsWithRoot(uri: String, text: String, docs: Map[String, String], rootDir: String) -> List[String] {
-	let diags = List[String].New()
+	let diags: List[String] = []
 	if uri != "" && !LspIsFileUri(uri) && !uri.StartsWith("untitled:") {
 		return diags
 	}
@@ -2173,7 +2203,7 @@ fun LspCollectDiagnosticsWithRoot(uri: String, text: String, docs: Map[String, S
 		return diags
 	}
 	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
-	let files = List[FileNode].New()
+	let files: List[FileNode] = []
 	for ent in entries {
 		if ent.parseOk {
 			files.Push(ent.file)
@@ -2215,7 +2245,7 @@ fun LspExtractDocForSymbol(uri: String, declLine0: I64, docs: Map[String, String
 	if declLine0 <= 0 { return "" }
 	let text = LspReadDocOrFile(docs, uri, LspUriToPath(uri))
 	if text == "" { return "" }
-	let lines = List[String].New()
+	let lines: List[String] = []
 	var pos = 0
 	var lineNum = 0
 	for pos < text.Len() && lineNum < declLine0 {
@@ -2236,7 +2266,7 @@ fun LspExtractDocForSymbol(uri: String, declLine0: I64, docs: Map[String, String
 		}
 		break
 	}
-	let docLines = List[String].New()
+	let docLines: List[String] = []
 	for idx >= 0 {
 		let tr = TrimSpaces(lines[idx])
 		if !tr.StartsWith("///") { break }
@@ -2263,7 +2293,7 @@ fun LspExtractDocForSymbol(uri: String, declLine0: I64, docs: Map[String, String
 }
 
 pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
-	let out = List[String].New()
+	let out: List[String] = []
 	let method = LspJsonExtractString(msg, "method")
 	let id = LspJsonExtractId(msg)
 	if method == "initialize" {
@@ -2315,7 +2345,7 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		let uri = LspJsonExtractString(msg, "uri")
 		if uri != "" {
 			_ = state.docs.Delete(LspDocKey(uri))
-			out.Push(LspDiagnosticsNotification(uri, List[String].New()))
+			out.Push(LspDiagnosticsNotification(uri, []))
 		}
 		return out
 	}

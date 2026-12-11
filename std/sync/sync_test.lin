@@ -10,7 +10,7 @@ fun TestOnceSingleAndConcurrentInit(t: *testing.Test) {
 	}
 	t.Assert(beforeNone)
 
-	let calls = new AtomicI64.New(0)
+	let calls = box AtomicI64.New(0)
 	let done = Channel[I64].New(4)
 	var i = 0
 	for i < 4 {
@@ -41,7 +41,7 @@ fun TestOnceSingleAndConcurrentInit(t: *testing.Test) {
 
 @Test
 fun TestLazyDeferredInit(t: *testing.Test) {
-	let runs = new AtomicI64.New(0)
+	let runs = box AtomicI64.New(0)
 	var lz = Lazy[String].New(() => {
 		_ = (*runs).FetchAdd(1)
 		"computed-" + I64ToString((*runs).Load())

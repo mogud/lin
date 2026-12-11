@@ -4675,6 +4675,7 @@ static int64_t lin_fn_LspLineForDeclText(LinString v_text, LinString v_kw, LinSt
 static int64_t lin_fn_LspFindLineInRange(LinString v_text, int64_t v_startLine0, LinString v_word, bool v_colonAfter);
 static lin_T_LspSymbolMatch lin_fn_LspMatchTopDeclInEntry(lin_T_LspDocEntry v_entry, LinString v_word, bool v_requirePub);
 static lin_T_LspSymbolMatch lin_fn_LspMatchMemberInEntry(lin_T_LspDocEntry v_entry, LinString v_typeName, LinString v_member);
+static void lin_fn_LspCollectBodyWithPatLocals(lin_E_PatternNode * v_pat, LinString v_st, lin_E_ExprNode * v_body, int64_t v_targetLine1, lin_T_TypeEnv * v_env, LinMap * v_localsMap, LinList * v_out);
 static void lin_fn_LspCollectLocalsBeforeLine(lin_E_ExprNode * v_e, int64_t v_targetLine1, lin_T_TypeEnv * v_env, LinMap * v_localsMap, LinList * v_out);
 static LinList * lin_fn_LspFindEnclosingLocals(lin_T_FileNode v_file, int64_t v_targetLine1, lin_T_TypeEnv * v_env);
 static LinString lin_fn_LspStripGenericBase(LinString v_t);
@@ -6058,12 +6059,20 @@ static LinList * lin_fn_ResolveInputFiles(LinString v_entry, bool v_includeTests
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 LIN_GC_TRACE(1, &v_name, lin_gc_trace_str);
-                if (lin_str_ends_with(v_name, lin_str_lit(".lin", 4))) {
+                if ((lin_str_ends_with(v_name, lin_str_lit(".lin", 4)) && (!(lin_str_starts_with(v_name, lin_str_lit(".", 1)))))) {
+                    LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                    LinString v_full = lin_str_concat(lin_str_concat(v_entry, lin_str_lit("/", 1)), v_name);
+                    LIN_GC_TRACE(1, &v_full, lin_gc_trace_str);
+                    if (lin_fn_mod_fs_IsDirectory(v_full)) {
+                        lin_gc_top_frame = _lin_loop_frame;
+                        continue;
+                    }
                     if (((!(v_includeTests)) && lin_str_ends_with(v_name, lin_str_lit("_test.lin", 9)))) {
                         lin_gc_top_frame = _lin_loop_frame;
                         continue;
                     }
-                    lin_list_push_String(v_out, lin_str_concat(lin_str_concat(v_entry, lin_str_lit("/", 1)), v_name));
+                    lin_list_push_String(v_out, v_full);
+                    lin_gc_top_frame = _lin_blk_frame;
                 }
                 lin_gc_top_frame = _lin_loop_frame;
             }
@@ -12049,15 +12058,15 @@ static LinString lin_fn_BuiltinPreludeSource(void) {
     lin_sb_append(v_sb, lin_str_lit("\tpub fun From(nextFn: () -> Option[T]) -> Seq[T] {\n\t\tSeq[T]{ nextFn: nextFn }\n\t}\n", 81));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun Filter(self, pred: (T) -> Bool) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tfor {\n\t\t\t\t\tmatch src() {\n\t\t\t\t\t\t.Some(v) => {\n\t\t\t\t\t\t\tif pred(v) { return Option[T].Some(v) }\n\t\t\t\t\t\t}\n\t\t\t\t\t\t.None => { return Option[T].None }\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tOption[T].None\n\t\t\t}\n\t\t}\n\t}\n", 295));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun Map[U](self, f: (T) -> U) -> Seq[U] {\n\t\tlet src = self.nextFn\n\t\tSeq[U]{\n\t\t\tnextFn: () => {\n\t\t\t\tmatch src() {\n\t\t\t\t\t.Some(v) => Option[U].Some(f(v))\n\t\t\t\t\t.None => Option[U].None\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n", 203));
-    lin_sb_append(v_sb, lin_str_lit("\tpub fun Take(self, n: I64) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tlet rem = new n\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tif *rem <= 0 { return Option[T].None }\n\t\t\t\t*rem = *rem - 1\n\t\t\t\tsrc()\n\t\t\t}\n\t\t}\n\t}\n", 196));
-    lin_sb_append(v_sb, lin_str_lit("\tpub fun Skip(self, n: I64) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tlet rem = new n\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tfor *rem > 0 {\n\t\t\t\t\t*rem = *rem - 1\n\t\t\t\t\tmatch src() {\n\t\t\t\t\t\t.None => { return Option[T].None }\n\t\t\t\t\t\t.Some(_) => {}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tsrc()\n\t\t\t}\n\t\t}\n\t}\n", 267));
+    lin_sb_append(v_sb, lin_str_lit("\tpub fun Take(self, n: I64) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tlet rem = box n\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tif *rem <= 0 { return Option[T].None }\n\t\t\t\t*rem = *rem - 1\n\t\t\t\tsrc()\n\t\t\t}\n\t\t}\n\t}\n", 196));
+    lin_sb_append(v_sb, lin_str_lit("\tpub fun Skip(self, n: I64) -> Seq[T] {\n\t\tlet src = self.nextFn\n\t\tlet rem = box n\n\t\tSeq[T]{\n\t\t\tnextFn: () => {\n\t\t\t\tfor *rem > 0 {\n\t\t\t\t\t*rem = *rem - 1\n\t\t\t\t\tmatch src() {\n\t\t\t\t\t\t.None => { return Option[T].None }\n\t\t\t\t\t\t.Some(_) => {}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tsrc()\n\t\t\t}\n\t\t}\n\t}\n", 267));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun Find(self, pred: (T) -> Bool) -> Option[T] {\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tif pred(v) { return Option[T].Some(v) }\n\t\t\t\t}\n\t\t\t\t.None => { return Option[T].None }\n\t\t\t}\n\t\t}\n\t\tOption[T].None\n\t}\n", 240));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun Any(self, pred: (T) -> Bool) -> Bool {\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tif pred(v) { return true }\n\t\t\t\t}\n\t\t\t\t.None => { return false }\n\t\t\t}\n\t\t}\n\t\tfalse\n\t}\n", 203));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun All(self, pred: (T) -> Bool) -> Bool {\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tif !pred(v) { return false }\n\t\t\t\t}\n\t\t\t\t.None => { return true }\n\t\t\t}\n\t\t}\n\t\ttrue\n\t}\n", 203));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun Fold[U](self, init: U, f: (U, T) -> U) -> U {\n\t\tlet src = self.nextFn\n\t\tvar acc = init\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => { acc = f(acc, v) }\n\t\t\t\t.None => { return acc }\n\t\t\t}\n\t\t}\n\t\tacc\n\t}\n", 203));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun ToList(self) -> List[T] {\n\t\tlet out = List[T].New()\n\t\tlet src = self.nextFn\n\t\tfor {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => { out.Push(v) }\n\t\t\t\t.None => { return out }\n\t\t\t}\n\t\t}\n\t\tout\n\t}\n", 188));
     lin_sb_append(v_sb, lin_str_lit("}\n", 2));
-    lin_sb_append(v_sb, lin_str_lit("pub fun __LinSeqEnumerate[T](s: Seq[T]) -> Seq[struct(I64, T)] {\n\tlet src = s.nextFn\n\tlet idx = new 0\n\tSeq[struct(I64, T)]{\n\t\tnextFn: () => {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tlet cur = *idx\n\t\t\t\t\t*idx = cur + 1\n\t\t\t\t\tOption[struct(I64, T)].Some(.(cur, v))\n\t\t\t\t}\n\t\t\t\t.None => Option[struct(I64, T)].None\n\t\t\t}\n\t\t}\n\t}\n}\n", 322));
+    lin_sb_append(v_sb, lin_str_lit("pub fun __LinSeqEnumerate[T](s: Seq[T]) -> Seq[struct(I64, T)] {\n\tlet src = s.nextFn\n\tlet idx = box 0\n\tSeq[struct(I64, T)]{\n\t\tnextFn: () => {\n\t\t\tmatch src() {\n\t\t\t\t.Some(v) => {\n\t\t\t\t\tlet cur = *idx\n\t\t\t\t\t*idx = cur + 1\n\t\t\t\t\tOption[struct(I64, T)].Some(.(cur, v))\n\t\t\t\t}\n\t\t\t\t.None => Option[struct(I64, T)].None\n\t\t\t}\n\t\t}\n\t}\n}\n", 322));
     lin_sb_append(v_sb, lin_str_lit("pub fun __LinSeqToSet[T](s: Seq[T]) -> Set[T] where T: Eq & Hash {\n\tlet out = Set[T].New()\n\tlet src = s.nextFn\n\tfor {\n\t\tmatch src() {\n\t\t\t.Some(v) => { out.Add(v) }\n\t\t\t.None => { return out }\n\t\t}\n\t}\n\tout\n}\n", 205));
     lin_sb_append(v_sb, lin_str_lit("pub struct MutListView[T] {\n\tlist: List[T]\n\toffset: I64\n\tlength: I64\n}\n", 71));
     lin_sb_append(v_sb, lin_str_lit("def[T] MutListView[T]: MutSeq[T] {\n", 35));
@@ -12067,10 +12076,10 @@ static LinString lin_fn_BuiltinPreludeSource(void) {
     lin_sb_append(v_sb, lin_str_lit("\tpub fun Swap(var self, i: I64, j: I64) {\n\t\tAssert(i >= 0 && i < self.length && j >= 0 && j < self.length, \"MutListView.Swap: index out of bounds\")\n\t\tself.list.Swap(self.offset + i, self.offset + j)\n\t}\n", 202));
     lin_sb_append(v_sb, lin_str_lit("\tpub fun UpdateAt(var self, idx: I64, cb: (var T) -> Unit) {\n\t\tAssert(idx >= 0 && idx < self.length, \"MutListView.UpdateAt: index out of bounds\")\n\t\tself.list.UpdateAt(self.offset + idx, cb)\n\t}\n", 193));
     lin_sb_append(v_sb, lin_str_lit("}\n", 2));
-    lin_sb_append(v_sb, lin_str_lit("pub fun __LinListSeq[T](xs: List[T]) -> Seq[T] {\n\tlet idx = new 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n", 218));
-    lin_sb_append(v_sb, lin_str_lit("pub fun __LinSliceSeq[T](xs: Slice[T]) -> Seq[T] {\n\tlet idx = new 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n", 220));
+    lin_sb_append(v_sb, lin_str_lit("pub fun __LinListSeq[T](xs: List[T]) -> Seq[T] {\n\tlet idx = box 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n", 218));
+    lin_sb_append(v_sb, lin_str_lit("pub fun __LinSliceSeq[T](xs: Slice[T]) -> Seq[T] {\n\tlet idx = box 0\n\tSeq[T]{\n\t\tnextFn: () => {\n\t\t\tlet i = *idx\n\t\t\tif i >= xs.Len() { return Option[T].None }\n\t\t\tlet v = xs[i]\n\t\t\t*idx = i + 1\n\t\t\tOption[T].Some(v)\n\t\t}\n\t}\n}\n", 220));
     lin_sb_append(v_sb, lin_str_lit("pub fun __LinListSubMut[T](xs: List[T], from: I64, to: I64) -> MutListView[T] {\n\tAssert(from >= 0 && from <= to && to <= xs.Len(), \"List.SubMut: range out of bounds\")\n\tMutListView[T]{ list: xs; offset: from; length: to - from }\n}\n", 230));
-    lin_sb_append(v_sb, lin_str_lit("pub fun __LinStrChars(s: String) -> Seq[Char] {\n\tlet idx = new 0\n\tlet n = s.Len()\n\tSeq[Char]{\n\t\tnextFn: () => {\n\t\t\tvar i = *idx\n\t\t\tif i >= n { return Option[Char].None }\n\t\t\tlet b0 = s.ByteAt(i)\n\t\t\tvar cp = 65533\n\t\t\tif b0 < 128 {\n\t\t\t\tcp = b0 as I64\n\t\t\t\ti += 1\n\t\t\t} else if (b0 & 224) == 192 && i + 1 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tif (b1 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 31) as I64) << 6) | ((b1 & 63) as I64)\n\t\t\t\t\ti += 2\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 240) == 224 && i + 2 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 15) as I64) << 12) | (((b1 & 63) as I64) << 6) | ((b2 & 63) as I64)\n\t\t\t\t\ti += 3\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 248) == 240 && i + 3 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tlet b3 = s.ByteAt(i + 3)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 && (b3 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 7) as I64) << 18) | (((b1 & 63) as I64) << 12) | (((b2 & 63) as I64) << 6) | ((b3 & 63) as I64)\n\t\t\t\t\ti += 4\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\ti += 1\n\t\t\t}\n\t\t\t*idx = i\n\t\t\tunsafe { Option[Char].Some(Char.FromCodeUnchecked(cp as U32)) }\n\t\t}\n\t}\n}\n", 1217));
+    lin_sb_append(v_sb, lin_str_lit("pub fun __LinStrChars(s: String) -> Seq[Char] {\n\tlet idx = box 0\n\tlet n = s.Len()\n\tSeq[Char]{\n\t\tnextFn: () => {\n\t\t\tvar i = *idx\n\t\t\tif i >= n { return Option[Char].None }\n\t\t\tlet b0 = s.ByteAt(i)\n\t\t\tvar cp = 65533\n\t\t\tif b0 < 128 {\n\t\t\t\tcp = b0 as I64\n\t\t\t\ti += 1\n\t\t\t} else if (b0 & 224) == 192 && i + 1 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tif (b1 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 31) as I64) << 6) | ((b1 & 63) as I64)\n\t\t\t\t\ti += 2\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 240) == 224 && i + 2 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 15) as I64) << 12) | (((b1 & 63) as I64) << 6) | ((b2 & 63) as I64)\n\t\t\t\t\ti += 3\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else if (b0 & 248) == 240 && i + 3 < n {\n\t\t\t\tlet b1 = s.ByteAt(i + 1)\n\t\t\t\tlet b2 = s.ByteAt(i + 2)\n\t\t\t\tlet b3 = s.ByteAt(i + 3)\n\t\t\t\tif (b1 & 192) == 128 && (b2 & 192) == 128 && (b3 & 192) == 128 {\n\t\t\t\t\tcp = (((b0 & 7) as I64) << 18) | (((b1 & 63) as I64) << 12) | (((b2 & 63) as I64) << 6) | ((b3 & 63) as I64)\n\t\t\t\t\ti += 4\n\t\t\t\t} else {\n\t\t\t\t\ti += 1\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\ti += 1\n\t\t\t}\n\t\t\t*idx = i\n\t\t\tunsafe { Option[Char].Some(Char.FromCodeUnchecked(cp as U32)) }\n\t\t}\n\t}\n}\n", 1217));
     lin_sb_append(v_sb, lin_str_lit("pub fun SortRange[C, T](var c: C, start: I64, end: I64) where C: MutSeq[T], T: Ord {\n\tAssert(start >= 0 && start <= end && end <= c.Len(), \"SortRange: range out of bounds\")\n\tlet n = end - start\n\tif n <= 1 { return }\n\tvar gap = 1\n\tfor gap < n / 3 { gap = gap * 3 + 1 }\n\tfor gap >= 1 {\n\t\tvar i = start + gap\n\t\tfor i < end {\n\t\t\tvar j = i\n\t\t\tfor j >= start + gap {\n\t\t\t\tlet a = match c.Get(j) {\n\t\t\t\t\t.Some(v) => v\n\t\t\t\t\t.None => { break }\n\t\t\t\t}\n\t\t\t\tlet b = match c.Get(j - gap) {\n\t\t\t\t\t.Some(v) => v\n\t\t\t\t\t.None => { break }\n\t\t\t\t}\n\t\t\t\tif a < b {\n\t\t\t\t\tc.Swap(j - gap, j)\n\t\t\t\t\tj -= gap\n\t\t\t\t} else {\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t\ti += 1\n\t\t}\n\t\tgap = gap / 3\n\t}\n}\n", 646));
     LinString _lin_ret = lin_sb_build(v_sb);
     lin_gc_top_frame = _lin_entry_frame;
@@ -12688,7 +12697,7 @@ static LinString lin_m_TypeEnv_InferExpr(lin_T_TypeEnv v_self, lin_E_ExprNode * 
             LIN_GC_ROOT(2, &v_sub);
             LinString v_st = lin_m_TypeEnv_ResolveTypeStr(v_self, lin_m_TypeEnv_InferExpr(v_self, v_sub, v_locals));
             LIN_GC_TRACE(3, &v_st, lin_gc_trace_str);
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 LinString _lin_ret = lin_str_concat(lin_str_lit("*", 1), v_st);
                 lin_gc_top_frame = _lin_entry_frame;
                 return _lin_ret;
@@ -15615,9 +15624,9 @@ static void lin_m_TypeEnv_CheckExprExpected(lin_T_TypeEnv * v_self, lin_E_ExprNo
             LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
             lin_E_ExprNode * v_sub = (_lin_b1).payload.v_Unary.f_1;
             LIN_GC_ROOT(2, &v_sub);
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 if ((v_self)->f_inNoGC) {
-                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (new)", 61));
+                    lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (box)", 61));
                 }
                 if (lin_fn_IsPtrType(v_expected)) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -15777,7 +15786,7 @@ static LinString lin_m_TypeEnv_InferExprExpected(lin_T_TypeEnv v_self, lin_E_Exp
                 lin_gc_top_frame = _lin_entry_frame;
                 return _lin_ret;
             }
-            if ((lin_str_eq(v_op, lin_str_lit("new", 3)) && lin_fn_IsPtrType(v_exp))) {
+            if ((lin_str_eq(v_op, lin_str_lit("box", 3)) && lin_fn_IsPtrType(v_exp))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 lin_E_ExprNode * _lin_t1 = v_sub;
                 LIN_GC_ROOT(1, &_lin_t1);
@@ -20693,6 +20702,27 @@ static LinList * lin_fn_LspCollectDocumentSymbols(LinString v_uri, LinString v_t
                     LIN_GC_TRACE(6, &v_title, lin_gc_trace_str);
                     lin_list_push_LspDocSymbol(v_out, ((lin_T_LspDocSymbol){ .f_name = v_title, .f_detail = lin_str_lit("", 0), .f_kind = ((int64_t)5), .f_line = v_ln, .f_children = v_kids }));
                     lin_gc_top_frame = _lin_arm_frame;
+                } else if ((_lin_b3).tag == 7) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    LinString v_aName = (_lin_b3).payload.v_TypeAlias.f_2;
+                    LIN_GC_TRACE(1, &v_aName, lin_gc_trace_str);
+                    LinList * v_tps = (_lin_b3).payload.v_TypeAlias.f_3;
+                    LIN_GC_ROOT(2, &v_tps);
+                    lin_E_TypeNode * v_target = (_lin_b3).payload.v_TypeAlias.f_4;
+                    LIN_GC_ROOT(3, &v_target);
+                    int64_t v_ln = lin_fn_LspLineForDeclText(v_text, lin_str_lit("type", 4), v_aName);
+                    LinString _lin_t1 = v_aName;
+                    LIN_GC_TRACE(4, &_lin_t1, lin_gc_trace_str);
+                    LinString _lin_t2 = lin_str_concat(_lin_t1, lin_fn_LspFormatTypeParams(v_tps));
+                    LIN_GC_TRACE(5, &_lin_t2, lin_gc_trace_str);
+                    LinString _lin_t3 = lin_str_concat(lin_str_lit("type ", 5), v_aName);
+                    LIN_GC_TRACE(6, &_lin_t3, lin_gc_trace_str);
+                    LinString _lin_t4 = lin_str_concat(lin_str_concat(_lin_t3, lin_fn_LspFormatTypeParams(v_tps)), lin_str_lit(" = ", 3));
+                    LIN_GC_TRACE(7, &_lin_t4, lin_gc_trace_str);
+                    LinString _lin_t5 = lin_str_concat(_lin_t4, lin_fn_LspFormatTypeNode(v_target));
+                    LIN_GC_TRACE(8, &_lin_t5, lin_gc_trace_str);
+                    lin_list_push_LspDocSymbol(v_out, ((lin_T_LspDocSymbol){ .f_name = _lin_t2, .f_detail = _lin_t5, .f_kind = ((int64_t)23), .f_line = v_ln, .f_children = lin_list_new_LspDocSymbol(4) }));
+                    lin_gc_top_frame = _lin_arm_frame;
                 } else if ((_lin_b3).tag == 1) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
                     LinString v_cName = (_lin_b3).payload.v_Const.f_2;
@@ -21045,7 +21075,7 @@ static LinList * lin_fn_LspCollectCompletionsWithRoot(LinString v_uri, LinString
     if ((!lin_str_eq((v_preludeEnt).f_uri, lin_str_lit("", 0)))) {
         lin_fn_LspAddTopDeclCompletionsFromEntry(v_preludeEnt, true, v_items, v_seen);
     }
-    LinList * v_kws = lin_list_from_String((LinString[]){ lin_str_lit("fun", 3), lin_str_lit("struct", 6), lin_str_lit("enum", 4), lin_str_lit("trait", 5), lin_str_lit("def", 3), lin_str_lit("const", 5), lin_str_lit("let", 3), lin_str_lit("var", 3), lin_str_lit("pub", 3), lin_str_lit("import", 6), lin_str_lit("if", 2), lin_str_lit("else", 4), lin_str_lit("for", 3), lin_str_lit("in", 2), lin_str_lit("match", 5), lin_str_lit("return", 6), lin_str_lit("break", 5), lin_str_lit("continue", 8), lin_str_lit("defer", 5), lin_str_lit("unsafe", 6), lin_str_lit("pin", 3), lin_str_lit("panic", 5), lin_str_lit("recover", 7), lin_str_lit("spawn", 5), lin_str_lit("try", 3), lin_str_lit("new", 3), lin_str_lit("dyn", 3), lin_str_lit("as", 2), lin_str_lit("self", 4), lin_str_lit("true", 4), lin_str_lit("false", 5) }, 31);
+    LinList * v_kws = lin_list_from_String((LinString[]){ lin_str_lit("fun", 3), lin_str_lit("struct", 6), lin_str_lit("enum", 4), lin_str_lit("trait", 5), lin_str_lit("type", 4), lin_str_lit("def", 3), lin_str_lit("const", 5), lin_str_lit("let", 3), lin_str_lit("var", 3), lin_str_lit("pub", 3), lin_str_lit("internal", 8), lin_str_lit("import", 6), lin_str_lit("if", 2), lin_str_lit("else", 4), lin_str_lit("for", 3), lin_str_lit("in", 2), lin_str_lit("match", 5), lin_str_lit("select", 6), lin_str_lit("return", 6), lin_str_lit("break", 5), lin_str_lit("continue", 8), lin_str_lit("defer", 5), lin_str_lit("unsafe", 6), lin_str_lit("pin", 3), lin_str_lit("panic", 5), lin_str_lit("recover", 7), lin_str_lit("spawn", 5), lin_str_lit("try", 3), lin_str_lit("box", 3), lin_str_lit("dyn", 3), lin_str_lit("as", 2), lin_str_lit("self", 4), lin_str_lit("true", 4), lin_str_lit("false", 5) }, 34);
     LIN_GC_ROOT(15, &v_kws);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
@@ -27651,8 +27681,8 @@ static void lin_m_TypeEnv_CheckExpr(lin_T_TypeEnv * v_self, lin_E_ExprNode * v_e
             LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
             lin_E_ExprNode * v_sub = (_lin_b1).payload.v_Unary.f_1;
             LIN_GC_ROOT(2, &v_sub);
-            if ((lin_str_eq(v_op, lin_str_lit("new", 3)) && (v_self)->f_inNoGC)) {
-                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (new)", 61));
+            if ((lin_str_eq(v_op, lin_str_lit("box", 3)) && (v_self)->f_inNoGC)) {
+                lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM041]: @NoGC 函数内禁止触发 GC 堆分配 (box)", 61));
             }
             lin_m_TypeEnv_CheckExpr(v_self, v_sub, v_locals, v_mutLocals, v_curRet);
             if (lin_str_eq(v_op, lin_str_lit("&", 1))) {
@@ -39349,7 +39379,7 @@ static LinList * lin_fn_LspLoadFilesWithRoot(LinString v_uri, LinString v_text, 
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 LIN_GC_TRACE(1, &v_name, lin_gc_trace_str);
-                if ((!(lin_str_ends_with(v_name, lin_str_lit(".lin", 4))))) {
+                if (((!(lin_str_ends_with(v_name, lin_str_lit(".lin", 4)))) || lin_str_starts_with(v_name, lin_str_lit(".", 1)))) {
                     lin_gc_top_frame = _lin_loop_frame;
                     continue;
                 }
@@ -39359,6 +39389,10 @@ static LinList * lin_fn_LspLoadFilesWithRoot(LinString v_uri, LinString v_text, 
                 }
                 LinString v_sibPath = lin_fn_LspCleanPath(lin_str_concat(lin_str_concat(v_dir, lin_str_lit("/", 1)), v_name));
                 LIN_GC_TRACE(2, &v_sibPath, lin_gc_trace_str);
+                if (lin_fn_mod_fs_IsDirectory(v_sibPath)) {
+                    lin_gc_top_frame = _lin_loop_frame;
+                    continue;
+                }
                 LinString v_sibKey = lin_fn_LspPathKey(v_sibPath);
                 LIN_GC_TRACE(3, &v_sibKey, lin_gc_trace_str);
                 if (lin_set_has_String(v_seenPaths, v_sibKey)) {
@@ -40496,6 +40530,35 @@ static LinString lin_fn_LspFormatTypeNode(lin_E_TypeNode * v_t) {
     lin_T_LinFormatter v_fm = lin_fn_NewEmptyFormatter(((int64_t)0));
     LIN_GC_TRACE(2, &v_fm, lin_trace_S_LinFormatter);
     LinString _lin_ret = lin_m_LinFormatter_FormatType(v_fm, v_t);
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
+static LinString lin_fn_LspFormatTypeParams(LinList * v_tps) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_ROOT(1, &v_tps);
+    if ((lin_list_len(v_tps) == ((int64_t)0))) {
+        LinString _lin_ret = lin_str_lit("", 0);
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    LinStringBuilder * v_sb = lin_sb_new();
+    LIN_GC_ROOT(2, &v_sb);
+    lin_sb_append(v_sb, lin_str_lit("[", 1));
+    int64_t v_i = ((int64_t)0);
+    while ((v_i < lin_list_len(v_tps))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        if ((v_i > ((int64_t)0))) {
+            lin_sb_append(v_sb, lin_str_lit(", ", 2));
+        }
+        lin_sb_append(v_sb, (*lin_list_at_String(v_tps, v_i)));
+        v_i += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_sb_append(v_sb, lin_str_lit("]", 1));
+    LinString _lin_ret = lin_sb_build(v_sb);
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -43539,7 +43602,7 @@ static void lin_m_TypeEnv_CheckUnsafeAddrLvalue(lin_T_TypeEnv * v_self, lin_E_Ex
     LIN_GC_ROOT(1, &v_e);
     LIN_GC_ROOT(2, &v_locals);
     if ((!((v_self)->f_inUnsafe))) {
-        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM040]: 一元取裸地址 '&' 必须在 unsafe 块或表达式内（托管堆分配请改用 new）", 107));
+        lin_m_TypeEnv_AddError((*(v_self)), lin_str_lit("error[SEM040]: 一元取裸地址 '&' 必须在 unsafe 块或表达式内（托管堆分配请改用 box）", 107));
         lin_gc_top_frame = _lin_entry_frame;
         return;
     }
@@ -48393,7 +48456,7 @@ static LinString lin_m_CEmitter_EmitExprExpected(lin_T_CEmitter * v_self, lin_E_
                 lin_gc_top_frame = _lin_entry_frame;
                 return _lin_ret;
             }
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 LinString _lin_b7 = {0};
                 if (lin_fn_IsPtrType(v_resolvedExp)) {
@@ -49418,7 +49481,7 @@ static void lin_m_CEmitter_ScanExpr(lin_T_CEmitter * v_self, lin_E_ExprNode * v_
             LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
             lin_E_ExprNode * v_sub = (_lin_b1).payload.v_Unary.f_1;
             LIN_GC_ROOT(2, &v_sub);
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 LinString v_st = lin_m_TypeEnv_ResolveTypeStr((*((v_self)->f_env)), lin_fn_SubstTypeStr(lin_m_TypeEnv_InferExpr((*((v_self)->f_env)), v_sub, v_locals), (v_self)->f_curTypeSubst));
                 LIN_GC_TRACE(1, &v_st, lin_gc_trace_str);
@@ -51910,7 +51973,7 @@ static int64_t lin_m_IrLowerer_LowerExpr(lin_T_IrLowerer * v_self, lin_E_ExprNod
             LIN_GC_ROOT(2, &v_sub);
             LinString v_st = lin_m_IrLowerer_InferT(v_self, v_sub);
             LIN_GC_TRACE(3, &v_st, lin_gc_trace_str);
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                 if (((!lin_str_eq(v_expected, lin_str_lit("", 0))) && lin_fn_IsPtrType(v_expected))) {
                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -56906,6 +56969,7 @@ static void lin_fn_LspCollectLocalsBeforeLine(lin_E_ExprNode * v_e, int64_t v_ta
                             LIN_GC_ROOT(3, &v_val);
                             if (((v_curLn == ((int64_t)0)) || (v_curLn <= v_targetLine1))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                lin_fn_LspCollectLocalsBeforeLine(v_val, v_targetLine1, v_env, v_localsMap, v_out);
                                 LinString _lin_b5 = {0};
                                 if (v_hasType) {
                                     _lin_b5 = lin_m_TypeEnv_ResolveTypeStr((*(v_env)), lin_fn_TypeNodeToStr(v_typ));
@@ -57059,8 +57123,7 @@ static void lin_fn_LspCollectLocalsBeforeLine(lin_E_ExprNode * v_e, int64_t v_ta
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     LIN_GC_TRACE(1, &v_arm, lin_trace_S_MatchArmNode);
-                    lin_m_TypeEnv_BindPatternLocals((*(v_env)), (v_arm).f_pat, v_st, v_localsMap);
-                    lin_fn_LspCollectLocalsBeforeLine((v_arm).f_body, v_targetLine1, v_env, v_localsMap, v_out);
+                    lin_fn_LspCollectBodyWithPatLocals((v_arm).f_pat, v_st, (v_arm).f_body, v_targetLine1, v_env, v_localsMap, v_out);
                     lin_gc_top_frame = _lin_loop_frame;
                 }
                 lin_gc_top_frame = _lin_iter_frame;
@@ -57083,10 +57146,11 @@ static void lin_fn_LspCollectLocalsBeforeLine(lin_E_ExprNode * v_e, int64_t v_ta
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         LinString v_st = lin_m_TypeEnv_SelectArmBindType((*(v_env)), v_arm, v_localsMap);
                         LIN_GC_TRACE(1, &v_st, lin_gc_trace_str);
-                        lin_m_TypeEnv_BindPatternLocals((*(v_env)), (v_arm).f_pat, v_st, v_localsMap);
+                        lin_fn_LspCollectBodyWithPatLocals((v_arm).f_pat, v_st, (v_arm).f_body, v_targetLine1, v_env, v_localsMap, v_out);
                         lin_gc_top_frame = _lin_blk_frame;
+                    } else {
+                        lin_fn_LspCollectLocalsBeforeLine((v_arm).f_body, v_targetLine1, v_env, v_localsMap, v_out);
                     }
-                    lin_fn_LspCollectLocalsBeforeLine((v_arm).f_body, v_targetLine1, v_env, v_localsMap, v_out);
                     lin_gc_top_frame = _lin_loop_frame;
                 }
                 lin_gc_top_frame = _lin_iter_frame;
@@ -57105,8 +57169,7 @@ static void lin_fn_LspCollectLocalsBeforeLine(lin_E_ExprNode * v_e, int64_t v_ta
             LIN_GC_ROOT(4, &v_eb);
             LinString v_st = lin_m_TypeEnv_ResolveTypeStr((*(v_env)), lin_m_TypeEnv_InferExpr((*(v_env)), v_scrut, v_localsMap));
             LIN_GC_TRACE(5, &v_st, lin_gc_trace_str);
-            lin_m_TypeEnv_BindPatternLocals((*(v_env)), v_pat, v_st, v_localsMap);
-            lin_fn_LspCollectLocalsBeforeLine(v_tb, v_targetLine1, v_env, v_localsMap, v_out);
+            lin_fn_LspCollectBodyWithPatLocals(v_pat, v_st, v_tb, v_targetLine1, v_env, v_localsMap, v_out);
             if (v_he) {
                 lin_fn_LspCollectLocalsBeforeLine(v_eb, v_targetLine1, v_env, v_localsMap, v_out);
             }
@@ -57121,8 +57184,7 @@ static void lin_fn_LspCollectLocalsBeforeLine(lin_E_ExprNode * v_e, int64_t v_ta
             LIN_GC_ROOT(3, &v_body);
             LinString v_st = lin_m_TypeEnv_ResolveTypeStr((*(v_env)), lin_m_TypeEnv_InferExpr((*(v_env)), v_scrut, v_localsMap));
             LIN_GC_TRACE(4, &v_st, lin_gc_trace_str);
-            lin_m_TypeEnv_BindPatternLocals((*(v_env)), v_pat, v_st, v_localsMap);
-            lin_fn_LspCollectLocalsBeforeLine(v_body, v_targetLine1, v_env, v_localsMap, v_out);
+            lin_fn_LspCollectBodyWithPatLocals(v_pat, v_st, v_body, v_targetLine1, v_env, v_localsMap, v_out);
             lin_gc_top_frame = _lin_arm_frame;
         } else if ((_lin_b1).tag == 39) {
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
@@ -57141,35 +57203,6 @@ static void lin_fn_LspCollectLocalsBeforeLine(lin_E_ExprNode * v_e, int64_t v_ta
         lin_gc_top_frame = _lin_match_frame;
     }
     lin_gc_top_frame = _lin_entry_frame;
-}
-
-static LinString lin_fn_LspFormatTypeParams(LinList * v_tps) {
-    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
-    (void)_lin_entry_frame;
-    LIN_GC_ROOT(1, &v_tps);
-    if ((lin_list_len(v_tps) == ((int64_t)0))) {
-        LinString _lin_ret = lin_str_lit("", 0);
-        lin_gc_top_frame = _lin_entry_frame;
-        return _lin_ret;
-    }
-    LinStringBuilder * v_sb = lin_sb_new();
-    LIN_GC_ROOT(2, &v_sb);
-    lin_sb_append(v_sb, lin_str_lit("[", 1));
-    int64_t v_i = ((int64_t)0);
-    while ((v_i < lin_list_len(v_tps))) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        if ((v_i > ((int64_t)0))) {
-            lin_sb_append(v_sb, lin_str_lit(", ", 2));
-        }
-        lin_sb_append(v_sb, (*lin_list_at_String(v_tps, v_i)));
-        v_i += ((int64_t)1);
-        lin_gc_top_frame = _lin_loop_frame;
-    }
-    lin_sb_append(v_sb, lin_str_lit("]", 1));
-    LinString _lin_ret = lin_sb_build(v_sb);
-    lin_gc_top_frame = _lin_entry_frame;
-    return _lin_ret;
 }
 
 static lin_T_LspSymbolMatch lin_fn_LspScanDeclInText(LinString v_word, LinString v_uri, LinString v_text) {
@@ -58761,15 +58794,15 @@ static LinString lin_m_LinFormatter_FormatExprWithPrec(lin_T_LinFormatter v_self
             lin_E_ExprNode * v_sub = (_lin_b2).payload.v_Unary.f_1;
             LIN_GC_ROOT(2, &v_sub);
             LinString _lin_b6 = {0};
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
-                _lin_b6 = lin_str_lit("new ", 4);
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
+                _lin_b6 = lin_str_lit("box ", 4);
             } else {
                 _lin_b6 = v_op;
             }
             LinString v_pfx = _lin_b6;
             LIN_GC_TRACE(3, &v_pfx, lin_gc_trace_str);
             int64_t _lin_b7 = {0};
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 _lin_b7 = ((int64_t)105);
             } else {
                 _lin_b7 = ((int64_t)110);
@@ -62044,7 +62077,7 @@ static LinString lin_m_CEmitter_EmitExpr(lin_T_CEmitter * v_self, lin_E_ExprNode
             LIN_GC_TRACE(3, &v_st, lin_gc_trace_str);
             LinString v_sv = lin_m_CEmitter_EmitExpr(v_self, v_sub, v_locals);
             LIN_GC_TRACE(4, &v_sv, lin_gc_trace_str);
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 lin_m_CEmitter_RegisterType(v_self, lin_str_concat(lin_str_lit("*", 1), v_st));
                 LinString _lin_ret = lin_str_concat(lin_str_concat(lin_str_concat(lin_str_concat(lin_str_lit("lin_alloc_", 10), lin_fn_TypeKeyStr(v_st)), lin_str_lit("(", 1)), v_sv), lin_str_lit(")", 1));
                 lin_gc_top_frame = _lin_entry_frame;
@@ -73125,6 +73158,43 @@ static bool lin_fn_LspIsAbsPath(LinString v_p) {
     return _lin_ret;
 }
 
+static void lin_fn_LspCollectBodyWithPatLocals(lin_E_PatternNode * v_pat, LinString v_st, lin_E_ExprNode * v_body, int64_t v_targetLine1, lin_T_TypeEnv * v_env, LinMap * v_localsMap, LinList * v_out) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_ROOT(1, &v_pat);
+    LIN_GC_TRACE(2, &v_st, lin_gc_trace_str);
+    LIN_GC_ROOT(3, &v_body);
+    LIN_GC_ROOT(4, &v_env);
+    LIN_GC_ROOT(5, &v_localsMap);
+    LIN_GC_ROOT(6, &v_out);
+    LinList * v_patNames = lin_list_new_String(4);
+    LIN_GC_ROOT(7, &v_patNames);
+    LinList * v_savedHas = lin_list_new_Bool(4);
+    LIN_GC_ROOT(8, &v_savedHas);
+    LinList * v_savedVals = lin_list_new_String(4);
+    LIN_GC_ROOT(9, &v_savedVals);
+    lin_m_TypeEnv_CollectPatternBoundNames((*(v_env)), v_pat, v_patNames);
+    lin_m_TypeEnv_SaveLocalBindings((*(v_env)), v_patNames, v_localsMap, v_savedHas, v_savedVals);
+    lin_m_TypeEnv_BindPatternLocals((*(v_env)), v_pat, v_st, v_localsMap);
+    {
+        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+        LinList * _lin_b1 = v_patNames;
+        LIN_GC_ROOT(1, &_lin_b1);
+        for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
+            LinString v_pn = ((LinString *)_lin_b1->data)[_lin_b2];
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            LIN_GC_TRACE(1, &v_pn, lin_gc_trace_str);
+            lin_list_push_LspLocalVar(v_out, ((lin_T_LspLocalVar){ .f_name = v_pn, .f_typ = lin_map_get_or_Map_String_String(v_localsMap, v_pn, lin_str_lit("I64", 3)), .f_line = v_targetLine1, .f_isMut = false, .f_isParam = false }));
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        lin_gc_top_frame = _lin_iter_frame;
+    }
+    lin_fn_LspCollectLocalsBeforeLine(v_body, v_targetLine1, v_env, v_localsMap, v_out);
+    lin_m_TypeEnv_RestoreLocalBindings((*(v_env)), v_patNames, v_localsMap, v_savedHas, v_savedVals);
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
 static bool lin_fn_LspLineDeclares(LinString v_trimmed, LinString v_word) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -74215,7 +74285,7 @@ static bool lin_fn_IsKeyword(LinString v_s) {
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
     }
-    if ((((((((((((lin_str_eq(v_s, lin_str_lit("trait", 5)) || lin_str_eq(v_s, lin_str_lit("def", 3))) || lin_str_eq(v_s, lin_str_lit("import", 6))) || lin_str_eq(v_s, lin_str_lit("pub", 3))) || lin_str_eq(v_s, lin_str_lit("self", 4))) || lin_str_eq(v_s, lin_str_lit("unsafe", 6))) || lin_str_eq(v_s, lin_str_lit("pin", 3))) || lin_str_eq(v_s, lin_str_lit("panic", 5))) || lin_str_eq(v_s, lin_str_lit("recover", 7))) || lin_str_eq(v_s, lin_str_lit("spawn", 5))) || lin_str_eq(v_s, lin_str_lit("try", 3))) || lin_str_eq(v_s, lin_str_lit("new", 3)))) {
+    if ((((((((((((lin_str_eq(v_s, lin_str_lit("trait", 5)) || lin_str_eq(v_s, lin_str_lit("def", 3))) || lin_str_eq(v_s, lin_str_lit("import", 6))) || lin_str_eq(v_s, lin_str_lit("pub", 3))) || lin_str_eq(v_s, lin_str_lit("self", 4))) || lin_str_eq(v_s, lin_str_lit("unsafe", 6))) || lin_str_eq(v_s, lin_str_lit("pin", 3))) || lin_str_eq(v_s, lin_str_lit("panic", 5))) || lin_str_eq(v_s, lin_str_lit("recover", 7))) || lin_str_eq(v_s, lin_str_lit("spawn", 5))) || lin_str_eq(v_s, lin_str_lit("try", 3))) || lin_str_eq(v_s, lin_str_lit("box", 3)))) {
         bool _lin_ret = true;
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
@@ -76447,7 +76517,7 @@ static bool lin_m_CEmitter_ExprMayAllocate(lin_T_CEmitter v_self, lin_E_ExprNode
             LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
             lin_E_ExprNode * v_sub = (_lin_b2).payload.v_Unary.f_1;
             LIN_GC_ROOT(2, &v_sub);
-            if (lin_str_eq(v_op, lin_str_lit("new", 3))) {
+            if (lin_str_eq(v_op, lin_str_lit("box", 3))) {
                 bool _lin_ret = true;
                 lin_gc_top_frame = _lin_entry_frame;
                 return _lin_ret;
@@ -86935,9 +87005,9 @@ static lin_E_ExprNode * lin_m_Parser_ParsePrefix(lin_T_Parser * v_self) {
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
         }
-        if (lin_str_eq((v_t).f_text, lin_str_lit("new", 3))) {
+        if (lin_str_eq((v_t).f_text, lin_str_lit("box", 3))) {
             lin_m_Parser_Next(v_self);
-            lin_E_ExprNode * _lin_ret = lin_alloc_ExprNode(((lin_E_ExprNode){ .tag = 9, .payload.v_Unary = { .f_0 = lin_str_lit("new", 3), .f_1 = lin_m_Parser_ParseExpr(v_self, ((int64_t)100)) } }));
+            lin_E_ExprNode * _lin_ret = lin_alloc_ExprNode(((lin_E_ExprNode){ .tag = 9, .payload.v_Unary = { .f_0 = lin_str_lit("box", 3), .f_1 = lin_m_Parser_ParseExpr(v_self, ((int64_t)100)) } }));
             lin_gc_top_frame = _lin_entry_frame;
             return _lin_ret;
         }

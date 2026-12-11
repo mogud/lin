@@ -478,7 +478,7 @@ def IrLowerer {
 
 	fun SubstTypeNodes(var self, targs: List[*TypeNode]) -> List[*TypeNode] {
 		if self.curSubst.Len() == 0 || targs.Len() == 0 { return targs }
-		let out = List[*TypeNode].New()
+		let out: List[*TypeNode] = []
 		for ta in targs {
 			out.Push(self.env.SubstTypeNode(ta, self.curSubst))
 		}
@@ -488,7 +488,7 @@ def IrLowerer {
 	fun SubstExprGenericTypeRef(var self, e: *ExprNode) -> *ExprNode {
 		if self.curSubst.Len() == 0 { return e }
 		match *e {
-			.GenericRef(inner, targs) => new ExprNode.GenericRef(inner, self.SubstTypeNodes(targs))
+			.GenericRef(inner, targs) => box ExprNode.GenericRef(inner, self.SubstTypeNodes(targs))
 			_ => e
 		}
 	}
@@ -567,10 +567,10 @@ def IrLowerer {
 		var elemType = ""
 		var arrayLen: I64 = 0
 		var elemStride: I64 = 0
-		let fields = List[IrFieldLayout].New()
-		let variants = List[IrVariantLayout].New()
-		let gcOffsets = List[I64].New()
-		let strOffsets = List[I64].New()
+		let fields: List[IrFieldLayout] = []
+		let variants: List[IrVariantLayout] = []
+		let gcOffsets: List[I64] = []
+		let strOffsets: List[I64] = []
 		var payloadOffset: I64 = 0
 
 		if t == "Unit" || t == "CVoid" {
@@ -625,7 +625,7 @@ def IrLowerer {
 			gcOffsets.Push(0)
 			let id = self.prog.layouts.Len()
 			let descSym = self.EnsureTypeDescGlobal(t, id, 8, gcOffsets)
-			self.prog.layouts.Push(new IrTypeLayout{
+			self.prog.layouts.Push(box IrTypeLayout{
 				id: id
 				linType: t
 				key: TypeKeyStr(t)
@@ -770,7 +770,7 @@ def IrLowerer {
 							name: em.variants[vi].name
 							tagVal: tv
 							payloadSize: 0
-							fields: List[IrFieldLayout].New()
+							fields: []
 						})
 						vi += 1
 					}
@@ -781,7 +781,7 @@ def IrLowerer {
 					var vi = 0
 					for vi < em.variants.Len() {
 						let v = em.variants[vi]
-						let vFields = List[IrFieldLayout].New()
+						let vFields: List[IrFieldLayout] = []
 						var vOff: I64 = 0
 						var vMaxAl: I64 = 1
 						var fi = 0
@@ -843,7 +843,7 @@ def IrLowerer {
 		} else {
 			""
 		}
-		self.prog.layouts.Push(new IrTypeLayout{
+		self.prog.layouts.Push(box IrTypeLayout{
 			id: id
 			linType: t
 			key: TypeKeyStr(t)
@@ -933,10 +933,10 @@ def IrLowerer {
 
 	fun NewBlock(var self, prefix: String) -> I64 {
 		let bid = self.curFunc.blocks.Len()
-		let b = new IrBlock{
+		let b = box IrBlock{
 			id: bid
 			label: prefix + "_" + I64ToString(bid)
-			insts: List[IrInst].New()
+			insts: []
 			term: IrTerm.Unset
 			terminated: false
 		}
@@ -1037,7 +1037,7 @@ def IrLowerer {
 
 	fun RegisterExtern(var self, sym: String, lib: String, pTypes: List[String], retT: String, isVarArg: Bool, isNoReturn: Bool) {
 		if self.prog.externBySym.Has(sym) { return }
-		let pKinds = List[IrValKind].New()
+		let pKinds: List[IrValKind] = []
 		for pt in pTypes {
 			pKinds.Push(self.KindOf(pt))
 		}
@@ -1103,7 +1103,7 @@ def IrLowerer {
 
 		let rt = self.ResolveT(fm.retType)
 		let retLay = self.prog.layouts[self.EnsureLayout(rt)]
-		let irParams = List[IrParam].New()
+		let irParams: List[IrParam] = []
 		irParams.Push(IrParam{ name: "__env"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 })
 		var pi = 0
 		for pi < fm.decl.params.Len() {
@@ -1113,22 +1113,22 @@ def IrLowerer {
 			irParams.Push(IrParam{ name: "__a" + I64ToString(pi); linType: pt; kind: if p.isVar { IrValKind.RawPtr } else { pLay.kind }; size: if p.isVar { 8 } else { pLay.size }; isVar: p.isVar; slotId: -1 })
 			pi += 1
 		}
-		let f = new IrFunc{
+		let f = box IrFunc{
 			name: wrapName; linName: wrapName; params: irParams
 			retKind: retLay.kind; retType: rt; retSize: retLay.size
-			slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+			slots: []; vregs: []; blocks: []
 			isNoGC: IsNoGCFunc(fm.decl.attrs); isNoReturn: IrHasAttr(fm.decl.attrs, "NoReturn")
 			isExport: false; isEntryMain: false; hasDefer: false; isVarArg: false; isBodyLowered: true
 		}
 		let fid = self.prog.funcs.Len()
 		self.prog.funcByName.Set(wrapName, fid)
 		self.prog.funcs.Push(f)
-		self.curFunc = f; self.curRetType = rt; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+		self.curFunc = f; self.curRetType = rt; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 		let entry = self.NewBlock("entry")
 		self.SwitchBlock(entry)
 		let envSlot = self.NewSlot("__env", "RawPtr[CVoid]", false)
 		f.params[0].slotId = envSlot
-		let callArgs = List[I64].New()
+		let callArgs: List[I64] = []
 		var ai = 1
 		for ai < f.params.Len() {
 			let prm = f.params[ai]
@@ -1149,7 +1149,7 @@ def IrLowerer {
 		}
 		let dst = if rt == "Unit" { -1 } else { self.NewVReg(rt) }
 		if HasExternAttr(fm.decl.attrs) {
-			let ak = List[IrValKind].New()
+			let ak: List[IrValKind] = []
 			for r in callArgs {
 				if r >= 0 && r < self.curFunc.vregs.Len() { ak.Push(self.curFunc.vregs[r].kind) } else { ak.Push(.I64) }
 			}
@@ -1187,7 +1187,7 @@ def IrLowerer {
 		let rt = self.ResolveT(fm.retType)
 		let retLay = self.prog.layouts[self.EnsureLayout(rt)]
 		let tLay = self.prog.layouts[self.EnsureLayout(targetT)]
-		let irParams = List[IrParam].New()
+		let irParams: List[IrParam] = []
 		irParams.Push(IrParam{ name: "__data"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 })
 		var pi = 1
 		for pi < fm.decl.params.Len() {
@@ -1197,17 +1197,17 @@ def IrLowerer {
 			irParams.Push(IrParam{ name: "__a" + I64ToString(pi); linType: pt; kind: if p.isVar { IrValKind.RawPtr } else { pLay.kind }; size: if p.isVar { 8 } else { pLay.size }; isVar: p.isVar; slotId: -1 })
 			pi += 1
 		}
-		let f = new IrFunc{
+		let f = box IrFunc{
 			name: wrapName; linName: wrapName; params: irParams
 			retKind: retLay.kind; retType: rt; retSize: retLay.size
-			slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+			slots: []; vregs: []; blocks: []
 			isNoGC: IsNoGCFunc(fm.decl.attrs); isNoReturn: IrHasAttr(fm.decl.attrs, "NoReturn")
 			isExport: false; isEntryMain: false; hasDefer: false; isVarArg: false; isBodyLowered: true
 		}
 		let fid = self.prog.funcs.Len()
 		self.prog.funcByName.Set(wrapName, fid)
 		self.prog.funcs.Push(f)
-		self.curFunc = f; self.curRetType = rt; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+		self.curFunc = f; self.curRetType = rt; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 		let entry = self.NewBlock("entry")
 		self.SwitchBlock(entry)
 		let dSlot = self.NewSlot("__data", "RawPtr[CVoid]", false)
@@ -1216,7 +1216,7 @@ def IrLowerer {
 		let dPtr = self.NewVReg("RawPtr[CVoid]")
 		self.Emit(IrInst.SlotAddr(dAddr, dSlot))
 		self.Emit(IrInst.Load(dPtr, dAddr, 0, .RawPtr, 8))
-		let callArgs = List[I64].New()
+		let callArgs: List[I64] = []
 		let selfV = self.NewVReg(targetT)
 		if tLay.size > 0 {
 			self.Emit(IrInst.RawLoad(selfV, dPtr, 0, tLay.kind, tLay.size))
@@ -1260,7 +1260,7 @@ def IrLowerer {
 		let sym = "__lin_vtbl_" + SafeCIdent(traitName) + "_" + TypeKeyStr(targetT)
 		let tLayId = self.EnsureLayout(targetT)
 		let tDescSym = self.prog.layouts[tLayId].descSym
-		let mSyms = List[String].New()
+		let mSyms: List[String] = []
 		let entries = self.env.AllTraitMethodEntries(traitName)
 		for entry in entries {
 			let mname = entry.decl.name
@@ -1615,7 +1615,7 @@ def IrLowerer {
 				for v in vs { self.CollectFreeExpr(v, bound, out, seen) }
 			}
 			.Block(stmts, ht, tail) => {
-				let inner = Set[String].New()
+				let inner: Set[String] = []
 				for k in bound { inner.Add(k) }
 				for st in stmts {
 					match *st {
@@ -1625,7 +1625,7 @@ def IrLowerer {
 						}
 						.Destruct(pat, val) => {
 							self.CollectFreeExpr(val, inner, out, seen)
-							let bns = List[String].New()
+							let bns: List[String] = []
 							self.env.CollectPatternBoundNames(pat, bns)
 							for bn in bns { inner.Add(bn) }
 						}
@@ -1653,9 +1653,9 @@ def IrLowerer {
 			}
 			.IfLet(pat, sc, tb, he, eb) => {
 				self.CollectFreeExpr(sc, bound, out, seen)
-				let inner = Set[String].New()
+				let inner: Set[String] = []
 				for k in bound { inner.Add(k) }
-				let bns = List[String].New()
+				let bns: List[String] = []
 				self.env.CollectPatternBoundNames(pat, bns)
 				for bn in bns { inner.Add(bn) }
 				self.CollectFreeExpr(tb, inner, out, seen)
@@ -1664,7 +1664,7 @@ def IrLowerer {
 			.For(_, vn, valN, hi, it, hc, cond, body) => {
 				if hi { self.CollectFreeExpr(it, bound, out, seen) }
 				if hc { self.CollectFreeExpr(cond, bound, out, seen) }
-				let inner = Set[String].New()
+				let inner: Set[String] = []
 				for k in bound { inner.Add(k) }
 				if vn != "" { inner.Add(vn) }
 				if valN != "" { inner.Add(valN) }
@@ -1672,9 +1672,9 @@ def IrLowerer {
 			}
 			.ForLet(_, pat, sc, body) => {
 				self.CollectFreeExpr(sc, bound, out, seen)
-				let inner = Set[String].New()
+				let inner: Set[String] = []
 				for k in bound { inner.Add(k) }
-				let bns = List[String].New()
+				let bns: List[String] = []
 				self.env.CollectPatternBoundNames(pat, bns)
 				for bn in bns { inner.Add(bn) }
 				self.CollectFreeExpr(body, inner, out, seen)
@@ -1682,9 +1682,9 @@ def IrLowerer {
 			.Match(sc, arms) => {
 				self.CollectFreeExpr(sc, bound, out, seen)
 				for arm in arms {
-					let inner = Set[String].New()
+					let inner: Set[String] = []
 					for k in bound { inner.Add(k) }
-					let bns = List[String].New()
+					let bns: List[String] = []
 					self.env.CollectPatternBoundNames(arm.pat, bns)
 					for bn in bns { inner.Add(bn) }
 					if arm.hasGuard { self.CollectFreeExpr(arm.guard, inner, out, seen) }
@@ -1696,10 +1696,10 @@ def IrLowerer {
 					if arm.hasGuard { self.CollectFreeExpr(arm.guard, bound, out, seen) }
 					if arm.kind != 0 { self.CollectFreeExpr(arm.chan, bound, out, seen) }
 					if arm.hasVal { self.CollectFreeExpr(arm.val, bound, out, seen) }
-					let inner = Set[String].New()
+					let inner: Set[String] = []
 					for k in bound { inner.Add(k) }
 					if arm.hasBind {
-						let bns = List[String].New()
+						let bns: List[String] = []
 						self.env.CollectPatternBoundNames(arm.pat, bns)
 						for bn in bns { inner.Add(bn) }
 					}
@@ -1707,7 +1707,7 @@ def IrLowerer {
 				}
 			}
 			.Lambda(ps, body) => {
-				let inner = Set[String].New()
+				let inner: Set[String] = []
 				for k in bound { inner.Add(k) }
 				for p in ps { inner.Add(p.name) }
 				self.CollectFreeExpr(body, inner, out, seen)
@@ -1729,8 +1729,8 @@ def IrLowerer {
 	fun PushLocalScope(var self) -> struct(Map[String, String], Map[String, I64]) {
 		let savedL = self.locals
 		let savedS = self.localSlots
-		let nextL = Map[String, String].New()
-		let nextS = Map[String, I64].New()
+		let nextL: Map[String, String] = [:]
+		let nextS: Map[String, I64] = [:]
 		for lk, lv in savedL { nextL.Set(lk, lv) }
 		for sk, sv in savedS { nextS.Set(sk, sv) }
 		self.locals = nextL
@@ -2034,10 +2034,10 @@ def IrLowerer {
 					self.Terminate(IrTerm.Br(failBlock))
 					return
 				}
-				let bNames = List[String].New()
-				let bTypes = List[String].New()
+				let bNames: List[String] = []
+				let bTypes: List[String] = []
 				self.BindPatternNamesToSlots(alts[0], rt, bNames, bTypes)
-				let sharedSlots = List[I64].New()
+				let sharedSlots: List[I64] = []
 				var bi = 0
 				for bi < bNames.Len() {
 					let sid = self.NewSlot(bNames[bi], bTypes[bi], false)
@@ -2267,7 +2267,7 @@ def IrLowerer {
 			.Const(name, hasType, tnode, val) => {
 				let ct = if hasType { self.ResolveT(TypeNodeToStr(tnode)) } else { self.InferT(val) }
 				if IsIntType(ct) {
-					let ev = self.env.EvalConstI64Ast(val, Set[String].New())
+					let ev = self.env.EvalConstI64Ast(val, [])
 					if ev.ok { self.env.localConstIntVals.Set(name, ev.val) }
 				}
 				let vr = self.LowerExpr(val, ct)
@@ -2373,11 +2373,11 @@ def IrLowerer {
 
 	/// Synthesizes a cleanup thunk `__defer_<id>(__env: RawPtr[CVoid]) -> Unit` and emits `DeferPush`.
 	fun LowerDeferPush(var self, ex: *ExprNode) {
-		let bound = Set[String].New()
-		let capNames = List[String].New()
-		let seen = Set[String].New()
+		let bound: Set[String] = []
+		let capNames: List[String] = []
+		let seen: Set[String] = []
 		self.CollectFreeExpr(ex, bound, capNames, seen)
-		let capTypes = List[String].New()
+		let capTypes: List[String] = []
 		for cn in capNames {
 			capTypes.Push(self.locals.GetOr(cn, "I64"))
 		}
@@ -2391,19 +2391,19 @@ def IrLowerer {
 			self.Emit(IrInst.ConstNull(envAddr, .RawPtr))
 		}
 		self.Emit(IrInst.DeferPush(thunkName, envAddr, envSize))
-		self.SynthesizeThunk(thunkName, capNames, capTypes, List[ParamNode].New(), ex, "Unit")
+		self.SynthesizeThunk(thunkName, capNames, capTypes, [], ex, "Unit")
 	}
 
 	fun EmitEnvStructPack(var self, capNames: List[String], capTypes: List[String], onStack: Bool) -> struct(I64, I64) {
 		if capNames.Len() == 0 { return .(-1, 0) }
 		var off: I64 = 0
 		var maxAl: I64 = 1
-		let fieldOffsets = List[I64].New()
-		let fieldSizes = List[I64].New()
-		let fieldKinds = List[IrValKind].New()
-		let gcOffsets = List[I64].New()
-		let fields = List[IrFieldLayout].New()
-		let strOffsets = List[I64].New()
+		let fieldOffsets: List[I64] = []
+		let fieldSizes: List[I64] = []
+		let fieldKinds: List[IrValKind] = []
+		let gcOffsets: List[I64] = []
+		let fields: List[IrFieldLayout] = []
+		let strOffsets: List[I64] = []
 		var i = 0
 		for i < capNames.Len() {
 			let lay = self.prog.layouts[self.EnsureLayout(capTypes[i])]
@@ -2428,7 +2428,7 @@ def IrLowerer {
 		let envName = "__env_" + I64ToString(self.synthSeq)
 		let envLayId = self.prog.layouts.Len()
 		let descSym = self.EnsureTypeDescGlobal(envName, envLayId, totalSize, gcOffsets)
-		self.prog.layouts.Push(new IrTypeLayout{
+		self.prog.layouts.Push(box IrTypeLayout{
 			id: envLayId
 			linType: envName
 			key: TypeKeyStr(envName)
@@ -2444,7 +2444,7 @@ def IrLowerer {
 			arrayLen: 0
 			elemStride: 0
 			fields: fields
-			variants: List[IrVariantLayout].New()
+			variants: []
 			gcPtrOffsets: gcOffsets
 			strOffsets: strOffsets
 			payloadOffset: 0
@@ -2518,7 +2518,7 @@ def IrLowerer {
 		let retId = self.EnsureLayout(rt)
 		let retLay = self.prog.layouts[retId]
 
-		let irParams = List[IrParam].New()
+		let irParams: List[IrParam] = []
 		irParams.Push(IrParam{ name: "__env"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 })
 		for p in params {
 			let pt = if p.hasType { self.ResolveT(TypeNodeToStr(p.typ)) } else { "I64" }
@@ -2527,16 +2527,16 @@ def IrLowerer {
 			irParams.Push(IrParam{ name: p.name; linType: pt; kind: pk; size: if p.isVar { 8 } else { ps }; isVar: p.isVar; slotId: -1 })
 		}
 
-		let f = new IrFunc{
+		let f = box IrFunc{
 			name: fnName
 			linName: fnName
 			params: irParams
 			retKind: retLay.kind
 			retType: rt
 			retSize: retLay.size
-			slots: List[IrSlot].New()
-			vregs: List[IrVReg].New()
-			blocks: List[*IrBlock].New()
+			slots: []
+			vregs: []
+			blocks: []
 			isNoGC: self.curNoGC
 			isNoReturn: false
 			isExport: false
@@ -2551,10 +2551,10 @@ def IrLowerer {
 
 		self.curFunc = f
 		self.curRetType = rt
-		self.locals = Map[String, String].New()
-		self.localSlots = Map[String, I64].New()
-		self.varParams = Set[String].New()
-		self.loopStack = List[IrLoopCtx].New()
+		self.locals = [:]
+		self.localSlots = [:]
+		self.varParams = []
+		self.loopStack = []
 		self.hasFuncDefer = HasDeferInExpr(body)
 		f.hasDefer = self.hasFuncDefer
 
@@ -2691,7 +2691,7 @@ def IrLowerer {
 			}
 			.StrInterp(parts, exprs) => {
 				let sbReg = self.NewVReg("StringBuilder")
-				self.Emit(IrInst.CallDirect(sbReg, "lin_sb_new", List[I64].New(), .Ptr, 8))
+				self.Emit(IrInst.CallDirect(sbReg, "lin_sb_new", [], .Ptr, 8))
 				var i = 0
 				for i < parts.Len() {
 					if parts[i] != "" {
@@ -2721,7 +2721,7 @@ def IrLowerer {
 							self.Emit(IrInst.CallDirect(-1, "lin_sb_append_i64", [sbReg, iv], .Void, 0))
 						} else if IsDynType(rt) {
 							let dRes = self.NewVReg("String")
-							self.Emit(IrInst.CallDyn(dRes, ev, 0, List[I64].New(), self.KindOf("String"), 24))
+							self.Emit(IrInst.CallDyn(dRes, ev, 0, [], self.KindOf("String"), 24))
 							self.Emit(IrInst.CallDirect(-1, "lin_sb_append", [sbReg, dRes], .Void, 0))
 						} else {
 							let fm = self.env.LookupMethodOrExt(StripPtr(rt), "ToString", false)
@@ -2754,7 +2754,7 @@ def IrLowerer {
 					return self.EmitCoerce(dst, vt, expected)
 				}
 				// Const lookup
-				var constVal = new ExprNode.BoolLit(false)
+				var constVal = box ExprNode.BoolLit(false)
 				var hasConst = false
 				var constT = "I64"
 				if self.env.curModAlias != "" {
@@ -2840,7 +2840,7 @@ def IrLowerer {
 						_ => ""
 					}
 					if key != "" && self.env.genericFuncs.Has(key) {
-						tfm = self.env.ResolveGenericFuncCall(key, effTargs, List[*ExprNode].New(), self.locals)
+						tfm = self.env.ResolveGenericFuncCall(key, effTargs, [], self.locals)
 					}
 				}
 				if tfm.name != "" {
@@ -2856,7 +2856,7 @@ def IrLowerer {
 			}
 			.Unary(op, sub) => {
 				var st = self.InferT(sub)
-				if op == "new" {
+				if op == "box" {
 					if expected != "" && IsPtrType(expected) {
 						let expElem = self.ResolveT(StripPtr(expected))
 						if IsArrayType(expElem) || st == "" || st == "Unit" {
@@ -2921,7 +2921,7 @@ def IrLowerer {
 					self.Emit(IrInst.Store(oA1, 0, someVal, self.KindOf(optT), self.SizeOfT(optT)))
 					self.Terminate(IrTerm.Br(mergeBlk))
 					self.SwitchBlock(noneBlk)
-					let noneVal = self.BuildEnumValue(optT, self.env.VariantIndex(optT, "None"), List[I64].New(), List[String].New())
+					let noneVal = self.BuildEnumValue(optT, self.env.VariantIndex(optT, "None"), [], [])
 					let oA2 = self.NewVReg("RawPtr[CVoid]")
 					self.Emit(IrInst.SlotAddr(oA2, outSlot))
 					self.Emit(IrInst.Store(oA2, 0, noneVal, self.KindOf(optT), self.SizeOfT(optT)))
@@ -2967,13 +2967,13 @@ def IrLowerer {
 					let mergeBlk = self.NewBlock("csend_merge")
 					self.Terminate(IrTerm.CondBr(okR, okBlk, errBlk))
 					self.SwitchBlock(okBlk)
-					let okVal = self.BuildEnumValue(resT, self.env.VariantIndex(resT, "Ok"), List[I64].New(), List[String].New())
+					let okVal = self.BuildEnumValue(resT, self.env.VariantIndex(resT, "Ok"), [], [])
 					let oA1 = self.NewVReg("RawPtr[CVoid]")
 					self.Emit(IrInst.SlotAddr(oA1, outSlot))
 					self.Emit(IrInst.Store(oA1, 0, okVal, self.KindOf(resT), self.SizeOfT(resT)))
 					self.Terminate(IrTerm.Br(mergeBlk))
 					self.SwitchBlock(errBlk)
-					let errCode = self.BuildEnumValue("ChanSendError", self.env.VariantIndex("ChanSendError", "Closed"), List[I64].New(), List[String].New())
+					let errCode = self.BuildEnumValue("ChanSendError", self.env.VariantIndex("ChanSendError", "Closed"), [], [])
 					let errVal = self.BuildEnumValue(resT, self.env.VariantIndex(resT, "Err"), [errCode], ["ChanSendError"])
 					let oA2 = self.NewVReg("RawPtr[CVoid]")
 					self.Emit(IrInst.SlotAddr(oA2, outSlot))
@@ -3146,13 +3146,13 @@ def IrLowerer {
 				return self.EmitCoerce(dst, ft, expected)
 			}
 			.OptField(base, fld) => {
-				return self.LowerOptWrap(e, base, "__opt_f", new ExprNode.Field(new ExprNode.Ident("__opt_f"), fld), expected)
+				return self.LowerOptWrap(e, base, "__opt_f", box ExprNode.Field(box ExprNode.Ident("__opt_f"), fld), expected)
 			}
 			.OptIndex(base, idx) => {
-				return self.LowerOptWrap(e, base, "__opt_i", new ExprNode.Index(new ExprNode.Ident("__opt_i"), idx), expected)
+				return self.LowerOptWrap(e, base, "__opt_i", box ExprNode.Index(box ExprNode.Ident("__opt_i"), idx), expected)
 			}
 			.OptSlice(base, hs, s, he, en, inc) => {
-				return self.LowerOptWrap(e, base, "__opt_s", new ExprNode.Slice(new ExprNode.Ident("__opt_s"), hs, s, he, en, inc), expected)
+				return self.LowerOptWrap(e, base, "__opt_s", box ExprNode.Slice(box ExprNode.Ident("__opt_s"), hs, s, he, en, inc), expected)
 			}
 			.Index(base, idx) => {
 				let gfm = self.env.TryResolveGenericFuncValue(e, self.locals)
@@ -3182,7 +3182,7 @@ def IrLowerer {
 			}
 			.StructLit(name, targs, flds) => {
 				let stExpr = if targs.Len() > 0 && self.curSubst.Len() > 0 {
-					new ExprNode.StructLit(name, self.SubstTypeNodes(targs), flds)
+					box ExprNode.StructLit(name, self.SubstTypeNodes(targs), flds)
 				} else {
 					e
 				}
@@ -3204,7 +3204,7 @@ def IrLowerer {
 			}
 			.VariantStructLit(enName, vName, targs, flds) => {
 				let vst = if targs.Len() > 0 && self.curSubst.Len() > 0 {
-					new ExprNode.VariantStructLit(enName, vName, self.SubstTypeNodes(targs), flds)
+					box ExprNode.VariantStructLit(enName, vName, self.SubstTypeNodes(targs), flds)
 				} else {
 					e
 				}
@@ -3218,8 +3218,8 @@ def IrLowerer {
 					return self.LowerVariantNamedInit(en, vName, flds)
 				}
 				let vi = self.env.VariantIndex(StripPtr(en), vName)
-				let regs = List[I64].New()
-				let ts = List[String].New()
+				let regs: List[I64] = []
+				let ts: List[String] = []
 				var i = 0
 				for i < args.Len() {
 					let ft = self.ResolveT(self.env.VariantFieldType(StripPtr(en), vi, i))
@@ -3373,7 +3373,7 @@ def IrLowerer {
 			if self.env.enums.Has(staticBase) {
 				let vi = self.env.VariantIndex(staticBase, fld)
 				if vi >= 0 {
-					let out = self.BuildEnumValue(staticBase, vi, List[I64].New(), List[String].New())
+					let out = self.BuildEnumValue(staticBase, vi, [], [])
 					return self.EmitCoerce(out, staticBase, expected)
 				}
 			}
@@ -3388,7 +3388,7 @@ def IrLowerer {
 		if genEnum != "" {
 			let vi = self.env.VariantIndex(genEnum, fld)
 			if vi >= 0 {
-				let out = self.BuildEnumValue(genEnum, vi, List[I64].New(), List[String].New())
+				let out = self.BuildEnumValue(genEnum, vi, [], [])
 				return self.EmitCoerce(out, genEnum, expected)
 			}
 		}
@@ -3400,7 +3400,7 @@ def IrLowerer {
 			let qkey = baseIdent + "." + fld
 			if self.env.importedConsts.Has(qkey) {
 				let ct = self.env.importedConsts.GetOr(qkey, "I64")
-				let cval = self.env.constExprs.GetOr(baseIdent + "." + fld, new ExprNode.BoolLit(false))
+				let cval = self.env.constExprs.GetOr(baseIdent + "." + fld, box ExprNode.BoolLit(false))
 				let cr = self.LowerExpr(cval, ct)
 				return self.EmitCoerce(cr, ct, expected)
 			}
@@ -3504,7 +3504,7 @@ def IrLowerer {
 		self.Terminate(IrTerm.Br(mergeBlk))
 
 		self.SwitchBlock(noneBlk)
-		let noneVal = self.BuildEnumValue(optResT, noneIdx, List[I64].New(), List[String].New())
+		let noneVal = self.BuildEnumValue(optResT, noneIdx, [], [])
 		let outAddr2 = self.NewVReg("RawPtr[CVoid]")
 		self.Emit(IrInst.SlotAddr(outAddr2, outSlot))
 		self.Emit(IrInst.Store(outAddr2, 0, noneVal, self.KindOf(optResT), self.SizeOfT(optResT)))
@@ -3557,7 +3557,7 @@ def IrLowerer {
 		let sAddr = self.NewVReg("RawPtr[CVoid]")
 		self.Emit(IrInst.SlotAddr(sAddr, slot))
 		self.Emit(IrInst.ZeroMem(sAddr, lay.size))
-		let given = Set[String].New()
+		let given: Set[String] = []
 		for fi in flds {
 			given.Add(fi.name)
 			for fl in lay.fields {
@@ -3631,8 +3631,8 @@ def IrLowerer {
 		let vi = self.env.VariantIndex(en, vName)
 		if vi < 0 || vi >= em.variants.Len() { return -1 }
 		let v = em.variants[vi]
-		let regs = List[I64].New()
-		let ts = List[String].New()
+		let regs: List[I64] = []
+		let ts: List[String] = []
 		var fi = 0
 		for fi < v.namedFields.Len() {
 			let nf = v.namedFields[fi]
@@ -3866,7 +3866,7 @@ def IrLowerer {
 		if IsChannelType(resT) { return self.LowerChannelNew(resT, -1) }
 		if resT == "StringBuilder" {
 			let dst = self.NewVReg(resT)
-			self.Emit(IrInst.CallDirect(dst, "lin_sb_new", List[I64].New(), .Ptr, 8))
+			self.Emit(IrInst.CallDirect(dst, "lin_sb_new", [], .Ptr, 8))
 			return dst
 		}
 		let dst = self.NewVReg(resT)
@@ -3908,7 +3908,7 @@ def IrLowerer {
 		if self.prog.funcByName.Has(fnName) { return fnName }
 		let layId = self.EnsureLayout(t)
 		let lay = self.prog.layouts[layId]
-		let f = new IrFunc{
+		let f = box IrFunc{
 			name: fnName
 			linName: fnName
 			params: [
@@ -3918,9 +3918,9 @@ def IrLowerer {
 			retKind: .Bool
 			retType: "Bool"
 			retSize: 1
-			slots: List[IrSlot].New()
-			vregs: List[IrVReg].New()
-			blocks: List[*IrBlock].New()
+			slots: []
+			vregs: []
+			blocks: []
 			isNoGC: false
 			isNoReturn: false
 			isExport: false
@@ -3945,10 +3945,10 @@ def IrLowerer {
 
 		self.curFunc = f
 		self.curRetType = "Bool"
-		self.locals = Map[String, String].New()
-		self.localSlots = Map[String, I64].New()
-		self.varParams = Set[String].New()
-		self.loopStack = List[IrLoopCtx].New()
+		self.locals = [:]
+		self.localSlots = [:]
+		self.varParams = []
+		self.loopStack = []
 		self.hasFuncDefer = false
 		self.funcDeferMarkReg = -1
 
@@ -3994,8 +3994,8 @@ def IrLowerer {
 			self.Terminate(IrTerm.CondBr(sameTag, swB, retFalseB))
 			self.SwitchBlock(swB)
 			let okB = self.NewBlock("eq_true")
-			let tagVals = List[I64].New()
-			let armBlks = List[I64].New()
+			let tagVals: List[I64] = []
+			let armBlks: List[I64] = []
 			for v in lay.variants {
 				tagVals.Push(v.tagVal)
 				let vb = self.NewBlock("eq_v_" + v.name)
@@ -4083,17 +4083,17 @@ def IrLowerer {
 
 		// Hash(p: RawPtr[CVoid]) -> U64
 		if !self.prog.funcByName.Has(hName) {
-			let hf = new IrFunc{
+			let hf = box IrFunc{
 				name: hName; linName: hName
 				params: [IrParam{ name: "p"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 }]
 				retKind: .U64; retType: "U64"; retSize: 8
-				slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+				slots: []; vregs: []; blocks: []
 				isNoGC: false; isNoReturn: false; isExport: false; isEntryMain: false; hasDefer: false; isVarArg: false; isBodyLowered: true
 			}
 			let hfid = self.prog.funcs.Len()
 			self.prog.funcByName.Set(hName, hfid)
 			self.prog.funcs.Push(hf)
-			self.curFunc = hf; self.curRetType = "U64"; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+			self.curFunc = hf; self.curRetType = "U64"; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 			let hb = self.NewBlock("entry")
 			self.SwitchBlock(hb)
 			let pSlot = self.NewSlot("p", "RawPtr[CVoid]", false)
@@ -4135,20 +4135,20 @@ def IrLowerer {
 
 		// Eq(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool
 		if !self.prog.funcByName.Has(eName) {
-			let ef = new IrFunc{
+			let ef = box IrFunc{
 				name: eName; linName: eName
 				params: [
 					IrParam{ name: "a"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 },
 					IrParam{ name: "b"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 }
 				]
 				retKind: .Bool; retType: "Bool"; retSize: 1
-				slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+				slots: []; vregs: []; blocks: []
 				isNoGC: false; isNoReturn: false; isExport: false; isEntryMain: false; hasDefer: false; isVarArg: false; isBodyLowered: true
 			}
 			let efid = self.prog.funcs.Len()
 			self.prog.funcByName.Set(eName, efid)
 			self.prog.funcs.Push(ef)
-			self.curFunc = ef; self.curRetType = "Bool"; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+			self.curFunc = ef; self.curRetType = "Bool"; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 			let eb = self.NewBlock("entry")
 			self.SwitchBlock(eb)
 			let sa = self.NewSlot("a", "RawPtr[CVoid]", false)
@@ -4184,7 +4184,7 @@ def IrLowerer {
 	}
 
 	fun LowerPinExpr(var self, targets: List[*ExprNode], blk: *ExprNode, expected: String) -> I64 {
-		let pinnedRegs = List[I64].New()
+		let pinnedRegs: List[I64] = []
 		for tg in targets {
 			let tt = self.InferT(tg)
 			let tv = self.LowerExpr(tg, tt)
@@ -4213,11 +4213,11 @@ def IrLowerer {
 		let resT = if expected != "" && expected != "Unit" { expected } else { self.InferT(fullExpr) }
 		let pair = self.env.TryUnwrapResult(resT)
 		let okT = if pair.Len() == 2 { self.ResolveT(pair[0]) } else { "Unit" }
-		let bound = Set[String].New()
-		let capNames = List[String].New()
-		let seen = Set[String].New()
+		let bound: Set[String] = []
+		let capNames: List[String] = []
+		let seen: Set[String] = []
 		self.CollectFreeExpr(blk, bound, capNames, seen)
-		let capTypes = List[String].New()
+		let capTypes: List[String] = []
 		for cn in capNames {
 			capTypes.Push(self.locals.GetOr(cn, "I64"))
 		}
@@ -4230,7 +4230,7 @@ def IrLowerer {
 		} else {
 			self.Emit(IrInst.ConstNull(envAddr, .RawPtr))
 		}
-		self.SynthesizeThunk(thunkName, capNames, capTypes, List[ParamNode].New(), blk, okT)
+		self.SynthesizeThunk(thunkName, capNames, capTypes, [], blk, okT)
 		let out = self.NewVReg(resT)
 		self.Emit(IrInst.RecoverCall(out, thunkName, envAddr, self.KindOf(okT), self.SizeOfT(okT)))
 		out
@@ -4239,11 +4239,11 @@ def IrLowerer {
 	fun LowerSpawnExpr(var self, fullExpr: *ExprNode, blk: *ExprNode, expected: String) -> I64 {
 		let resT = if expected != "" && expected != "Unit" { expected } else { self.InferT(fullExpr) }
 		let elemT = if IsTaskType(resT) { self.ResolveT(TaskElemType(resT)) } else { "Unit" }
-		let bound = Set[String].New()
-		let capNames = List[String].New()
-		let seen = Set[String].New()
+		let bound: Set[String] = []
+		let capNames: List[String] = []
+		let seen: Set[String] = []
 		self.CollectFreeExpr(blk, bound, capNames, seen)
-		let capTypes = List[String].New()
+		let capTypes: List[String] = []
 		for cn in capNames {
 			capTypes.Push(self.locals.GetOr(cn, "I64"))
 		}
@@ -4282,10 +4282,10 @@ def IrLowerer {
 			IrParam{ name: "__env"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 },
 			IrParam{ name: "__out"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 }
 		]
-		let f = new IrFunc{
+		let f = box IrFunc{
 			name: fnName; linName: fnName; params: irParams
 			retKind: .Void; retType: "Unit"; retSize: 0
-			slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+			slots: []; vregs: []; blocks: []
 			isNoGC: false; isNoReturn: false; isExport: false; isEntryMain: false; hasDefer: HasDeferInExpr(body); isVarArg: false; isBodyLowered: true
 		}
 		let fid = self.prog.funcs.Len()
@@ -4294,10 +4294,10 @@ def IrLowerer {
 
 		self.curFunc = f
 		self.curRetType = rt
-		self.locals = Map[String, String].New()
-		self.localSlots = Map[String, I64].New()
-		self.varParams = Set[String].New()
-		self.loopStack = List[IrLoopCtx].New()
+		self.locals = [:]
+		self.localSlots = [:]
+		self.varParams = []
+		self.loopStack = []
 		self.hasFuncDefer = f.hasDefer
 
 		let entry = self.NewBlock("entry")
@@ -4375,22 +4375,22 @@ def IrLowerer {
 		let fnT = if expected != "" && IsFuncType(expected) { expected } else { self.InferT(fullExpr) }
 		let pTypes = FuncParamTypes(fnT)
 		let retT = self.ResolveT(FuncRetType(fnT))
-		let bound = Set[String].New()
+		let bound: Set[String] = []
 		for p in params { bound.Add(p.name) }
-		let capNames = List[String].New()
-		let seen = Set[String].New()
+		let capNames: List[String] = []
+		let seen: Set[String] = []
 		self.CollectFreeExpr(body, bound, capNames, seen)
-		let capTypes = List[String].New()
+		let capTypes: List[String] = []
 		for cn in capNames {
 			capTypes.Push(self.locals.GetOr(cn, "I64"))
 		}
 		// Fill param types if inferred from expected Func type
-		let typedParams = List[ParamNode].New()
+		let typedParams: List[ParamNode] = []
 		var i = 0
 		for i < params.Len() {
 			var p = params[i]
 			if !p.hasType && i < pTypes.Len() {
-				p = ParamNode{ name: p.name; hasType: true; typ: new TypeNode.Named(StripVarParam(pTypes[i]), List[*TypeNode].New()); isVar: p.isVar || FuncParamIsVar(pTypes[i]); isSelf: p.isSelf; isVariadic: p.isVariadic }
+				p = ParamNode{ name: p.name; hasType: true; typ: box TypeNode.Named(StripVarParam(pTypes[i]), []); isVar: p.isVar || FuncParamIsVar(pTypes[i]); isSelf: p.isSelf; isVariadic: p.isVariadic }
 			}
 			typedParams.Push(p)
 			i += 1
@@ -4431,7 +4431,7 @@ def IrLowerer {
 		var earlyVal = -1
 		if self.env.TryUnwrapOption(self.curRetType) != "" {
 			let retNoneIdx = self.env.VariantIndex(self.curRetType, "None")
-			earlyVal = self.BuildEnumValue(self.curRetType, retNoneIdx, List[I64].New(), List[String].New())
+			earlyVal = self.BuildEnumValue(self.curRetType, retNoneIdx, [], [])
 		} else if self.env.TryUnwrapResult(self.curRetType).Len() == 2 {
 			let rPair = self.env.TryUnwrapResult(self.curRetType)
 			let errT = self.ResolveT(okPair[1])
@@ -4680,10 +4680,10 @@ def IrLowerer {
 
 		var hasDefault = false
 		var defaultIdx: I64 = -1
-		let armChTypes = List[String].New()
-		let armElemTypes = List[String].New()
-		let armValSlots = List[I64].New()
-		let armBlocks = List[I64].New()
+		let armChTypes: List[String] = []
+		let armElemTypes: List[String] = []
+		let armValSlots: List[I64] = []
+		let armBlocks: List[I64] = []
 
 		var ai = 0
 		for ai < n {
@@ -4763,8 +4763,8 @@ def IrLowerer {
 			ai += 1
 		}
 
-		let caseVals = List[I64].New()
-		let caseBlks = List[I64].New()
+		let caseVals: List[I64] = []
+		let caseBlks: List[I64] = []
 		ai = 0
 		for ai < n {
 			if arms[ai].kind != 0 {
@@ -4850,12 +4850,12 @@ def IrLowerer {
 
 				self.SwitchBlock(errB)
 				if arm.kind == 1 {
-					let noneV = self.BuildEnumValue(bindT, self.env.VariantIndex(bindT, "None"), List[I64].New(), List[String].New())
+					let noneV = self.BuildEnumValue(bindT, self.env.VariantIndex(bindT, "None"), [], [])
 					let bA2 = self.NewVReg("RawPtr[CVoid]")
 					self.Emit(IrInst.SlotAddr(bA2, bindSlot))
 					self.Emit(IrInst.Store(bA2, 0, noneV, bindLay.kind, bindLay.size))
 				} else {
-					let errCode = self.BuildEnumValue("ChanSendError", self.env.VariantIndex("ChanSendError", "Closed"), List[I64].New(), List[String].New())
+					let errCode = self.BuildEnumValue("ChanSendError", self.env.VariantIndex("ChanSendError", "Closed"), [], [])
 					let errV = self.BuildEnumValue(bindT, self.env.VariantIndex(bindT, "Err"), [errCode], ["ChanSendError"])
 					let bA2 = self.NewVReg("RawPtr[CVoid]")
 					self.Emit(IrInst.SlotAddr(bA2, bindSlot))
@@ -5268,7 +5268,7 @@ def IrLowerer {
 	}
 
 	fun LowerCallArgRegs(var self, fm: *FuncMeta, paramOffset: I64, args: List[*ExprNode]) -> List[I64] {
-		let regs = List[I64].New()
+		let regs: List[I64] = []
 		let nParams = fm.decl.params.Len()
 		let hasVarArg = nParams > 0 && fm.decl.params[nParams - 1].isVariadic
 		if !hasVarArg {
@@ -5313,7 +5313,7 @@ def IrLowerer {
 				return regs
 			}
 		}
-		let rest = List[*ExprNode].New()
+		let rest: List[*ExprNode] = []
 		for i < args.Len() {
 			rest.Push(args[i])
 			i += 1
@@ -5331,7 +5331,7 @@ def IrLowerer {
 		if HasExternAttr(fm.decl.attrs) {
 			let sym = ExternSymbolName(fm.decl.attrs, fm.name)
 			let lib = ExternLibName(fm.decl.attrs)
-			let ak = List[IrValKind].New()
+			let ak: List[IrValKind] = []
 			for r in argRegs {
 				if r >= 0 && r < self.curFunc.vregs.Len() {
 					ak.Push(self.curFunc.vregs[r].kind)
@@ -5355,10 +5355,10 @@ def IrLowerer {
 	fun LowerCall(var self, fullExpr: *ExprNode, callee: *ExprNode, targs: List[*TypeNode], args: List[*ExprNode], expected: String) -> I64 {
 		match *callee {
 			.OptField(optBase, mname) => {
-				return self.LowerOptWrap(fullExpr, optBase, "__opt_c", new ExprNode.Call(new ExprNode.Field(new ExprNode.Ident("__opt_c"), mname), targs, args), expected)
+				return self.LowerOptWrap(fullExpr, optBase, "__opt_c", box ExprNode.Call(box ExprNode.Field(box ExprNode.Ident("__opt_c"), mname), targs, args), expected)
 			}
 			.ArrowField(aBase, mname) => {
-				let derefCallee = new ExprNode.Field(new ExprNode.Unary("*", aBase), mname)
+				let derefCallee = box ExprNode.Field(box ExprNode.Unary("*", aBase), mname)
 				return self.LowerCall(fullExpr, derefCallee, targs, args, expected)
 			}
 			.Ident(name) => {
@@ -5510,7 +5510,7 @@ def IrLowerer {
 		let pTypes = FuncParamTypes(inner)
 		let retT = self.ResolveT(FuncRetType(inner))
 		let fv = self.LowerExpr(callee, fnType)
-		let argRegs = List[I64].New()
+		let argRegs: List[I64] = []
 		var i = 0
 		for i < args.Len() {
 			let pt = if i < pTypes.Len() { self.ResolveT(StripVarParam(pTypes[i])) } else { self.InferT(args[i]) }
@@ -5561,7 +5561,7 @@ def IrLowerer {
 		self.Emit(IrInst.Store(oA1, 0, someV, self.KindOf(optT), self.SizeOfT(optT)))
 		self.Terminate(IrTerm.Br(mergeB))
 		self.SwitchBlock(noneB)
-		let noneV = self.BuildEnumValue(optT, noneIdx, List[I64].New(), List[String].New())
+		let noneV = self.BuildEnumValue(optT, noneIdx, [], [])
 		let oA2 = self.NewVReg("RawPtr[CVoid]")
 		self.Emit(IrInst.SlotAddr(oA2, outSlot))
 		self.Emit(IrInst.Store(oA2, 0, noneV, self.KindOf(optT), self.SizeOfT(optT)))
@@ -5881,7 +5881,7 @@ def IrLowerer {
 				}
 				self.Terminate(IrTerm.Br(noneB))
 				self.SwitchBlock(noneB)
-				let noneV = self.BuildEnumValue(optT, noneIdx, List[I64].New(), List[String].New())
+				let noneV = self.BuildEnumValue(optT, noneIdx, [], [])
 				let oA2 = self.NewVReg("RawPtr[CVoid]")
 				self.Emit(IrInst.SlotAddr(oA2, outSlot))
 				self.Emit(IrInst.Store(oA2, 0, noneV, self.KindOf(optT), self.SizeOfT(optT)))
@@ -5895,8 +5895,8 @@ def IrLowerer {
 			}
 			let vi = self.env.VariantIndex(enumBase, mname)
 			if vi >= 0 {
-				let regs = List[I64].New()
-				let ts = List[String].New()
+				let regs: List[I64] = []
+				let ts: List[String] = []
 				var ai = 0
 				for ai < args.Len() {
 					let ft = self.ResolveT(self.env.VariantFieldType(enumBase, vi, ai))
@@ -5922,8 +5922,8 @@ def IrLowerer {
 		if genEnum != "" {
 			let vi = self.env.VariantIndex(genEnum, mname)
 			if vi >= 0 {
-				let regs = List[I64].New()
-				let ts = List[String].New()
+				let regs: List[I64] = []
+				let ts: List[String] = []
 				var ai = 0
 				for ai < args.Len() {
 					let ft = self.ResolveT(self.env.VariantFieldType(genEnum, vi, ai))
@@ -6072,7 +6072,7 @@ def IrLowerer {
 				slotIdx += 1
 			}
 			let dfm = self.env.LookupDynTraitMethodMeta(trName, mname)
-			let argRegs = if dfm.name != "" { self.LowerCallArgRegs(dfm, 1, args) } else { List[I64].New() }
+			let argRegs: List[I64] = if dfm.name != "" { self.LowerCallArgRegs(dfm, 1, args) } else { [] }
 			let retT = if dfm.name != "" { self.ResolveT(dfm.retType) } else { self.InferT(fullExpr) }
 			let dst = if retT == "Unit" { -1 } else { self.NewVReg(retT) }
 			if found {
@@ -6159,7 +6159,7 @@ def IrLowerer {
 				let inner = CFuncInnerType(rt)
 				let pTypes = FuncParamTypes(inner)
 				let rT = self.ResolveT(FuncRetType(inner))
-				let aRegs = List[I64].New()
+				let aRegs: List[I64] = []
 				var ci = 0
 				for ci < args.Len() {
 					let pt = if ci < pTypes.Len() { self.ResolveT(pTypes[ci]) } else { self.InferT(args[ci]) }
@@ -6334,7 +6334,7 @@ def IrLowerer {
 				self.Emit(IrInst.Store(oA1, 0, someV, self.KindOf(optT), self.SizeOfT(optT)))
 				self.Terminate(IrTerm.Br(mergeB))
 				self.SwitchBlock(noneB)
-				let noneV = self.BuildEnumValue(optT, noneIdx, List[I64].New(), List[String].New())
+				let noneV = self.BuildEnumValue(optT, noneIdx, [], [])
 				let oA2 = self.NewVReg("RawPtr[CVoid]")
 				self.Emit(IrInst.SlotAddr(oA2, outSlot))
 				self.Emit(IrInst.Store(oA2, 0, noneV, self.KindOf(optT), self.SizeOfT(optT)))
@@ -6609,7 +6609,7 @@ def IrLowerer {
 				self.Emit(IrInst.Store(oA1, 0, someV, self.KindOf(optT), self.SizeOfT(optT)))
 				self.Terminate(IrTerm.Br(mergeB))
 				self.SwitchBlock(noneB)
-				let noneV = self.BuildEnumValue(optT, noneIdx, List[I64].New(), List[String].New())
+				let noneV = self.BuildEnumValue(optT, noneIdx, [], [])
 				let oA2 = self.NewVReg("RawPtr[CVoid]")
 				self.Emit(IrInst.SlotAddr(oA2, optS))
 				self.Emit(IrInst.Store(oA2, 0, noneV, self.KindOf(optT), self.SizeOfT(optT)))
@@ -6840,13 +6840,13 @@ def IrLowerer {
 				self.Emit(IrInst.Store(oA1, 0, okV, self.KindOf(trT), self.SizeOfT(trT)))
 				self.Terminate(IrTerm.Br(mergeB))
 				self.SwitchBlock(emptyB)
-				let empV = self.BuildEnumValue(trT, emptyIdx, List[I64].New(), List[String].New())
+				let empV = self.BuildEnumValue(trT, emptyIdx, [], [])
 				let oA2 = self.NewVReg("RawPtr[CVoid]")
 				self.Emit(IrInst.SlotAddr(oA2, oSlot))
 				self.Emit(IrInst.Store(oA2, 0, empV, self.KindOf(trT), self.SizeOfT(trT)))
 				self.Terminate(IrTerm.Br(mergeB))
 				self.SwitchBlock(closedB)
-				let clV = self.BuildEnumValue(trT, closedIdx, List[I64].New(), List[String].New())
+				let clV = self.BuildEnumValue(trT, closedIdx, [], [])
 				let oA3 = self.NewVReg("RawPtr[CVoid]")
 				self.Emit(IrInst.SlotAddr(oA3, oSlot))
 				self.Emit(IrInst.Store(oA3, 0, clV, self.KindOf(trT), self.SizeOfT(trT)))
@@ -6943,7 +6943,7 @@ def IrLowerer {
 			self.Emit(IrInst.Store(oA1, 0, someV, self.KindOf(optT), self.SizeOfT(optT)))
 			self.Terminate(IrTerm.Br(mergeB))
 			self.SwitchBlock(missB)
-			let noneV = self.BuildEnumValue(optT, noneIdx, List[I64].New(), List[String].New())
+			let noneV = self.BuildEnumValue(optT, noneIdx, [], [])
 			let oA2 = self.NewVReg("RawPtr[CVoid]")
 			self.Emit(IrInst.SlotAddr(oA2, outSlot))
 			self.Emit(IrInst.Store(oA2, 0, noneV, self.KindOf(optT), self.SizeOfT(optT)))
@@ -7090,7 +7090,7 @@ def IrLowerer {
 				let fVal = self.LowerFieldExpr(callee, base, mname, ft)
 				let pTypes = FuncParamTypes(ft)
 				let fRet = self.ResolveT(FuncRetType(ft))
-				let aRegs = List[I64].New()
+				let aRegs: List[I64] = []
 				var ci = 0
 				for ci < args.Len() {
 					let pt = if ci < pTypes.Len() { self.ResolveT(StripVarParam(pTypes[ci])) } else { self.InferT(args[ci]) }
@@ -7116,7 +7116,7 @@ def IrLowerer {
 			} else {
 				recvReg = self.PrepareMethodRecv(rv, rt, fm)
 			}
-			let argRegs = List[I64].New()
+			let argRegs: List[I64] = []
 			argRegs.Push(recvReg)
 			for r in self.LowerCallArgRegs(fm, 1, args) {
 				argRegs.Push(r)
@@ -7141,14 +7141,14 @@ def IrLowerer {
 		let prevLocalConsts = self.env.localConstIntVals
 		self.env.curModAlias = fm.modAlias
 		self.curSubst = fm.typeSubst
-		self.env.localConstIntVals = Map[String, I64].New()
+		self.env.localConstIntVals = [:]
 
 		let rt = self.ResolveT(fm.retType)
 		let retId = self.EnsureLayout(rt)
 		let retLay = self.prog.layouts[retId]
 		let isNoGC = IsNoGCFunc(fm.decl.attrs)
 
-		let irParams = List[IrParam].New()
+		let irParams: List[IrParam] = []
 		var pi = 0
 		for pi < fm.decl.params.Len() {
 			let p = fm.decl.params[pi]
@@ -7160,16 +7160,16 @@ def IrLowerer {
 			pi += 1
 		}
 
-		let f = new IrFunc{
+		let f = box IrFunc{
 			name: fm.mangled
 			linName: fm.name
 			params: irParams
 			retKind: retLay.kind
 			retType: rt
 			retSize: retLay.size
-			slots: List[IrSlot].New()
-			vregs: List[IrVReg].New()
-			blocks: List[*IrBlock].New()
+			slots: []
+			vregs: []
+			blocks: []
 			isNoGC: isNoGC
 			isNoReturn: IrHasAttr(fm.decl.attrs, "NoReturn")
 			isExport: HasExportAttr(fm.decl.attrs)
@@ -7191,10 +7191,10 @@ def IrLowerer {
 		self.curFunc = f
 		self.curNoGC = isNoGC
 		self.curRetType = rt
-		self.locals = Map[String, String].New()
-		self.localSlots = Map[String, I64].New()
-		self.varParams = Set[String].New()
-		self.loopStack = List[IrLoopCtx].New()
+		self.locals = [:]
+		self.localSlots = [:]
+		self.varParams = []
+		self.loopStack = []
 		self.hasFuncDefer = f.hasDefer
 
 		let entryB = self.NewBlock("entry")
@@ -7252,15 +7252,15 @@ def IrLowerer {
 
 		if hasNonTls {
 			let fnName = if isRt { "__lin_rt_init_globals" } else { "__lin_user_init_globals" }
-			let f = new IrFunc{
-				name: fnName; linName: fnName; params: List[IrParam].New()
+			let f = box IrFunc{
+				name: fnName; linName: fnName; params: []
 				retKind: .Void; retType: "Unit"; retSize: 0
-				slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+				slots: []; vregs: []; blocks: []
 				isNoGC: true; isNoReturn: false; isExport: false; isEntryMain: false; hasDefer: false; isVarArg: false; isBodyLowered: true
 			}
 			self.prog.funcByName.Set(fnName, self.prog.funcs.Len())
 			self.prog.funcs.Push(f)
-			self.curFunc = f; self.curNoGC = true; self.curRetType = "Unit"; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+			self.curFunc = f; self.curNoGC = true; self.curRetType = "Unit"; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 			let entryB = self.NewBlock("entry")
 			self.SwitchBlock(entryB)
 			for gv in self.env.globalVarOrder {
@@ -7279,15 +7279,15 @@ def IrLowerer {
 		}
 		if hasNonZeroTls && !isRt {
 			let tlsName = "__lin_user_tls_init"
-			let tf = new IrFunc{
-				name: tlsName; linName: tlsName; params: List[IrParam].New()
+			let tf = box IrFunc{
+				name: tlsName; linName: tlsName; params: []
 				retKind: .Void; retType: "Unit"; retSize: 0
-				slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+				slots: []; vregs: []; blocks: []
 				isNoGC: true; isNoReturn: false; isExport: false; isEntryMain: false; hasDefer: false; isVarArg: false; isBodyLowered: true
 			}
 			self.prog.funcByName.Set(tlsName, self.prog.funcs.Len())
 			self.prog.funcs.Push(tf)
-			self.curFunc = tf; self.curNoGC = true; self.curRetType = "Unit"; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+			self.curFunc = tf; self.curNoGC = true; self.curRetType = "Unit"; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 			let entryB = self.NewBlock("entry")
 			self.SwitchBlock(entryB)
 			for gv in self.env.globalVarOrder {
@@ -7328,15 +7328,15 @@ def IrLowerer {
 		let savedHasDef = self.hasFuncDefer
 		let savedDefMark = self.funcDeferMarkReg
 
-		let f = new IrFunc{
-			name: "__lin_test_main"; linName: "__lin_test_main"; params: List[IrParam].New()
+		let f = box IrFunc{
+			name: "__lin_test_main"; linName: "__lin_test_main"; params: []
 			retKind: .Void; retType: "Unit"; retSize: 0
-			slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+			slots: []; vregs: []; blocks: []
 			isNoGC: false; isNoReturn: false; isExport: false; isEntryMain: true; hasDefer: false; isVarArg: false; isBodyLowered: true
 		}
 		self.prog.funcByName.Set(f.name, self.prog.funcs.Len())
 		self.prog.funcs.Push(f)
-		self.curFunc = f; self.curNoGC = false; self.curRetType = "Unit"; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+		self.curFunc = f; self.curNoGC = false; self.curRetType = "Unit"; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 
 		let entryB = self.NewBlock("entry")
 		self.SwitchBlock(entryB)
@@ -7369,7 +7369,7 @@ def IrLowerer {
 			self.Emit(IrInst.ConstBool(nl, true))
 			self.Emit(IrInst.CallDirect(-1, "lin_print_str", [zStr, nl], .Void, 0))
 		} else {
-			self.Emit(IrInst.CallDirect(-1, "lin_test_summary", List[I64].New(), .Void, 0))
+			self.Emit(IrInst.CallDirect(-1, "lin_test_summary", [], .Void, 0))
 		}
 		self.Terminate(IrTerm.Ret(false, -1))
 
@@ -7387,15 +7387,15 @@ def IrLowerer {
 		let savedHasDef = self.hasFuncDefer
 		let savedDefMark = self.funcDeferMarkReg
 
-		let f = new IrFunc{
-			name: "__lin_bench_main"; linName: "__lin_bench_main"; params: List[IrParam].New()
+		let f = box IrFunc{
+			name: "__lin_bench_main"; linName: "__lin_bench_main"; params: []
 			retKind: .Void; retType: "Unit"; retSize: 0
-			slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+			slots: []; vregs: []; blocks: []
 			isNoGC: false; isNoReturn: false; isExport: false; isEntryMain: true; hasDefer: false; isVarArg: false; isBodyLowered: true
 		}
 		self.prog.funcByName.Set(f.name, self.prog.funcs.Len())
 		self.prog.funcs.Push(f)
-		self.curFunc = f; self.curNoGC = false; self.curRetType = "Unit"; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+		self.curFunc = f; self.curNoGC = false; self.curRetType = "Unit"; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 
 		let entryB = self.NewBlock("entry")
 		self.SwitchBlock(entryB)
@@ -7507,16 +7507,16 @@ def IrLowerer {
 			li += 1
 			if !lay.traceSym.StartsWith("__lin_trace_") { continue }
 			if self.prog.funcByName.Has(lay.traceSym) { continue }
-			let tf = new IrFunc{
+			let tf = box IrFunc{
 				name: lay.traceSym; linName: lay.traceSym
 				params: [IrParam{ name: "raw"; linType: "RawPtr[CVoid]"; kind: .RawPtr; size: 8; isVar: false; slotId: -1 }]
 				retKind: .Void; retType: "Unit"; retSize: 0
-				slots: List[IrSlot].New(); vregs: List[IrVReg].New(); blocks: List[*IrBlock].New()
+				slots: []; vregs: []; blocks: []
 				isNoGC: true; isNoReturn: false; isExport: false; isEntryMain: false; hasDefer: false; isVarArg: false; isBodyLowered: true
 			}
 			self.prog.funcByName.Set(tf.name, self.prog.funcs.Len())
 			self.prog.funcs.Push(tf)
-			self.curFunc = tf; self.curNoGC = true; self.curRetType = "Unit"; self.locals = Map[String, String].New(); self.localSlots = Map[String, I64].New(); self.varParams = Set[String].New(); self.loopStack = List[IrLoopCtx].New(); self.hasFuncDefer = false; self.funcDeferMarkReg = -1
+			self.curFunc = tf; self.curNoGC = true; self.curRetType = "Unit"; self.locals = [:]; self.localSlots = [:]; self.varParams = []; self.loopStack = []; self.hasFuncDefer = false; self.funcDeferMarkReg = -1
 
 			let entryB = self.NewBlock("entry")
 			self.SwitchBlock(entryB)
@@ -7531,8 +7531,8 @@ def IrLowerer {
 				let tagR = self.NewVReg("I32")
 				self.Emit(IrInst.RawLoad(tagR, rawPtr, 0, .I32, 4))
 				let doneB = self.NewBlock("tr_done")
-				let tVals = List[I64].New()
-				let armBs = List[I64].New()
+				let tVals: List[I64] = []
+				let armBs: List[I64] = []
 				for vr in lay.variants {
 					tVals.Push(vr.tagVal)
 					armBs.Push(self.NewBlock("tr_v_" + vr.name))
@@ -7609,21 +7609,21 @@ def IrLowerer {
 pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool) -> *IrProgram {
 	let env = BuildTypeEnv(files)
 	env.CheckAll()
-	let prog = new IrProgram{
-		layouts: List[*IrTypeLayout].New()
-		layoutByType: Map[String, I64].New()
-		globals: List[IrGlobal].New()
-		globalBySym: Map[String, I64].New()
-		externs: List[IrExternSym].New()
-		externBySym: Map[String, I64].New()
-		vtables: List[IrVtable].New()
-		vtableByKey: Map[String, I64].New()
-		funcs: List[*IrFunc].New()
-		funcByName: Map[String, I64].New()
-		strPool: Map[String, String].New()
-		byteStrPool: Map[String, String].New()
-		testEntries: List[String].New()
-		benchEntries: List[String].New()
+	let prog = box IrProgram{
+		layouts: []
+		layoutByType: [:]
+		globals: []
+		globalBySym: [:]
+		externs: []
+		externBySym: [:]
+		vtables: []
+		vtableByKey: [:]
+		funcs: []
+		funcByName: [:]
+		strPool: [:]
+		byteStrPool: [:]
+		testEntries: []
+		benchEntries: []
 		hasMain: env.funcs.Has("Main")
 		testMode: testMode
 		benchMode: benchMode
@@ -7642,16 +7642,16 @@ pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool,
 		benchMode: benchMode
 		testFilter: filter
 		useDce: dceActive
-		curFunc: new IrFunc{
+		curFunc: box IrFunc{
 			name: ""
 			linName: ""
-			params: List[IrParam].New()
+			params: []
 			retKind: .Void
 			retType: "Unit"
 			retSize: 0
-			slots: List[IrSlot].New()
-			vregs: List[IrVReg].New()
-			blocks: List[*IrBlock].New()
+			slots: []
+			vregs: []
+			blocks: []
 			isNoGC: false
 			isNoReturn: false
 			isExport: false
@@ -7661,24 +7661,24 @@ pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool,
 			isBodyLowered: false
 		}
 		curBlockId: -1
-		curSubst: Map[String, String].New()
+		curSubst: [:]
 		curRetType: "Unit"
 		curNoGC: false
-		locals: Map[String, String].New()
-		localSlots: Map[String, I64].New()
-		varParams: Set[String].New()
-		loopStack: List[IrLoopCtx].New()
+		locals: [:]
+		localSlots: [:]
+		varParams: []
+		loopStack: []
 		deferDepth: 0
 		funcDeferMarkReg: -1
 		hasFuncDefer: false
 		seqCounter: 0
 		synthSeq: 0
 		strSeq: 0
-		visitingLayouts: Set[String].New()
-		loweredFuncs: Set[String].New()
-		queuedFuncs: Set[String].New()
-		workQueue: List[*FuncMeta].New()
-		funcByMangled: Map[String, *FuncMeta].New()
+		visitingLayouts: []
+		loweredFuncs: []
+		queuedFuncs: []
+		workQueue: []
+		funcByMangled: [:]
 	}
 
 	// Register deterministic runtime layouts & primitives
@@ -7689,7 +7689,7 @@ pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool,
 	_ = lr.EnsureLayout("String")
 	lr.RegisterRuntimeExtern("lin_gc_alloc", [.RawPtr], .Ptr, false)
 	lr.RegisterRuntimeExtern("lin_panic", [.Aggregate(lr.EnsureLayout("String"))], .Void, false)
-	lr.RegisterRuntimeExtern("lin_defer_mark", List[IrValKind].New(), .U64, false)
+	lr.RegisterRuntimeExtern("lin_defer_mark", [], .U64, false)
 	lr.RegisterRuntimeExtern("lin_defer_push", [.RawPtr, .RawPtr, .RawPtr, .U64], .Void, false)
 	lr.RegisterRuntimeExtern("lin_defer_run_until", [.U64], .Void, false)
 	lr.RegisterRuntimeExtern("lin_recover_run", [.RawPtr, .RawPtr, .RawPtr], .Bool, false)
@@ -7758,8 +7758,8 @@ pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool,
 
 	// Drain monomorphization & reachability worklist deterministically
 	lr.SynthesizeGlobalInits(noRuntime)
-	let testMetas = List[*FuncMeta].New()
-	let benchMetas = List[*FuncMeta].New()
+	let testMetas: List[*FuncMeta] = []
+	let benchMetas: List[*FuncMeta] = []
 	for fm in env.funcOrder {
 		if testMode && IrHasAttr(fm.decl.attrs, "Test") && fm.receiver == "" {
 			if filter == "" || fm.name.Contains(filter) {
@@ -7958,7 +7958,7 @@ fun IrRewriteUses(inst: IrInst, remap: List[I64]) -> IrInst {
 				if IrMapReg(remap, a) != a { ch = true; break }
 			}
 			if !ch { return inst }
-			let na = List[I64].New()
+			let na: List[I64] = []
 			for a in args { na.Push(IrMapReg(remap, a)) }
 			IrInst.CallDirect(d, sym, na, rk, rsz)
 		}
@@ -7968,7 +7968,7 @@ fun IrRewriteUses(inst: IrInst, remap: List[I64]) -> IrInst {
 				if IrMapReg(remap, a) != a { ch = true; break }
 			}
 			if !ch { return inst }
-			let na = List[I64].New()
+			let na: List[I64] = []
 			for a in args { na.Push(IrMapReg(remap, a)) }
 			IrInst.CallExtern(d, sym, lib, na, pk, rk, rsz, va)
 		}
@@ -7981,7 +7981,7 @@ fun IrRewriteUses(inst: IrInst, remap: List[I64]) -> IrInst {
 				}
 			}
 			if !ch { return inst }
-			let na = List[I64].New()
+			let na: List[I64] = []
 			for a in args { na.Push(IrMapReg(remap, a)) }
 			IrInst.CallIndirect(d, nfv, na, rk, rsz, cf)
 		}
@@ -7994,7 +7994,7 @@ fun IrRewriteUses(inst: IrInst, remap: List[I64]) -> IrInst {
 				}
 			}
 			if !ch { return inst }
-			let na = List[I64].New()
+			let na: List[I64] = []
 			for a in args { na.Push(IrMapReg(remap, a)) }
 			IrInst.CallDyn(d, ndv, si, na, rk, rsz)
 		}
@@ -8084,11 +8084,11 @@ fun PromoteScalarSlots(fn: *IrFunc) {
 		}
 	}
 
-	let eligible = List[Bool].New()
-	let isParamSlot = List[Bool].New()
-	let paramKindIdx = List[I64].New()
-	let inferredKind = List[IrValKind].New()
-	let hasKind = List[Bool].New()
+	let eligible: List[Bool] = []
+	let isParamSlot: List[Bool] = []
+	let paramKindIdx: List[I64] = []
+	let inferredKind: List[IrValKind] = []
+	let hasKind: List[Bool] = []
 	var si = 0
 	for si < nSlots {
 		let sl = fn.slots[si]
@@ -8116,8 +8116,8 @@ fun PromoteScalarSlots(fn: *IrFunc) {
 		pi += 1
 	}
 
-	let addrSlot = List[I64].New()
-	let defCnt = List[I64].New()
+	let addrSlot: List[I64] = []
+	let defCnt: List[I64] = []
 	var vi = 0
 	for vi < nV {
 		addrSlot.Push(-1)
@@ -8149,7 +8149,7 @@ fun PromoteScalarSlots(fn: *IrFunc) {
 		}
 	}
 
-	let uses = List[I64].New()
+	let uses: List[I64] = []
 	vi = 0
 	for vi < nV { uses.Push(0); vi += 1 }
 	for blk in fn.blocks {
@@ -8238,7 +8238,7 @@ fun PromoteScalarSlots(fn: *IrFunc) {
 		vi += 1
 	}
 
-	let slotVReg = List[I64].New()
+	let slotVReg: List[I64] = []
 	var anyPromoted = false
 	si = 0
 	for si < nSlots {
@@ -8256,7 +8256,7 @@ fun PromoteScalarSlots(fn: *IrFunc) {
 	if !anyPromoted { return }
 
 	// Initialize promoted slots cleanly at start of entry block
-	let entryInit = List[IrInst].New()
+	let entryInit: List[IrInst] = []
 	si = 0
 	for si < nSlots {
 		let svr = slotVReg[si]
@@ -8300,7 +8300,7 @@ fun PromoteScalarSlots(fn: *IrFunc) {
 				continue
 			}
 		}
-		let outInsts = List[IrInst].New()
+		let outInsts: List[IrInst] = []
 		if bi == 0 {
 			for ei in entryInit { outInsts.Push(ei) }
 		}
@@ -8372,8 +8372,8 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 	if nV == 0 { return }
 
 	// Intra-block copy propagation + single-use producer-to-Move retargeting + DCE
-	let defCnt = List[I64].New()
-	let uses = List[I64].New()
+	let defCnt: List[I64] = []
+	let uses: List[I64] = []
 	var vi = 0
 	for vi < nV {
 		defCnt.Push(0)
@@ -8389,8 +8389,8 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 		IrMarkTermReads(uses, blk.term)
 	}
 
-	let copyOf = List[I64].New()
-	let dirtyCopies = List[I64].New()
+	let copyOf: List[I64] = []
+	let dirtyCopies: List[I64] = []
 	vi = 0
 	for vi < nV { copyOf.Push(-1); vi += 1 }
 
@@ -8399,7 +8399,7 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 		for dc in dirtyCopies { copyOf[dc] = -1 }
 		dirtyCopies.Clear()
 
-		let newInsts = List[IrInst].New()
+		let newInsts: List[IrInst] = []
 		var ii = 0
 		for ii < blk.insts.Len() {
 			var inst = if dirtyCopies.Len() > 0 { IrRewriteUses(blk.insts[ii], copyOf) } else { blk.insts[ii] }
@@ -8492,7 +8492,7 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 				}
 			}
 			if !hasDead { continue }
-			let kept = List[IrInst].New()
+			let kept: List[IrInst] = []
 			for inst in blk.insts {
 				let d = IrInstDefVReg(inst)
 				if d >= 0 && d < nV && uses[d] == 0 && IrInstIsPure(inst) {
@@ -8527,7 +8527,7 @@ fun IrIsZeroInit(e: *ExprNode) -> Bool {
 
 /// Validates structural CFG, block terminators, slot/vreg indices, and type layouts.
 pub fun ValidateIR(prog: *IrProgram) -> List[String] {
-	let errs = List[String].New()
+	let errs: List[String] = []
 	if prog.errors.Len() > 0 {
 		for e in prog.errors { errs.Push(e) }
 		return errs
