@@ -594,8 +594,8 @@ async function pgGetCompilerBundle() {
   if (!pgCompilerBundlePromise) {
     pgCompilerBundlePromise = (async () => {
       const [wasmResp, vfsResp] = await Promise.all([
-        fetch("./lin-compiler.wasm"),
-        fetch("./vfs.json").catch(() => null)
+        fetch("./lin-compiler.wasm?v=0.2.1"),
+        fetch("./vfs.json?v=0.2.1").catch(() => null)
       ]);
       if (!wasmResp.ok) {
         throw new Error(`Failed to fetch lin-compiler.wasm (HTTP ${wasmResp.status})`);
@@ -676,6 +676,11 @@ async function pgRunUserWasm(wasmBytes) {
 
 async function pgRun() {
   if (!pgEditor || !pgOutput || !pgRunBtn) return;
+  if (!pgEditor.value.trim()) {
+    pgOutput.textContent = currentLang === "en" ? "Please enter some Lin code first." : "请先输入 Lin 代码。";
+    pgOutput.classList.add("is-error");
+    return;
+  }
   pgRunBtn.disabled = true;
   pgOutput.classList.remove("is-error");
   try {
