@@ -3089,6 +3089,30 @@ fun TestNativeX64PE64MinimalExe(t: *testing.Test) {
 	t.Assert(output.Contains("OK_NATIVE"), "expected Println output, got: " + output)
 }
 
+@Test
+fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
+	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")
+	t.Assert(FindRuntimeDir("runtime/c") == "runtime/c", "expected runtime/c -> runtime/c")
+	t.Assert(FindPureRuntimeDir("runtime") == "runtime", "expected runtime -> runtime")
+	t.Assert(FindPureRuntimeDir("runtime/c") == "runtime", "expected runtime/c -> runtime")
+
+	let dir = t.TempDir()
+	let customStd = dir + "/alt_std"
+	_ = fs.EnsureDir(customStd)
+	_ = fs.EnsureDir(customStd + "/demo")
+	_ = fs.WriteText(customStd + "/demo/demo.lin", "pub fun CustomMagic() -> I64 { 4242 }\n")
+	let entryFile = dir + "/app.lin"
+	_ = fs.WriteText(entryFile, "import std.demo\nfun Main() -> I64 { demo.CustomMagic() }\n")
+
+	let files = LoadAndParseEntryWithStd(entryFile, dir, Map[String, String].New(), false, customStd)
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	t.Assert(env.errors.Len() == 0, "expected custom --std override to typecheck cleanly")
+
+	_ = fs.Remove(entryFile)
+	_ = fs.Remove(customStd + "/demo/demo.lin")
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"
