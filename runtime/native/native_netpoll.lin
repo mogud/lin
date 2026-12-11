@@ -112,8 +112,15 @@ fun NatNetpollPoll(timeoutMs: I64) -> Bool {
 			let op = ovPtr.Cast[NatIocpOp]()
 			op->bytes = bytes
 			op->errCode = if (ok as I64) != 0 { 0 as U32 } else { WinGetLastError() }
+			SchedSpinLock(&op->slot.lock)
 			LinNatAtomicStoreI64(&op->completed, 1)
-			if NatWaitSlotWake(&op->slot) {
+			let prev = LinNatAtomicLoadI64(&op->slot.state)
+			LinNatAtomicStoreI64(&op->slot.state, WAIT_SLOT_READY)
+			let g = op->slot.coro
+			op->slot.coro = RawPtr.Null()
+			SchedSpinUnlock(&op->slot.lock)
+			if prev == WAIT_SLOT_WAITING && !g.IsNull() {
+				EnqueueCoro(g)
 				wokeAny = true
 			}
 			curTimeout = 0 as U32
@@ -151,13 +158,18 @@ fun WinWaitIocpOp(sock: I64, op: RawPtr[NatIocpOp], timeoutNs: I64) {
 			TimerPush(&timer)
 			NatWaitSlotWait(&op->slot)
 			TimerCancel(&timer)
+			// Synchronize on op->slot.lock so NatNetpollPoll has definitely unlocked
+			// before stack `op` is popped, and avoid any lost-wakeup on CancelIoEx.
+			SchedSpinLock(&op->slot.lock)
 			if LinNatAtomicLoadI64(&op->completed) == 0 {
-				// Timed out before IOCP completed: cancel overlapped I/O and wait for cancellation packet so stack `op` stays valid
-				NatWaitSlotReset(&op->slot)
-				if LinNatAtomicLoadI64(&op->completed) == 0 {
-					_ = WinCancelIoEx(RawPtr[CVoid].FromAddr(sock as U64), op.Cast[CVoid]())
-					NatWaitSlotWait(&op->slot)
-				}
+				op->slot.coro = CurCoro()
+				LinNatAtomicStoreI64(&op->slot.state, WAIT_SLOT_WAITING)
+				_ = WinCancelIoEx(RawPtr[CVoid].FromAddr(sock as U64), op.Cast[CVoid]())
+				NatParkOnLock(&op->slot.lock, CORO_WAITING)
+				SchedSpinLock(&op->slot.lock)
+				SchedSpinUnlock(&op->slot.lock)
+			} else {
+				SchedSpinUnlock(&op->slot.lock)
 			}
 		} else {
 			NatWaitSlotWait(&op->slot)

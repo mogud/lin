@@ -858,7 +858,8 @@ fun NatWaitSlotReset(slot: RawPtr[NatWaitSlot]) {
 @NoGC
 fun NatWaitSlotWait(slot: RawPtr[NatWaitSlot]) {
 	unsafe {
-		if LinNatAtomicLoadI64(&slot->state) == WAIT_SLOT_READY { return }
+		// Always acquire slot->lock before returning so a concurrent NatWaitSlotWake
+		// has finished writing slot->coro and releasing slot->lock before stack `slot` is popped.
 		SchedSpinLock(&slot->lock)
 		if LinNatAtomicLoadI64(&slot->state) == WAIT_SLOT_READY {
 			SchedSpinUnlock(&slot->lock)
@@ -867,6 +868,23 @@ fun NatWaitSlotWait(slot: RawPtr[NatWaitSlot]) {
 		slot->coro = CurCoro()
 		LinNatAtomicStoreI64(&slot->state, WAIT_SLOT_WAITING)
 		NatParkOnLock(&slot->lock, CORO_WAITING)
+	}
+}
+
+@NoGC
+fun NatWaitSlotTakeWaiter(slot: RawPtr[NatWaitSlot]) -> RawPtr[RtNatCoro] {
+	unsafe {
+		SchedSpinLock(&slot->lock)
+		let prev = LinNatAtomicLoadI64(&slot->state)
+		if prev == WAIT_SLOT_READY {
+			SchedSpinUnlock(&slot->lock)
+			return RawPtr.Null()
+		}
+		LinNatAtomicStoreI64(&slot->state, WAIT_SLOT_READY)
+		let g = slot->coro
+		slot->coro = RawPtr.Null()
+		SchedSpinUnlock(&slot->lock)
+		if prev == WAIT_SLOT_WAITING { g } else { RawPtr.Null() }
 	}
 }
 
@@ -1015,7 +1033,7 @@ fun PollExpiredTimers() -> I64 {
 		if nextDl == 0 { return -1 }
 		let now = LinOsNowNanos()
 		if now < nextDl { return nextDl - now }
-		var wakeSlots: Array[RawPtr[NatWaitSlot], 64] = Array.Zero()
+		var wakeCoros: Array[RawPtr[RtNatCoro], 64] = Array.Zero()
 		var nWake: I64 = 0
 		var remNs: I64 = -1
 		SchedSpinLock(&gTimerLock)
@@ -1032,8 +1050,13 @@ fun PollExpiredTimers() -> I64 {
 					TimerHeapSiftDown(0)
 				}
 				if LinNatAtomicLoadI64(&top->cancelled) == 0 && !top->slot.IsNull() {
-					wakeSlots[nWake] = top->slot
-					nWake += 1
+					// Take waiter while holding gTimerLock so TimerCancel cannot return
+					// and destroy stack-allocated `slot` before we finish touching it.
+					let g = NatWaitSlotTakeWaiter(top->slot)
+					if !g.IsNull() {
+						wakeCoros[nWake] = g
+						nWake += 1
+					}
 				}
 			} else {
 				remNs = top->deadlineNs - now
@@ -1048,7 +1071,7 @@ fun PollExpiredTimers() -> I64 {
 		SchedSpinUnlock(&gTimerLock)
 		var wi: I64 = 0
 		for wi < nWake {
-			_ = NatWaitSlotWake(wakeSlots[wi])
+			EnqueueCoro(wakeCoros[wi])
 			wi += 1
 		}
 		if nWake > 0 { return 0 }
