@@ -3009,3 +3009,82 @@ fun TestSelectConcurrencyE2E(t: *testing.Test) {
 	t.Equal(gotA, 111)
 	t.Equal(gotB, "done")
 }
+
+fun StressMnCoroWorker(id: I64, req: Channel[I64], resp: Channel[I64], mx: Mutex[I64], iters: I64) -> I64 {
+	var deferRan = 0
+	defer { deferRan += 1 }
+	let rec = recover {
+		if id % 8 == 3 {
+			panic("coro-err-${id}")
+		}
+		id * 2 + 1
+	}
+	var seed = 0
+	match rec {
+		.Ok(v) => { seed = v }
+		.Err(msg) => { seed = msg.Len() }
+	}
+	var i = 0
+	var localSum = seed
+	for i < iters {
+		let v = <-req
+		match v {
+			.Some(x) => {
+				let tmp = "gc-mn-${id}-${x}-${i}"
+				localSum += x + tmp.Len() - tmp.Len()
+				_ = resp <- (x + 1)
+			}
+			.None => { break }
+		}
+		i += 1
+	}
+	mx.With((p) => {
+		*p += 1
+	})
+	localSum + deferRan
+}
+
+@Test
+fun TestGcConcurrentAndMnCoroStressE2E(t: *testing.Test) {
+	let nWorkers = 24
+	let totalMsgs = 240
+	var req = Channel[I64].New(2)
+	var resp = Channel[I64].New(2)
+	let mx = Mutex[I64].New(0)
+	let tasks: List[Task[I64]] = []
+	var k = 0
+	for k < nWorkers {
+		tasks.Push(spawn StressMnCoroWorker(k, req, resp, mx, 10))
+		k += 1
+	}
+	var sent = 0
+	var gotSum = 0
+	for sent < totalMsgs {
+		let sOk = select {
+			let res = req <- sent {
+				match res {
+					.Ok(_) => true
+					.Err(_) => false
+				}
+			}
+		}
+		t.Assert(sOk)
+		let rOpt = <-resp
+		match rOpt {
+			.Some(v) => { gotSum += v }
+			.None => { t.Fail("unexpected closed resp channel") }
+		}
+		sent += 1
+	}
+	req.Close()
+	resp.Close()
+	var workerSum = 0
+	for task in tasks {
+		workerSum += task.Join()
+	}
+	t.Equal(mx.Get(), nWorkers)
+	// sum(1..240) = 240 * 241 / 2 = 28920
+	t.Equal(gotSum, 28920)
+	t.Assert(workerSum > 28680)
+}
+

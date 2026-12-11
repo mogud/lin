@@ -1,0 +1,1603 @@
+// Pure Lin Native M:N Coroutine Scheduler (Coro/Worker/RunQ) + Per-Coro Defer + Coroutine-Parking Channel/Select/Mutex/Task.
+
+@Extern("lin_nat_ctx_switch")
+unsafe fun LinNatCtxSwitch(fromCtx: RawPtr[U64], toCtx: RawPtr[U64])
+
+@Extern("lin_nat_coro_tramp_addr")
+unsafe fun LinNatCoroTrampAddr() -> U64
+
+@Extern("lin_nat_gc_walk_ctx")
+unsafe fun LinNatGcWalkCtx(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64)
+
+@Extern("lin_nat_gc_ensure_thread")
+unsafe fun LinNatGcEnsureThread()
+
+@Extern("lin_nat_get_recover_top")
+unsafe fun LinNatGetRecoverTop() -> RawPtr[CVoid]
+
+@Extern("lin_nat_set_recover_top")
+unsafe fun LinNatSetRecoverTop(p: RawPtr[CVoid])
+
+@Extern("lin_nat_tls_base")
+unsafe fun LinNatTlsBase() -> RawPtr[U8]
+
+@Extern("lin_nat_user_tls_off")
+unsafe fun LinNatUserTlsOff() -> I64
+
+@Extern("lin_nat_user_tls_size")
+unsafe fun LinNatUserTlsSize() -> I64
+
+@Extern("lin_nat_user_tls_init")
+unsafe fun LinNatUserTlsInit()
+
+@Extern("GetSystemInfo", lib: "kernel32")
+unsafe fun NatGetSystemInfo(lpSystemInfo: RawPtr[U8])
+
+const CORO_RUNNABLE: I64 = 0
+const CORO_RUNNING: I64 = 1
+const CORO_WAITING: I64 = 2
+const CORO_DEAD: I64 = 3
+
+const CORO_STACK_SIZE: U64 = 262144
+const MAX_SCHED_RUNQS: I64 = 8
+
+@ReprC
+struct RtNatCoro {
+	pub nextAll: RawPtr[RtNatCoro]
+	pub nextRun: RawPtr[RtNatCoro]
+	pub nextFree: RawPtr[RtNatCoro]
+	pub status: I64
+	pub isMainCoro: I64
+	pub inAllList: I64
+	pub ctx: Array[U64, 30]
+	pub stackBase: U64
+	pub stackSize: U64
+	pub task: RawPtr[RtTask]
+	pub deferBuf: RawPtr[U8]
+	pub deferCap: CSize
+	pub deferUsed: CSize
+	pub deferTopOff: CSize
+	pub deferInline: Array[U8, 4096]
+	pub recoverTop: RawPtr[CVoid]
+	pub gcInhibit: CInt
+	pub pad0: CInt
+	pub selectRng: U64
+	pub userTlsBuf: RawPtr[U8]
+}
+
+@ReprC
+struct RtNatRunQ {
+	pub id: I64
+	pub lock: I64
+	pub head: RawPtr[RtNatCoro]
+	pub tail: RawPtr[RtNatCoro]
+	pub count: I64
+}
+
+@ReprC
+struct RtNatWorker {
+	pub id: I64
+	pub runqIdx: I64
+	pub osHandle: RawPtr[CVoid]
+	pub parkEvent: RawPtr[CVoid]
+	pub isParked: I64
+	pub schedStackBase: U64
+	pub schedCtx: Array[U64, 30]
+	pub curCoro: RawPtr[RtNatCoro]
+	pub pendingParkCoro: RawPtr[RtNatCoro]
+	pub pendingParkState: I64
+	pub pendingUnlockPtr: RawPtr[I64]
+	pub pendingExitCoro: RawPtr[RtNatCoro]
+}
+
+@ReprC
+struct NatWaiter {
+	pub g: RawPtr[RtNatCoro]
+	pub next: RawPtr[NatWaiter]
+	pub woken: I64
+}
+
+@ReprC
+struct NatChanSync {
+	pub lock: I64
+	pub sendHead: RawPtr[NatWaiter]
+	pub sendTail: RawPtr[NatWaiter]
+	pub recvHead: RawPtr[NatWaiter]
+	pub recvTail: RawPtr[NatWaiter]
+}
+
+@ReprC
+struct NatMutexSync {
+	pub lock: I64
+	pub locked: I64
+	pub waitHead: RawPtr[NatWaiter]
+	pub waitTail: RawPtr[NatWaiter]
+}
+
+@ReprC
+struct NatTaskState {
+	pub lock: I64
+	pub done: I64
+	pub waitHead: RawPtr[NatWaiter]
+	pub waitTail: RawPtr[NatWaiter]
+}
+
+@ReprC
+struct NatSelectWaitSig {
+	pub lock: I64
+	pub notified: I64
+	pub waiterCoro: RawPtr[RtNatCoro]
+}
+
+@ReprC
+struct NatSelectWaitNode {
+	pub sig: RawPtr[NatSelectWaitSig]
+	pub next: RawPtr[NatSelectWaitNode]
+}
+
+@ThreadLocal
+unsafe var gTlsCurCoro: RawPtr[RtNatCoro] = RawPtr.Null()
+
+@ThreadLocal
+unsafe var gTlsCurWorker: RawPtr[RtNatWorker] = RawPtr.Null()
+
+unsafe var gMainCoro: RtNatCoro = RtNatCoro{
+	nextAll: RawPtr.Null()
+	nextRun: RawPtr.Null()
+	nextFree: RawPtr.Null()
+	status: CORO_RUNNING
+	isMainCoro: 1
+	inAllList: 0
+	ctx: Array.Zero()
+	stackBase: 0 as U64
+	stackSize: 0 as U64
+	task: RawPtr.Null()
+	deferBuf: RawPtr.Null()
+	deferCap: 0 as CSize
+	deferUsed: 0 as CSize
+	deferTopOff: 0 as CSize
+	deferInline: Array.Zero()
+	recoverTop: RawPtr.Null()
+	gcInhibit: 0 as CInt
+	pad0: 0 as CInt
+	selectRng: 0x9E3779B97F4A7C15 as U64
+	userTlsBuf: RawPtr.Null()
+}
+
+unsafe var gWorker0: RtNatWorker = RtNatWorker{
+	id: 0
+	runqIdx: 0
+	osHandle: RawPtr.Null()
+	parkEvent: RawPtr.Null()
+	isParked: 0
+	schedStackBase: 0 as U64
+	schedCtx: Array.Zero()
+	curCoro: RawPtr.Null()
+	pendingParkCoro: RawPtr.Null()
+	pendingParkState: 0
+	pendingUnlockPtr: RawPtr.Null()
+	pendingExitCoro: RawPtr.Null()
+}
+
+unsafe var gSchedInited: I64 = 0
+unsafe var gSchedShutdown: I64 = 0
+unsafe var gSchedInitLock: I64 = 0
+unsafe var gNumRunQs: I64 = 1
+
+unsafe var gAllCorosLock: I64 = 0
+unsafe var gAllCorosList: RawPtr[RtNatCoro] = RawPtr.Null()
+unsafe var gFreeCoroHead: RawPtr[RtNatCoro] = RawPtr.Null()
+
+unsafe var gGlobalRunQLock: I64 = 0
+unsafe var gGlobalRunQHead: RawPtr[RtNatCoro] = RawPtr.Null()
+unsafe var gGlobalRunQTail: RawPtr[RtNatCoro] = RawPtr.Null()
+unsafe var gMainReadyCoro: RawPtr[RtNatCoro] = RawPtr.Null()
+
+unsafe var gRunQs: Array[RtNatRunQ, 8] = Array.Zero()
+unsafe var gWorkers: Array[RawPtr[RtNatWorker], 8] = Array.Zero()
+
+@NoGC
+fun SchedSpinLock(lp: RawPtr[I64]) {
+	unsafe {
+		for !LinNatAtomicCasI64(lp, 0, 1) {
+			_ = NatSwitchToThread()
+		}
+	}
+}
+
+@NoGC
+fun SchedSpinUnlock(lp: RawPtr[I64]) {
+	unsafe LinNatAtomicStoreI64(lp, 0)
+}
+
+@NoGC
+fun CurCoro() -> RawPtr[RtNatCoro] {
+	unsafe {
+		if !gTlsCurCoro.IsNull() { return gTlsCurCoro }
+		let mg = &gMainCoro
+		if mg->inAllList == 0 {
+			mg->isMainCoro = 1
+			mg->status = CORO_RUNNING
+			mg->selectRng = 0x9E3779B97F4A7C15 as U64
+			SchedSpinLock(&gAllCorosLock)
+			if mg->inAllList == 0 {
+				mg->inAllList = 1
+				mg->nextAll = gAllCorosList
+				gAllCorosList = mg
+			}
+			SchedSpinUnlock(&gAllCorosLock)
+		}
+		gTlsCurCoro = mg
+		mg
+	}
+}
+
+@NoGC
+fun RegisterCoroInAll(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		SchedSpinLock(&gAllCorosLock)
+		if g->inAllList == 0 {
+			g->inAllList = 1
+			g->nextAll = gAllCorosList
+			gAllCorosList = g
+		}
+		SchedSpinUnlock(&gAllCorosLock)
+	}
+}
+
+@NoGC
+fun AllocOrPopCoro() -> RawPtr[RtNatCoro] {
+	unsafe {
+		SchedSpinLock(&gAllCorosLock)
+		var g = gFreeCoroHead
+		if !g.IsNull() {
+			gFreeCoroHead = g->nextFree
+			g->nextFree = RawPtr.Null()
+			SchedSpinUnlock(&gAllCorosLock)
+			return g
+		}
+		SchedSpinUnlock(&gAllCorosLock)
+
+		g = c_calloc(1 as CSize, SizeOf[RtNatCoro]() as CSize).Cast[RtNatCoro]()
+		if g.IsNull() { c_abort() }
+		let stk = NatVirtualAlloc(RawPtr.Null(), CORO_STACK_SIZE as CSize, 0x3000 as U32, 0x04 as U32)
+		if stk.IsNull() { c_abort() }
+		g->stackBase = stk.Addr()
+		g->stackSize = CORO_STACK_SIZE
+		g->selectRng = 0x9E3779B97F4A7C15 as U64
+		RegisterCoroInAll(g)
+		g
+	}
+}
+
+@NoGC
+fun InitCoroStackCtx(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		var i: I64 = 0
+		for i < 30 {
+			g->ctx[i] = 0 as U64
+			i += 1
+		}
+		let top = g->stackBase + g->stackSize
+		let entryRsp = top - (8 as U64)
+		*(RawPtr[U64].FromAddr(entryRsp)) = 0 as U64
+		g->ctx[8] = entryRsp
+		g->ctx[9] = LinNatCoroTrampAddr()
+	}
+}
+
+@NoGC
+fun PushLocalRunQ(runqIdx: I64, g: RawPtr[RtNatCoro]) {
+	unsafe {
+		let p = (&gRunQs[runqIdx]).Cast[RtNatRunQ]()
+		SchedSpinLock(&p->lock)
+		g->nextRun = RawPtr.Null()
+		if p->tail.IsNull() {
+			p->head = g
+			p->tail = g
+		} else {
+			p->tail->nextRun = g
+			p->tail = g
+		}
+		p->count += 1
+		SchedSpinUnlock(&p->lock)
+	}
+}
+
+@NoGC
+fun PopLocalRunQ(runqIdx: I64) -> RawPtr[RtNatCoro] {
+	unsafe {
+		let p = (&gRunQs[runqIdx]).Cast[RtNatRunQ]()
+		SchedSpinLock(&p->lock)
+		let g = p->head
+		if !g.IsNull() {
+			p->head = g->nextRun
+			if p->head.IsNull() { p->tail = RawPtr.Null() }
+			g->nextRun = RawPtr.Null()
+			p->count -= 1
+		}
+		SchedSpinUnlock(&p->lock)
+		g
+	}
+}
+
+@NoGC
+fun StealFromOtherRunQ(myIdx: I64) -> RawPtr[RtNatCoro] {
+	unsafe {
+		let np = gNumRunQs
+		var step: I64 = 1
+		for step < np {
+			let tidx = (myIdx + step) % np
+			let p = (&gRunQs[tidx]).Cast[RtNatRunQ]()
+			SchedSpinLock(&p->lock)
+			let g = p->head
+			if !g.IsNull() {
+				p->head = g->nextRun
+				if p->head.IsNull() { p->tail = RawPtr.Null() }
+				g->nextRun = RawPtr.Null()
+				p->count -= 1
+				SchedSpinUnlock(&p->lock)
+				return g
+			}
+			SchedSpinUnlock(&p->lock)
+			step += 1
+		}
+		RawPtr.Null()
+	}
+}
+
+@NoGC
+fun PushGlobalRunQ(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		SchedSpinLock(&gGlobalRunQLock)
+		if g->isMainCoro != 0 {
+			gMainReadyCoro = g
+			SchedSpinUnlock(&gGlobalRunQLock)
+			if !gWorker0.parkEvent.IsNull() {
+				_ = NatSetEvent(gWorker0.parkEvent)
+			}
+			return
+		}
+		g->nextRun = RawPtr.Null()
+		if gGlobalRunQTail.IsNull() {
+			gGlobalRunQHead = g
+			gGlobalRunQTail = g
+		} else {
+			gGlobalRunQTail->nextRun = g
+			gGlobalRunQTail = g
+		}
+		SchedSpinUnlock(&gGlobalRunQLock)
+	}
+}
+
+@NoGC
+fun PopGlobalRunQ(forWorker0: Bool) -> RawPtr[RtNatCoro] {
+	unsafe {
+		SchedSpinLock(&gGlobalRunQLock)
+		if forWorker0 && !gMainReadyCoro.IsNull() {
+			let mg = gMainReadyCoro
+			gMainReadyCoro = RawPtr.Null()
+			SchedSpinUnlock(&gGlobalRunQLock)
+			return mg
+		}
+		let g = gGlobalRunQHead
+		if !g.IsNull() {
+			gGlobalRunQHead = g->nextRun
+			if gGlobalRunQHead.IsNull() { gGlobalRunQTail = RawPtr.Null() }
+			g->nextRun = RawPtr.Null()
+		}
+		SchedSpinUnlock(&gGlobalRunQLock)
+		g
+	}
+}
+
+@NoGC
+fun WakeIdleWorker() {
+	unsafe {
+		let np = gNumRunQs
+		var i: I64 = 0
+		for i < np {
+			let m = gWorkers[i]
+			if !m.IsNull() && LinNatAtomicLoadI64(&m->isParked) != 0 && !m->parkEvent.IsNull() {
+				_ = NatSetEvent(m->parkEvent)
+				return
+			}
+			i += 1
+		}
+	}
+}
+
+@NoGC
+fun EnqueueCoro(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		LinNatAtomicStoreI64(&g->status, CORO_RUNNABLE)
+		if g->isMainCoro != 0 {
+			PushGlobalRunQ(g)
+			return
+		}
+		let m = gTlsCurWorker
+		if !m.IsNull() {
+			PushLocalRunQ(m->runqIdx, g)
+		} else {
+			PushGlobalRunQ(g)
+		}
+		WakeIdleWorker()
+	}
+}
+
+@NoGC
+fun DeferFreeCoro(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		let inlinePtr = (&g->deferInline).Cast[U8]()
+		if !g->deferBuf.IsNull() && g->deferBuf.Addr() != inlinePtr.Addr() {
+			c_free(g->deferBuf.Cast[CVoid]())
+		}
+		g->deferBuf = RawPtr.Null()
+		g->deferCap = 0 as CSize
+		g->deferUsed = 0 as CSize
+		g->deferTopOff = 0 as CSize
+		g->recoverTop = RawPtr.Null()
+		g->gcInhibit = 0 as CInt
+		if !g->userTlsBuf.IsNull() {
+			c_free(g->userTlsBuf.Cast[CVoid]())
+			g->userTlsBuf = RawPtr.Null()
+		}
+	}
+}
+
+@NoGC
+fun SaveCoroUserTls(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		let sz = LinNatUserTlsSize()
+		if sz <= 0 { return }
+		if g->userTlsBuf.IsNull() {
+			g->userTlsBuf = c_calloc(1 as CSize, sz as CSize).Cast[U8]()
+			if g->userTlsBuf.IsNull() { c_abort() }
+		}
+		let base = LinNatTlsBase() + LinNatUserTlsOff()
+		_ = c_memcpy(g->userTlsBuf.Cast[CVoid](), base.Cast[CVoid](), sz as CSize)
+	}
+}
+
+@NoGC
+fun RestoreCoroUserTls(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		let sz = LinNatUserTlsSize()
+		if sz <= 0 { return }
+		let base = LinNatTlsBase() + LinNatUserTlsOff()
+		if g->userTlsBuf.IsNull() {
+			_ = c_memset(base.Cast[CVoid](), 0 as CInt, sz as CSize)
+			LinNatUserTlsInit()
+		} else {
+			_ = c_memcpy(base.Cast[CVoid](), g->userTlsBuf.Cast[CVoid](), sz as CSize)
+		}
+	}
+}
+
+@NoGC
+fun SchedFinalizePending(m: RawPtr[RtNatWorker]) {
+	unsafe {
+		if !m->pendingExitCoro.IsNull() {
+			let eg = m->pendingExitCoro
+			m->pendingExitCoro = RawPtr.Null()
+			DeferFreeCoro(eg)
+			eg->task = RawPtr.Null()
+			LinNatAtomicStoreI64(&eg->status, CORO_DEAD)
+			SchedSpinLock(&gAllCorosLock)
+			eg->nextFree = gFreeCoroHead
+			gFreeCoroHead = eg
+			SchedSpinUnlock(&gAllCorosLock)
+		}
+		if !m->pendingParkCoro.IsNull() {
+			let pg = m->pendingParkCoro
+			let st = m->pendingParkState
+			let ul = m->pendingUnlockPtr
+			m->pendingParkCoro = RawPtr.Null()
+			m->pendingUnlockPtr = RawPtr.Null()
+			LinNatAtomicStoreI64(&pg->status, st)
+			if !ul.IsNull() {
+				SchedSpinUnlock(ul)
+			}
+			if st == CORO_RUNNABLE {
+				EnqueueCoro(pg)
+			}
+		}
+	}
+}
+
+@NoGC
+fun FindRunnableCoro(m: RawPtr[RtNatWorker]) -> RawPtr[RtNatCoro] {
+	unsafe {
+		if m->id == 0 {
+			let mg = PopGlobalRunQ(true)
+			if !mg.IsNull() { return mg }
+		}
+		var g = PopLocalRunQ(m->runqIdx)
+		if !g.IsNull() { return g }
+		g = PopGlobalRunQ(false)
+		if !g.IsNull() { return g }
+		StealFromOtherRunQ(m->runqIdx)
+	}
+}
+
+@NoGC
+fun WorkerLoop(m: RawPtr[RtNatWorker]) {
+	unsafe {
+		for true {
+			SchedFinalizePending(m)
+			if LinNatAtomicLoadI64(&gSchedShutdown) != 0 && m->id != 0 {
+				return
+			}
+			LinNatSafepointPoll()
+			let g = FindRunnableCoro(m)
+			if !g.IsNull() {
+				m->curCoro = g
+				gTlsCurCoro = g
+				LinNatAtomicStoreI64(&g->status, CORO_RUNNING)
+				LinNatSetRecoverTop(g->recoverTop)
+				LinRtGcInhibitSet(g->gcInhibit)
+				RestoreCoroUserTls(g)
+				LinNatCtxSwitch((&m->schedCtx).Cast[U64](), (&g->ctx).Cast[U64]())
+				continue
+			}
+			LinNatAtomicStoreI64(&m->isParked, 1)
+			let gRetry = FindRunnableCoro(m)
+			if !gRetry.IsNull() {
+				LinNatAtomicStoreI64(&m->isParked, 0)
+				m->curCoro = gRetry
+				gTlsCurCoro = gRetry
+				LinNatAtomicStoreI64(&gRetry->status, CORO_RUNNING)
+				LinNatSetRecoverTop(gRetry->recoverTop)
+				LinRtGcInhibitSet(gRetry->gcInhibit)
+				RestoreCoroUserTls(gRetry)
+				LinNatCtxSwitch((&m->schedCtx).Cast[U64](), (&gRetry->ctx).Cast[U64]())
+				continue
+			}
+			if LinNatAtomicLoadI64(&gSchedShutdown) != 0 && m->id != 0 {
+				LinNatAtomicStoreI64(&m->isParked, 0)
+				return
+			}
+			_ = WinWaitForSingleObject(m->parkEvent, 20 as U32)
+			LinNatAtomicStoreI64(&m->isParked, 0)
+		}
+	}
+}
+
+@NoGC
+fun NatParkOnLock(unlockPtr: RawPtr[I64], stateAfter: I64) {
+	unsafe {
+		let g = CurCoro()
+		let m = gTlsCurWorker
+		if m.IsNull() || LinNatAtomicLoadI64(&gSchedInited) == 0 {
+			// Single-threaded fallback before scheduler starts (should not block forever unless deadlock)
+			if !unlockPtr.IsNull() { SchedSpinUnlock(unlockPtr) }
+			_ = NatSwitchToThread()
+			return
+		}
+		g->recoverTop = LinNatGetRecoverTop()
+		g->gcInhibit = LinRtGcInhibitGet()
+		SaveCoroUserTls(g)
+		m->pendingParkCoro = g
+		m->pendingParkState = stateAfter
+		m->pendingUnlockPtr = unlockPtr
+		m->curCoro = RawPtr.Null()
+		gTlsCurCoro = RawPtr.Null()
+		LinNatCtxSwitch((&g->ctx).Cast[U64](), (&m->schedCtx).Cast[U64]())
+	}
+}
+
+@NoGC
+fun PushWaiter(headRef: RawPtr[RawPtr[NatWaiter]], tailRef: RawPtr[RawPtr[NatWaiter]], w: RawPtr[NatWaiter]) {
+	unsafe {
+		w->next = RawPtr.Null()
+		if (*tailRef).IsNull() {
+			*headRef = w
+			*tailRef = w
+		} else {
+			(*tailRef)->next = w
+			*tailRef = w
+		}
+	}
+}
+
+@NoGC
+fun PopWaiter(headRef: RawPtr[RawPtr[NatWaiter]], tailRef: RawPtr[RawPtr[NatWaiter]]) -> RawPtr[NatWaiter] {
+	unsafe {
+		let w = *headRef
+		if w.IsNull() { return RawPtr.Null() }
+		*headRef = w->next
+		if (*headRef).IsNull() {
+			*tailRef = RawPtr.Null()
+		}
+		w->next = RawPtr.Null()
+		w
+	}
+}
+
+@NoGC
+fun RemoveWaiter(headRef: RawPtr[RawPtr[NatWaiter]], tailRef: RawPtr[RawPtr[NatWaiter]], target: RawPtr[NatWaiter]) {
+	unsafe {
+		var prev: RawPtr[NatWaiter] = RawPtr.Null()
+		var cur = *headRef
+		for !cur.IsNull() {
+			if cur.Addr() == target.Addr() {
+				if prev.IsNull() {
+					*headRef = cur->next
+				} else {
+					prev->next = cur->next
+				}
+				if (*tailRef).Addr() == target.Addr() {
+					*tailRef = prev
+				}
+				cur->next = RawPtr.Null()
+				return
+			}
+			prev = cur
+			cur = cur->next
+		}
+	}
+}
+
+@NoGC
+fun WakeOneWaiter(headRef: RawPtr[RawPtr[NatWaiter]], tailRef: RawPtr[RawPtr[NatWaiter]]) {
+	unsafe {
+		let w = PopWaiter(headRef, tailRef)
+		if !w.IsNull() && !w->g.IsNull() {
+			LinNatAtomicStoreI64(&w->woken, 1)
+			EnqueueCoro(w->g)
+		}
+	}
+}
+
+@NoGC
+fun WakeAllWaiters(headRef: RawPtr[RawPtr[NatWaiter]], tailRef: RawPtr[RawPtr[NatWaiter]]) {
+	unsafe {
+		var w = PopWaiter(headRef, tailRef)
+		for !w.IsNull() {
+			if !w->g.IsNull() {
+				LinNatAtomicStoreI64(&w->woken, 1)
+				EnqueueCoro(w->g)
+			}
+			w = PopWaiter(headRef, tailRef)
+		}
+	}
+}
+
+@NoGC
+fun WorkerThreadEntry(arg: RawPtr[CVoid]) -> U32 {
+	unsafe {
+		let m = arg.Cast[RtNatWorker]()
+		gTlsCurWorker = m
+		gTlsCurCoro = RawPtr.Null()
+		LinNatGcEnsureThread()
+		WorkerLoop(m)
+		0 as U32
+	}
+}
+
+@NoGC
+fun EnsureSchedStarted() {
+	unsafe {
+		if LinNatAtomicLoadI64(&gSchedInited) != 0 { return }
+		SchedSpinLock(&gSchedInitLock)
+		if LinNatAtomicLoadI64(&gSchedInited) != 0 {
+			SchedSpinUnlock(&gSchedInitLock)
+			return
+		}
+		LinNatGcEnsureThread()
+		let mg = CurCoro()
+
+		var sysInfo: Array[U8, 64] = Array.Zero()
+		NatGetSystemInfo(sysInfo.AsRawPtr())
+		let cpus = (*(sysInfo.AsRawPtr() + 32).Cast[U32]()) as I64
+		var nPs = if cpus < 2 { 2 } else if cpus > MAX_SCHED_RUNQS { MAX_SCHED_RUNQS } else { cpus }
+		gNumRunQs = nPs
+
+		var pi: I64 = 0
+		for pi < nPs {
+			gRunQs[pi] = RtNatRunQ{ id: pi; lock: 0; head: RawPtr.Null(); tail: RawPtr.Null(); count: 0 }
+			pi += 1
+		}
+
+		let w0 = &gWorker0
+		w0->id = 0
+		w0->runqIdx = 0
+		w0->parkEvent = NatCreateEventA(RawPtr.Null(), 0 as CInt, 0 as CInt, RawPtr.Null())
+		w0->isParked = 0
+		let w0Stk = NatVirtualAlloc(RawPtr.Null(), CORO_STACK_SIZE as CSize, 0x3000 as U32, 0x04 as U32)
+		if w0Stk.IsNull() { c_abort() }
+		w0->schedStackBase = w0Stk.Addr()
+		let w0Top = w0->schedStackBase + CORO_STACK_SIZE
+		let w0Sp = w0Top - (8 as U64)
+		*(RawPtr[U64].FromAddr(w0Sp)) = 0 as U64
+		w0->schedCtx[8] = w0Sp
+		w0->schedCtx[9] = LinNatCoroTrampAddr()
+		w0->curCoro = mg
+		gTlsCurWorker = w0
+		gWorkers[0] = w0
+
+		var mi: I64 = 1
+		for mi < nPs {
+			let wm = c_calloc(1 as CSize, SizeOf[RtNatWorker]() as CSize).Cast[RtNatWorker]()
+			if wm.IsNull() { c_abort() }
+			wm->id = mi
+			wm->runqIdx = mi
+			wm->parkEvent = NatCreateEventA(RawPtr.Null(), 0 as CInt, 0 as CInt, RawPtr.Null())
+			gWorkers[mi] = wm
+			let th = WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(WorkerThreadEntry), wm.Cast[CVoid](), 0 as U32, RawPtr.Null())
+			if th.IsNull() { c_abort() }
+			wm->osHandle = th
+			mi += 1
+		}
+
+		LinNatAtomicStoreI64(&gSchedInited, 1)
+		SchedSpinUnlock(&gSchedInitLock)
+	}
+}
+
+@NoGC
+fun RunTaskRecoverTramp(rawTask: RawPtr[CVoid]) {
+	unsafe {
+		let t = *rawTask.Cast[RtTask]()
+		t.fn.Call(t.env, t.res)
+	}
+}
+
+@NoGC
+@Export("lin_nat_coro_entry")
+pub fun LinNatCoroEntry() {
+	unsafe {
+		let m = gTlsCurWorker
+		if m.IsNull() { return }
+		let g = m->curCoro
+		if g.IsNull() {
+			WorkerLoop(m)
+			return
+		}
+		LinNatSetRecoverTop(RawPtr.Null())
+		LinRtGcInhibitSet(0 as CInt)
+		let tPtr = g->task
+		if !tPtr.IsNull() {
+			var errMsg = RtStrLit(RawPtr.Null(), 0)
+			let ok = lin_plat_recover_run(CFunc.Of(RunTaskRecoverTramp), tPtr.Cast[CVoid](), &errMsg)
+			if !ok {
+				tPtr->panicked = true
+				tPtr->panicMsg = errMsg
+			}
+			let ws = tPtr->osThread.Cast[NatTaskState]()
+			if !ws.IsNull() {
+				SchedSpinLock(&ws->lock)
+				ws->done = 1
+				WakeAllWaiters(&ws->waitHead, &ws->waitTail)
+				SchedSpinUnlock(&ws->lock)
+			}
+		}
+		let exitW = gTlsCurWorker
+		if !exitW.IsNull() {
+			exitW->pendingExitCoro = g
+			exitW->curCoro = RawPtr.Null()
+			gTlsCurCoro = RawPtr.Null()
+			LinNatCtxSwitch((&g->ctx).Cast[U64](), (&exitW->schedCtx).Cast[U64]())
+		}
+	}
+}
+
+// --- Per-Coro Defer Implementation (replaces runtime/defer.lin) ---
+
+@NoGC
+@Export("lin_defer_mark")
+pub fun LinDeferMark() -> CSize {
+	unsafe CurCoro()->deferTopOff
+}
+
+@NoGC
+@Export("lin_defer_push")
+pub fun LinDeferPush(fn: CFunc[(RawPtr[CVoid]) -> Unit], trace: CFunc[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], envSize: CSize) {
+	unsafe {
+		let g = CurCoro()
+		if g->deferBuf.IsNull() {
+			g->deferBuf = (&g->deferInline).Cast[U8]()
+			g->deferCap = 4096 as CSize
+			g->deferUsed = 16 as CSize
+			g->deferTopOff = 0 as CSize
+		} else if g->deferUsed as I64 < 16 {
+			g->deferUsed = 16 as CSize
+		}
+		let esz = envSize as I64
+		let alignedEnv = (esz + 15) / 16 * 16
+		let entrySize = SizeOf[RtDeferEntry]()
+		let stride = entrySize + alignedEnv
+		let usedI = g->deferUsed as I64
+		let capI = g->deferCap as I64
+		if usedI + stride > capI {
+			var ncap = capI * 2
+			for ncap < usedI + stride {
+				ncap *= 2
+			}
+			let inlinePtr = (&g->deferInline).Cast[U8]()
+			if g->deferBuf.Addr() == inlinePtr.Addr() {
+				let nbuf = c_calloc(1 as CSize, ncap as CSize).Cast[U8]()
+				if nbuf.IsNull() { c_abort() }
+				_ = c_memcpy(nbuf.Cast[CVoid](), inlinePtr.Cast[CVoid](), g->deferUsed)
+				g->deferBuf = nbuf
+			} else {
+				let nbuf = c_realloc(g->deferBuf.Cast[CVoid](), ncap as CSize).Cast[U8]()
+				if nbuf.IsNull() { c_abort() }
+				g->deferBuf = nbuf
+			}
+			g->deferCap = ncap as CSize
+		}
+		let off = g->deferUsed
+		let entryPtr = (g->deferBuf + off as I64).Cast[RtDeferEntry]()
+		*entryPtr = RtDeferEntry{
+			fn: fn
+			trace: trace
+			prevTopOff: g->deferTopOff
+			prevUsed: off
+			envSize: envSize
+			pad: 0 as CSize
+		}
+		if !env.IsNull() && esz > 0 {
+			let dstEnv = (entryPtr + 1).Cast[CVoid]()
+			c_memcpy(dstEnv, env, envSize)
+		}
+		g->deferTopOff = off
+		g->deferUsed = (usedI + stride) as CSize
+	}
+}
+
+@NoGC
+@Export("lin_defer_run_until")
+pub fun LinDeferRunUntil(mark: CSize) {
+	unsafe {
+		let g = CurCoro()
+		for g->deferTopOff as I64 != mark as I64 && g->deferTopOff as I64 != 0 {
+			let off = g->deferTopOff
+			let cur = *(g->deferBuf + off as I64).Cast[RtDeferEntry]()
+			let envPtr: RawPtr[CVoid] = if cur.envSize as I64 > 0 { (g->deferBuf + off as I64 + SizeOf[RtDeferEntry]()).Cast[CVoid]() } else { RawPtr.Null() }
+			g->deferTopOff = cur.prevTopOff
+			if !cur.fn.IsNull() {
+				cur.fn.Call(envPtr)
+			}
+			if g->deferTopOff as I64 == cur.prevTopOff as I64 {
+				g->deferUsed = cur.prevUsed
+			}
+		}
+	}
+}
+
+@NoGC
+fun DeferMarkCoroEntries(g: RawPtr[RtNatCoro]) {
+	unsafe {
+		if g.IsNull() || g->deferBuf.IsNull() { return }
+		var off = g->deferTopOff as I64
+		for off != 0 {
+			let de = *(g->deferBuf + off).Cast[RtDeferEntry]()
+			if !de.trace.IsNull() && de.envSize as I64 > 0 {
+				de.trace.Call((g->deferBuf + off + SizeOf[RtDeferEntry]()).Cast[CVoid]())
+			}
+			off = de.prevTopOff as I64
+		}
+	}
+}
+
+@NoGC
+fun DeferMarkGcEntries() {
+	unsafe {
+		if !gTlsCurCoro.IsNull() {
+			DeferMarkCoroEntries(gTlsCurCoro)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_rt_defer_used")
+pub fun LinRtDeferUsed() -> CSize {
+	unsafe CurCoro()->deferUsed
+}
+
+@NoGC
+@Export("lin_rt_defer_restore")
+pub fun LinRtDeferRestore(topOff: CSize, used: CSize) {
+	unsafe {
+		let g = CurCoro()
+		g->deferTopOff = topOff
+		if !g->deferBuf.IsNull() {
+			g->deferUsed = if used as I64 >= 16 { used } else { 16 as CSize }
+		}
+	}
+}
+
+@NoGC
+fun DeferResetThread() {
+	unsafe {
+		if !gTlsCurCoro.IsNull() {
+			gTlsCurCoro->deferBuf = RawPtr.Null()
+			gTlsCurCoro->deferCap = 0 as CSize
+			gTlsCurCoro->deferUsed = 0 as CSize
+			gTlsCurCoro->deferTopOff = 0 as CSize
+		}
+	}
+}
+
+@NoGC
+fun DeferCleanupThread() {
+	unsafe {
+		if !gTlsCurCoro.IsNull() {
+			DeferFreeCoro(gTlsCurCoro)
+		}
+	}
+}
+
+// --- GC Integration Hooks ---
+
+@NoGC
+@Export("lin_nat_gc_walk_coros")
+pub fun LinNatGcWalkCoros() {
+	unsafe {
+		if LinNatAtomicLoadI64(&gSchedInited) == 0 { return }
+		SchedSpinLock(&gAllCorosLock)
+		var g = gAllCorosList
+		for !g.IsNull() {
+			let st = LinNatAtomicLoadI64(&g->status)
+			if st != CORO_DEAD {
+				if !g->task.IsNull() {
+					LinGcMark(g->task.Cast[CVoid]())
+				}
+				DeferMarkCoroEntries(g)
+				if st == CORO_RUNNABLE || st == CORO_WAITING {
+					var regs: Array[U64, 7] = Array.Zero()
+					regs[0] = g->ctx[0] // RBX
+					regs[1] = g->ctx[4] // R12
+					regs[2] = g->ctx[5] // R13
+					regs[3] = g->ctx[6] // R14
+					regs[4] = g->ctx[7] // R15
+					regs[5] = g->ctx[3] // RSI
+					regs[6] = g->ctx[2] // RDI
+					LinNatGcWalkCtx(regs.AsRawPtr(), g->ctx[1], g->ctx[9])
+				}
+			}
+			g = g->nextAll
+		}
+		SchedSpinUnlock(&gAllCorosLock)
+	}
+}
+
+@NoGC
+@Export("lin_nat_sched_shutdown")
+pub fun LinNatSchedShutdown() {
+	unsafe {
+		if LinNatAtomicLoadI64(&gSchedInited) != 0 {
+			LinNatAtomicStoreI64(&gSchedShutdown, 1)
+			let np = gNumRunQs
+			var i: I64 = 1
+			for i < np {
+				let m = gWorkers[i]
+				if !m.IsNull() && !m->parkEvent.IsNull() {
+					_ = NatSetEvent(m->parkEvent)
+				}
+				i += 1
+			}
+			i = 1
+			for i < np {
+				let m = gWorkers[i]
+				if !m.IsNull() {
+					if !m->osHandle.IsNull() {
+						_ = WinWaitForSingleObject(m->osHandle, 5000 as U32)
+						_ = WinCloseHandle(m->osHandle)
+						m->osHandle = RawPtr.Null()
+					}
+					if !m->parkEvent.IsNull() {
+						_ = WinCloseHandle(m->parkEvent)
+						m->parkEvent = RawPtr.Null()
+					}
+					c_free(m.Cast[CVoid]())
+					gWorkers[i] = RawPtr.Null()
+				}
+				i += 1
+			}
+			if !gWorker0.parkEvent.IsNull() {
+				_ = WinCloseHandle(gWorker0.parkEvent)
+				gWorker0.parkEvent = RawPtr.Null()
+			}
+			if gWorker0.schedStackBase != (0 as U64) {
+				_ = NatVirtualFree(RawPtr[CVoid].FromAddr(gWorker0.schedStackBase), 0 as CSize, 0x8000 as U32)
+				gWorker0.schedStackBase = 0 as U64
+			}
+		}
+		var g = gAllCorosList
+		for !g.IsNull() {
+			let nxt = g->nextAll
+			DeferFreeCoro(g)
+			if g->isMainCoro == 0 {
+				if g->stackBase != (0 as U64) {
+					_ = NatVirtualFree(RawPtr[CVoid].FromAddr(g->stackBase), 0 as CSize, 0x8000 as U32)
+				}
+				c_free(g.Cast[CVoid]())
+			}
+			g = nxt
+		}
+		gAllCorosList = RawPtr.Null()
+		gFreeCoroHead = RawPtr.Null()
+	}
+}
+
+// --- Mutex[T] ---
+
+@NoGC
+@Export("lin_mutex_new_traced")
+pub fun LinMutexNewTraced(valSizeIn: CSize, initVal: RawPtr[CVoid], valKind: CInt, valDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtMutex] {
+	unsafe {
+		let vsz = if valSizeIn as I64 > 0 { valSizeIn } else { 1 as CSize }
+		let g = CurCoro()
+		g->gcInhibit = LinRtGcInhibitGet() + (1 as CInt)
+		LinRtGcInhibitSet(g->gcInhibit)
+		let mPtr = GcAllocRaw(&gMutexDesc, SizeOf[RtMutex]() as CSize).Cast[RtMutex]()
+		let valBuf = GcAllocRaw(&gRawBytesDesc, vsz)
+		if !initVal.IsNull() {
+			c_memcpy(valBuf, initVal, vsz)
+		}
+		let ms = c_calloc(1 as CSize, SizeOf[NatMutexSync]() as CSize).Cast[NatMutexSync]()
+		if ms.IsNull() { c_abort() }
+		*mPtr = RtMutex{
+			val: valBuf
+			valSize: vsz
+			valKind: valKind
+			valDesc: valDesc
+			osLock: ms.Cast[CVoid]()
+		}
+		g->gcInhibit = LinRtGcInhibitGet() - (1 as CInt)
+		LinRtGcInhibitSet(g->gcInhibit)
+		mPtr
+	}
+}
+
+@NoGC
+@Export("lin_mutex_new")
+pub fun LinMutexNew() -> RawPtr[RtMutex] {
+	LinMutexNewTraced(1 as CSize, unsafe RawPtr.Null(), ELEM_RAW, unsafe RawPtr.Null())
+}
+
+@NoGC
+@Export("lin_mutex_val_ptr")
+pub fun LinMutexValPtr(mPtr: RawPtr[RtMutex]) -> RawPtr[CVoid] {
+	unsafe mPtr->val
+}
+
+@NoGC
+@Export("lin_mutex_lock")
+pub fun LinMutexLock(mPtr: RawPtr[RtMutex]) {
+	unsafe {
+		let ms = mPtr->osLock.Cast[NatMutexSync]()
+		SchedSpinLock(&ms->lock)
+		for ms->locked != 0 {
+			var w = NatWaiter{ g: CurCoro(); next: RawPtr.Null(); woken: 0 }
+			PushWaiter(&ms->waitHead, &ms->waitTail, &w)
+			NatParkOnLock(&ms->lock, CORO_WAITING)
+			SchedSpinLock(&ms->lock)
+			if w.woken == 0 {
+				RemoveWaiter(&ms->waitHead, &ms->waitTail, &w)
+			}
+		}
+		ms->locked = 1
+		SchedSpinUnlock(&ms->lock)
+	}
+}
+
+@NoGC
+@Export("lin_mutex_unlock")
+pub fun LinMutexUnlock(mPtr: RawPtr[RtMutex]) {
+	unsafe {
+		let ms = mPtr->osLock.Cast[NatMutexSync]()
+		SchedSpinLock(&ms->lock)
+		ms->locked = 0
+		WakeOneWaiter(&ms->waitHead, &ms->waitTail)
+		SchedSpinUnlock(&ms->lock)
+	}
+}
+
+// --- Channel[T] & select ---
+
+@NoGC
+@Export("lin_chan_new_traced")
+pub fun LinChanNewTraced(elemSizeIn: CSize, capIn: I64, elemKind: CInt, elemDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtChannel] {
+	let cap = if capIn <= 0 { 1 } else { capIn }
+	let esz = if elemSizeIn as I64 <= 0 { 1 as CSize } else { elemSizeIn }
+	unsafe {
+		let g = CurCoro()
+		g->gcInhibit = LinRtGcInhibitGet() + (1 as CInt)
+		LinRtGcInhibitSet(g->gcInhibit)
+		let chPtr = GcAllocRaw(&gChanDesc, SizeOf[RtChannel]() as CSize).Cast[RtChannel]()
+		let buf = GcAllocRaw(&gRawBytesDesc, (esz as I64 * cap) as CSize).Cast[U8]()
+		let cs = c_calloc(1 as CSize, SizeOf[NatChanSync]() as CSize).Cast[NatChanSync]()
+		if cs.IsNull() { c_abort() }
+		*chPtr = RtChannel{
+			buf: buf
+			cap: cap
+			head: 0
+			count: 0
+			elemSize: esz
+			elemKind: elemKind
+			elemDesc: elemDesc
+			closed: false
+			osSync: cs.Cast[CVoid]()
+			waiters: RawPtr.Null()
+		}
+		g->gcInhibit = LinRtGcInhibitGet() - (1 as CInt)
+		LinRtGcInhibitSet(g->gcInhibit)
+		chPtr
+	}
+}
+
+@NoGC
+fun NotifySelectWaiters(chPtr: RawPtr[RtChannel]) {
+	unsafe {
+		var w = chPtr->waiters.Cast[NatSelectWaitNode]()
+		for !w.IsNull() {
+			let sig = w->sig
+			if !sig.IsNull() {
+				SchedSpinLock(&sig->lock)
+				sig->notified = 1
+				let wg = sig->waiterCoro
+				sig->waiterCoro = RawPtr.Null()
+				SchedSpinUnlock(&sig->lock)
+				if !wg.IsNull() {
+					EnqueueCoro(wg)
+				}
+			}
+			w = w->next
+		}
+	}
+}
+
+@NoGC
+@Export("lin_chan_send_res")
+pub fun LinChanSendRes(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) -> Bool {
+	unsafe {
+		let cs = chPtr->osSync.Cast[NatChanSync]()
+		SchedSpinLock(&cs->lock)
+		for !chPtr->closed && chPtr->count >= chPtr->cap {
+			var w = NatWaiter{ g: CurCoro(); next: RawPtr.Null(); woken: 0 }
+			PushWaiter(&cs->sendHead, &cs->sendTail, &w)
+			NatParkOnLock(&cs->lock, CORO_WAITING)
+			SchedSpinLock(&cs->lock)
+			if w.woken == 0 {
+				RemoveWaiter(&cs->sendHead, &cs->sendTail, &w)
+			}
+		}
+		var ch = *chPtr
+		if ch.closed {
+			SchedSpinUnlock(&cs->lock)
+			return false
+		}
+		let esz = ch.elemSize as I64
+		let tail = (ch.head + ch.count) % ch.cap
+		_ = c_memcpy((ch.buf + esz * tail).Cast[CVoid](), val, ch.elemSize)
+		ch.count += 1
+		*chPtr = ch
+		WakeOneWaiter(&cs->recvHead, &cs->recvTail)
+		NotifySelectWaiters(chPtr)
+		SchedSpinUnlock(&cs->lock)
+		true
+	}
+}
+
+@NoGC
+@Export("lin_chan_try_send")
+pub fun LinChanTrySend(chPtr: RawPtr[RtChannel], val: RawPtr[CVoid]) -> CInt {
+	unsafe {
+		let cs = chPtr->osSync.Cast[NatChanSync]()
+		SchedSpinLock(&cs->lock)
+		var ch = *chPtr
+		if ch.closed {
+			SchedSpinUnlock(&cs->lock)
+			return 2 as CInt
+		}
+		if ch.count >= ch.cap {
+			SchedSpinUnlock(&cs->lock)
+			return 1 as CInt
+		}
+		let esz = ch.elemSize as I64
+		let tail = (ch.head + ch.count) % ch.cap
+		_ = c_memcpy((ch.buf + esz * tail).Cast[CVoid](), val, ch.elemSize)
+		ch.count += 1
+		*chPtr = ch
+		WakeOneWaiter(&cs->recvHead, &cs->recvTail)
+		NotifySelectWaiters(chPtr)
+		SchedSpinUnlock(&cs->lock)
+		0 as CInt
+	}
+}
+
+@NoGC
+@Export("lin_chan_recv")
+pub fun LinChanRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> Bool {
+	unsafe {
+		let cs = chPtr->osSync.Cast[NatChanSync]()
+		SchedSpinLock(&cs->lock)
+		for chPtr->count == 0 && !chPtr->closed {
+			var w = NatWaiter{ g: CurCoro(); next: RawPtr.Null(); woken: 0 }
+			PushWaiter(&cs->recvHead, &cs->recvTail, &w)
+			NatParkOnLock(&cs->lock, CORO_WAITING)
+			SchedSpinLock(&cs->lock)
+			if w.woken == 0 {
+				RemoveWaiter(&cs->recvHead, &cs->recvTail, &w)
+			}
+		}
+		var ch = *chPtr
+		if ch.count == 0 {
+			_ = c_memset(outVal, 0 as CInt, ch.elemSize)
+			SchedSpinUnlock(&cs->lock)
+			return false
+		}
+		let esz = ch.elemSize as I64
+		_ = c_memcpy(outVal, (ch.buf + esz * ch.head).Cast[CVoid](), ch.elemSize)
+		ch.head = (ch.head + 1) % ch.cap
+		ch.count -= 1
+		*chPtr = ch
+		WakeOneWaiter(&cs->sendHead, &cs->sendTail)
+		NotifySelectWaiters(chPtr)
+		SchedSpinUnlock(&cs->lock)
+		true
+	}
+}
+
+@NoGC
+@Export("lin_chan_try_recv")
+pub fun LinChanTryRecv(chPtr: RawPtr[RtChannel], outVal: RawPtr[CVoid]) -> CInt {
+	unsafe {
+		let cs = chPtr->osSync.Cast[NatChanSync]()
+		SchedSpinLock(&cs->lock)
+		var ch = *chPtr
+		if ch.count == 0 {
+			_ = c_memset(outVal, 0 as CInt, ch.elemSize)
+			let isCl = ch.closed
+			SchedSpinUnlock(&cs->lock)
+			return if isCl { 2 as CInt } else { 1 as CInt }
+		}
+		let esz = ch.elemSize as I64
+		_ = c_memcpy(outVal, (ch.buf + esz * ch.head).Cast[CVoid](), ch.elemSize)
+		ch.head = (ch.head + 1) % ch.cap
+		ch.count -= 1
+		*chPtr = ch
+		WakeOneWaiter(&cs->sendHead, &cs->sendTail)
+		NotifySelectWaiters(chPtr)
+		SchedSpinUnlock(&cs->lock)
+		0 as CInt
+	}
+}
+
+@NoGC
+@Export("lin_chan_close")
+pub fun LinChanClose(chPtr: RawPtr[RtChannel]) {
+	unsafe {
+		let cs = chPtr->osSync.Cast[NatChanSync]()
+		SchedSpinLock(&cs->lock)
+		if !chPtr->closed {
+			chPtr->closed = true
+			WakeAllWaiters(&cs->sendHead, &cs->sendTail)
+			WakeAllWaiters(&cs->recvHead, &cs->recvTail)
+			NotifySelectWaiters(chPtr)
+		}
+		SchedSpinUnlock(&cs->lock)
+	}
+}
+
+@NoGC
+@Export("lin_chan_len")
+pub fun LinChanLen(chPtr: RawPtr[RtChannel]) -> I64 {
+	unsafe {
+		let cs = chPtr->osSync.Cast[NatChanSync]()
+		SchedSpinLock(&cs->lock)
+		let n = chPtr->count
+		SchedSpinUnlock(&cs->lock)
+		n
+	}
+}
+
+@NoGC
+@Export("lin_chan_cap")
+pub fun LinChanCap(chPtr: RawPtr[RtChannel]) -> I64 {
+	unsafe chPtr->cap
+}
+
+@NoGC
+@Export("lin_chan_is_closed")
+pub fun LinChanIsClosed(chPtr: RawPtr[RtChannel]) -> Bool {
+	unsafe {
+		let cs = chPtr->osSync.Cast[NatChanSync]()
+		SchedSpinLock(&cs->lock)
+		let c = chPtr->closed
+		SchedSpinUnlock(&cs->lock)
+		c
+	}
+}
+
+@NoGC
+fun SelectUnlockAll(uniqChans: RawPtr[RawPtr[RtChannel]], uniqCount: I64) {
+	unsafe {
+		var i = uniqCount - 1
+		for i >= 0 {
+			let cs = uniqChans[i]->osSync.Cast[NatChanSync]()
+			SchedSpinUnlock(&cs->lock)
+			i -= 1
+		}
+	}
+}
+
+@NoGC
+fun SelectRunWithBufs(casesPtr: RawPtr[RtSelectCase], count: I64, hasDefault: Bool, outOk: RawPtr[Bool], uniqChans: RawPtr[RawPtr[RtChannel]], waitNodes: RawPtr[NatSelectWaitNode]) -> I64 {
+	unsafe {
+		var uniqCount = 0
+		var ci = 0
+		for ci < count {
+			let c = casesPtr[ci]
+			if c.kind != 0 as CInt && !c.ch.IsNull() {
+				var seen = false
+				var ui = 0
+				for ui < uniqCount {
+					if uniqChans[ui].Addr() == c.ch.Addr() {
+						seen = true
+						break
+					}
+					ui += 1
+				}
+				if !seen {
+					uniqChans[uniqCount] = c.ch
+					uniqCount += 1
+				}
+			}
+			ci += 1
+		}
+		if uniqCount == 0 {
+			if !outOk.IsNull() { *outOk = false }
+			if hasDefault { return -1 }
+			var dummyLock: I64 = 0
+			SchedSpinLock(&dummyLock)
+			NatParkOnLock(&dummyLock, CORO_WAITING)
+			return -1
+		}
+		var si = 1
+		for si < uniqCount {
+			let key = uniqChans[si]
+			var sj = si - 1
+			for sj >= 0 && uniqChans[sj].Addr() > key.Addr() {
+				uniqChans[sj + 1] = uniqChans[sj]
+				sj -= 1
+			}
+			uniqChans[sj + 1] = key
+			si += 1
+		}
+		let cg = CurCoro()
+		cg->selectRng = cg->selectRng * 6364136223846793005 + 1442695040888963407
+		let startOff = (((cg->selectRng >> 16) & 0x7FFFFFFFFFFFFFFF) as I64) % count
+		var sig = NatSelectWaitSig{ lock: 0; notified: 0; waiterCoro: RawPtr.Null() }
+		for true {
+			var li = 0
+			for li < uniqCount {
+				let cs = uniqChans[li]->osSync.Cast[NatChanSync]()
+				SchedSpinLock(&cs->lock)
+				li += 1
+			}
+			var k = 0
+			for k < count {
+				let idx = (startOff + k) % count
+				let c = casesPtr[idx]
+				if c.kind == 1 as CInt && !c.ch.IsNull() {
+					var ch = *(c.ch)
+					if ch.count > 0 {
+						let esz = ch.elemSize as I64
+						if !c.valPtr.IsNull() && esz > 0 {
+							_ = c_memcpy(c.valPtr, (ch.buf + esz * ch.head).Cast[CVoid](), ch.elemSize)
+						}
+						ch.head = (ch.head + 1) % ch.cap
+						ch.count -= 1
+						*(c.ch) = ch
+						let cs = ch.osSync.Cast[NatChanSync]()
+						WakeOneWaiter(&cs->sendHead, &cs->sendTail)
+						NotifySelectWaiters(c.ch)
+						SelectUnlockAll(uniqChans, uniqCount)
+						if !outOk.IsNull() { *outOk = true }
+						return idx
+					} else if ch.closed {
+						if !c.valPtr.IsNull() && ch.elemSize as I64 > 0 {
+							_ = c_memset(c.valPtr, 0 as CInt, ch.elemSize)
+						}
+						SelectUnlockAll(uniqChans, uniqCount)
+						if !outOk.IsNull() { *outOk = false }
+						return idx
+					}
+				} else if c.kind == 2 as CInt && !c.ch.IsNull() {
+					var ch = *(c.ch)
+					if ch.closed {
+						SelectUnlockAll(uniqChans, uniqCount)
+						if !outOk.IsNull() { *outOk = false }
+						return idx
+					} else if ch.count < ch.cap {
+						if ch.elemKind != ELEM_RAW && !c.valPtr.IsNull() {
+							LinGcWriteBarrierChan(c.ch, c.valPtr)
+						}
+						let esz = ch.elemSize as I64
+						let tail = (ch.head + ch.count) % ch.cap
+						if !c.valPtr.IsNull() && esz > 0 {
+							_ = c_memcpy((ch.buf + esz * tail).Cast[CVoid](), c.valPtr, ch.elemSize)
+						}
+						ch.count += 1
+						*(c.ch) = ch
+						let cs = ch.osSync.Cast[NatChanSync]()
+						WakeOneWaiter(&cs->recvHead, &cs->recvTail)
+						NotifySelectWaiters(c.ch)
+						SelectUnlockAll(uniqChans, uniqCount)
+						if !outOk.IsNull() { *outOk = true }
+						return idx
+					}
+				}
+				k += 1
+			}
+			if hasDefault {
+				SelectUnlockAll(uniqChans, uniqCount)
+				if !outOk.IsNull() { *outOk = false }
+				return -1
+			}
+			SchedSpinLock(&sig.lock)
+			sig.notified = 0
+			sig.waiterCoro = RawPtr.Null()
+			SchedSpinUnlock(&sig.lock)
+			var wi = 0
+			for wi < uniqCount {
+				waitNodes[wi] = NatSelectWaitNode{ sig: &sig; next: uniqChans[wi]->waiters.Cast[NatSelectWaitNode]() }
+				uniqChans[wi]->waiters = (&waitNodes[wi]).Cast[RtChanWaitNode]()
+				wi += 1
+			}
+			SelectUnlockAll(uniqChans, uniqCount)
+
+			SchedSpinLock(&sig.lock)
+			for sig.notified == 0 {
+				sig.waiterCoro = cg
+				NatParkOnLock(&sig.lock, CORO_WAITING)
+				SchedSpinLock(&sig.lock)
+			}
+			sig.waiterCoro = RawPtr.Null()
+			SchedSpinUnlock(&sig.lock)
+
+			var ri = 0
+			for ri < uniqCount {
+				let cs = uniqChans[ri]->osSync.Cast[NatChanSync]()
+				SchedSpinLock(&cs->lock)
+				var prev: RawPtr[NatSelectWaitNode] = RawPtr.Null()
+				var cur = uniqChans[ri]->waiters.Cast[NatSelectWaitNode]()
+				let target = &waitNodes[ri]
+				for !cur.IsNull() {
+					if cur.Addr() == target.Addr() {
+						if prev.IsNull() {
+							uniqChans[ri]->waiters = cur->next.Cast[RtChanWaitNode]()
+						} else {
+							prev->next = cur->next
+						}
+						break
+					}
+					prev = cur
+					cur = cur->next
+				}
+				ri += 1
+			}
+			SelectUnlockAll(uniqChans, uniqCount)
+		}
+		-1
+	}
+}
+
+@NoGC
+@Export("lin_chan_select")
+pub fun LinChanSelect(casesPtr: RawPtr[RtSelectCase], count: I64, hasDefault: Bool, outOk: RawPtr[Bool]) -> I64 {
+	unsafe {
+		if count <= 0 || casesPtr.IsNull() {
+			if !outOk.IsNull() { *outOk = false }
+			if hasDefault { return -1 }
+			var dummyLock: I64 = 0
+			SchedSpinLock(&dummyLock)
+			NatParkOnLock(&dummyLock, CORO_WAITING)
+			return -1
+		}
+		if count <= 64 {
+			var uniqBuf: Array[RawPtr[RtChannel], 64] = Array.Zero()
+			var waitBuf: Array[NatSelectWaitNode, 64] = Array.Zero()
+			return SelectRunWithBufs(casesPtr, count, hasDefault, outOk, uniqBuf.AsRawPtr(), waitBuf.AsRawPtr())
+		}
+		let uniqHeap = c_calloc(count as CSize, SizeOf[RawPtr[RtChannel]]() as CSize).Cast[RawPtr[RtChannel]]()
+		let waitHeap = c_calloc(count as CSize, SizeOf[NatSelectWaitNode]() as CSize).Cast[NatSelectWaitNode]()
+		let res = SelectRunWithBufs(casesPtr, count, hasDefault, outOk, uniqHeap, waitHeap)
+		c_free(uniqHeap.Cast[CVoid]())
+		c_free(waitHeap.Cast[CVoid]())
+		res
+	}
+}
+
+// --- Task[T] ---
+
+@NoGC
+@Export("lin_rt_task_run_and_cleanup")
+pub fun LinRtTaskRunAndCleanup(rawTask: RawPtr[CVoid]) {
+	unsafe {
+		let tPtr = rawTask.Cast[RtTask]()
+		var errMsg = RtStrLit(RawPtr.Null(), 0)
+		let ok = lin_plat_recover_run(CFunc.Of(RunTaskRecoverTramp), rawTask, &errMsg)
+		if !ok {
+			tPtr->panicked = true
+			tPtr->panicMsg = errMsg
+		}
+		DeferCleanupThread()
+	}
+}
+
+@NoGC
+@Export("lin_task_spawn_traced")
+pub fun LinTaskSpawnTraced(fn: CFunc[(RawPtr[CVoid], RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], resSizeIn: CSize, resKind: CInt, resDesc: RawPtr[RtTypeDesc]) -> RawPtr[RtTask] {
+	unsafe {
+		EnsureSchedStarted()
+		let cg = CurCoro()
+		cg->gcInhibit = LinRtGcInhibitGet() + (1 as CInt)
+		LinRtGcInhibitSet(cg->gcInhibit)
+		let tPtr = GcAllocRaw(&gTaskDesc, SizeOf[RtTask]() as CSize).Cast[RtTask]()
+		var resPtr: RawPtr[CVoid] = RawPtr.Null()
+		if (resSizeIn as I64) > 0 {
+			resPtr = GcAllocRaw(&gRawBytesDesc, resSizeIn)
+		}
+		let ws = c_calloc(1 as CSize, SizeOf[NatTaskState]() as CSize).Cast[NatTaskState]()
+		if ws.IsNull() { c_abort() }
+		*tPtr = RtTask{
+			fn: fn
+			env: env
+			res: resPtr
+			resSize: resSizeIn
+			resKind: resKind
+			resDesc: resDesc
+			panicked: false
+			panicMsg: RtStrLit(RawPtr.Null(), 0)
+			joined: false
+			osThread: ws.Cast[CVoid]()
+		}
+		cg->gcInhibit = LinRtGcInhibitGet() - (1 as CInt)
+		LinRtGcInhibitSet(cg->gcInhibit)
+
+		let g = AllocOrPopCoro()
+		g->task = tPtr
+		InitCoroStackCtx(g)
+		EnqueueCoro(g)
+		tPtr
+	}
+}
+
+@NoGC
+@Export("lin_task_join_val")
+pub fun LinTaskJoinVal(tPtr: RawPtr[RtTask], outRes: RawPtr[CVoid]) {
+	if tPtr.IsNull() { return }
+	unsafe {
+		if !tPtr->joined {
+			let ws = tPtr->osThread.Cast[NatTaskState]()
+			if !ws.IsNull() {
+				SchedSpinLock(&ws->lock)
+				for ws->done == 0 {
+					var w = NatWaiter{ g: CurCoro(); next: RawPtr.Null(); woken: 0 }
+					PushWaiter(&ws->waitHead, &ws->waitTail, &w)
+					NatParkOnLock(&ws->lock, CORO_WAITING)
+					SchedSpinLock(&ws->lock)
+					if w.woken == 0 {
+						RemoveWaiter(&ws->waitHead, &ws->waitTail, &w)
+					}
+				}
+				SchedSpinUnlock(&ws->lock)
+				c_free(ws.Cast[CVoid]())
+				tPtr->osThread = RawPtr.Null()
+			}
+			tPtr->joined = true
+		}
+		let t = *tPtr
+		if t.panicked {
+			LinPanic(t.panicMsg)
+		}
+		if !outRes.IsNull() && !t.res.IsNull() && (t.resSize as I64) > 0 {
+			_ = c_memcpy(outRes, t.res, t.resSize)
+		}
+	}
+}

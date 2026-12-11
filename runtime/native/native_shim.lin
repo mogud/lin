@@ -187,6 +187,20 @@ pub fun NatRecoverRun(fn: CFunc[(RawPtr[CVoid]) -> Unit], env: RawPtr[CVoid], ou
 	}
 }
 
+@NoGC
+@Export("lin_nat_get_recover_top")
+pub fun NatGetRecoverTop() -> RawPtr[CVoid] {
+	unsafe gNatRecoverTop.Cast[CVoid]()
+}
+
+@NoGC
+@Export("lin_nat_set_recover_top")
+pub fun NatSetRecoverTop(p: RawPtr[CVoid]) {
+	unsafe {
+		gNatRecoverTop = p.Cast[NatRecoverFrame]()
+	}
+}
+
 // --- Native Test Harness ---
 
 @ReprC

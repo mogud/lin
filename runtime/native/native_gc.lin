@@ -1,0 +1,1637 @@
+// Pure Lin Native Go-style GC Runtime (Step 1: Precise RBP Stack Map Unwind + Safepoints).
+
+@Extern("lin_nat_text_base")
+unsafe fun LinNatTextBase() -> U64
+
+@Extern("lin_nat_text_end")
+unsafe fun LinNatTextEnd() -> U64
+
+@Extern("lin_nat_rdata_base")
+unsafe fun LinNatRdataBase() -> U64
+
+@Extern("lin_nat_stack_funcs")
+unsafe fun LinNatStackFuncs() -> RawPtr[RtNatStackFunc]
+
+@Extern("lin_nat_stack_func_count")
+unsafe fun LinNatStackFuncCount() -> I64
+
+@Extern("lin_nat_stack_sites")
+unsafe fun LinNatStackSites() -> RawPtr[RtNatStackSite]
+
+@Extern("lin_nat_stack_site_count")
+unsafe fun LinNatStackSiteCount() -> I64
+
+@Extern("lin_nat_gc_capture_and_collect")
+unsafe fun LinNatGcCaptureAndCollect(cb: CFunc[(RawPtr[U64], U64, U64) -> Unit])
+
+@Extern("lin_nat_set_gc_flags")
+unsafe fun LinNatSetGcFlags(safepointFlag: I64, wbFlag: I64)
+
+@Extern("lin_nat_atomic_load_i64")
+unsafe fun LinNatAtomicLoadI64(ptr: RawPtr[I64]) -> I64
+
+@Extern("lin_nat_atomic_store_i64")
+unsafe fun LinNatAtomicStoreI64(ptr: RawPtr[I64], val: I64)
+
+@Extern("lin_nat_atomic_cas_i64")
+unsafe fun LinNatAtomicCasI64(ptr: RawPtr[I64], expected: I64, desired: I64) -> Bool
+
+@Extern("VirtualAlloc", lib: "kernel32")
+unsafe fun NatVirtualAlloc(lpAddress: RawPtr[CVoid], dwSize: CSize, flAllocationType: U32, flProtect: U32) -> RawPtr[CVoid]
+
+@Extern("VirtualFree", lib: "kernel32")
+unsafe fun NatVirtualFree(lpAddress: RawPtr[CVoid], dwSize: CSize, dwFreeType: U32) -> CInt
+
+@Extern("CreateEventA", lib: "kernel32")
+unsafe fun NatCreateEventA(sec: RawPtr[CVoid], manualReset: CInt, initState: CInt, name: RawPtr[CChar]) -> RawPtr[CVoid]
+
+@Extern("SetEvent", lib: "kernel32")
+unsafe fun NatSetEvent(hEvent: RawPtr[CVoid]) -> CInt
+
+@Extern("ResetEvent", lib: "kernel32")
+unsafe fun NatResetEvent(hEvent: RawPtr[CVoid]) -> CInt
+
+@Extern("GetCurrentThreadId", lib: "kernel32")
+unsafe fun NatGetCurrentThreadId() -> U32
+
+@Extern("OpenThread", lib: "kernel32")
+unsafe fun NatOpenThread(access: U32, inheritHandle: CInt, tid: U32) -> RawPtr[CVoid]
+
+@Extern("GetExitCodeThread", lib: "kernel32")
+unsafe fun NatGetExitCodeThread(hThread: RawPtr[CVoid], lpExitCode: RawPtr[U32]) -> CInt
+
+@Extern("SwitchToThread", lib: "kernel32")
+unsafe fun NatSwitchToThread() -> CInt
+
+@Extern("lin_nat_gc_walk_coros")
+unsafe fun LinNatGcWalkCoros()
+
+@Extern("lin_nat_sched_shutdown")
+unsafe fun LinNatSchedShutdown()
+
+@ReprC
+struct RtNatStackFunc {
+	pub startOff: U32
+	pub endOff: U32
+	pub saveRegsPacked: U64
+	pub ptrOffCount: U32
+	pub ptrOffsRel: U32
+	pub traceFnRel: U32
+	pub pad: U32
+}
+
+@ReprC
+struct RtNatStackAggItem {
+	pub off: I32
+	pub traceFnRel: U32
+}
+
+@ReprC
+struct RtNatStackSite {
+	pub retOff: U32
+	pub funcIdx: U32
+	pub liveRegMask: U32
+	pub extraPtrCount: U16
+	pub extraAggCount: U16
+	pub extraPtrRel: U32
+	pub extraAggRel: U32
+}
+
+// Keep gGcTopFrame exported for legacy compat fields in NatRecoverFrame/panic.lin (unused by Stack Map GC).
+@ThreadLocal
+@Export("lin_gc_top_frame")
+pub unsafe var gGcTopFrame: RawPtr[RtGcRootFrame] = RawPtr.Null()
+
+@ThreadLocal
+unsafe var gGcInhibit: CInt = 0
+
+unsafe var gGcLiveBytes: CSize = 0
+unsafe var gGcLiveCount: CSize = 0
+unsafe var gGcThreshold: CSize = 512 * 1024
+unsafe var gActiveThreads: CInt = 0
+
+// Step 3: Thread Registry + STW Safepoints + Concurrent Tri-Color Mark + Hybrid Write Barrier
+const TH_RUNNING: I64 = 0
+const TH_SYSCALL: I64 = 1
+const TH_STOPPED: I64 = 2
+const TH_EXITED: I64 = 3
+
+const GC_IDLE: I64 = 0
+const GC_CONCURRENT: I64 = 1
+
+@ReprC
+struct RtNatThread {
+	pub next: RawPtr[RtNatThread]
+	pub status: I64
+	pub inGcStop: I64
+	pub osThreadHandle: RawPtr[CVoid]
+	pub tid: U32
+	pub pad: U32
+	pub savedRbp: U64
+	pub savedRetPc: U64
+	pub savedRegs: Array[U64, 7]
+}
+
+@ThreadLocal
+unsafe var gTlsSelfThread: RawPtr[RtNatThread] = RawPtr.Null()
+
+@ThreadLocal
+unsafe var gTlsIsGcWorker: I64 = 0
+
+unsafe var gThreadListLock: I64 = 0
+unsafe var gThreadList: RawPtr[RtNatThread] = RawPtr.Null()
+
+unsafe var gGcCtrlLock: I64 = 0
+unsafe var gGcAllocLock: I64 = 0
+unsafe var gGcMarkLock: I64 = 0
+
+unsafe var gStwRequested: I64 = 0
+unsafe var gStwPhaseKind: I64 = 0 // 1 = STW#1 root capture, 2 = STW#2 mark termination
+unsafe var gGcBlackAlloc: I64 = 0
+unsafe var gGcPhase: I64 = 0 // GC_IDLE or GC_CONCURRENT
+
+unsafe var gStwResumeEvent: RawPtr[CVoid] = RawPtr.Null()
+unsafe var gBgWakeEvent: RawPtr[CVoid] = RawPtr.Null()
+unsafe var gBgThreadHandle: RawPtr[CVoid] = RawPtr.Null()
+unsafe var gBgWorkerStarted: I64 = 0
+unsafe var gBgStopRequested: I64 = 0
+
+// Step 2: Size-Class Segregated 8KB Span Page Allocator + 3-Level 48-bit PageMap
+const NAT_PAGE_SIZE: I64 = 8192
+const NAT_CHUNK_PAGES: I64 = 8
+const NAT_CHUNK_SIZE: I64 = 65536
+const NAT_NUM_CLASSES: I64 = 25
+
+@ReprC
+struct RtGcSpan {
+	pub next: RawPtr[RtGcSpan]        // gAllSpans (all spans ever registered or active)
+	pub classNext: RawPtr[RtGcSpan]   // gClassSpans[sc] or gFreeSpans
+	pub base: U64                     // 8KB-aligned payload start
+	pub limit: U64                    // base + numPages * 8192
+	pub elemSize: I64                 // size class bytes (16..4096) or large payload size
+	pub numElems: I64                 // 8192 / elemSize (1..512), or 1 for large span
+	pub freeCount: I64
+	pub allocCursor: I64              // bitmap word hint (0..7)
+	pub descCap: I64
+	pub sizeClass: I32                // 0..24, or -1 for large span
+	pub numPages: I32                 // 1 for normal, >=1 for large
+	pub inClassList: Bool
+	pub isFreeSpan: Bool
+	pub descs: RawPtr[RawPtr[RtTypeDesc]]
+	pub allocBits: Array[U64, 8]
+	pub markBits: Array[U64, 8]
+}
+
+@ReprC
+struct RtGcChunkNode {
+	pub ptr: RawPtr[CVoid]
+	pub next: RawPtr[RtGcChunkNode]
+}
+
+@ReprC
+struct RtPageL3 {
+	pub entries: Array[RawPtr[RtGcSpan], 1024]
+}
+
+@ReprC
+struct RtPageL2 {
+	pub entries: Array[RawPtr[RtPageL3], 1024]
+}
+
+@ReprC
+struct RtMarkWorkItem {
+	pub obj: RawPtr[CVoid]
+	pub desc: RawPtr[RtTypeDesc]
+}
+
+unsafe var gPageMapL1: RawPtr[RawPtr[RtPageL2]] = RawPtr.Null()
+unsafe var gAllSpans: RawPtr[RtGcSpan] = RawPtr.Null()
+unsafe var gFreeSpans: RawPtr[RtGcSpan] = RawPtr.Null()
+unsafe var gClassSpans: Array[RawPtr[RtGcSpan], 25] = Array.Zero()
+unsafe var gChunkList: RawPtr[RtGcChunkNode] = RawPtr.Null()
+
+unsafe var gMarkStack: RawPtr[RtMarkWorkItem] = RawPtr.Null()
+unsafe var gMarkStackLen: I64 = 0
+unsafe var gMarkStackCap: I64 = 0
+
+@NoGC
+fun PopCountU64(vIn: U64) -> I64 {
+	var v = vIn
+	v = v - ((v >> (1 as U64)) & (0x5555555555555555 as U64))
+	v = (v & (0x3333333333333333 as U64)) + ((v >> (2 as U64)) & (0x3333333333333333 as U64))
+	v = (v + (v >> (4 as U64))) & (0x0F0F0F0F0F0F0F0F as U64)
+	(((v * (0x0101010101010101 as U64)) >> (56 as U64)) & (0xFF as U64)) as I64
+}
+
+@NoGC
+fun CtzU64(vIn: U64) -> I64 {
+	var v = vIn
+	if v == (0 as U64) { return 64 }
+	var n: I64 = 0
+	if (v & (0xFFFFFFFF as U64)) == (0 as U64) { n += 32; v = v >> (32 as U64) }
+	if (v & (0xFFFF as U64)) == (0 as U64) { n += 16; v = v >> (16 as U64) }
+	if (v & (0xFF as U64)) == (0 as U64) { n += 8; v = v >> (8 as U64) }
+	if (v & (0xF as U64)) == (0 as U64) { n += 4; v = v >> (4 as U64) }
+	if (v & (0x3 as U64)) == (0 as U64) { n += 2; v = v >> (2 as U64) }
+	if (v & (0x1 as U64)) == (0 as U64) { n += 1 }
+	n
+}
+
+@NoGC
+fun ClassElemSize(sc: I64) -> I64 {
+	if sc <= 7 { return (sc + 1) * 16 }
+	if sc <= 11 { return 128 + (sc - 7) * 32 }
+	if sc <= 15 { return 256 + (sc - 11) * 64 }
+	if sc <= 19 { return 512 + (sc - 15) * 128 }
+	if sc == 20 { return 1280 }
+	if sc == 21 { return 1536 }
+	if sc == 22 { return 2048 }
+	if sc == 23 { return 2720 }
+	4096
+}
+
+@NoGC
+fun SizeClassFor(sz: I64) -> I64 {
+	if sz <= 16 { return 0 }
+	if sz <= 128 { return (sz + 15) / 16 - 1 }
+	if sz <= 256 { return 8 + (sz - 129) / 32 }
+	if sz <= 512 { return 12 + (sz - 257) / 64 }
+	if sz <= 1024 { return 16 + (sz - 513) / 128 }
+	if sz <= 1280 { return 20 }
+	if sz <= 1536 { return 21 }
+	if sz <= 2048 { return 22 }
+	if sz <= 2720 { return 23 }
+	if sz <= 4096 { return 24 }
+	-1
+}
+
+@NoGC
+fun PageMapLookup(addr: U64) -> RawPtr[RtGcSpan] {
+	unsafe {
+		if addr < (0x10000 as U64) || (addr >> (48 as U64)) != (0 as U64) || gPageMapL1.IsNull() {
+			return RawPtr.Null()
+		}
+		let i1 = ((addr >> (33 as U64)) & (0x7FFF as U64)) as I64
+		let l2 = gPageMapL1[i1]
+		if l2.IsNull() { return RawPtr.Null() }
+		let i2 = ((addr >> (23 as U64)) & (0x3FF as U64)) as I64
+		let l3 = l2->entries[i2]
+		if l3.IsNull() { return RawPtr.Null() }
+		let i3 = ((addr >> (13 as U64)) & (0x3FF as U64)) as I64
+		l3->entries[i3]
+	}
+}
+
+@NoGC
+fun PageMapSetRange(baseAddr: U64, nPages: I64, span: RawPtr[RtGcSpan]) {
+	unsafe {
+		if gPageMapL1.IsNull() {
+			gPageMapL1 = c_calloc(32768 as CSize, SizeOf[RawPtr[RtPageL2]]() as CSize).Cast[RawPtr[RtPageL2]]()
+			if gPageMapL1.IsNull() { c_abort() }
+		}
+		var pi: I64 = 0
+		for pi < nPages {
+			let addr = baseAddr + ((pi * NAT_PAGE_SIZE) as U64)
+			let i1 = ((addr >> (33 as U64)) & (0x7FFF as U64)) as I64
+			var l2 = gPageMapL1[i1]
+			if l2.IsNull() {
+				l2 = c_calloc(1 as CSize, SizeOf[RtPageL2]() as CSize).Cast[RtPageL2]()
+				if l2.IsNull() { c_abort() }
+				gPageMapL1[i1] = l2
+			}
+			let i2 = ((addr >> (23 as U64)) & (0x3FF as U64)) as I64
+			var l3 = l2->entries[i2]
+			if l3.IsNull() {
+				l3 = c_calloc(1 as CSize, SizeOf[RtPageL3]() as CSize).Cast[RtPageL3]()
+				if l3.IsNull() { c_abort() }
+				l2->entries[i2] = l3
+			}
+			let i3 = ((addr >> (13 as U64)) & (0x3FF as U64)) as I64
+			l3->entries[i3] = span
+			pi += 1
+		}
+	}
+}
+
+@NoGC
+fun MarkWorkPush(obj: RawPtr[CVoid], desc: RawPtr[RtTypeDesc]) {
+	unsafe {
+		if gMarkStackLen >= gMarkStackCap {
+			var ncap = if gMarkStackCap > 0 { gMarkStackCap * 2 } else { 1024 }
+			let nbuf = c_realloc(gMarkStack.Cast[CVoid](), (ncap as I64 * SizeOf[RtMarkWorkItem]()) as CSize).Cast[RtMarkWorkItem]()
+			if nbuf.IsNull() { c_abort() }
+			gMarkStack = nbuf
+			gMarkStackCap = ncap
+		}
+		gMarkStack[gMarkStackLen] = RtMarkWorkItem{ obj: obj; desc: desc }
+		gMarkStackLen += 1
+	}
+}
+
+unsafe var gRawBytesDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Bytes")
+	size: 0 as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFunc.Null()
+}
+
+unsafe var gSbDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("StringBuilder")
+	size: SizeOf[RtStringBuilder]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFunc.Of(TraceStringBuilder)
+}
+
+unsafe var gListDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("List")
+	size: SizeOf[RtList]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFunc.Of(TraceList)
+}
+
+unsafe var gMapDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Map")
+	size: SizeOf[RtMap]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFunc.Of(TraceMap)
+}
+
+unsafe var gChanDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Channel")
+	size: SizeOf[RtChannel]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFunc.Of(TraceChannel)
+}
+
+unsafe var gMutexDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Mutex")
+	size: SizeOf[RtMutex]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFunc.Of(TraceMutex)
+}
+
+unsafe var gTaskDesc: RtTypeDesc = RtTypeDesc{
+	name: CStr("Task")
+	size: SizeOf[RtTask]() as CSize
+	ptrCount: 0 as CSize
+	ptrOffsets: RawPtr.Null()
+	trace: CFunc.Of(TraceTask)
+}
+
+@NoGC
+fun TraceStringBuilder(raw: RawPtr[CVoid]) {
+	unsafe {
+		let sb = *raw.Cast[RtStringBuilder]()
+		GcMarkPtr(sb.data.Cast[CVoid]())
+	}
+}
+
+@NoGC
+fun TraceList(raw: RawPtr[CVoid]) {
+	unsafe {
+		let l = *raw.Cast[RtList]()
+		GcMarkPtr(l.data)
+		if !l.data.IsNull() && l.elemKind != ELEM_RAW {
+			let arr = l.data.Cast[U8]()
+			let esz = l.elemSize as I64
+			var i = 0
+			for i < l.len {
+				GcMarkElem(arr + esz * i, l.elemKind, l.elemDesc)
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+fun TraceMap(raw: RawPtr[CVoid]) {
+	unsafe {
+		let m = *raw.Cast[RtMap]()
+		GcMarkPtr(m.states.Cast[CVoid]())
+		GcMarkPtr(m.keys.Cast[CVoid]())
+		GcMarkPtr(m.vals.Cast[CVoid]())
+		if !m.states.IsNull() && (m.keyKind != ELEM_RAW || m.valKind != ELEM_RAW) {
+			let ksz = m.keySize as I64
+			let vsz = m.valSize as I64
+			var i = 0
+			for i < m.cap {
+				if m.states[i] == 1 as U8 {
+					if !m.keys.IsNull() && m.keyKind != ELEM_RAW {
+						GcMarkElem(m.keys + ksz * i, m.keyKind, m.keyDesc)
+					}
+					if !m.vals.IsNull() && m.valKind != ELEM_RAW {
+						GcMarkElem(m.vals + vsz * i, m.valKind, m.valDesc)
+					}
+				}
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+fun TraceChannel(raw: RawPtr[CVoid]) {
+	unsafe {
+		let ch = *raw.Cast[RtChannel]()
+		GcMarkPtr(ch.buf.Cast[CVoid]())
+		if !ch.buf.IsNull() && ch.elemKind != ELEM_RAW {
+			let esz = ch.elemSize as I64
+			var i = 0
+			for i < ch.count {
+				let idx = (ch.head + i) % ch.cap
+				GcMarkElem(ch.buf + esz * idx, ch.elemKind, ch.elemDesc)
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+fun TraceMutex(raw: RawPtr[CVoid]) {
+	unsafe {
+		let m = *raw.Cast[RtMutex]()
+		GcMarkPtr(m.val)
+		if !m.val.IsNull() && m.valKind != ELEM_RAW {
+			GcMarkElem(m.val.Cast[U8](), m.valKind, m.valDesc)
+		}
+	}
+}
+
+@NoGC
+fun TraceTask(raw: RawPtr[CVoid]) {
+	unsafe {
+		let t = *raw.Cast[RtTask]()
+		GcMarkPtr(t.env)
+		GcMarkPtr(t.res)
+		if !t.res.IsNull() && t.resKind != ELEM_RAW {
+			GcMarkElem(t.res.Cast[U8](), t.resKind, t.resDesc)
+		}
+		if t.panicked {
+			LinGcMarkStr(t.panicMsg)
+		}
+	}
+}
+
+@NoGC
+fun GcMarkElem(elem: RawPtr[U8], kind: CInt, desc: RawPtr[RtTypeDesc]) {
+	unsafe {
+		if kind == ELEM_PTR {
+			var child: RawPtr[CVoid] = RawPtr.Null()
+			_ = c_memcpy((&child).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+			GcMarkPtr(child)
+		} else if kind == ELEM_STR {
+			var s = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
+			_ = c_memcpy((&s).Cast[CVoid](), elem.Cast[CVoid](), SizeOf[RtString]() as CSize)
+			LinGcMarkStr(s)
+		} else if kind == ELEM_STRUCT && !desc.IsNull() {
+			let d = *desc
+			if !d.trace.IsNull() {
+				d.trace.Call(elem.Cast[CVoid]())
+			}
+			var i = 0
+			let pcnt = d.ptrCount as I64
+			for i < pcnt {
+				let off = d.ptrOffsets[i] as I64
+				var child: RawPtr[CVoid] = RawPtr.Null()
+				_ = c_memcpy((&child).Cast[CVoid](), (elem + off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+				GcMarkPtr(child)
+				i += 1
+			}
+		}
+	}
+}
+
+@NoGC
+fun SpinLockRaw(lockPtr: RawPtr[I64]) {
+	unsafe {
+		for !LinNatAtomicCasI64(lockPtr, 0, 1) {
+			_ = NatSwitchToThread()
+		}
+	}
+}
+
+@NoGC
+fun SpinUnlockRaw(lockPtr: RawPtr[I64]) {
+	unsafe LinNatAtomicStoreI64(lockPtr, 0)
+}
+
+@NoGC
+fun GcMarkPtr(payload: RawPtr[CVoid]) {
+	unsafe {
+		if payload.IsNull() { return }
+		let addr = payload.Addr()
+		let span = PageMapLookup(addr)
+		if span.IsNull() || span->isFreeSpan { return }
+		if addr < span->base || addr >= span->limit { return }
+		let rel = (addr - span->base) as I64
+		let idx = if span->numElems == 1 { 0 } else { rel / span->elemSize }
+		if idx < 0 || idx >= span->numElems { return }
+		let w = idx >> 6
+		let bitMask = (1 as U64) << ((idx & 63) as U64)
+		if (span->allocBits[w] & bitMask) == (0 as U64) { return }
+		if (span->markBits[w] & bitMask) != (0 as U64) { return }
+		SpinLockRaw(&gGcMarkLock)
+		if (span->allocBits[w] & bitMask) != (0 as U64) && (span->markBits[w] & bitMask) == (0 as U64) {
+			span->markBits[w] = span->markBits[w] | bitMask
+			let desc = span->descs[idx]
+			if !desc.IsNull() {
+				let objBase = RawPtr[CVoid].FromAddr(span->base + ((idx * span->elemSize) as U64))
+				MarkWorkPush(objBase, desc)
+			}
+		}
+		SpinUnlockRaw(&gGcMarkLock)
+	}
+}
+
+@NoGC
+fun DrainMarkWorkBatch(maxItems: I64) -> I64 {
+	unsafe {
+		var processed: I64 = 0
+		var batch: Array[RtMarkWorkItem, 64] = Array.Zero()
+		for maxItems <= 0 || processed < maxItems {
+			var count: I64 = 0
+			SpinLockRaw(&gGcMarkLock)
+			for count < 64 && gMarkStackLen > 0 {
+				gMarkStackLen -= 1
+				batch[count] = gMarkStack[gMarkStackLen]
+				count += 1
+			}
+			SpinUnlockRaw(&gGcMarkLock)
+			if count == 0 { break }
+			var bi: I64 = 0
+			for bi < count {
+				let item = batch[bi]
+				let d = *item.desc
+				if !d.trace.IsNull() {
+					d.trace.Call(item.obj)
+				}
+				let base = item.obj.Cast[U8]()
+				var i = 0
+				let pcnt = d.ptrCount as I64
+				for i < pcnt {
+					let off = d.ptrOffsets[i] as I64
+					var child: RawPtr[CVoid] = RawPtr.Null()
+					_ = c_memcpy((&child).Cast[CVoid](), (base + off).Cast[CVoid](), SizeOf[RawPtr[CVoid]]() as CSize)
+					GcMarkPtr(child)
+					i += 1
+				}
+				bi += 1
+			}
+			processed += count
+		}
+		processed
+	}
+}
+
+@NoGC
+fun DrainMarkWorklist() {
+	_ = DrainMarkWorkBatch(0)
+}
+
+@NoGC
+@Export("lin_gc_wb")
+pub fun LinGcWriteBarrier(slot: RawPtr[RawPtr[CVoid]], newVal: RawPtr[CVoid]) {
+	unsafe {
+		if !slot.IsNull() {
+			let oldVal = *slot
+			GcMarkPtr(oldVal)
+		}
+		GcMarkPtr(newVal)
+	}
+}
+
+@NoGC
+@Export("lin_gc_wb_str")
+pub fun LinGcWriteBarrierStr(oldSlot: RawPtr[CVoid], newSrc: RawPtr[CVoid]) {
+	unsafe {
+		if !oldSlot.IsNull() {
+			LinGcMarkStr(*oldSlot.Cast[RtString]())
+		}
+		if !newSrc.IsNull() {
+			LinGcMarkStr(*newSrc.Cast[RtString]())
+		}
+	}
+}
+
+@NoGC
+@Export("lin_gc_wb_struct")
+pub fun LinGcWriteBarrierStruct(oldSlot: RawPtr[CVoid], newSrc: RawPtr[CVoid], desc: RawPtr[RtTypeDesc]) {
+	unsafe {
+		if !oldSlot.IsNull() {
+			GcMarkElem(oldSlot.Cast[U8](), ELEM_STRUCT, desc)
+		}
+		if !newSrc.IsNull() {
+			GcMarkElem(newSrc.Cast[U8](), ELEM_STRUCT, desc)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_gc_wb_map")
+pub fun LinGcWriteBarrierMap(mPtr: RawPtr[RtMap], keyPtr: RawPtr[CVoid], valPtr: RawPtr[CVoid]) {
+	unsafe {
+		if mPtr.IsNull() { return }
+		let m = *mPtr
+		if !keyPtr.IsNull() && m.keyKind != ELEM_RAW {
+			GcMarkElem(keyPtr.Cast[U8](), m.keyKind, m.keyDesc)
+		}
+		if !valPtr.IsNull() && m.valKind != ELEM_RAW {
+			GcMarkElem(valPtr.Cast[U8](), m.valKind, m.valDesc)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_gc_wb_chan")
+pub fun LinGcWriteBarrierChan(chPtr: RawPtr[RtChannel], elemPtr: RawPtr[CVoid]) {
+	unsafe {
+		if chPtr.IsNull() || elemPtr.IsNull() { return }
+		let ch = *chPtr
+		if ch.elemKind != ELEM_RAW {
+			GcMarkElem(elemPtr.Cast[U8](), ch.elemKind, ch.elemDesc)
+		}
+	}
+}
+
+@NoGC
+@Export("lin_gc_mark")
+pub fun LinGcMark(payload: RawPtr[CVoid]) {
+	GcMarkPtr(payload)
+}
+
+@NoGC
+@Export("lin_gc_mark_str")
+pub fun LinGcMarkStr(s: RtString) {
+	unsafe {
+		if s.heap != 0 as U8 && !s.data.IsNull() {
+			GcMarkPtr(s.data.Cast[CVoid]())
+		}
+	}
+}
+
+@NoGC
+@Export("lin_gc_trace_str")
+pub fun LinGcTraceStr(raw: RawPtr[CVoid]) {
+	unsafe {
+		LinGcMarkStr(*raw.Cast[RtString]())
+	}
+}
+
+@NoGC
+fun FindStackSite(sites: RawPtr[RtNatStackSite], n: I64, relPc: U32) -> RawPtr[RtNatStackSite] {
+	unsafe {
+		var l: I64 = 0
+		var r: I64 = n - 1
+		for l <= r {
+			let m = l + (r - l) / 2
+			let sp = sites + m
+			let ro = sp->retOff
+			if ro == relPc {
+				return sp
+			} else if ro < relPc {
+				l = m + 1
+			} else {
+				r = m - 1
+			}
+		}
+		RawPtr.Null()
+	}
+}
+
+@NoGC
+fun FindStackFunc(funcs: RawPtr[RtNatStackFunc], n: I64, relPc: U32) -> RawPtr[RtNatStackFunc] {
+	unsafe {
+		var l: I64 = 0
+		var r: I64 = n - 1
+		for l <= r {
+			let m = l + (r - l) / 2
+			let fp = funcs + m
+			if relPc < fp->startOff {
+				r = m - 1
+			} else if relPc >= fp->endOff {
+				l = m + 1
+			} else {
+				return fp
+			}
+		}
+		RawPtr.Null()
+	}
+}
+
+@NoGC
+fun MarkStackOffsets(curRbp: U64, offArr: RawPtr[I32], count: I64) {
+	unsafe {
+		var i: I64 = 0
+		for i < count {
+			let off = offArr[i] as I64
+			let slotAddr = ((curRbp as I64 + off) as U64)
+			let ptrVal = *(RawPtr[RawPtr[CVoid]].FromAddr(slotAddr))
+			GcMarkPtr(ptrVal)
+			i += 1
+		}
+	}
+}
+
+@NoGC
+fun MarkStackAggs(curRbp: U64, textBase: U64, aggArr: RawPtr[RtNatStackAggItem], count: I64) {
+	unsafe {
+		var i: I64 = 0
+		for i < count {
+			let item = aggArr + i
+			let off = item->off as I64
+			let fnRel = item->traceFnRel as U64
+			if fnRel != 0 as U64 {
+				let addr = ((curRbp as I64 + off) as U64)
+				let tf = CFunc[(RawPtr[CVoid]) -> Unit].FromAddr(textBase + fnRel)
+				tf.Call(RawPtr[CVoid].FromAddr(addr))
+			}
+			i += 1
+		}
+	}
+}
+
+@NoGC
+fun GcWalkStackRoots(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
+	unsafe {
+		var regAddrs: Array[U64, 7] = Array.Zero()
+		var ri: I64 = 0
+		for ri < 7 {
+			regAddrs[ri] = (regsPtr + ri).Addr()
+			ri += 1
+		}
+
+		let textBase = LinNatTextBase()
+		let textEnd = LinNatTextEnd()
+		let rdataBase = LinNatRdataBase()
+		let funcs = LinNatStackFuncs()
+		let nFuncs = LinNatStackFuncCount()
+		let sites = LinNatStackSites()
+		let nSites = LinNatStackSiteCount()
+
+		var curRbp = startRbp
+		var curPc = startRetPc
+		for curRbp != 0 as U64 && curPc >= textBase && curPc < textEnd {
+			let relPc = (curPc - textBase) as U32
+			let site = FindStackSite(sites, nSites, relPc)
+			var fPtr: RawPtr[RtNatStackFunc] = RawPtr.Null()
+			if !site.IsNull() {
+				let fi = site->funcIdx as I64
+				if fi >= 0 && fi < nFuncs {
+					fPtr = funcs + fi
+				}
+			} else {
+				fPtr = FindStackFunc(funcs, nFuncs, relPc)
+			}
+
+			if !fPtr.IsNull() {
+				let pCnt = fPtr->ptrOffCount as I64
+				if pCnt > 0 {
+					let offPtr = RawPtr[I32].FromAddr(rdataBase + (fPtr->ptrOffsRel as U64))
+					MarkStackOffsets(curRbp, offPtr, pCnt)
+				}
+				let trRel = fPtr->traceFnRel as U64
+				if trRel != 0 as U64 {
+					let ftrace = CFunc[(RawPtr[CVoid]) -> Unit].FromAddr(textBase + trRel)
+					ftrace.Call(RawPtr[CVoid].FromAddr(curRbp))
+				}
+			}
+
+			if !site.IsNull() {
+				let epCnt = site->extraPtrCount as I64
+				if epCnt > 0 {
+					let epPtr = RawPtr[I32].FromAddr(rdataBase + (site->extraPtrRel as U64))
+					MarkStackOffsets(curRbp, epPtr, epCnt)
+				}
+				let eaCnt = site->extraAggCount as I64
+				if eaCnt > 0 {
+					let eaPtr = RawPtr[RtNatStackAggItem].FromAddr(rdataBase + (site->extraAggRel as U64))
+					MarkStackAggs(curRbp, textBase, eaPtr, eaCnt)
+				}
+				let rmask = site->liveRegMask as U64
+				if rmask != 0 as U64 {
+					var bit: I64 = 0
+					for bit < 7 {
+						if (rmask & ((1 as U64) << (bit as U64))) != 0 as U64 && regAddrs[bit] != 0 as U64 {
+							let pVal = *(RawPtr[RawPtr[CVoid]].FromAddr(regAddrs[bit]))
+							GcMarkPtr(pVal)
+						}
+						bit += 1
+					}
+				}
+			}
+
+			if !fPtr.IsNull() {
+				let packed = fPtr->saveRegsPacked
+				if packed != 0 as U64 {
+					var bit: I64 = 0
+					for bit < 7 {
+						if (packed & ((1 as U64) << (bit as U64))) != 0 as U64 {
+							let slotIdx = ((packed >> ((8 + bit * 4) as U64)) & (0xF as U64)) as I64
+							if slotIdx < 7 {
+								regAddrs[bit] = ((curRbp as I64) - 8 - slotIdx * 8) as U64
+							}
+						}
+						bit += 1
+					}
+				}
+			}
+
+			let nextRbp = *(RawPtr[U64].FromAddr(curRbp))
+			let nextPc = *(RawPtr[U64].FromAddr(curRbp + (8 as U64)))
+			if nextRbp <= curRbp {
+				break
+			}
+			curRbp = nextRbp
+			curPc = nextPc
+		}
+	}
+}
+
+@NoGC
+fun UnlinkClassSpan(span: RawPtr[RtGcSpan], sc: I64) {
+	unsafe {
+		if !span->inClassList { return }
+		var prev: RawPtr[RtGcSpan] = RawPtr.Null()
+		var cur = gClassSpans[sc]
+		for !cur.IsNull() {
+			let nxt = cur->classNext
+			if cur == span {
+				if prev.IsNull() {
+					gClassSpans[sc] = nxt
+				} else {
+					prev->classNext = nxt
+				}
+				span->classNext = RawPtr.Null()
+				span->inClassList = false
+				return
+			}
+			prev = cur
+			cur = nxt
+		}
+		span->inClassList = false
+	}
+}
+
+@NoGC
+fun EnsureEventsInit() {
+	unsafe {
+		if gStwResumeEvent.IsNull() {
+			gStwResumeEvent = NatCreateEventA(RawPtr.Null(), 1 as CInt, 1 as CInt, RawPtr.Null())
+		}
+		if gBgWakeEvent.IsNull() {
+			gBgWakeEvent = NatCreateEventA(RawPtr.Null(), 0 as CInt, 0 as CInt, RawPtr.Null())
+		}
+	}
+}
+
+@NoGC
+fun EnsureThreadRegistered() -> RawPtr[RtNatThread] {
+	unsafe {
+		if gTlsIsGcWorker != 0 { return RawPtr.Null() }
+		if !gTlsSelfThread.IsNull() { return gTlsSelfThread }
+		EnsureEventsInit()
+		let th = c_calloc(1 as CSize, SizeOf[RtNatThread]() as CSize).Cast[RtNatThread]()
+		if th.IsNull() { c_abort() }
+		let tid = NatGetCurrentThreadId()
+		th->tid = tid
+		th->osThreadHandle = NatOpenThread(0x0C00 as U32, 0 as CInt, tid)
+		th->status = TH_RUNNING
+		th->inGcStop = 0
+		SpinLockRaw(&gThreadListLock)
+		th->next = gThreadList
+		gThreadList = th
+		SpinUnlockRaw(&gThreadListLock)
+		gTlsSelfThread = th
+		th
+	}
+}
+
+@NoGC
+fun SaveCapturedContextToThread(th: RawPtr[RtNatThread], regsPtr: RawPtr[U64], rbp: U64, retPc: U64) {
+	unsafe {
+		var i: I64 = 0
+		for i < 7 {
+			th->savedRegs[i] = regsPtr[i]
+			i += 1
+		}
+		th->savedRbp = rbp
+		th->savedRetPc = retPc
+	}
+}
+
+@NoGC
+fun SafepointParkCb(regsPtr: RawPtr[U64], callerRbp: U64, callerRetPc: U64) {
+	unsafe {
+		let th = gTlsSelfThread
+		if th.IsNull() || th->inGcStop != 0 { return }
+		th->inGcStop = 1
+		SaveCapturedContextToThread(th, regsPtr, callerRbp, callerRetPc)
+		if LinNatAtomicLoadI64(&gStwPhaseKind) == 1 {
+			DeferMarkGcEntries()
+		}
+		LinNatAtomicStoreI64(&th->status, TH_STOPPED)
+		for LinNatAtomicLoadI64(&gStwRequested) != 0 {
+			_ = WinWaitForSingleObject(gStwResumeEvent, 5 as U32)
+		}
+		LinNatAtomicStoreI64(&th->status, TH_RUNNING)
+		th->inGcStop = 0
+	}
+}
+
+@NoGC
+@Export("lin_nat_safepoint_poll")
+pub fun LinNatSafepointPoll() {
+	unsafe {
+		if gTlsIsGcWorker != 0 { return }
+		let th = EnsureThreadRegistered()
+		if th.IsNull() || th->inGcStop != 0 { return }
+		if LinNatAtomicLoadI64(&gStwRequested) == 0 { return }
+		LinNatGcCaptureAndCollect(CFunc.Of(SafepointParkCb))
+	}
+}
+
+@NoGC
+@Export("lin_nat_gc_enter_blocking")
+pub fun LinNatGcEnterBlocking(regsPtr: RawPtr[U64], callerRbp: U64, callerRetPc: U64) {
+	unsafe {
+		if gTlsIsGcWorker != 0 { return }
+		let th = gTlsSelfThread
+		if th.IsNull() || th->inGcStop != 0 { return }
+		SaveCapturedContextToThread(th, regsPtr, callerRbp, callerRetPc)
+		LinNatAtomicStoreI64(&th->status, TH_SYSCALL)
+	}
+}
+
+@NoGC
+@Export("lin_nat_gc_exit_blocking")
+pub fun LinNatGcExitBlocking() {
+	unsafe {
+		if gTlsIsGcWorker != 0 { return }
+		let th = gTlsSelfThread
+		if th.IsNull() || th->inGcStop != 0 { return }
+		LinNatAtomicStoreI64(&th->status, TH_RUNNING)
+		if LinNatAtomicLoadI64(&gStwRequested) != 0 {
+			th->inGcStop = 1
+			LinNatAtomicStoreI64(&th->status, TH_STOPPED)
+			for LinNatAtomicLoadI64(&gStwRequested) != 0 {
+				_ = WinWaitForSingleObject(gStwResumeEvent, 5 as U32)
+			}
+			LinNatAtomicStoreI64(&th->status, TH_RUNNING)
+			th->inGcStop = 0
+		}
+	}
+}
+
+@NoGC
+fun SweepAllSpansLocked() {
+	unsafe {
+		var prev: RawPtr[RtGcSpan] = RawPtr.Null()
+		var cur = gAllSpans
+		var keptBytes: I64 = 0
+		var keptCount: I64 = 0
+		for !cur.IsNull() {
+			let nxt = cur->next
+			if cur->isFreeSpan {
+				prev = cur
+				cur = nxt
+				continue
+			}
+			if cur->sizeClass < 0 {
+				if (cur->markBits[0] & (1 as U64)) == (0 as U64) {
+					if prev.IsNull() {
+						gAllSpans = nxt
+					} else {
+						prev->next = nxt
+					}
+					PageMapSetRange(cur->base, cur->numPages as I64, RawPtr.Null())
+					_ = NatVirtualFree(RawPtr[CVoid].FromAddr(cur->base), 0 as CSize, 0x8000 as U32)
+					if !cur->descs.IsNull() { c_free(cur->descs.Cast[CVoid]()) }
+					c_free(cur.Cast[CVoid]())
+					cur = nxt
+					continue
+				} else {
+					cur->markBits[0] = 0 as U64
+					keptBytes += cur->elemSize
+					keptCount += 1
+					prev = cur
+					cur = nxt
+					continue
+				}
+			}
+			let nWords = (cur->numElems + 63) / 64
+			var w: I64 = 0
+			var liveInSpan: I64 = 0
+			for w < nWords {
+				let kept = cur->allocBits[w] & cur->markBits[w]
+				cur->allocBits[w] = kept
+				cur->markBits[w] = 0 as U64
+				liveInSpan += PopCountU64(kept)
+				w += 1
+			}
+			cur->freeCount = cur->numElems - liveInSpan
+			cur->allocCursor = 0
+			let sc = cur->sizeClass as I64
+			if liveInSpan == 0 {
+				UnlinkClassSpan(cur, sc)
+				cur->isFreeSpan = true
+				cur->classNext = gFreeSpans
+				gFreeSpans = cur
+			} else {
+				if cur->freeCount > 0 && !cur->inClassList {
+					cur->classNext = gClassSpans[sc]
+					gClassSpans[sc] = cur
+					cur->inClassList = true
+				}
+				keptCount += liveInSpan
+				keptBytes += liveInSpan * cur->elemSize
+			}
+			prev = cur
+			cur = nxt
+		}
+		gGcLiveBytes = keptBytes as CSize
+		gGcLiveCount = keptCount as CSize
+		var nextThreshold = keptBytes * 2
+		if nextThreshold < 512 * 1024 {
+			nextThreshold = 512 * 1024
+		}
+		gGcThreshold = nextThreshold as CSize
+	}
+}
+
+@NoGC
+fun WaitAndScanAllOtherThreads(selfTh: RawPtr[RtNatThread], phaseKind: I64) {
+	unsafe {
+		SpinLockRaw(&gThreadListLock)
+		var prevTh: RawPtr[RtNatThread] = RawPtr.Null()
+		var th = gThreadList
+		for !th.IsNull() {
+			let nxt = th->next
+			if th == selfTh {
+				prevTh = th
+				th = nxt
+				continue
+			}
+			// Wait until thread parks at safepoint, enters blocking syscall, or exits OS thread
+			var exited = false
+			for true {
+				let st = LinNatAtomicLoadI64(&th->status)
+				if st == TH_STOPPED || st == TH_SYSCALL || st == TH_EXITED {
+					if st == TH_EXITED { exited = true }
+					break
+				}
+				if !th->osThreadHandle.IsNull() {
+					var code: U32 = 0 as U32
+					if NatGetExitCodeThread(th->osThreadHandle, &code) != (0 as CInt) && code != (259 as U32) {
+						LinNatAtomicStoreI64(&th->status, TH_EXITED)
+						exited = true
+						break
+					}
+				}
+				_ = NatSwitchToThread()
+			}
+			if exited {
+				if prevTh.IsNull() {
+					gThreadList = nxt
+				} else {
+					prevTh->next = nxt
+				}
+				if !th->osThreadHandle.IsNull() {
+					_ = WinCloseHandle(th->osThreadHandle)
+				}
+				c_free(th.Cast[CVoid]())
+				th = nxt
+				continue
+			}
+			if phaseKind == 1 {
+				GcWalkStackRoots(&th->savedRegs[0], th->savedRbp, th->savedRetPc)
+			}
+			prevTh = th
+			th = nxt
+		}
+		SpinUnlockRaw(&gThreadListLock)
+	}
+}
+
+@NoGC
+fun EnsurePrevStwDrained() {
+	unsafe {
+		var spin: I64 = 0
+		for spin < 100000 {
+			var anyStopped = false
+			SpinLockRaw(&gThreadListLock)
+			var th = gThreadList
+			for !th.IsNull() {
+				if LinNatAtomicLoadI64(&th->status) == TH_STOPPED {
+					anyStopped = true
+					break
+				}
+				th = th->next
+			}
+			SpinUnlockRaw(&gThreadListLock)
+			if !anyStopped { break }
+			_ = NatSwitchToThread()
+			spin += 1
+		}
+	}
+}
+
+@NoGC
+fun AcquireCtrlLockWithSafepoint() {
+	unsafe {
+		for !LinNatAtomicCasI64(&gGcCtrlLock, 0, 1) {
+			if LinNatAtomicLoadI64(&gStwRequested) != 0 {
+				LinNatSafepointPoll()
+			}
+			_ = NatSwitchToThread()
+		}
+	}
+}
+
+@NoGC
+fun AcquireAllocLockWithSafepoint() {
+	unsafe {
+		for !LinNatAtomicCasI64(&gGcAllocLock, 0, 1) {
+			if LinNatAtomicLoadI64(&gStwRequested) != 0 {
+				LinNatSafepointPoll()
+			}
+			_ = NatSwitchToThread()
+		}
+	}
+}
+
+@NoGC
+fun StwSyncCollectCb(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
+	unsafe {
+		let selfTh = gTlsSelfThread
+		if !selfTh.IsNull() { selfTh->inGcStop = 1 }
+		EnsurePrevStwDrained()
+		EnsureEventsInit()
+		_ = NatResetEvent(gStwResumeEvent)
+		LinNatAtomicStoreI64(&gStwPhaseKind, 1)
+		LinNatAtomicStoreI64(&gStwRequested, 1)
+		LinNatSetGcFlags(1, 0)
+
+		GcWalkStackRoots(regsPtr, startRbp, startRetPc)
+		DeferMarkGcEntries()
+		WaitAndScanAllOtherThreads(selfTh, 1)
+		LinNatGcWalkCoros()
+		DrainMarkWorklist()
+
+		AcquireAllocLockWithSafepoint()
+		SweepAllSpansLocked()
+		SpinUnlockRaw(&gGcAllocLock)
+
+		LinNatAtomicStoreI64(&gStwRequested, 0)
+		LinNatSetGcFlags(0, 0)
+		_ = NatSetEvent(gStwResumeEvent)
+		if !selfTh.IsNull() {
+			LinNatAtomicStoreI64(&selfTh->status, TH_RUNNING)
+			selfTh->inGcStop = 0
+		}
+	}
+}
+
+@NoGC
+fun StwStartConcurrentCb(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
+	unsafe {
+		let selfTh = gTlsSelfThread
+		if !selfTh.IsNull() { selfTh->inGcStop = 1 }
+		EnsurePrevStwDrained()
+		EnsureEventsInit()
+		_ = NatResetEvent(gStwResumeEvent)
+		LinNatAtomicStoreI64(&gStwPhaseKind, 1)
+		LinNatAtomicStoreI64(&gStwRequested, 1)
+		LinNatAtomicStoreI64(&gGcBlackAlloc, 1)
+		LinNatSetGcFlags(1, 1)
+
+		GcWalkStackRoots(regsPtr, startRbp, startRetPc)
+		DeferMarkGcEntries()
+		WaitAndScanAllOtherThreads(selfTh, 1)
+		LinNatGcWalkCoros()
+
+		LinNatAtomicStoreI64(&gStwRequested, 0)
+		LinNatSetGcFlags(0, 1) // keep Hybrid Write Barrier ON during concurrent mark
+		_ = NatSetEvent(gStwResumeEvent)
+		if !selfTh.IsNull() {
+			LinNatAtomicStoreI64(&selfTh->status, TH_RUNNING)
+			selfTh->inGcStop = 0
+		}
+	}
+}
+
+@NoGC
+fun StwMarkTerminationAndSweep() {
+	unsafe {
+		AcquireCtrlLockWithSafepoint()
+		EnsurePrevStwDrained()
+		_ = NatResetEvent(gStwResumeEvent)
+		LinNatAtomicStoreI64(&gStwPhaseKind, 2)
+		LinNatAtomicStoreI64(&gStwRequested, 1)
+		LinNatSetGcFlags(1, 1)
+
+		WaitAndScanAllOtherThreads(RawPtr.Null(), 2)
+		DrainMarkWorklist()
+
+		LinNatAtomicStoreI64(&gGcBlackAlloc, 0)
+		LinNatSetGcFlags(0, 0)
+
+		SpinLockRaw(&gGcAllocLock)
+		SweepAllSpansLocked()
+		SpinUnlockRaw(&gGcAllocLock)
+
+		LinNatAtomicStoreI64(&gGcPhase, GC_IDLE)
+		LinNatAtomicStoreI64(&gStwRequested, 0)
+		_ = NatSetEvent(gStwResumeEvent)
+		SpinUnlockRaw(&gGcCtrlLock)
+	}
+}
+
+@NoGC
+fun BgGcWorkerProc(arg: RawPtr[CVoid]) -> U32 {
+	unsafe {
+		gTlsIsGcWorker = 1
+		for true {
+			_ = WinWaitForSingleObject(gBgWakeEvent, 1000 as U32)
+			if LinNatAtomicLoadI64(&gBgStopRequested) != 0 {
+				break
+			}
+			if LinNatAtomicLoadI64(&gGcPhase) == GC_CONCURRENT {
+				DrainMarkWorklist()
+				StwMarkTerminationAndSweep()
+			}
+		}
+		0 as U32
+	}
+}
+
+@NoGC
+fun EnsureBgGcWorker() -> Bool {
+	unsafe {
+		if LinNatAtomicLoadI64(&gBgWorkerStarted) != 0 { return true }
+		EnsureEventsInit()
+		if !gBgThreadHandle.IsNull() { return true }
+		let h = WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(BgGcWorkerProc), RawPtr.Null(), 0 as U32, RawPtr.Null())
+		if h.IsNull() { return false }
+		gBgThreadHandle = h
+		LinNatAtomicStoreI64(&gBgWorkerStarted, 1)
+		true
+	}
+}
+
+@NoGC
+fun TriggerConcurrentGc() {
+	unsafe {
+		if !LinNatAtomicCasI64(&gGcPhase, GC_IDLE, GC_CONCURRENT) {
+			return
+		}
+		AcquireCtrlLockWithSafepoint()
+		if !EnsureBgGcWorker() {
+			LinNatAtomicStoreI64(&gGcPhase, GC_IDLE)
+			LinNatGcCaptureAndCollect(CFunc.Of(StwSyncCollectCb))
+			SpinUnlockRaw(&gGcCtrlLock)
+			return
+		}
+		LinNatGcCaptureAndCollect(CFunc.Of(StwStartConcurrentCb))
+		_ = NatSetEvent(gBgWakeEvent)
+		SpinUnlockRaw(&gGcCtrlLock)
+	}
+}
+
+@NoGC
+@Export("lin_gc_collect")
+pub fun LinGcCollect() {
+	unsafe {
+		_ = EnsureThreadRegistered()
+		for LinNatAtomicLoadI64(&gGcPhase) != GC_IDLE {
+			if LinNatAtomicLoadI64(&gStwRequested) != 0 {
+				LinNatSafepointPoll()
+			} else {
+				_ = DrainMarkWorkBatch(64)
+				_ = NatSwitchToThread()
+			}
+		}
+		AcquireCtrlLockWithSafepoint()
+		for LinNatAtomicLoadI64(&gGcPhase) != GC_IDLE {
+			SpinUnlockRaw(&gGcCtrlLock)
+			_ = NatSwitchToThread()
+			AcquireCtrlLockWithSafepoint()
+		}
+		LinNatGcCaptureAndCollect(CFunc.Of(StwSyncCollectCb))
+		SpinUnlockRaw(&gGcCtrlLock)
+	}
+}
+
+@NoGC
+fun OomAbort() {
+	unsafe {
+		let msg = CStr("lin runtime: out of memory\n")
+		lin_plat_write_stderr(msg, c_strlen(msg) as I64, false)
+		c_abort()
+	}
+}
+
+@NoGC
+fun RefillFreeSpans() {
+	unsafe {
+		let chunk = NatVirtualAlloc(RawPtr.Null(), NAT_CHUNK_SIZE as CSize, 0x3000 as U32, 0x04 as U32)
+		if chunk.IsNull() { OomAbort() }
+		let cn = c_calloc(1 as CSize, SizeOf[RtGcChunkNode]() as CSize).Cast[RtGcChunkNode]()
+		if cn.IsNull() { OomAbort() }
+		cn->ptr = chunk
+		cn->next = gChunkList
+		gChunkList = cn
+
+		let base0 = chunk.Addr()
+		var i: I64 = 0
+		for i < NAT_CHUNK_PAGES {
+			let sp = c_calloc(1 as CSize, SizeOf[RtGcSpan]() as CSize).Cast[RtGcSpan]()
+			if sp.IsNull() { OomAbort() }
+			let pAddr = base0 + ((i * NAT_PAGE_SIZE) as U64)
+			sp->base = pAddr
+			sp->limit = pAddr + (NAT_PAGE_SIZE as U64)
+			sp->numPages = 1 as I32
+			sp->sizeClass = 0 as I32
+			sp->isFreeSpan = true
+			sp->next = gAllSpans
+			gAllSpans = sp
+			sp->classNext = gFreeSpans
+			gFreeSpans = sp
+			PageMapSetRange(pAddr, 1, sp)
+			i += 1
+		}
+	}
+}
+
+@NoGC
+fun PrepareSpanForClass(sp: RawPtr[RtGcSpan], sc: I64) {
+	unsafe {
+		let esz = ClassElemSize(sc)
+		let ne = NAT_PAGE_SIZE / esz
+		if ne > sp->descCap {
+			let nd = c_realloc(sp->descs.Cast[CVoid](), (ne * SizeOf[RawPtr[RtTypeDesc]]()) as CSize).Cast[RawPtr[RtTypeDesc]]()
+			if nd.IsNull() { OomAbort() }
+			sp->descs = nd
+			sp->descCap = ne
+		}
+		sp->elemSize = esz
+		sp->numElems = ne
+		sp->freeCount = ne
+		sp->allocCursor = 0
+		sp->sizeClass = sc as I32
+		sp->isFreeSpan = false
+		var w: I64 = 0
+		for w < 8 {
+			sp->allocBits[w] = 0 as U64
+			sp->markBits[w] = 0 as U64
+			w += 1
+		}
+		sp->classNext = gClassSpans[sc]
+		gClassSpans[sc] = sp
+		sp->inClassList = true
+	}
+}
+
+@NoGC
+fun SpanAllocSlot(sp: RawPtr[RtGcSpan], desc: RawPtr[RtTypeDesc]) -> RawPtr[CVoid] {
+	unsafe {
+		let ne = sp->numElems
+		let nWords = (ne + 63) / 64
+		var startW = sp->allocCursor
+		if startW < 0 || startW >= nWords { startW = 0 }
+		var step: I64 = 0
+		for step < nWords {
+			let w = (startW + step) % nWords
+			let rem = ne - w * 64
+			let validMask = if rem >= 64 { 0xFFFFFFFFFFFFFFFF as U64 } else { ((1 as U64) << (rem as U64)) - (1 as U64) }
+			let avail = (~(sp->allocBits[w])) & validMask
+			if avail != (0 as U64) {
+				let bit = CtzU64(avail)
+				let idx = w * 64 + bit
+				sp->allocBits[w] = sp->allocBits[w] | ((1 as U64) << (bit as U64))
+				sp->descs[idx] = desc
+				sp->freeCount -= 1
+				sp->allocCursor = w
+				let ptr = RawPtr[CVoid].FromAddr(sp->base + ((idx * sp->elemSize) as U64))
+				_ = c_memset(ptr, 0 as CInt, sp->elemSize as CSize)
+				if LinNatAtomicLoadI64(&gGcBlackAlloc) != 0 {
+					SpinLockRaw(&gGcMarkLock)
+					sp->markBits[w] = sp->markBits[w] | ((1 as U64) << (bit as U64))
+					SpinUnlockRaw(&gGcMarkLock)
+				}
+				return ptr
+			}
+			step += 1
+		}
+		RawPtr.Null()
+	}
+}
+
+@NoGC
+fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
+	unsafe {
+		_ = EnsureThreadRegistered()
+		if LinNatAtomicLoadI64(&gStwRequested) != 0 {
+			LinNatSafepointPoll()
+		}
+		var psz = payloadSize as I64
+		if psz <= 0 { psz = 1 }
+		if gGcInhibit as I64 == 0 {
+			let curLive = LinNatAtomicLoadI64((&gGcLiveBytes).Cast[I64]())
+			let curThr = LinNatAtomicLoadI64((&gGcThreshold).Cast[I64]())
+			if curLive + psz >= curThr {
+				if LinNatAtomicLoadI64(&gGcPhase) == GC_IDLE {
+					TriggerConcurrentGc()
+				} else if curLive >= curThr * 2 {
+					for LinNatAtomicLoadI64(&gGcPhase) != GC_IDLE {
+						if LinNatAtomicLoadI64(&gStwRequested) != 0 {
+							LinNatSafepointPoll()
+						} else {
+							let did = DrainMarkWorkBatch(64)
+							if did == 0 { _ = NatSwitchToThread() }
+						}
+					}
+				}
+			}
+		}
+
+		AcquireAllocLockWithSafepoint()
+		let sc = SizeClassFor(psz)
+		if sc < 0 {
+			let pages = (psz + NAT_PAGE_SIZE - 1) / NAT_PAGE_SIZE
+			let bytes = pages * NAT_PAGE_SIZE
+			let mem = NatVirtualAlloc(RawPtr.Null(), bytes as CSize, 0x3000 as U32, 0x04 as U32)
+			if mem.IsNull() {
+				SpinUnlockRaw(&gGcAllocLock)
+				OomAbort()
+			}
+			let sp = c_calloc(1 as CSize, SizeOf[RtGcSpan]() as CSize).Cast[RtGcSpan]()
+			let nd = c_calloc(1 as CSize, SizeOf[RawPtr[RtTypeDesc]]() as CSize).Cast[RawPtr[RtTypeDesc]]()
+			if sp.IsNull() || nd.IsNull() { OomAbort() }
+			sp->base = mem.Addr()
+			sp->limit = mem.Addr() + (bytes as U64)
+			sp->elemSize = psz
+			sp->numElems = 1
+			sp->freeCount = 0
+			sp->descCap = 1
+			sp->sizeClass = -1 as I32
+			sp->numPages = pages as I32
+			sp->descs = nd
+			sp->descs[0] = desc
+			sp->allocBits[0] = 1 as U64
+			if LinNatAtomicLoadI64(&gGcBlackAlloc) != 0 {
+				sp->markBits[0] = 1 as U64
+			}
+			sp->next = gAllSpans
+			gAllSpans = sp
+			PageMapSetRange(sp->base, pages, sp)
+			gGcLiveBytes = (gGcLiveBytes as I64 + psz) as CSize
+			gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
+			SpinUnlockRaw(&gGcAllocLock)
+			return mem
+		}
+
+		var sp = gClassSpans[sc]
+		for !sp.IsNull() && sp->freeCount <= 0 {
+			let nxt = sp->classNext
+			sp->classNext = RawPtr.Null()
+			sp->inClassList = false
+			sp = nxt
+			gClassSpans[sc] = sp
+		}
+		if sp.IsNull() {
+			if gFreeSpans.IsNull() {
+				RefillFreeSpans()
+			}
+			sp = gFreeSpans
+			gFreeSpans = sp->classNext
+			sp->classNext = RawPtr.Null()
+			PrepareSpanForClass(sp, sc)
+		}
+		let outPtr = SpanAllocSlot(sp, desc)
+		if sp->freeCount <= 0 {
+			UnlinkClassSpan(sp, sc)
+		}
+		gGcLiveBytes = (gGcLiveBytes as I64 + sp->elemSize) as CSize
+		gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
+		SpinUnlockRaw(&gGcAllocLock)
+		outPtr
+	}
+}
+
+@NoGC
+@Export("lin_gc_alloc")
+pub fun LinGcAlloc(desc: RawPtr[RtTypeDesc]) -> RawPtr[CVoid] {
+	unsafe {
+		var sz = if !desc.IsNull() { desc->size as I64 } else { 0 }
+		if sz == 0 {
+			sz = 1
+		}
+		GcAllocRaw(desc, sz as CSize)
+	}
+}
+
+@NoGC
+@Export("lin_nat_gc_walk_ctx")
+pub fun LinNatGcWalkCtx(regsPtr: RawPtr[U64], startRbp: U64, startRetPc: U64) {
+	GcWalkStackRoots(regsPtr, startRbp, startRetPc)
+}
+
+@NoGC
+@Export("lin_nat_gc_ensure_thread")
+pub fun LinNatGcEnsureThread() {
+	_ = EnsureThreadRegistered()
+}
+
+@NoGC
+@Export("lin_gc_shutdown")
+pub fun LinGcShutdown() {
+	unsafe {
+		LinNatSchedShutdown()
+		if !gBgThreadHandle.IsNull() {
+			LinNatAtomicStoreI64(&gBgStopRequested, 1)
+			if !gBgWakeEvent.IsNull() { _ = NatSetEvent(gBgWakeEvent) }
+			_ = WinWaitForSingleObject(gBgThreadHandle, 5000 as U32)
+			_ = WinCloseHandle(gBgThreadHandle)
+			gBgThreadHandle = RawPtr.Null()
+		}
+		if !gStwResumeEvent.IsNull() { _ = WinCloseHandle(gStwResumeEvent); gStwResumeEvent = RawPtr.Null() }
+		if !gBgWakeEvent.IsNull() { _ = WinCloseHandle(gBgWakeEvent); gBgWakeEvent = RawPtr.Null() }
+		var th = gThreadList
+		for !th.IsNull() {
+			let nxt = th->next
+			if !th->osThreadHandle.IsNull() { _ = WinCloseHandle(th->osThreadHandle) }
+			c_free(th.Cast[CVoid]())
+			th = nxt
+		}
+		gThreadList = RawPtr.Null()
+		gTlsSelfThread = RawPtr.Null()
+		var sp = gAllSpans
+		for !sp.IsNull() {
+			let nxt = sp->next
+			if sp->sizeClass < 0 && sp->base != (0 as U64) {
+				_ = NatVirtualFree(RawPtr[CVoid].FromAddr(sp->base), 0 as CSize, 0x8000 as U32)
+			}
+			if !sp->descs.IsNull() { c_free(sp->descs.Cast[CVoid]()) }
+			c_free(sp.Cast[CVoid]())
+			sp = nxt
+		}
+		gAllSpans = RawPtr.Null()
+		gFreeSpans = RawPtr.Null()
+		var ci = 0
+		for ci < NAT_NUM_CLASSES {
+			gClassSpans[ci] = RawPtr.Null()
+			ci += 1
+		}
+		var cn = gChunkList
+		for !cn.IsNull() {
+			let nxt = cn->next
+			if !cn->ptr.IsNull() {
+				_ = NatVirtualFree(cn->ptr, 0 as CSize, 0x8000 as U32)
+			}
+			c_free(cn.Cast[CVoid]())
+			cn = nxt
+		}
+		gChunkList = RawPtr.Null()
+		if !gMarkStack.IsNull() {
+			c_free(gMarkStack.Cast[CVoid]())
+			gMarkStack = RawPtr.Null()
+		}
+		gMarkStackLen = 0
+		gMarkStackCap = 0
+		gGcLiveBytes = 0 as CSize
+		gGcLiveCount = 0 as CSize
+		DeferCleanupThread()
+	}
+}
+
+@NoGC
+@Export("lin_gc_live_objects")
+pub fun LinGcLiveObjects() -> CSize {
+	unsafe gGcLiveCount
+}
+
+@NoGC
+@Export("lin_rt_gc_inhibit_get")
+pub fun LinRtGcInhibitGet() -> CInt {
+	unsafe gGcInhibit
+}
+
+@NoGC
+@Export("lin_rt_gc_inhibit_set")
+pub fun LinRtGcInhibitSet(v: CInt) {
+	unsafe {
+		gGcInhibit = v
+	}
+}
+
+@NoGC
+@Export("lin_rt_gc_alloc_bytes")
+pub fun LinRtGcAllocBytes(sz: CSize) -> RawPtr[CVoid] {
+	GcAllocRaw(unsafe &gRawBytesDesc, sz)
+}
