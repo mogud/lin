@@ -1,55 +1,44 @@
 const EXAMPLES = {
   overview: {
     file: "main.lin",
+    cmd: "lin run main.lin",
+    out: "Lin",
     code: `type UserId = I64
-
-struct User {
-\tpub id: UserId
-\tpub name: String
-\tpub active: Bool = true
-}
-
-enum LoadErr {
-\tEmptyName
-\tNotFound(UserId)
-}
+struct User { pub id: UserId; pub name: String }
+enum LoadErr { NotFound(UserId) }
 
 fun FindUser(id: UserId, name: ?String) -> *User ! LoadErr {
-\tlet resolved = name ?? "guest"
-\tif resolved == "" { return .Err(.EmptyName) }
 \tif id <= 0 { return .Err(.NotFound(id)) }
-\tlet u = box User{ id: id; name: resolved }
+\tlet u = box User{ id: id; name: name ?? "guest" }
 \t.Ok(u)
 }
 
 pub fun Main() -> I64 {
-\tlet res: ?*User = match FindUser(42, .Some("Lin")) {
+\tlet user: ?*User = match FindUser(42, .Some("Lin")) {
 \t\t.Ok(u) => .Some(u)
 \t\t.Err(_) => .None
 \t}
-\tPrintln(res?.name ?? "unknown")
+\tPrintln(user?.name ?? "unknown")
 \t0
 }`
   },
   concurrency: {
-    file: "select_demo.lin",
+    file: "select.lin",
+    cmd: "lin run select.lin",
+    out: "picked: from-A",
     code: `fun Worker(tx: Sender[String], label: String) {
 \tdefer Println("worker done: \${label}")
 \t_ = tx <- "from-\${label}"
 }
 
 pub fun Main() -> I64 {
-\tlet ch1 = Channel[String].New(1)
-\tlet ch2 = Channel[String].New(1)
-\tlet p1 = ch1.Split()
-\tlet p2 = ch2.Split()
-
-\tlet t1 = spawn Worker(p1.0, "A")
-\tlet t2 = spawn Worker(p2.0, "B")
-
+\tlet .(tx1, rx1) = Channel[String].New(1).Split()
+\tlet .(tx2, rx2) = Channel[String].New(1).Split()
+\tlet t1 = spawn Worker(tx1, "A")
+\tlet t2 = spawn Worker(tx2, "B")
 \tlet first = select {
-\t\tlet msg = <-p1.1 { msg ?? "closed" }
-\t\tlet msg = <-p2.1 { msg ?? "closed" }
+\t\tlet msg = <-rx1 { msg ?? "closed" }
+\t\tlet msg = <-rx2 { msg ?? "closed" }
 \t}
 \tPrintln("picked: \${first}")
 \tt1.Join()
@@ -58,7 +47,9 @@ pub fun Main() -> I64 {
 }`
   },
   generics: {
-    file: "serialize_demo.lin",
+    file: "serialize.lin",
+    cmd: "lin gen . && lin run .",
+    out: "{\"host\":\"localhost\",\"port\":8080}",
     code: `trait Summary {
 \tfun Title(self) -> String
 }
@@ -70,33 +61,26 @@ struct Config {
 }
 
 def Config: Summary {
-\tfun Title(self) -> String {
-\t\t"\${self.host}:\${self.port}"
-\t}
-}
-
-fun PrintSummary[T: Summary](item: T) {
-\tPrintln(item.Title())
+\tfun Title(self) -> String { "\${self.host}:\${self.port}" }
 }
 
 pub fun Main() -> I64 {
 \tlet cfg = Config{ host: "localhost" }
-\tPrintSummary(cfg)
+\tPrintln(cfg.Title())
 \tPrintln(cfg.ToJson())
 \t0
 }`
   },
   unsafe: {
     file: "ffi_pin.lin",
+    cmd: "lin check ffi_pin.lin",
+    out: "0 errors · @NoGC verified",
     code: `@When(os: .Windows)
 @Extern("GetTickCount", lib: "kernel32")
 unsafe fun WinGetTickCount() -> U32
 
 @ReprC
-struct NativePair {
-\tpub a: I64
-\tpub b: I64
-}
+struct NativePair { pub a: I64; pub b: I64 }
 
 @NoGC
 fun SumNative(ptr: RawPtr[NativePair]) -> I64 {
@@ -105,11 +89,10 @@ fun SumNative(ptr: RawPtr[NativePair]) -> I64 {
 
 fun InspectPinned(msg: String) -> I64 {
 \tvar pair = NativePair{ a: 19; b: 23 }
-\tlet sum = unsafe SumNative(&pair)
 \tpin (msg) {
 \t\tunsafe {
 \t\t\tlet raw = msg.AsRawPtr()
-\t\t\tif !raw.IsNull() && msg.Len() > 0 { return sum }
+\t\t\tif !raw.IsNull() && msg.Len() > 0 { return SumNative(&pair) }
 \t\t}
 \t}
 \t0
@@ -209,140 +192,177 @@ function highlightLin(src) {
 }
 
 const I18N_EN = {
-  "nav.tour": "5-Min Tour",
-  "nav.features": "Features",
-  "nav.examples": "Examples",
-  "nav.design": "Design",
+  "nav.tour": "Syntax Tour",
+  "nav.features": "Code Showcase",
   "nav.arch": "Toolchain",
   "nav.download": "Download",
-  "hero.badge": "Self-Hosted · Windows x86_64 Native PE64 (Zero gcc)",
-  "hero.title": "Fast-Compiling, Ergonomic <span class=\"grad-text\">Application Language</span>",
-  "hero.lead": "Keep the simplicity of Go's GC &amp; value structs, gain Rust/Zig-grade <code>enum</code> <code>match</code>, <code>?T</code> / <code>T ! E</code>, and <code>select</code> channels, and isolate systems code cleanly with <code>unsafe</code>, <code>RawPtr[T]</code>, and <code>pin</code>.",
+  "hero.badge": "Self-Hosted · Windows Native PE64",
+  "hero.title": "Reads like a script,<br /><span class=\"jb-gradient-text\">runs as native code</span>",
+  "hero.lead": "Value semantics meet tracing GC, exhaustive matching, error flows, and channel concurrency — native speed with zero borrow-checker friction.",
+  "hero.ctaTour": "5-Minute Tour",
   "hero.ctaDownload": "Download Lin 0.2.0",
-  "hero.ctaTour": "5-Minute Syntax Tour",
-  "hero.ctaVscode": "VS Code Extension (.vsix)",
-  "stat.selfhostVal": "100% Pure Lin",
-  "stat.selfhostLbl": "Lexer, Sem, IR, Native PE64 &amp; LSP",
-  "stat.nativeVal": "Zero External Linker",
-  "stat.nativeLbl": "In-memory PE64 .exe emitter on Windows",
-  "stat.genVal": "Easy to Learn",
-  "stat.genLbl": "Zero borrow checker, no class trees or CTFE traps",
-  "tab.overview": "Values &amp; Errors",
-  "tab.concurrency": "Concurrency &amp; select",
-  "tab.generics": "Generics &amp; @Serialize",
-  "tab.unsafe": "unsafe / pin / FFI",
+  "hero.ctaVscode": "VS Code Extension ↗",
   "btn.copy": "Copy",
-  "tour.heading": "5-Minute Syntax Tour (For Beginners)",
-  "tour.sub": "If you know any of Go, Python, TypeScript, C#, or Rust, you can read and write Lin within minutes.",
-  "tour.c1.title": "1. Bindings &amp; Functions",
-  "tour.c1.note": "<code>let</code> is immutable, <code>var</code> is mutable, and the last expression in a block returns automatically without needing <code>return</code>.",
-  "tour.c2.title": "2. Collections &amp; Iteration",
-  "tour.c2.note": "Literals work cleanly: <code>[...]</code> for lists/arrays, <code>[\"k\": v]</code> / <code>[:]</code> for maps, and <code>for x in ...</code> loops directly.",
-  "tour.c3.title": "3. Structs vs <code>box</code> (*T)",
-  "tour.c3.note": "<code>struct</code> defaults to stack values; write <code>box Expr</code> for shared or recursive GC-managed <code>*T</code> pointers.",
-  "tour.c4.title": "4. Nullables <code>?T</code> &amp; Errors <code>T ! E</code>",
-  "tour.c4.note": "Use <code>?.</code>, <code>??</code>, and <code>try</code> to keep happy paths flat without hidden exceptions.",
-  "tour.c5.title": "5. Exhaustive <code>match</code>",
-  "tour.c5.note": "Both <code>enum</code> payloads and structs destructure via <code>match</code> or <code>if let</code> with compiler exhaustiveness checks.",
-  "tour.c6.title": "6. <code>spawn</code> &amp; <code>defer</code>",
-  "tour.c6.note": "Run work concurrently with <code>spawn</code>, clean up files/locks with <code>defer</code>, and wait via <code>t.Join()</code>.",
-  "feat.heading": "Core Language Features",
-  "feat.sub": "Every feature below is implemented in the self-hosted compiler and verified on Windows Native and Linux C17.",
-  "feat.f1.title": "Value <code>struct</code> &amp; Algebraic <code>enum</code>",
-  "feat.f1.desc": "Named, tuple, and anonymous structs construct via <code>T{...}</code> or <code>.{...}</code> in O(1) with structural <code>==</code>; exhaustive <code>match</code> supports <code>|</code>, guards, <code>if let</code>, and sequence patterns.",
-  "feat.f2.title": "<code>*T</code> + <code>box</code> &amp; Tracing GC",
-  "feat.f2.desc": "Use <code>box Expr</code> for GC-managed pointers <code>*T</code> (single-layer auto-deref, no pointer arithmetic or UAF); standard containers (<code>List</code>, <code>Map</code>, <code>Set</code>) are lightweight reference-semantics handles.",
-  "feat.f3.title": "<code>?T</code> / <code>T ! E</code> &amp; <code>try</code> Flow",
-  "feat.f3.desc": "Null-safe <code>?.</code> / <code>?[i]</code>, lazy fallback <code>??</code>, and high-precedence <code>try expr</code>; unrecoverable panics unwind cleanly through <code>panic</code> / <code>recover</code> and deterministic <code>defer</code> stacks.",
-  "feat.f4.title": "<code>spawn</code>, <code>&lt;-</code> &amp; <code>select</code>",
-  "feat.f4.desc": "<code>spawn { ... }</code> yields typed <code>Task[T]</code>; <code>Channel[T]</code> / <code>Sender[T]</code> / <code>Receiver[T]</code> communicate via blocking <code>&lt;-</code>, multi-arm <code>select</code>, <code>Mutex[T]</code>, and <code>Once[T]</code>.",
-  "feat.f5.title": "<code>[T]</code> Generics, <code>trait</code> &amp; Codegen",
-  "feat.f5.desc": "Declarative <code>[T]</code> generics typecheck once at definition against <code>where</code> bounds; operator traits, <code>dyn Trait</code> with O(1) <code>Downcast[T]</code>, and zero-reflection <code>@Serialize</code> via <code>lin gen</code>.",
-  "feat.f6.title": "Isolated Systems &amp; FFI Escape Hatch",
-  "feat.f6.desc": "Auditable <code>unsafe</code> blocks, <code>RawPtr[T]</code> (with <code>p-&gt;field</code>, <code>p + n</code>, <code>&amp;lvalue</code>), lexical <code>pin (...)</code>, <code>@NoGC</code> enforcement, <code>@Extern(\"sym\", lib: \"...\")</code>, and <code>@When</code> conditional compilation.",
-  "bound.heading": "Deliberate Red Lines: Why Lin Stays Fast",
-  "bound.sub": "Predictable build times come from knowing what NOT to put into the core compiler.",
-  "bound.colNeed": "Need",
-  "bound.colLin": "Lin Approach",
-  "bound.colAvoid": "Explicitly Excluded",
-  "bound.r1c1": "Memory safety &amp; hot paths",
-  "bound.r1c2": "Value <code>struct</code> + <code>var</code> ref params + Tracing GC + <code>@NoGC</code> / <code>RawPtr[T]</code>",
-  "bound.r1c3": "<code>own</code>/<code>share</code>/<code>weak</code>, lifetime proofs, partial moves",
-  "bound.r2c1": "Polymorphism &amp; reuse",
-  "bound.r2c2": "<code>trait</code>, single-check <code>[T]</code> generics, <code>dyn Trait</code>, scoped <code>def Type</code> extensions",
-  "bound.r2c3": "<code>class</code> inheritance, <code>in</code>/<code>out</code> variance, HKT, associated type projections",
-  "bound.r3c1": "Serialization &amp; boilerplate",
-  "bound.r3c2": "<code>@Serialize</code> + <code>lin gen</code> Source Generator + compile-time <code>const</code> / <code>@When</code>",
-  "bound.r3c3": "Full CTFE interpreter, first-class <code>Type</code> values, overload backtracking",
-  "bound.r4c1": "Deterministic resource cleanup",
-  "bound.r4c2": "Lexical <code>defer</code> stack + <code>Close</code> trait (files, sockets, locks, channels)",
-  "bound.r4c3": "Implicit RAII <code>Drop</code> chains and hidden move constructors",
-  "arch.heading": "Self-Hosted Compiler Pipeline",
-  "arch.sub": "Directories are modules. The compiler, stdlib, and core runtime are all written in pure Lin with verified fixed-point bootstrap.",
-  "arch.s1": "Hand-written lexer &amp; recursive-descent/Pratt parser with doc comments preserved for LSP.",
-  "arch.s2": "Reads typed attribute ASTs (e.g. <code>@Serialize</code>) and feeds generated <code>.lin</code> files into the build.",
-  "arch.s3": "Local type inference, <code>@NoGC</code> / <code>pin</code> checks, and CFG/SSA IR preserving GC safepoints.",
-  "arch.s4": "Direct in-memory Windows x86_64 PE64 emission (zero gcc); Unix uses frozen C17 seed fallback.",
-  "arch.cliTitle": "Batteries-Included CLI &amp; Built-in LSP",
-  "cli.init": "Initialize a <code>lin.toml</code> project",
-  "cli.run": "Compile and run immediately",
-  "cli.build": "Build a package or workspace",
-  "cli.test": "Discover &amp; run all <code>@Test</code> functions",
-  "cli.bench": "Run <code>@Bench</code> suites with <code>-O2</code>",
-  "cli.fmt": "Format source code canonically",
-  "cli.gen": "Run Source Generator plugins",
-  "cli.lsp": "Start built-in Language Server",
-  "dl.heading": "Download 0.2.0 or Bootstrap from Source",
-  "dl.sub": "Release archives bundle the compiler binary, pure Lin stdlib &amp; runtime, docs, and ready-to-install VS Code .vsix.",
-  "dl.win": "Zero gcc or external linker needed on Windows x86_64.",
-  "dl.linux": "Builds and links natively via any system C17 compiler (<code>gcc</code> / <code>clang</code>).",
-  "dl.vscode": "TextMate syntax highlighting, formatting, and built-in <code>lin lsp</code> client via <code>code --install-extension</code>.",
-  "dl.srcTitle": "Bootstrap from Source (requires any C17 compiler + just)"
+  "tour.kicker": "SYNTAX IN 5 MINUTES",
+  "tour.heading": "5-Minute Syntax Tour",
+  "tour.sub": "Read the code directly — one concept per card.",
+  "tour.c1.title": "Variables &amp; Returns",
+  "tour.c1.note": "<code>let</code> is immutable; <code>var</code> is mutable.",
+  "tour.c2.title": "Lists, Maps &amp; Loops",
+  "tour.c2.note": "<code>[...]</code> builds lists; <code>[:]</code> builds empty maps.",
+  "tour.c3.title": "Value Structs &amp; box",
+  "tour.c3.note": "Stack copies by default; add <code>box</code> for GC heap.",
+  "tour.c4.title": "Nullable ?T &amp; Result T ! E",
+  "tour.c4.note": "<code>??</code> defaults, <code>?.</code> chains, <code>try</code> returns early.",
+  "tour.c5.title": "Enums &amp; Exhaustive match",
+  "tour.c5.note": "Checked for exhaustiveness with guards &amp; <code>|</code>.",
+  "tour.c6.title": "Concurrency &amp; defer",
+  "tour.c6.note": "<code>spawn</code> tasks, <code>defer</code> cleans up.",
+  "feat.kicker": "SHOW, DON'T TELL",
+  "feat.heading": "Advanced features, shown in code",
+  "feat.sub": "Predictable compile speed, reflection-free generation, and clean systems escape hatches.",
+  "feat.b1.title": "Single-Check [T] Generics &amp; Traits",
+  "feat.b2.title": "@Serialize Without Reflection",
+  "feat.b3.title": "@NoGC Verification &amp; RawPtr",
+  "feat.b4.title": "@When &amp; C FFI",
+  "arch.kicker": "SELF-HOSTED CLI",
+  "arch.heading": "One binary for the entire workflow",
+  "arch.sub": "Pure Lin self-hosted compiler: native PE64 on Windows, C17 fallback on Linux.",
+  "dl.kicker": "GET STARTED · v0.2.0",
+  "dl.heading": "Download Lin 0.2.0",
+  "dl.win": "Zero gcc needed; emits native .exe directly.",
+  "dl.linux": "Builds cleanly with system gcc or clang.",
+  "dl.vscodeTitle": "VS Code Extension",
+  "dl.vscode": "Highlighting, formatting &amp; hover out of the box.",
+  "cli.c1": "# Initialize a lin.toml workspace project",
+  "cli.c2": "# Compile &amp; run within seconds",
+  "cli.c3": "# Discover and run all @Test suites",
+  "cli.c4": "# Run @Serialize code generators",
+  "cli.c5": "# Format code canonically (UTF-8 / LF)",
+  "cli.c6": "# Built-in LSP (diagnostics, hover, goto-def)",
+  "src.c1": "# Or bootstrap from source (requires any C17 compiler + just)",
+  "src.c2": "# Full test suite + fixed-point bootstrap check",
+  "src.c3": "# Link local VS Code extension for development"
 };
 
+const EN_SNIPPETS = {
+  tour1: `const PI = 3.14
+
+fun Add(a: I64, b: I64) -> I64 {
+\ta + b   // last expression returns
+}
+
+fun Demo() -> I64 {
+\tlet name = "Lin"
+\tvar count = 0
+\tcount += 1
+\tAdd(count, 41)
+}`,
+  tour2: `// Lists & empty List
+let nums = [1, 2, 3]
+let empty: List[I64] = []
+
+// Maps & empty Map [:]
+let scores = ["alice": 95]
+let blank: Map[String, I64] = [:]
+
+for x in nums {
+\tPrintln("\${x}")
+}`,
+  bento1: `trait Show { fun Text(self) -> String }
+
+fun Log[T: Show](item: T) {
+\tPrintln(item.Text())
+}
+
+// Dynamic dispatch & safe downcast
+let d: dyn Show = item as dyn Show
+if let u = d.Downcast[User]() { Println(u.name) }`,
+  bento2: `@Serialize
+struct Config {
+\tpub host: String
+\tpub port: I64 = 8080
+}
+
+// Generated at build time by lin gen:
+let json = Config{ host: "localhost" }.ToJson()`
+};
+
+const ZH_TITLE = document.title;
+const EN_TITLE = "Lin — Fast-Compiling, Ergonomic Application Language";
+
 const codeView = document.getElementById("codeView");
-const codeFilename = document.getElementById("codeFilename");
+const codeGutter = document.getElementById("codeGutter");
+const codePre = document.querySelector(".ide-pre");
+const codeCmd = document.getElementById("codeCmd");
+const codeOut = document.getElementById("codeOut");
 const copyBtn = document.getElementById("copyCodeBtn");
-const tabBtns = document.querySelectorAll(".tab-btn");
+const tabBtns = document.querySelectorAll(".ide-tab");
 const langToggle = document.getElementById("langToggle");
 
 let currentTab = "overview";
 let currentLang = "zh";
 const ZH_DEFAULTS = {};
+const ZH_SNIPPETS = {};
 
 document.querySelectorAll("[data-i18n]").forEach((el) => {
   ZH_DEFAULTS[el.getAttribute("data-i18n")] = el.innerHTML;
 });
 
-function renderExample(key) {
+document.querySelectorAll("code.lin-snippet[data-snippet]").forEach((el) => {
+  ZH_SNIPPETS[el.getAttribute("data-snippet")] = el.textContent || "";
+});
+
+function renderExample(key, animate = false) {
   currentTab = key;
   const item = EXAMPLES[key];
-  codeFilename.textContent = item.file;
-  codeView.innerHTML = highlightLin(item.code);
   tabBtns.forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === key);
   });
+  const apply = () => {
+    const lines = item.code.split("\n").length;
+    codeGutter.innerHTML = Array.from({ length: lines }, (_, i) => i + 1).join("<br />");
+    codeCmd.textContent = item.cmd;
+    codeOut.textContent = item.out;
+    codeView.innerHTML = highlightLin(item.code);
+    codePre.classList.remove("switching");
+  };
+  if (animate) {
+    codePre.classList.add("switching");
+    setTimeout(apply, 100);
+  } else {
+    apply();
+  }
 }
 
-function highlightAllSnippets() {
+function highlightAllSnippets(lang = currentLang) {
   document.querySelectorAll("code.lin-snippet").forEach((el) => {
-    el.innerHTML = highlightLin(el.textContent || "");
+    const id = el.getAttribute("data-snippet");
+    const raw =
+      id && lang === "en" && EN_SNIPPETS[id]
+        ? EN_SNIPPETS[id]
+        : id && ZH_SNIPPETS[id]
+          ? ZH_SNIPPETS[id]
+          : el.textContent || "";
+    el.innerHTML = highlightLin(raw);
   });
 }
 
 function applyLang(lang) {
   currentLang = lang;
   document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+  document.title = lang === "en" ? EN_TITLE : ZH_TITLE;
   langToggle.textContent = lang === "en" ? "中文" : "EN";
   const dict = lang === "en" ? I18N_EN : ZH_DEFAULTS;
   document.querySelectorAll("[data-i18n]").forEach((el) => {
     const key = el.getAttribute("data-i18n");
     if (dict[key] !== undefined) el.innerHTML = dict[key];
   });
+  highlightAllSnippets(lang);
 }
 
 tabBtns.forEach((btn) => {
-  btn.addEventListener("click", () => renderExample(btn.dataset.tab));
+  btn.addEventListener("click", () => renderExample(btn.dataset.tab, true));
 });
 
 copyBtn.addEventListener("click", async () => {
@@ -350,10 +370,10 @@ copyBtn.addEventListener("click", async () => {
     await navigator.clipboard.writeText(EXAMPLES[currentTab].code);
     copyBtn.textContent = currentLang === "en" ? "Copied!" : "已复制!";
     setTimeout(() => {
-      copyBtn.textContent = currentLang === "en" ? "Copy" : "复制代码";
+      copyBtn.textContent = currentLang === "en" ? "Copy" : "复制";
     }, 1500);
   } catch {
-    copyBtn.textContent = currentLang === "en" ? "Copy failed" : "复制失败";
+    copyBtn.textContent = currentLang === "en" ? "Failed" : "失败";
   }
 });
 
@@ -361,5 +381,49 @@ langToggle.addEventListener("click", () => {
   applyLang(currentLang === "zh" ? "en" : "zh");
 });
 
+document.querySelectorAll(".spotlight").forEach((el) => {
+  el.addEventListener("mousemove", (e) => {
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
+  });
+});
+
+const observer = new IntersectionObserver(
+  (entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("in-view");
+        observer.unobserve(entry.target);
+      }
+    });
+  },
+  { threshold: 0.1 }
+);
+document.querySelectorAll(".reveal:not(.in-view)").forEach((el, idx) => {
+  el.style.transitionDelay = `${Math.min((idx % 3) * 65, 160)}ms`;
+  observer.observe(el);
+});
+
+const navAnchors = Array.from(document.querySelectorAll(".nav-links a"));
+const sections = navAnchors
+  .map((a) => document.querySelector(a.getAttribute("href")))
+  .filter(Boolean);
+
+window.addEventListener(
+  "scroll",
+  () => {
+    const pos = window.scrollY + 150;
+    let activeId = "";
+    sections.forEach((sec) => {
+      if (pos >= sec.offsetTop) activeId = sec.id;
+    });
+    navAnchors.forEach((a) => {
+      a.classList.toggle("active", a.getAttribute("href") === `#${activeId}`);
+    });
+  },
+  { passive: true }
+);
+
 highlightAllSnippets();
-renderExample("overview");
+renderExample("overview", false);
