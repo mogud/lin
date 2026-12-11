@@ -1672,6 +1672,7 @@ pub fun LinNatSchedShutdown() {
 		}
 		gAllCorosList = RawPtr.Null()
 		gFreeCoroHead = RawPtr.Null()
+		NatNetpollShutdown()
 		NatOsRemoveSchedGuard()
 	}
 }

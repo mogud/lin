@@ -236,6 +236,18 @@ pub fun LinNetpollWinSend(sock: I64, buf: RawPtr[U8], len: I64, timeoutNs: I64) 
 	}
 }
 
+@When(BuildTarget.OS == .Windows)
+@NoGC
+fun NatNetpollShutdown() {
+	unsafe {
+		if !gIocpPort.IsNull() {
+			_ = WinCloseHandle(gIocpPort)
+			gIocpPort = RawPtr.Null()
+		}
+		LinNatAtomicStoreI64(&gNetpollActive, 0)
+	}
+}
+
 // --- Linux epoll Implementation ---
 
 @When(BuildTarget.OS == .Linux)
@@ -273,12 +285,20 @@ struct NatEpollDesc {
 	pub rdSlot: NatWaitSlot
 	pub wrSlot: NatWaitSlot
 	pub closed: I64
+	pub nextAll: RawPtr[NatEpollDesc]
+	pub nextFree: RawPtr[NatEpollDesc]
 }
 
 @When(BuildTarget.OS == .Linux)
 unsafe var gEpollFd: CInt = -1 as CInt
 @When(BuildTarget.OS == .Linux)
 unsafe var gWakeEventFd: CInt = -1 as CInt
+@When(BuildTarget.OS == .Linux)
+unsafe var gEpollDescLock: I64 = 0
+@When(BuildTarget.OS == .Linux)
+unsafe var gEpollDescAll: RawPtr[NatEpollDesc] = RawPtr.Null()
+@When(BuildTarget.OS == .Linux)
+unsafe var gEpollDescFree: RawPtr[NatEpollDesc] = RawPtr.Null()
 
 @When(BuildTarget.OS == .Linux)
 @NoGC
@@ -360,6 +380,40 @@ fun NatNetpollPoll(timeoutMs: I64) -> Bool {
 
 @When(BuildTarget.OS == .Linux)
 @NoGC
+fun AllocEpollDesc() -> RawPtr[NatEpollDesc] {
+	unsafe {
+		SchedSpinLock(&gEpollDescLock)
+		let reused = gEpollDescFree
+		if !reused.IsNull() {
+			gEpollDescFree = reused->nextFree
+			reused->nextFree = RawPtr.Null()
+			SchedSpinUnlock(&gEpollDescLock)
+			return reused
+		}
+		SchedSpinUnlock(&gEpollDescLock)
+		let pd = c_calloc(1 as CSize, SizeOf[NatEpollDesc]() as CSize).Cast[NatEpollDesc]()
+		if pd.IsNull() { c_abort() }
+		SchedSpinLock(&gEpollDescLock)
+		pd->nextAll = gEpollDescAll
+		gEpollDescAll = pd
+		SchedSpinUnlock(&gEpollDescLock)
+		pd
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun RecycleEpollDesc(pd: RawPtr[NatEpollDesc]) {
+	unsafe {
+		SchedSpinLock(&gEpollDescLock)
+		pd->nextFree = gEpollDescFree
+		gEpollDescFree = pd
+		SchedSpinUnlock(&gEpollDescLock)
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
 @Export("lin_netpoll_unix_open")
 pub fun LinNetpollUnixOpen(fd: I64) -> RawPtr[CVoid] {
 	if fd < 0 { return unsafe RawPtr.Null() }
@@ -371,12 +425,11 @@ pub fun LinNetpollUnixOpen(fd: I64) -> RawPtr[CVoid] {
 		if (flags as I64) >= 0 {
 			_ = LinuxFcntl(fd as CInt, 4 as CInt, ((flags as I64) | 0x800) as CInt)
 		}
-		let pd = c_calloc(1 as CSize, SizeOf[NatEpollDesc]() as CSize).Cast[NatEpollDesc]()
-		if pd.IsNull() { c_abort() }
+		let pd = AllocEpollDesc()
 		pd->fd = fd
 		NatWaitSlotInit(&pd->rdSlot)
 		NatWaitSlotInit(&pd->wrSlot)
-		pd->closed = 0
+		LinNatAtomicStoreI64(&pd->closed, 0)
 		var ev: Array[U8, 12] = Array.Zero()
 		let evPtr = (&ev).Cast[U8]()
 		// EPOLLIN (1) | EPOLLOUT (4) | EPOLLRDHUP (0x2000) | EPOLLET (0x80000000)
@@ -384,7 +437,8 @@ pub fun LinNetpollUnixOpen(fd: I64) -> RawPtr[CVoid] {
 		*(evPtr + 4).Cast[U64]() = pd.Addr()
 		let rc = (LinuxEpollCtl(gEpollFd, 1 as CInt, fd as CInt, evPtr)) as I64
 		if rc != 0 {
-			c_free(pd.Cast[CVoid]())
+			LinNatAtomicStoreI64(&pd->closed, 1)
+			RecycleEpollDesc(pd)
 			return RawPtr.Null()
 		}
 		pd.Cast[CVoid]()
@@ -449,9 +503,28 @@ pub fun LinNetpollUnixClose(pdPtr: RawPtr[CVoid]) {
 			// EPOLL_CTL_DEL = 2
 			_ = LinuxEpollCtl(gEpollFd, 2 as CInt, pd->fd as CInt, RawPtr.Null())
 		}
+		pd->fd = -1
 		_ = NatWaitSlotWake(&pd->rdSlot)
 		_ = NatWaitSlotWake(&pd->wrSlot)
-		c_free(pdPtr)
+		// Never c_free(pd) while epoll_wait workers may still hold stale pointers in evBuf;
+		// recycle into pool and free all nodes at NatNetpollShutdown() after workers join.
+		RecycleEpollDesc(pd)
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun NatNetpollShutdown() {
+	unsafe {
+		var cur = gEpollDescAll
+		for !cur.IsNull() {
+			let nxt = cur->nextAll
+			c_free(cur.Cast[CVoid]())
+			cur = nxt
+		}
+		gEpollDescAll = RawPtr.Null()
+		gEpollDescFree = RawPtr.Null()
+		LinNatAtomicStoreI64(&gNetpollActive, 0)
 	}
 }
 
@@ -464,3 +537,7 @@ fun NatNetpollWake() {}
 @When(BuildTarget.OS == .MacOS)
 @NoGC
 fun NatNetpollPoll(timeoutMs: I64) -> Bool { false }
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun NatNetpollShutdown() {}

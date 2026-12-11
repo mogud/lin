@@ -853,6 +853,18 @@ pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
 	}
 }
 
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun UnixDirentNameOff() -> I64 {
+	21
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun UnixDirentNameOff() -> I64 {
+	19
+}
+
 @When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_os_list_dir")
@@ -869,7 +881,7 @@ pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
 				if ent.IsNull() {
 					break
 				}
-				let dName = (ent.Cast[U8]() + 19).Cast[CChar]()
+				let dName = (ent.Cast[U8]() + UnixDirentNameOff()).Cast[CChar]()
 				if !IsDotOrDotDot(dName) {
 					ListPushRtString(out, LinStrFromCstr(dName.Cast[U8]()))
 				}

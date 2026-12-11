@@ -4082,6 +4082,7 @@ bool lin_os_is_dir(lin_T_RtString v_path);
 static bool lin_fn_IsDotOrDotDot(char * v_name);
 static int lin_fn_PlatCmpRtStr(lin_T_RtString v_a, lin_T_RtString v_b);
 static void lin_fn_PlatSortRtStrings(lin_T_RtString * v_arr, int64_t v_count);
+static int64_t lin_fn_UnixDirentNameOff(void);
 lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir);
 static void lin_fn_PlatMkdirSingle(char * v_path);
 bool lin_os_mkdir_all(lin_T_RtString v_dir);
@@ -5400,7 +5401,7 @@ lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir) {
                 if (((v_ent) == NULL)) {
                     break;
                 }
-                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (((int64_t)19)))));
+                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (lin_fn_UnixDirentNameOff()))));
                 if ((!(lin_fn_IsDotOrDotDot(v_dName)))) {
                     lin_fn_ListPushRtString(v_out, lin_str_from_cstr(((uint8_t *)(v_dName))));
                 }
@@ -6794,6 +6795,11 @@ static void lin_fn_ListPushRtString(lin_T_RtList * v_lPtr, lin_T_RtString v_s) {
     }
 }
 
+static int64_t lin_fn_UnixDirentNameOff(void) {
+    int64_t _lin_ret = ((int64_t)21);
+    return _lin_ret;
+}
+
 static bool lin_fn_IsDotOrDotDot(char * v_name) {
     bool _lin_b1 = {0};
     {
@@ -7580,6 +7586,7 @@ bool lin_os_is_dir(lin_T_RtString v_path);
 static bool lin_fn_IsDotOrDotDot(char * v_name);
 static int lin_fn_PlatCmpRtStr(lin_T_RtString v_a, lin_T_RtString v_b);
 static void lin_fn_PlatSortRtStrings(lin_T_RtString * v_arr, int64_t v_count);
+static int64_t lin_fn_UnixDirentNameOff(void);
 lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir);
 static void lin_fn_PlatMkdirSingle(char * v_path);
 bool lin_os_mkdir_all(lin_T_RtString v_dir);
@@ -8898,7 +8905,7 @@ lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir) {
                 if (((v_ent) == NULL)) {
                     break;
                 }
-                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (((int64_t)19)))));
+                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (lin_fn_UnixDirentNameOff()))));
                 if ((!(lin_fn_IsDotOrDotDot(v_dName)))) {
                     lin_fn_ListPushRtString(v_out, lin_str_from_cstr(((uint8_t *)(v_dName))));
                 }
@@ -10290,6 +10297,11 @@ static void lin_fn_ListPushRtString(lin_T_RtList * v_lPtr, lin_T_RtString v_s) {
         (v_l).f_len += ((int64_t)1);
         (*(v_lPtr)) = v_l;
     }
+}
+
+static int64_t lin_fn_UnixDirentNameOff(void) {
+    int64_t _lin_ret = ((int64_t)21);
+    return _lin_ret;
 }
 
 static bool lin_fn_IsDotOrDotDot(char * v_name) {
@@ -11080,6 +11092,7 @@ bool lin_os_is_dir(lin_T_RtString v_path);
 static bool lin_fn_IsDotOrDotDot(char * v_name);
 static int lin_fn_PlatCmpRtStr(lin_T_RtString v_a, lin_T_RtString v_b);
 static void lin_fn_PlatSortRtStrings(lin_T_RtString * v_arr, int64_t v_count);
+static int64_t lin_fn_UnixDirentNameOff(void);
 lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir);
 static void lin_fn_PlatMkdirSingle(char * v_path);
 bool lin_os_mkdir_all(lin_T_RtString v_dir);
@@ -12398,7 +12411,7 @@ lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir) {
                 if (((v_ent) == NULL)) {
                     break;
                 }
-                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (((int64_t)19)))));
+                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (lin_fn_UnixDirentNameOff()))));
                 if ((!(lin_fn_IsDotOrDotDot(v_dName)))) {
                     lin_fn_ListPushRtString(v_out, lin_str_from_cstr(((uint8_t *)(v_dName))));
                 }
@@ -13792,6 +13805,11 @@ static void lin_fn_ListPushRtString(lin_T_RtList * v_lPtr, lin_T_RtString v_s) {
     }
 }
 
+static int64_t lin_fn_UnixDirentNameOff(void) {
+    int64_t _lin_ret = ((int64_t)19);
+    return _lin_ret;
+}
+
 static bool lin_fn_IsDotOrDotDot(char * v_name) {
     bool _lin_b1 = {0};
     {
@@ -14578,6 +14596,7 @@ bool lin_os_is_dir(lin_T_RtString v_path);
 static bool lin_fn_IsDotOrDotDot(char * v_name);
 static int lin_fn_PlatCmpRtStr(lin_T_RtString v_a, lin_T_RtString v_b);
 static void lin_fn_PlatSortRtStrings(lin_T_RtString * v_arr, int64_t v_count);
+static int64_t lin_fn_UnixDirentNameOff(void);
 lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir);
 static void lin_fn_PlatMkdirSingle(char * v_path);
 bool lin_os_mkdir_all(lin_T_RtString v_dir);
@@ -15896,7 +15915,7 @@ lin_T_RtList * lin_os_list_dir(lin_T_RtString v_dir) {
                 if (((v_ent) == NULL)) {
                     break;
                 }
-                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (((int64_t)19)))));
+                char * v_dName = ((char *)(((((uint8_t *)(v_ent))) + (lin_fn_UnixDirentNameOff()))));
                 if ((!(lin_fn_IsDotOrDotDot(v_dName)))) {
                     lin_fn_ListPushRtString(v_out, lin_str_from_cstr(((uint8_t *)(v_dName))));
                 }
@@ -17288,6 +17307,11 @@ static void lin_fn_ListPushRtString(lin_T_RtList * v_lPtr, lin_T_RtString v_s) {
         (v_l).f_len += ((int64_t)1);
         (*(v_lPtr)) = v_l;
     }
+}
+
+static int64_t lin_fn_UnixDirentNameOff(void) {
+    int64_t _lin_ret = ((int64_t)19);
+    return _lin_ret;
 }
 
 static bool lin_fn_IsDotOrDotDot(char * v_name) {

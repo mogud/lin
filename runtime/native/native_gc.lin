@@ -111,8 +111,8 @@ unsafe fun UnixPthreadMutexDestroy(m: RawPtr[CVoid]) -> CInt
 @When(BuildTarget.IS_UNIX)
 @ReprC
 struct RtNatUnixEvent {
-	pub mutex: Array[U64, 6]
-	pub cond: Array[U64, 6]
+	pub mutex: Array[U64, 8]
+	pub cond: Array[U64, 8]
 	pub signaled: I64
 	pub manualReset: I64
 }
@@ -482,7 +482,8 @@ const TH_STOPPED: I64 = 2
 const TH_EXITED: I64 = 3
 
 const GC_IDLE: I64 = 0
-const GC_CONCURRENT: I64 = 1
+const GC_STARTING: I64 = 1
+const GC_CONCURRENT: I64 = 2
 
 @ReprC
 struct RtNatThread {
@@ -1620,6 +1621,9 @@ fun BgGcWorkerProc(arg: RawPtr[CVoid]) -> U32 {
 			}
 			if LinNatAtomicLoadI64(&gGcPhase) == GC_CONCURRENT {
 				DrainMarkWorklist()
+				if LinNatAtomicLoadI64(&gBgStopRequested) != 0 {
+					break
+				}
 				StwMarkTerminationAndSweep()
 			}
 		}
@@ -1644,17 +1648,18 @@ fun EnsureBgGcWorker() -> Bool {
 @NoGC
 fun TriggerConcurrentGc() {
 	unsafe {
-		if !LinNatAtomicCasI64(&gGcPhase, GC_IDLE, GC_CONCURRENT) {
+		if !LinNatAtomicCasI64(&gGcPhase, GC_IDLE, GC_STARTING) {
 			return
 		}
 		AcquireCtrlLockWithSafepoint()
 		if !EnsureBgGcWorker() {
-			LinNatAtomicStoreI64(&gGcPhase, GC_IDLE)
 			LinNatGcCaptureAndCollect(CFunc.Of(StwSyncCollectCb))
+			LinNatAtomicStoreI64(&gGcPhase, GC_IDLE)
 			SpinUnlockRaw(&gGcCtrlLock)
 			return
 		}
 		LinNatGcCaptureAndCollect(CFunc.Of(StwStartConcurrentCb))
+		LinNatAtomicStoreI64(&gGcPhase, GC_CONCURRENT)
 		NatOsEventSet(gBgWakeEvent)
 		SpinUnlockRaw(&gGcCtrlLock)
 	}
@@ -1909,13 +1914,18 @@ pub fun LinNatGcEnsureThread() {
 @Export("lin_gc_shutdown")
 pub fun LinGcShutdown() {
 	unsafe {
-		LinNatSchedShutdown()
+		// Mark main thread as TH_SYSCALL before joining the background GC thread so
+		// any in-flight STW#2 in BgGcWorkerProc never deadlocks waiting for main.
+		if !gTlsSelfThread.IsNull() {
+			LinNatAtomicStoreI64(&gTlsSelfThread->status, TH_SYSCALL)
+		}
 		if !gBgThreadHandle.IsNull() {
 			LinNatAtomicStoreI64(&gBgStopRequested, 1)
 			if !gBgWakeEvent.IsNull() { NatOsEventSet(gBgWakeEvent) }
 			NatOsJoinAndCloseThread(gBgThreadHandle, 5000 as U32)
 			gBgThreadHandle = RawPtr.Null()
 		}
+		LinNatSchedShutdown()
 		if !gStwResumeEvent.IsNull() { NatOsEventClose(gStwResumeEvent); gStwResumeEvent = RawPtr.Null() }
 		if !gBgWakeEvent.IsNull() { NatOsEventClose(gBgWakeEvent); gBgWakeEvent = RawPtr.Null() }
 		var th = gThreadList
