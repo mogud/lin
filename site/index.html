@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lin 编程语言 — 编译极快、心智简洁的应用级语言</title>
+  <meta name="description" content="Lin 是一门追求秒级编译、简洁类型系统、现代并发与开箱即用原生自举的应用级编程语言。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1522'/%3E%3Cpath d='M18 16v32h28' fill='none' stroke='%2338bdf8' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='44' cy='20' r='5' fill='%23f59e0b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Lin Home">
+        <svg class="brand-logo" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">
+          <rect width="64" height="64" rx="14" fill="#111a2b" stroke="rgba(56,189,248,0.4)" stroke-width="2" />
+          <path d="M19 16v32h26" fill="none" stroke="#38bdf8" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="44" cy="20" r="4.5" fill="#f59e0b" />
+        </svg>
+        <span class="brand-name">Lin</span>
+        <span class="brand-ver">0.2.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main Navigation">
+        <a href="#tour" data-i18n="nav.tour">5 分钟入门</a>
+        <a href="#features" data-i18n="nav.features">语言特性</a>
+        <a href="#showcase" data-i18n="nav.examples">交互示例</a>
+        <a href="#boundaries" data-i18n="nav.design">设计理念</a>
+        <a href="#architecture" data-i18n="nav.arch">工具链</a>
+        <a href="#download" data-i18n="nav.download">下载</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="langToggle" class="btn-ghost" type="button" aria-label="Switch Language">EN</button>
+        <a class="btn-ghost" href="https://github.com/mogud/lin" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero container">
+      <div class="hero-copy">
+        <div class="pill">
+          <span class="pill-dot"></span>
+          <span data-i18n="hero.badge">已完成纯 Lin 自举 · Windows x86_64 原生 PE64 零 gcc 直出</span>
+        </div>
+        <h1 data-i18n="hero.title">
+          编译极快、心智简洁的<span class="grad-text">应用级编程语言</span>
+        </h1>
+        <p class="hero-lead" data-i18n="hero.lead">
+          用值类型 <code>struct</code> + Go 风格托管指针 <code>*T</code> / <code>box</code> + Tracing GC 取代复杂的跨函数借用证明；提供 <code>enum</code> 穷尽匹配、<code>?T</code> / <code>T ! E</code>、<code>spawn</code> / <code>select</code> 通道并发，以及清晰隔离的 <code>unsafe</code> / <code>RawPtr[T]</code> / <code>pin</code> 底层逃生舱。
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn-primary" href="#tour" data-i18n="hero.ctaTour">
+            5 分钟快速上手
+          </a>
+          <a class="btn-secondary" href="https://github.com/mogud/lin/releases/tag/0.2.0" target="_blank" rel="noopener noreferrer" data-i18n="hero.ctaDownload">
+            下载 Lin 0.2.0
+          </a>
+          <a class="btn-secondary" href="https://github.com/mogud/lin/releases/download/0.2.0/lin-0.2.0-vscode.vsix" target="_blank" rel="noopener noreferrer" data-i18n="hero.ctaVscode">
+            VS Code 插件 (.vsix)
+          </a>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat">
+            <span class="stat-val" data-i18n="stat.selfhostVal">100% 纯 Lin</span>
+            <span class="stat-lbl" data-i18n="stat.selfhostLbl">Lexer / Sem / IR / Native PE64 / LSP 全自举</span>
+          </div>
+          <div class="stat">
+            <span class="stat-val" data-i18n="stat.nativeVal">零外部依赖</span>
+            <span class="stat-lbl" data-i18n="stat.nativeLbl">Windows x86_64 内存直出 PE64 .exe</span>
+          </div>
+          <div class="stat">
+            <span class="stat-val" data-i18n="stat.genVal">O(1) 声明检查</span>
+            <span class="stat-lbl" data-i18n="stat.genLbl">泛型单次检查，无 CTFE 编译黑洞</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-code" id="showcase">
+        <div class="code-card">
+          <div class="code-tabs" role="tablist" aria-label="Lin code examples">
+            <button class="tab-btn active" type="button" role="tab" data-tab="overview" data-i18n="tab.overview">值类型 &amp; 错误流</button>
+            <button class="tab-btn" type="button" role="tab" data-tab="concurrency" data-i18n="tab.concurrency">并发 &amp; select</button>
+            <button class="tab-btn" type="button" role="tab" data-tab="generics" data-i18n="tab.generics">泛型 &amp; @Serialize</button>
+            <button class="tab-btn" type="button" role="tab" data-tab="unsafe" data-i18n="tab.unsafe">unsafe / pin / FFI</button>
+          </div>
+          <div class="code-toolbar">
+            <span id="codeFilename" class="code-file">main.lin</span>
+            <button id="copyCodeBtn" class="btn-copy" type="button" data-i18n="btn.copy">复制代码</button>
+          </div>
+          <pre class="code-pre"><code id="codeView"></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="tour" class="section container">
+      <div class="section-head">
+        <h2 data-i18n="tour.heading">5 分钟语法快速入门</h2>
+        <p data-i18n="tour.sub">如果你写过 Go、Python、TypeScript、C# 或 Rust，几分钟就能读懂并上手 Lin。</p>
+      </div>
+
+      <div class="tour-grid">
+        <article class="card tour-card">
+          <h3 data-i18n="tour.c1.title">1. 变量绑定与函数</h3>
+          <pre class="tour-pre"><code class="lin-snippet">const PI = 3.14
+
+fun Add(a: I64, b: I64) -> I64 {
+    a + b            // 末尾表达式自动返回
+}
+
+fun Demo() -> I64 {
+    let name = "Lin" // 不可变
+    var count = 0    // 可变
+    count += 1
+    Add(count, 41)
+}</code></pre>
+          <p data-i18n="tour.c1.note"><code>let</code> 不可重新赋值，<code>var</code> 表示可变；代码块最后一个表达式即返回值。</p>
+        </article>
+
+        <article class="card tour-card">
+          <h3 data-i18n="tour.c2.title">2. 集合字面量与循环</h3>
+          <pre class="tour-pre"><code class="lin-snippet">let nums = [1, 2, 3]          // List[I64]
+let empty: List[I64] = []     // 空表带类型
+let scores = ["alice": 95]    // Map[String, I64]
+let blank: Map[String, I64] = [:]
+
+for x in nums {
+    Println("\${x}")
+}</code></pre>
+          <p data-i18n="tour.c2.note"><code>[...]</code> 构造列表或数组，<code>["k": v]</code> 与 <code>[:]</code> 构造映射，<code>for x in</code> 直接遍历。</p>
+        </article>
+
+        <article class="card tour-card">
+          <h3 data-i18n="tour.c3.title">3. 值结构体与 <code>box</code> (*T)</h3>
+          <pre class="tour-pre"><code class="lin-snippet">struct Point { pub x: I64; pub y: I64 = 0 }
+
+let a = Point{ x: 10 }        // 栈上值拷贝
+let b: Point = .{ x: 20 }     // 按类型省略名
+
+let shared = box Point{ x: 30 } // *Point（GC堆）
+Println("\${shared.x}")        // 自动解引用</code></pre>
+          <p data-i18n="tour.c3.note">小对象默认放栈上按值传递；需要共享修改或递归结构时写 <code>box</code> 得到托管指针 <code>*T</code>。</p>
+        </article>
+
+        <article class="card tour-card">
+          <h3 data-i18n="tour.c4.title">4. 可空 <code>?T</code> 与错误 <code>T ! E</code></h3>
+          <pre class="tour-pre"><code class="lin-snippet">fun CheckName(raw: ?String) -> String ! String {
+    let s = raw ?? ""
+    if s == "" { return .Err("empty name") }
+    .Ok("hi, " + s)
+}
+
+fun Greet(raw: ?String) -> String ! String {
+    let msg = try CheckName(raw)
+    .Ok(msg + "!")
+}</code></pre>
+          <p data-i18n="tour.c4.note">用 <code>?.</code> 安全访问、<code>??</code> 提供默认值、<code>try</code> 早退传播错误，告别隐式异常。</p>
+        </article>
+
+        <article class="card tour-card">
+          <h3 data-i18n="tour.c5.title">5. 枚举与穷尽 <code>match</code></h3>
+          <pre class="tour-pre"><code class="lin-snippet">enum Event {
+    Quit
+    Resize(I64, I64)
+}
+
+fun Handle(ev: Event) {
+    match ev {
+        .Quit => Println("bye")
+        .Resize(w, h) if w > 0 => Println("\${w}x\${h}")
+        .Resize(_, _) => {}
+    }
+}</code></pre>
+          <p data-i18n="tour.c5.note">编译器强制检查 <code>match</code> 是否覆盖所有分支，支持 <code>|</code>、<code>if</code> 守卫与 <code>if let</code> 解构。</p>
+        </article>
+
+        <article class="card tour-card">
+          <h3 data-i18n="tour.c6.title">6. 轻量并发与 <code>defer</code></h3>
+          <pre class="tour-pre"><code class="lin-snippet">let ch = Channel[I64].New(1)
+let t = spawn {
+    defer Println("cleanup")
+    _ = ch <- 42
+}
+let v = (<-ch) ?? 0
+t.Join()</code></pre>
+          <p data-i18n="tour.c6.note"><code>spawn</code> 启动并发任务返回 <code>Task[T]</code>，<code>defer</code> 在作用域退出时可靠清理资源。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="features" class="section container">
+      <div class="section-head">
+        <h2 data-i18n="feat.heading">核心语言特性</h2>
+        <p data-i18n="feat.sub">每一项能力均已落地当前自举编译器并通过 Windows Native 与 Linux C17 双端校验。</p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="card">
+          <div class="card-tag">01 · Data Model</div>
+          <h3 data-i18n="feat.f1.title">值语义 <code>struct</code> 与代数 <code>enum</code></h3>
+          <p data-i18n="feat.f1.desc">
+            具名、位置元组、匿名结构统一使用 <code>.{ ... }</code> / <code>.( ... )</code> 按期望类型 O(1) 构造，默认栈友好且支持结构 <code>==</code>；<code>enum</code> 配合穷尽 <code>match</code>、<code>|</code>、守卫、<code>if let</code> 与序列解构。
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-tag">02 · Memory &amp; GC</div>
+          <h3 data-i18n="feat.f2.title"><code>*T</code> + <code>box</code> 与 Tracing GC</h3>
+          <p data-i18n="feat.f2.desc">
+            需要共享可变状态或递归结构时显式写 <code>box Expr</code> 得托管指针 <code>*T</code>（支持 1 层自动解引用，无算术与悬垂指针）；<code>List</code> / <code>Map</code> / <code>Set</code> 轻句柄直接呈引用语义。
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-tag">03 · Error Handling</div>
+          <h3 data-i18n="feat.f3.title"><code>?T</code> / <code>T ! E</code> 与 <code>try</code> 早退</h3>
+          <p data-i18n="feat.f3.desc">
+            内置空安全链 <code>?.</code> / <code>?[i]</code>、惰性兜底 <code>??</code> 与高优先级 <code>try expr</code>；底层异常通过 <code>panic</code> / <code>recover</code> 结合确定性 <code>defer</code> 栈展开处理。
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-tag">04 · Concurrency</div>
+          <h3 data-i18n="feat.f4.title"><code>spawn</code>、<code>&lt;-</code> 与 <code>select</code></h3>
+          <p data-i18n="feat.f4.desc">
+            <code>spawn { ... }</code> 返回类型安全的 <code>Task[T]</code>，<code>Channel[T]</code> / <code>Sender[T]</code> / <code>Receiver[T]</code> 使用 <code>&lt;-</code> 阻塞收发，配合多路 <code>select</code>、<code>Mutex[T]</code> 与 <code>Once[T]</code>。
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-tag">05 · Generics &amp; Gen</div>
+          <h3 data-i18n="feat.f5.title"><code>[T]</code> 泛型、<code>trait</code> 与代码生成</h3>
+          <p data-i18n="feat.f5.desc">
+            <code>[T]</code> 泛型在声明处按 <code>where</code> 约束单次检查；支持受约束的运算符 Trait、<code>dyn Trait</code> 与 O(1) <code>Downcast[T]</code>；零反射 <code>@Serialize</code> 交由 <code>lin gen</code> Source Generator。
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-tag">06 · Escape Hatch</div>
+          <h3 data-i18n="feat.f6.title">显式隔离的系统与 FFI 边界</h3>
+          <p data-i18n="feat.f6.desc">
+            <code>unsafe</code>、<code>RawPtr[T]</code>（支持 C 风格 <code>p-&gt;field</code>、<code>p + n</code> 与 <code>&amp;lvalue</code>）、<code>pin (...)</code> 词法保活、<code>@NoGC</code> 零分配校验、<code>@Extern("sym", lib: "...")</code> 与 <code>@When</code> 条件编译。
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section id="boundaries" class="section container">
+      <div class="section-head">
+        <h2 data-i18n="bound.heading">克制的设计红线：为什么 Lin 编译这么快？</h2>
+        <p data-i18n="bound.sub">应用级语言的速度和可预期性，同样来自明确“不做什么”。</p>
+      </div>
+
+      <div class="compare-table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th data-i18n="bound.colNeed">真实需求</th>
+              <th data-i18n="bound.colLin">Lin 的做法</th>
+              <th data-i18n="bound.colAvoid">Lin 明确禁止引入</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-i18n="bound.r1c1">内存安全与热路径性能</td>
+              <td data-i18n="bound.r1c2">默认栈值 <code>struct</code> + <code>var</code> 原位改参 + Tracing GC + 隔离 <code>@NoGC</code> / <code>RawPtr[T]</code></td>
+              <td data-i18n="bound.r1c3"><code>own</code>/<code>share</code>/<code>weak</code>、跨函数借用证明、原址部分析构</td>
+            </tr>
+            <tr>
+              <td data-i18n="bound.r2c1">多态与代码复用</td>
+              <td data-i18n="bound.r2c2"><code>trait</code>、声明处单次检查的 <code>[T]</code> 泛型、<code>dyn Trait</code> 与作用域 <code>def Type</code> 扩展</td>
+              <td data-i18n="bound.r2c3"><code>class</code> 类继承、<code>in</code>/<code>out</code> 协变逆变、HKT、关联类型投影</td>
+            </tr>
+            <tr>
+              <td data-i18n="bound.r3c1">序列化与零样板代码</td>
+              <td data-i18n="bound.r3c2"><code>@Serialize</code> + <code>lin gen</code> Source Generator + 编译期 <code>const</code> / <code>@When</code></td>
+              <td data-i18n="bound.r3c3">通用 CTFE 解释器、<code>Type</code> 一等值、重载爆炸与宏黑洞</td>
+            </tr>
+            <tr>
+              <td data-i18n="bound.r4c1">资源确定性清理</td>
+              <td data-i18n="bound.r4c2">词法 <code>defer</code> 栈 + <code>Close</code> 接口（文件 / 锁 / 网络 / 通道）</td>
+              <td data-i18n="bound.r4c3">隐式 RAII <code>Drop</code> 析构链与隐形移动构造函数</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="architecture" class="section container">
+      <div class="section-head">
+        <h2 data-i18n="arch.heading">纯 Lin 自举编译管线</h2>
+        <p data-i18n="arch.sub">目录即模块，编译器自身、标准库与核心运行时均用纯 Lin 编写，并完成双向不动点自举验证。</p>
+      </div>
+
+      <div class="pipeline">
+        <div class="pipe-step">
+          <span class="pipe-num">1</span>
+          <h4>Lexer &amp; Parser</h4>
+          <p data-i18n="arch.s1">手写词法与递归下降/Pratt 解析，产出扁平 AST，内嵌文档注释供 LSP 提取。</p>
+        </div>
+        <div class="pipe-arrow" aria-hidden="true">→</div>
+        <div class="pipe-step">
+          <span class="pipe-num">2</span>
+          <h4>Source Gen</h4>
+          <p data-i18n="arch.s2">读取强类型注解 AST（如 <code>@Serialize</code>），生成普通 <code>.lin</code> 源码直接并入管线。</p>
+        </div>
+        <div class="pipe-arrow" aria-hidden="true">→</div>
+        <div class="pipe-step">
+          <span class="pipe-num">3</span>
+          <h4>Sem &amp; Typed IR</h4>
+          <p data-i18n="arch.s3">局部推导、<code>@NoGC</code> / <code>pin</code> 检查与 SSA/CFG 降糖，显式保留 Safepoint 位置。</p>
+        </div>
+        <div class="pipe-arrow" aria-hidden="true">→</div>
+        <div class="pipe-step">
+          <span class="pipe-num">4</span>
+          <h4>Native PE64 / C17</h4>
+          <p data-i18n="arch.s4">Windows x86_64 内存直出 PE64 可执行文件（零 gcc）；Unix 暂走冻结 C17 种子回退。</p>
+        </div>
+      </div>
+
+      <div class="cli-card">
+        <div class="cli-head" data-i18n="arch.cliTitle">开箱即用的单二进制工具链 &amp; 内置 LSP</div>
+        <div class="cli-grid">
+          <div><code>lin init myapp</code> <span data-i18n="cli.init">初始化含 <code>lin.toml</code> 的项目</span></div>
+          <div><code>lin run main.lin</code> <span data-i18n="cli.run">极速编译并运行当前程序</span></div>
+          <div><code>lin build compiler</code> <span data-i18n="cli.build">构建包或整个工作区产物</span></div>
+          <div><code>lin test</code> <span data-i18n="cli.test">发现并运行所有 <code>@Test</code> 用例</span></div>
+          <div><code>lin bench</code> <span data-i18n="cli.bench">以 <code>-O2</code> 运行所有 <code>@Bench</code> 基准</span></div>
+          <div><code>lin fmt -w .</code> <span data-i18n="cli.fmt">统一代码风格与换行规范</span></div>
+          <div><code>lin gen src</code> <span data-i18n="cli.gen">触发 Source Generator 产出代码</span></div>
+          <div><code>lin lsp</code> <span data-i18n="cli.lsp">内置语言服务，配合 VS Code 插件</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section container">
+      <div class="section-head">
+        <h2 data-i18n="dl.heading">下载 0.2.0 或从源码冷启动构建</h2>
+        <p data-i18n="dl.sub">发行版已预编好编译器二进制、纯 Lin 标准库、运行时以及可直接安装的 VS Code 扩展包。</p>
+      </div>
+
+      <div class="dl-grid">
+        <div class="card dl-card">
+          <h3>Windows x86_64 (Native PE64)</h3>
+          <p data-i18n="dl.win">零 gcc / 外部 linker 依赖，解压即可直接运行并生成原生 <code>.exe</code>。</p>
+          <a class="btn-primary" href="https://github.com/mogud/lin/releases/download/0.2.0/lin-0.2.0-windows-x86_64.zip" target="_blank" rel="noopener noreferrer">lin-0.2.0-windows-x86_64.zip</a>
+        </div>
+
+        <div class="card dl-card">
+          <h3>Linux x86_64 (C17)</h3>
+          <p data-i18n="dl.linux">配合系统任意 C17 编译器（<code>gcc</code> / <code>clang</code>）即可快速构建与运行。</p>
+          <a class="btn-primary" href="https://github.com/mogud/lin/releases/download/0.2.0/lin-0.2.0-linux-x86_64.tar.gz" target="_blank" rel="noopener noreferrer">lin-0.2.0-linux-x86_64.tar.gz</a>
+        </div>
+
+        <div class="card dl-card">
+          <h3>VS Code Extension (.vsix)</h3>
+          <p data-i18n="dl.vscode">含 TextMate 高亮、格式化与内置 <code>lin lsp</code> 悬停/跳转，支持 <code>code --install-extension</code> 一键安装。</p>
+          <a class="btn-primary" href="https://github.com/mogud/lin/releases/download/0.2.0/lin-0.2.0-vscode.vsix" target="_blank" rel="noopener noreferrer">lin-0.2.0-vscode.vsix</a>
+        </div>
+      </div>
+
+      <div class="source-box">
+        <div class="source-title" data-i18n="dl.srcTitle">从源码自举构建（仅需 C17 编译器 + just）</div>
+        <pre class="source-cmd"><code>git clone https://github.com/mogud/lin.git
+cd lin
+just check          # 编译自举种子 + 运行全套测试 + 不动点自举校验
+just install-vscode # 将本地 VS Code 插件链接到编辑器（或 just package-vscode 打 .vsix）</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Lin Programming Language · Apache-2.0 License</span>
+      <div class="footer-links">
+        <a href="https://github.com/mogud/lin" target="_blank" rel="noopener noreferrer">Repository</a>
+        <a href="https://github.com/mogud/lin/blob/main/docs/spec.md" target="_blank" rel="noopener noreferrer">Spec</a>
+        <a href="https://github.com/mogud/lin/blob/main/docs/roadmap.md" target="_blank" rel="noopener noreferrer">Roadmap</a>
+        <a href="https://github.com/mogud/lin/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer">Architecture</a>
+        <a href="https://github.com/mogud/lin/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
