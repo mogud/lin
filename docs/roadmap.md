@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M6 进行中（已确立 Windows x86_64 Native PE64 为默认主力后端并完成 `select` 闭环，已冻结 C17 后端；后续推进 Go 式非分代并发 GC、M:N 调度与跨平台 ELF/Mach-O/ARM64）**
+当前阶段：**M6 进行中（已确立 Windows x86_64 Native PE64 为默认主力后端并完成 `select` 闭环，已冻结 C17 后端；后续推进 Go 式非分代并发 GC、M:N 调度与跨平台 ELF64 / Mach-O / ARM64 / WASM32）**
 
 ## M1：最小可运行闭环
 
@@ -68,4 +68,4 @@
 - [x] 泛型、`Trait` 与运算符闭合（有限制泛型 Trait、`def[T]` 闭环、方法完整性校验与默认方法、`Func(var T)`、同类型运算符 Trait、`enum(Int)`、`def const`、`@When def` 与 `@Attribute` `targets`）
 - [x] 标准库与并发原语升级（`Hash`/`Close` 实装、`Seq[T]`、`MutSeq[T]`、`Once[T]`、`std.alloc`、`spawn -> Task[T]`、`Sender`/`Receiver`/`Channel` 与 `<-` / `TryRecv` / `TrySend`）
 - [x] 多路通道选择 `select`（C17/Native 双端支持与条件变量阻塞唤醒）及 Windows 默认 `--native` 主力链路切换（C17 冻结为冷启动种子及 Unix 过渡回退）
-- [ ] Go 式非分代并发三色 GC、M:N 协程调度器与跨平台原生交叉编译（ELF64 / Mach-O / ARM64），以及 LSP 持续增强
+- [ ] Go 式非分代并发三色 GC、M:N 协程调度器与跨平台原生交叉编译（ELF64 / Mach-O / ARM64 / WASM32），以及 LSP 持续增强（`WASM32` 目标亦为后续无服务器浏览器 Playground 提供支撑）
