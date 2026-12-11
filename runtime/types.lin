@@ -198,6 +198,16 @@ fun RtStrEq(a: RtString, b: RtString) -> Bool {
 	if a.len != b.len { return false }
 	if a.len == 0 || a.data.Addr() == b.data.Addr() { return true }
 	unsafe {
+		if a.len <= 32 {
+			let pa = a.data.Cast[U8]()
+			let pb = b.data.Cast[U8]()
+			var i = 0
+			for i < a.len {
+				if pa[i] != pb[i] { return false }
+				i += 1
+			}
+			return true
+		}
 		c_memcmp(a.data.Cast[CVoid](), b.data.Cast[CVoid](), a.len as CSize) == 0
 	}
 }

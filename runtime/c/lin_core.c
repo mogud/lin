@@ -858,12 +858,12 @@ bool lin_eq_i64_ptr(void * v_a, void * v_b) {
 uint64_t lin_hash_str(void * v_key) {
     uint64_t _lin_b1 = {0};
     {
-        lin_T_RtString v_s = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((uint8_t)0) });
-        memcpy(((void *)((&(v_s)))), v_key, ((size_t)(((int64_t)sizeof(lin_T_RtString)))));
+        lin_T_RtString * v_s = ((lin_T_RtString *)(v_key));
         uint64_t v_h = ((uint64_t)14695981039346656037ULL);
-        uint8_t * v_p = ((uint8_t *)((v_s).f_data));
+        uint8_t * v_p = ((uint8_t *)((v_s)->f_data));
+        int64_t v_n = (v_s)->f_len;
         int64_t v_i = ((int64_t)0);
-        while ((v_i < (v_s).f_len)) {
+        while ((v_i < v_n)) {
             v_h = (v_h ^ ((uint64_t)(((v_p)[v_i]))));
             v_h = (v_h * ((uint64_t)1099511628211ULL));
             v_i += ((int64_t)1);
@@ -877,11 +877,27 @@ uint64_t lin_hash_str(void * v_key) {
 bool lin_eq_str_ptr(void * v_a, void * v_b) {
     bool _lin_b1 = {0};
     {
-        lin_T_RtString v_x = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((uint8_t)0) });
-        lin_T_RtString v_y = ((lin_T_RtString){ .f_data = ((char *)NULL), .f_len = ((int64_t)0), .f_heap = ((uint8_t)0) });
-        memcpy(((void *)((&(v_x)))), v_a, ((size_t)(((int64_t)sizeof(lin_T_RtString)))));
-        memcpy(((void *)((&(v_y)))), v_b, ((size_t)(((int64_t)sizeof(lin_T_RtString)))));
-        _lin_b1 = lin_fn_RtStrEq(v_x, v_y);
+        lin_T_RtString * v_x = ((lin_T_RtString *)(v_a));
+        lin_T_RtString * v_y = ((lin_T_RtString *)(v_b));
+        if (((v_x)->f_len != (v_y)->f_len)) {
+            bool _lin_ret = false;
+            return _lin_ret;
+        }
+        if ((((v_x)->f_len == ((int64_t)0)) || (((int64_t)(uintptr_t)((v_x)->f_data)) == ((int64_t)(uintptr_t)((v_y)->f_data))))) {
+            bool _lin_ret = true;
+            return _lin_ret;
+        }
+        uint8_t * v_px = ((uint8_t *)((v_x)->f_data));
+        uint8_t * v_py = ((uint8_t *)((v_y)->f_data));
+        int64_t v_i = ((int64_t)0);
+        while ((v_i < (v_x)->f_len)) {
+            if ((((v_px)[v_i]) != ((v_py)[v_i]))) {
+                bool _lin_ret = false;
+                return _lin_ret;
+            }
+            v_i += ((int64_t)1);
+        }
+        _lin_b1 = true;
     }
     bool _lin_ret = _lin_b1;
     return _lin_ret;
@@ -944,8 +960,12 @@ void lin_map_set(lin_T_RtMap * v_mPtr, void * v_key, void * v_val) {
                 int64_t v_dst = _lin_b1;
                 (((v_m).f_states)[v_dst]) = ((uint8_t)(((int64_t)1)));
                 memcpy(((void *)((((v_m).f_keys) + ((v_ksz * v_dst))))), v_key, (v_m).f_keySize);
-                if (((v_vsz > ((int64_t)0)) && (!(((v_val) == NULL))))) {
-                    memcpy(((void *)((((v_m).f_vals) + ((v_vsz * v_dst))))), v_val, (v_m).f_valSize);
+                if (((v_vsz == ((int64_t)8)) && (!(((v_val) == NULL))))) {
+                    (*(((int64_t *)((((v_m).f_vals) + ((((int64_t)8) * v_dst))))))) = (*(((int64_t *)(v_val))));
+                } else {
+                    if (((v_vsz > ((int64_t)0)) && (!(((v_val) == NULL))))) {
+                        memcpy(((void *)((((v_m).f_vals) + ((v_vsz * v_dst))))), v_val, (v_m).f_valSize);
+                    }
                 }
                 (v_m).f_len += ((int64_t)1);
                 (*(v_mPtr)) = v_m;
@@ -959,8 +979,12 @@ void lin_map_set(lin_T_RtMap * v_mPtr, void * v_key, void * v_val) {
                 continue;
             }
             if (((v_m).f_eq)(((void *)((((v_m).f_keys) + ((v_ksz * v_slot))))), v_key)) {
-                if (((v_vsz > ((int64_t)0)) && (!(((v_val) == NULL))))) {
-                    memcpy(((void *)((((v_m).f_vals) + ((v_vsz * v_slot))))), v_val, (v_m).f_valSize);
+                if (((v_vsz == ((int64_t)8)) && (!(((v_val) == NULL))))) {
+                    (*(((int64_t *)((((v_m).f_vals) + ((((int64_t)8) * v_slot))))))) = (*(((int64_t *)(v_val))));
+                } else {
+                    if (((v_vsz > ((int64_t)0)) && (!(((v_val) == NULL))))) {
+                        memcpy(((void *)((((v_m).f_vals) + ((v_vsz * v_slot))))), v_val, (v_m).f_valSize);
+                    }
                 }
                 return;
             }
@@ -989,8 +1013,12 @@ bool lin_map_get(lin_T_RtMap * v_mPtr, void * v_key, void * v_outVal) {
     {
         lin_T_RtMap v_m = (*(v_mPtr));
         int64_t v_vsz = ((int64_t)((v_m).f_valSize));
-        if (((v_vsz > ((int64_t)0)) && (!(((v_outVal) == NULL))))) {
-            memcpy(v_outVal, ((void *)((((v_m).f_vals) + ((v_vsz * v_slot))))), (v_m).f_valSize);
+        if (((v_vsz == ((int64_t)8)) && (!(((v_outVal) == NULL))))) {
+            (*(((int64_t *)(v_outVal)))) = (*(((int64_t *)((((v_m).f_vals) + ((((int64_t)8) * v_slot)))))));
+        } else {
+            if (((v_vsz > ((int64_t)0)) && (!(((v_outVal) == NULL))))) {
+                memcpy(v_outVal, ((void *)((((v_m).f_vals) + ((v_vsz * v_slot))))), (v_m).f_valSize);
+            }
         }
         _lin_b1 = true;
     }
@@ -2805,15 +2833,20 @@ static void lin_fn_GcMarkElem(uint8_t * v_elem, int v_kind, lin_T_RtTypeDesc * v
 static void * lin_fn_GcAllocRaw(lin_T_RtTypeDesc * v_desc, size_t v_payloadSize) {
     void * _lin_b1 = {0};
     {
-        lin_plat_gc_lock();
+        bool v_needLock = (((int64_t)(lin_g_gActiveThreads)) != ((int64_t)0));
+        if (v_needLock) {
+            lin_plat_gc_lock();
+        }
         int64_t v_psz = ((int64_t)(v_payloadSize));
-        if ((((((int64_t)(lin_g_gGcInhibit)) == ((int64_t)0)) && (((int64_t)(lin_g_gActiveThreads)) == ((int64_t)0))) && ((((int64_t)(lin_g_gGcLiveBytes)) + v_psz) >= ((int64_t)(lin_g_gGcThreshold))))) {
+        if (((((((int64_t)(lin_g_gGcLiveBytes)) + v_psz) >= ((int64_t)(lin_g_gGcThreshold))) && (((int64_t)(lin_g_gActiveThreads)) == ((int64_t)0))) && (((int64_t)(lin_g_gGcInhibit)) == ((int64_t)0)))) {
             lin_fn_GcCollectLocked();
         }
         size_t v_total = ((size_t)((((int64_t)sizeof(lin_T_RtGcHeader)) + v_psz)));
         lin_T_RtGcHeader * v_hdrPtr = ((lin_T_RtGcHeader *)(calloc(((size_t)(((int64_t)1))), v_total)));
         if (((v_hdrPtr) == NULL)) {
-            lin_plat_gc_unlock();
+            if (v_needLock) {
+                lin_plat_gc_unlock();
+            }
             char * v_msg = ((char *)"lin runtime: out of memory\n");
             lin_plat_write_stderr(v_msg, ((int64_t)(strlen(v_msg))), false);
             abort();
@@ -2822,7 +2855,9 @@ static void * lin_fn_GcAllocRaw(lin_T_RtTypeDesc * v_desc, size_t v_payloadSize)
         lin_g_gGcHead = v_hdrPtr;
         lin_g_gGcLiveBytes = ((size_t)((((int64_t)(lin_g_gGcLiveBytes)) + v_psz)));
         lin_g_gGcLiveCount = ((size_t)((((int64_t)(lin_g_gGcLiveCount)) + ((int64_t)1))));
-        lin_plat_gc_unlock();
+        if (v_needLock) {
+            lin_plat_gc_unlock();
+        }
         _lin_b1 = ((void *)(((v_hdrPtr) + (((int64_t)1)))));
     }
     void * _lin_ret = _lin_b1;
@@ -2831,23 +2866,6 @@ static void * lin_fn_GcAllocRaw(lin_T_RtTypeDesc * v_desc, size_t v_payloadSize)
 
 static lin_T_RtString lin_fn_RtStrLit(char * v_p, int64_t v_len) {
     lin_T_RtString _lin_ret = ((lin_T_RtString){ .f_data = v_p, .f_len = v_len, .f_heap = ((uint8_t)0) });
-    return _lin_ret;
-}
-
-static bool lin_fn_RtStrEq(lin_T_RtString v_a, lin_T_RtString v_b) {
-    if (((v_a).f_len != (v_b).f_len)) {
-        bool _lin_ret = false;
-        return _lin_ret;
-    }
-    if ((((v_a).f_len == ((int64_t)0)) || (((int64_t)(uintptr_t)((v_a).f_data)) == ((int64_t)(uintptr_t)((v_b).f_data))))) {
-        bool _lin_ret = true;
-        return _lin_ret;
-    }
-    bool _lin_b1 = {0};
-    {
-        _lin_b1 = (memcmp(((void *)((v_a).f_data)), ((void *)((v_b).f_data)), ((size_t)((v_a).f_len))) == ((int)0));
-    }
-    bool _lin_ret = _lin_b1;
     return _lin_ret;
 }
 
@@ -2990,6 +3008,37 @@ static void lin_fn_DeferCleanupThread(void) {
 
 static void lin_fn_TestFailCstr(char * v_msg) {
     lin_test_fail(lin_fn_RtStrLit(v_msg, ((int64_t)(strlen(v_msg)))));
+}
+
+static bool lin_fn_RtStrEq(lin_T_RtString v_a, lin_T_RtString v_b) {
+    if (((v_a).f_len != (v_b).f_len)) {
+        bool _lin_ret = false;
+        return _lin_ret;
+    }
+    if ((((v_a).f_len == ((int64_t)0)) || (((int64_t)(uintptr_t)((v_a).f_data)) == ((int64_t)(uintptr_t)((v_b).f_data))))) {
+        bool _lin_ret = true;
+        return _lin_ret;
+    }
+    bool _lin_b1 = {0};
+    {
+        if (((v_a).f_len <= ((int64_t)32))) {
+            uint8_t * v_pa = ((uint8_t *)((v_a).f_data));
+            uint8_t * v_pb = ((uint8_t *)((v_b).f_data));
+            int64_t v_i = ((int64_t)0);
+            while ((v_i < (v_a).f_len)) {
+                if ((((v_pa)[v_i]) != ((v_pb)[v_i]))) {
+                    bool _lin_ret = false;
+                    return _lin_ret;
+                }
+                v_i += ((int64_t)1);
+            }
+            bool _lin_ret = true;
+            return _lin_ret;
+        }
+        _lin_b1 = (memcmp(((void *)((v_a).f_data)), ((void *)((v_b).f_data)), ((size_t)((v_a).f_len))) == ((int)0));
+    }
+    bool _lin_ret = _lin_b1;
+    return _lin_ret;
 }
 
 static char * lin_fn_GcAllocRawBytes(int64_t v_sz) {

@@ -91,7 +91,9 @@ pub fun NatListPushPtr(lPtr: RawPtr[RtList], elem: RawPtr[CVoid]) {
 		let need = lPtr->len + 1
 		LinListEnsure(lPtr, need)
 		let esz = lPtr->elemSize as I64
-		if esz > 0 && !elem.IsNull() {
+		if esz == 8 && !elem.IsNull() {
+			*((lPtr->data.Cast[U8]() + lPtr->len * 8).Cast[I64]()) = *elem.Cast[I64]()
+		} else if esz > 0 && !elem.IsNull() {
 			let dst = (lPtr->data.Cast[U8]() + lPtr->len * esz).Cast[CVoid]()
 			_ = c_memcpy(dst, elem, esz as CSize)
 		}

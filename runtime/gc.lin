@@ -314,15 +314,16 @@ pub fun LinGcCollect() {
 @NoGC
 fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 	unsafe {
-		lin_plat_gc_lock()
+		let needLock = gActiveThreads as I64 != 0
+		if needLock { lin_plat_gc_lock() }
 		let psz = payloadSize as I64
-		if gGcInhibit as I64 == 0 && gActiveThreads as I64 == 0 && gGcLiveBytes as I64 + psz >= gGcThreshold as I64 {
+		if gGcLiveBytes as I64 + psz >= gGcThreshold as I64 && gActiveThreads as I64 == 0 && gGcInhibit as I64 == 0 {
 			GcCollectLocked()
 		}
 		let total = (SizeOf[RtGcHeader]() + psz) as CSize
 		let hdrPtr = c_calloc(1 as CSize, total).Cast[RtGcHeader]()
 		if hdrPtr.IsNull() {
-			lin_plat_gc_unlock()
+			if needLock { lin_plat_gc_unlock() }
 			let msg = CStr("lin runtime: out of memory\n")
 			lin_plat_write_stderr(msg, c_strlen(msg) as I64, false)
 			c_abort()
@@ -331,7 +332,7 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 		gGcHead = hdrPtr
 		gGcLiveBytes = (gGcLiveBytes as I64 + psz) as CSize
 		gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
-		lin_plat_gc_unlock()
+		if needLock { lin_plat_gc_unlock() }
 		(hdrPtr + 1).Cast[CVoid]()
 	}
 }

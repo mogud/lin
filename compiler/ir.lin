@@ -7508,7 +7508,732 @@ pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool,
 	if !noRuntime {
 		lr.EnsureTypeTraceFuncs()
 	}
+	OptimizeIrProgram(prog)
 	prog
+}
+
+fun IrInstDefVReg(inst: IrInst) -> I64 {
+	match inst {
+		.ConstInt(d, _, _) => d
+		.ConstFloat(d, _, _) => d
+		.ConstBool(d, _) => d
+		.ConstStr(d, _, _) => d
+		.ConstSliceBytes(d, _, _) => d
+		.ConstNull(d, _) => d
+		.SlotAddr(d, _) => d
+		.GlobalAddr(d, _) => d
+		.FuncAddr(d, _) => d
+		.Load(d, _, _, _, _) => d
+		.GcLoad(d, _, _, _, _) => d
+		.RawLoad(d, _, _, _, _) => d
+		.FieldAddr(d, _, _) => d
+		.IndexAddr(d, _, _, _) => d
+		.BinOp(d, _, _, _, _) => d
+		.Cmp(d, _, _, _, _) => d
+		.UnaryOp(d, _, _, _) => d
+		.Cast(d, _, _, _) => d
+		.Move(d, _, _, _) => d
+		.CallDirect(d, _, _, _, _) => d
+		.CallExtern(d, _, _, _, _, _, _, _) => d
+		.CallIndirect(d, _, _, _, _, _) => d
+		.CallDyn(d, _, _, _, _, _) => d
+		.MakeClosure(d, _, _) => d
+		.MakeDynBox(d, _, _) => d
+		.DynIsType(d, _, _) => d
+		.DynDowncast(d, _, _, _, _) => d
+		.GcAlloc(d, _, _) => d
+		.DeferMark(d) => d
+		.RecoverCall(d, _, _, _, _) => d
+		.AtomicOp(d, _, _, _, _, _) => d
+		_ => -1
+	}
+}
+
+fun IrInstIsPure(inst: IrInst) -> Bool {
+	match inst {
+		.ConstInt(_, _, _) => true
+		.ConstFloat(_, _, _) => true
+		.ConstBool(_, _) => true
+		.ConstStr(_, _, _) => true
+		.ConstSliceBytes(_, _, _) => true
+		.ConstNull(_, _) => true
+		.SlotAddr(_, _) => true
+		.GlobalAddr(_, _) => true
+		.FuncAddr(_, _) => true
+		.FieldAddr(_, _, _) => true
+		.IndexAddr(_, _, _, _) => true
+		.UnaryOp(_, _, _, _) => true
+		.Cast(_, _, _, _) => true
+		.Move(_, _, _, _) => true
+		.Cmp(_, _, _, _, _) => true
+		.BinOp(_, op, _, _, _) => op != "/" && op != "%"
+		_ => false
+	}
+}
+
+fun IrWithNewDef(inst: IrInst, newD: I64) -> IrInst {
+	match inst {
+		.ConstInt(_, v, k) => IrInst.ConstInt(newD, v, k)
+		.ConstBool(_, b) => IrInst.ConstBool(newD, b)
+		.ConstNull(_, k) => IrInst.ConstNull(newD, k)
+		.SlotAddr(_, s) => IrInst.SlotAddr(newD, s)
+		.GlobalAddr(_, sym) => IrInst.GlobalAddr(newD, sym)
+		.FuncAddr(_, sym) => IrInst.FuncAddr(newD, sym)
+		.Load(_, a, off, k, sz) => IrInst.Load(newD, a, off, k, sz)
+		.GcLoad(_, a, off, k, sz) => IrInst.GcLoad(newD, a, off, k, sz)
+		.RawLoad(_, a, off, k, sz) => IrInst.RawLoad(newD, a, off, k, sz)
+		.FieldAddr(_, b, off) => IrInst.FieldAddr(newD, b, off)
+		.IndexAddr(_, b, ix, st) => IrInst.IndexAddr(newD, b, ix, st)
+		.BinOp(_, op, l, r, k) => IrInst.BinOp(newD, op, l, r, k)
+		.Cmp(_, op, l, r, k) => IrInst.Cmp(newD, op, l, r, k)
+		.UnaryOp(_, op, s, k) => IrInst.UnaryOp(newD, op, s, k)
+		.Cast(_, s, fk, tk) => IrInst.Cast(newD, s, fk, tk)
+		.CallDirect(_, sym, args, rk, rsz) => IrInst.CallDirect(newD, sym, args, rk, rsz)
+		.CallExtern(_, sym, lib, args, pk, rk, rsz, va) => IrInst.CallExtern(newD, sym, lib, args, pk, rk, rsz, va)
+		_ => inst
+	}
+}
+
+fun IrInstCanRetarget(inst: IrInst) -> Bool {
+	match inst {
+		.ConstInt(_, _, _) => true
+		.ConstBool(_, _) => true
+		.ConstNull(_, _) => true
+		.SlotAddr(_, _) => true
+		.GlobalAddr(_, _) => true
+		.FuncAddr(_, _) => true
+		.Load(_, _, _, _, _) => true
+		.GcLoad(_, _, _, _, _) => true
+		.RawLoad(_, _, _, _, _) => true
+		.FieldAddr(_, _, _) => true
+		.IndexAddr(_, _, _, _) => true
+		.BinOp(_, _, _, _, _) => true
+		.Cmp(_, _, _, _, _) => true
+		.UnaryOp(_, _, _, _) => true
+		.Cast(_, _, _, _) => true
+		.CallDirect(_, _, _, _, _) => true
+		.CallExtern(_, _, _, _, _, _, _, _) => true
+		_ => false
+	}
+}
+
+fun IrBumpUse(uses: List[I64], v: I64) {
+	if v >= 0 && v < uses.Len() {
+		uses[v] = uses[v] + 1
+	}
+}
+
+fun IrKindCode(k: IrValKind) -> I64 {
+	match k {
+		.Void => 0
+		.I8 => 1
+		.I16 => 2
+		.I32 => 3
+		.I64 => 4
+		.U8 => 5
+		.U16 => 6
+		.U32 => 7
+		.U64 => 8
+		.F32 => 9
+		.F64 => 10
+		.Bool => 11
+		.Ptr => 12
+		.RawPtr => 13
+		.Aggregate(idx) => 100 + idx
+	}
+}
+
+fun IrMapReg(remap: List[I64], v: I64) -> I64 {
+	if v < 0 || v >= remap.Len() { return v }
+	var cur = v
+	var steps = 0
+	for steps < 16 {
+		let nxt = remap[cur]
+		if nxt < 0 || nxt == cur { break }
+		cur = nxt
+		steps += 1
+	}
+	cur
+}
+
+fun IrRewriteUses(inst: IrInst, remap: List[I64]) -> IrInst {
+	match inst {
+		.Load(d, a, off, k, sz) => IrInst.Load(d, IrMapReg(remap, a), off, k, sz)
+		.Store(a, off, s, k, sz) => IrInst.Store(IrMapReg(remap, a), off, IrMapReg(remap, s), k, sz)
+		.GcLoad(d, a, off, k, sz) => IrInst.GcLoad(d, IrMapReg(remap, a), off, k, sz)
+		.GcStore(a, off, s, k, sz) => IrInst.GcStore(IrMapReg(remap, a), off, IrMapReg(remap, s), k, sz)
+		.RawLoad(d, a, off, k, sz) => IrInst.RawLoad(d, IrMapReg(remap, a), off, k, sz)
+		.RawStore(a, off, s, k, sz) => IrInst.RawStore(IrMapReg(remap, a), off, IrMapReg(remap, s), k, sz)
+		.CopyMem(d, s, sz) => IrInst.CopyMem(IrMapReg(remap, d), IrMapReg(remap, s), sz)
+		.ZeroMem(d, sz) => IrInst.ZeroMem(IrMapReg(remap, d), sz)
+		.FieldAddr(d, b, off) => IrInst.FieldAddr(d, IrMapReg(remap, b), off)
+		.IndexAddr(d, b, ix, st) => IrInst.IndexAddr(d, IrMapReg(remap, b), IrMapReg(remap, ix), st)
+		.BinOp(d, op, l, r, k) => IrInst.BinOp(d, op, IrMapReg(remap, l), IrMapReg(remap, r), k)
+		.Cmp(d, op, l, r, k) => IrInst.Cmp(d, op, IrMapReg(remap, l), IrMapReg(remap, r), k)
+		.UnaryOp(d, op, s, k) => IrInst.UnaryOp(d, op, IrMapReg(remap, s), k)
+		.Cast(d, s, fk, tk) => IrInst.Cast(d, IrMapReg(remap, s), fk, tk)
+		.Move(d, s, k, sz) => IrInst.Move(d, IrMapReg(remap, s), k, sz)
+		.CallDirect(d, sym, args, rk, rsz) => {
+			var ch = false
+			for a in args {
+				if IrMapReg(remap, a) != a { ch = true; break }
+			}
+			if !ch { return inst }
+			let na = List[I64].New()
+			for a in args { na.Push(IrMapReg(remap, a)) }
+			IrInst.CallDirect(d, sym, na, rk, rsz)
+		}
+		.CallExtern(d, sym, lib, args, pk, rk, rsz, va) => {
+			var ch = false
+			for a in args {
+				if IrMapReg(remap, a) != a { ch = true; break }
+			}
+			if !ch { return inst }
+			let na = List[I64].New()
+			for a in args { na.Push(IrMapReg(remap, a)) }
+			IrInst.CallExtern(d, sym, lib, na, pk, rk, rsz, va)
+		}
+		.CallIndirect(d, fv, args, rk, rsz, cf) => {
+			let nfv = IrMapReg(remap, fv)
+			var ch = nfv != fv
+			if !ch {
+				for a in args {
+					if IrMapReg(remap, a) != a { ch = true; break }
+				}
+			}
+			if !ch { return inst }
+			let na = List[I64].New()
+			for a in args { na.Push(IrMapReg(remap, a)) }
+			IrInst.CallIndirect(d, nfv, na, rk, rsz, cf)
+		}
+		.CallDyn(d, dv, si, args, rk, rsz) => {
+			let ndv = IrMapReg(remap, dv)
+			var ch = ndv != dv
+			if !ch {
+				for a in args {
+					if IrMapReg(remap, a) != a { ch = true; break }
+				}
+			}
+			if !ch { return inst }
+			let na = List[I64].New()
+			for a in args { na.Push(IrMapReg(remap, a)) }
+			IrInst.CallDyn(d, ndv, si, na, rk, rsz)
+		}
+		.MakeClosure(d, sym, er) => IrInst.MakeClosure(d, sym, IrMapReg(remap, er))
+		.MakeDynBox(d, dp, vt) => IrInst.MakeDynBox(d, IrMapReg(remap, dp), vt)
+		.DynIsType(d, dv, tx) => IrInst.DynIsType(d, IrMapReg(remap, dv), tx)
+		.DynDowncast(d, dv, tx, rk, rsz) => IrInst.DynDowncast(d, IrMapReg(remap, dv), tx, rk, rsz)
+		.PinEnter(r) => IrInst.PinEnter(IrMapReg(remap, r))
+		.PinExit(r) => IrInst.PinExit(IrMapReg(remap, r))
+		.DeferPush(sym, er, sz) => IrInst.DeferPush(sym, IrMapReg(remap, er), sz)
+		.DeferRunUntil(mr) => IrInst.DeferRunUntil(IrMapReg(remap, mr))
+		.RecoverCall(d, sym, er, ok, osz) => IrInst.RecoverCall(d, sym, IrMapReg(remap, er), ok, osz)
+		.Panic(mr) => IrInst.Panic(IrMapReg(remap, mr))
+		.AtomicOp(d, op, p, v, ex, k) => IrInst.AtomicOp(d, op, IrMapReg(remap, p), IrMapReg(remap, v), IrMapReg(remap, ex), k)
+		_ => inst
+	}
+}
+
+fun IrMarkInstReads(uses: List[I64], inst: IrInst) {
+	match inst {
+		.Load(_, a, _, _, _) => IrBumpUse(uses, a)
+		.Store(a, _, s, _, _) => { IrBumpUse(uses, a); IrBumpUse(uses, s) }
+		.GcLoad(_, a, _, _, _) => IrBumpUse(uses, a)
+		.GcStore(a, _, s, _, _) => { IrBumpUse(uses, a); IrBumpUse(uses, s) }
+		.RawLoad(_, a, _, _, _) => IrBumpUse(uses, a)
+		.RawStore(a, _, s, _, _) => { IrBumpUse(uses, a); IrBumpUse(uses, s) }
+		.CopyMem(d, s, _) => { IrBumpUse(uses, d); IrBumpUse(uses, s) }
+		.ZeroMem(d, _) => IrBumpUse(uses, d)
+		.FieldAddr(_, b, _) => IrBumpUse(uses, b)
+		.IndexAddr(_, b, ix, _) => { IrBumpUse(uses, b); IrBumpUse(uses, ix) }
+		.BinOp(_, _, l, r, _) => { IrBumpUse(uses, l); IrBumpUse(uses, r) }
+		.Cmp(_, _, l, r, _) => { IrBumpUse(uses, l); IrBumpUse(uses, r) }
+		.UnaryOp(_, _, s, _) => IrBumpUse(uses, s)
+		.Cast(_, s, _, _) => IrBumpUse(uses, s)
+		.Move(_, s, _, _) => IrBumpUse(uses, s)
+		.CallDirect(_, _, args, _, _) => { for a in args { IrBumpUse(uses, a) } }
+		.CallExtern(_, _, _, args, _, _, _, _) => { for a in args { IrBumpUse(uses, a) } }
+		.CallIndirect(_, fv, args, _, _, _) => { IrBumpUse(uses, fv); for a in args { IrBumpUse(uses, a) } }
+		.CallDyn(_, dv, _, args, _, _) => { IrBumpUse(uses, dv); for a in args { IrBumpUse(uses, a) } }
+		.MakeClosure(_, _, er) => IrBumpUse(uses, er)
+		.MakeDynBox(_, dp, _) => IrBumpUse(uses, dp)
+		.DynIsType(_, dv, _) => IrBumpUse(uses, dv)
+		.DynDowncast(_, dv, _, _, _) => IrBumpUse(uses, dv)
+		.PinEnter(r) => IrBumpUse(uses, r)
+		.PinExit(r) => IrBumpUse(uses, r)
+		.DeferPush(_, er, _) => IrBumpUse(uses, er)
+		.DeferRunUntil(mr) => IrBumpUse(uses, mr)
+		.RecoverCall(_, _, er, _, _) => IrBumpUse(uses, er)
+		.Panic(mr) => IrBumpUse(uses, mr)
+		.AtomicOp(_, _, p, v, ex, _) => { IrBumpUse(uses, p); IrBumpUse(uses, v); IrBumpUse(uses, ex) }
+		_ => {}
+	}
+}
+
+fun IrMarkTermReads(uses: List[I64], term: IrTerm) {
+	match term {
+		.CondBr(c, _, _) => IrBumpUse(uses, c)
+		.Switch(v, _, _, _) => IrBumpUse(uses, v)
+		.Ret(hv, vr) => { if hv { IrBumpUse(uses, vr) } }
+		_ => {}
+	}
+}
+
+/// Promotes non-escaping, non-GC scalar stack slots into virtual registers (mem2reg-lite).
+fun PromoteScalarSlots(fn: *IrFunc) {
+	let nSlots = fn.slots.Len()
+	let nV = fn.vregs.Len()
+	if nSlots == 0 || nV == 0 || fn.blocks.Len() == 0 { return }
+
+	var anyEligible = false
+	for sl in fn.slots {
+		if !sl.isGcRoot && !sl.isPinned && !sl.isVarParam && (sl.size == 1 || sl.size == 2 || sl.size == 4 || sl.size == 8) {
+			anyEligible = true
+			break
+		}
+	}
+	if !anyEligible { return }
+
+	// Be conservative around recover/inline asm functions
+	for blk in fn.blocks {
+		for inst in blk.insts {
+			match inst {
+				.RecoverCall(_, _, _, _, _) => return
+				.InlineAsm(_, _) => return
+				_ => {}
+			}
+		}
+	}
+
+	let eligible = List[Bool].New()
+	let isParamSlot = List[Bool].New()
+	let paramKindIdx = List[I64].New()
+	let inferredKind = List[IrValKind].New()
+	let hasKind = List[Bool].New()
+	var si = 0
+	for si < nSlots {
+		let sl = fn.slots[si]
+		let ok = !sl.isGcRoot && !sl.isPinned && !sl.isVarParam && (sl.size == 1 || sl.size == 2 || sl.size == 4 || sl.size == 8)
+		eligible.Push(ok)
+		isParamSlot.Push(false)
+		paramKindIdx.Push(-1)
+		inferredKind.Push(.Void)
+		hasKind.Push(false)
+		si += 1
+	}
+	var pi = 0
+	for pi < fn.params.Len() {
+		let prm = fn.params[pi]
+		if prm.slotId >= 0 && prm.slotId < nSlots {
+			isParamSlot[prm.slotId] = true
+			paramKindIdx[prm.slotId] = pi
+			if prm.isVar || IrKindIsFloat(prm.kind) || prm.size > 8 || prm.size == 0 || match prm.kind { .Aggregate(_) => true; _ => false } {
+				eligible[prm.slotId] = false
+			} else {
+				inferredKind[prm.slotId] = prm.kind
+				hasKind[prm.slotId] = true
+			}
+		}
+		pi += 1
+	}
+
+	let addrSlot = List[I64].New()
+	let defCnt = List[I64].New()
+	var vi = 0
+	for vi < nV {
+		addrSlot.Push(-1)
+		defCnt.Push(0)
+		vi += 1
+	}
+
+	for blk in fn.blocks {
+		for inst in blk.insts {
+			let d = IrInstDefVReg(inst)
+			if d >= 0 && d < nV {
+				defCnt[d] = defCnt[d] + 1
+			}
+			match inst {
+				.SlotAddr(sd, sid) => {
+					if sd >= 0 && sd < nV && sid >= 0 && sid < nSlots {
+						if addrSlot[sd] >= 0 && addrSlot[sd] != sid {
+							eligible[sid] = false
+							eligible[addrSlot[sd]] = false
+						}
+						addrSlot[sd] = sid
+					}
+				}
+				.GcRootSlot(sid, _) => {
+					if sid >= 0 && sid < nSlots { eligible[sid] = false }
+				}
+				_ => {}
+			}
+		}
+	}
+
+	let uses = List[I64].New()
+	vi = 0
+	for vi < nV { uses.Push(0); vi += 1 }
+	for blk in fn.blocks {
+		for inst in blk.insts {
+			match inst {
+				.Load(_, a, off, lk, lsz) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 {
+						let sid = addrSlot[a]
+						if defCnt[a] != 1 || off != 0 || lsz != fn.slots[sid].size || IrKindIsFloat(lk) || match lk { .Aggregate(_) => true; _ => false } {
+							eligible[sid] = false
+						} else if hasKind[sid] {
+							if IrKindCode(inferredKind[sid]) != IrKindCode(lk) { eligible[sid] = false }
+						} else {
+							inferredKind[sid] = lk
+							hasKind[sid] = true
+						}
+					} else {
+						IrMarkInstReads(uses, inst)
+					}
+				}
+				.RawLoad(_, a, off, lk, lsz) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 {
+						let sid = addrSlot[a]
+						if defCnt[a] != 1 || off != 0 || lsz != fn.slots[sid].size || IrKindIsFloat(lk) || match lk { .Aggregate(_) => true; _ => false } {
+							eligible[sid] = false
+						} else if hasKind[sid] {
+							if IrKindCode(inferredKind[sid]) != IrKindCode(lk) { eligible[sid] = false }
+						} else {
+							inferredKind[sid] = lk
+							hasKind[sid] = true
+						}
+					} else {
+						IrMarkInstReads(uses, inst)
+					}
+				}
+				.Store(a, off, s, sk, ssz) => {
+					IrBumpUse(uses, s)
+					if s >= 0 && s < nV && addrSlot[s] >= 0 { eligible[addrSlot[s]] = false }
+					if a >= 0 && a < nV && addrSlot[a] >= 0 {
+						let sid = addrSlot[a]
+						if a == s || defCnt[a] != 1 || off != 0 || ssz != fn.slots[sid].size || IrKindIsFloat(sk) || match sk { .Aggregate(_) => true; _ => false } {
+							eligible[sid] = false
+						} else if hasKind[sid] {
+							if IrKindCode(inferredKind[sid]) != IrKindCode(sk) { eligible[sid] = false }
+						} else {
+							inferredKind[sid] = sk
+							hasKind[sid] = true
+						}
+					}
+				}
+				.RawStore(a, off, s, sk, ssz) => {
+					IrBumpUse(uses, s)
+					if s >= 0 && s < nV && addrSlot[s] >= 0 { eligible[addrSlot[s]] = false }
+					if a >= 0 && a < nV && addrSlot[a] >= 0 {
+						let sid = addrSlot[a]
+						if a == s || defCnt[a] != 1 || off != 0 || ssz != fn.slots[sid].size || IrKindIsFloat(sk) || match sk { .Aggregate(_) => true; _ => false } {
+							eligible[sid] = false
+						} else if hasKind[sid] {
+							if IrKindCode(inferredKind[sid]) != IrKindCode(sk) { eligible[sid] = false }
+						} else {
+							inferredKind[sid] = sk
+							hasKind[sid] = true
+						}
+					}
+				}
+				.ZeroMem(a, sz) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 {
+						let sid = addrSlot[a]
+						if defCnt[a] != 1 || sz != fn.slots[sid].size {
+							eligible[sid] = false
+						}
+					}
+				}
+				_ => {
+					IrMarkInstReads(uses, inst)
+				}
+			}
+		}
+		IrMarkTermReads(uses, blk.term)
+	}
+	vi = 0
+	for vi < nV {
+		if addrSlot[vi] >= 0 && uses[vi] > 0 {
+			eligible[addrSlot[vi]] = false
+		}
+		vi += 1
+	}
+
+	let slotVReg = List[I64].New()
+	var anyPromoted = false
+	si = 0
+	for si < nSlots {
+		if eligible[si] && hasKind[si] {
+			let vrId = fn.vregs.Len()
+			let sl = fn.slots[si]
+			fn.vregs.Push(IrVReg{ id: vrId; kind: inferredKind[si]; linType: sl.linType; size: sl.size })
+			slotVReg.Push(vrId)
+			anyPromoted = true
+		} else {
+			slotVReg.Push(-1)
+		}
+		si += 1
+	}
+	if !anyPromoted { return }
+
+	// Initialize promoted slots cleanly at start of entry block
+	let entryInit = List[IrInst].New()
+	si = 0
+	for si < nSlots {
+		let svr = slotVReg[si]
+		if svr >= 0 {
+			let sk = inferredKind[si]
+			if isParamSlot[si] {
+				let addrVr = fn.vregs.Len()
+				fn.vregs.Push(IrVReg{ id: addrVr; kind: .RawPtr; linType: "RawPtr[CVoid]"; size: 8 })
+				entryInit.Push(IrInst.SlotAddr(addrVr, si))
+				entryInit.Push(IrInst.Load(svr, addrVr, 0, sk, fn.slots[si].size))
+			} else {
+				match sk {
+					.Bool => entryInit.Push(IrInst.ConstBool(svr, false))
+					.Ptr => entryInit.Push(IrInst.ConstNull(svr, .Ptr))
+					.RawPtr => entryInit.Push(IrInst.ConstNull(svr, .RawPtr))
+					_ => entryInit.Push(IrInst.ConstInt(svr, 0, sk))
+				}
+			}
+		}
+		si += 1
+	}
+
+	var bi = 0
+	for bi < fn.blocks.Len() {
+		let blk = fn.blocks[bi]
+		if bi > 0 {
+			var needRewrite = false
+			for inst in blk.insts {
+				match inst {
+					.SlotAddr(sd, sid) => { if sd >= 0 && sd < nV && addrSlot[sd] == sid && sid >= 0 && slotVReg[sid] >= 0 { needRewrite = true; break } }
+					.ZeroMem(a, _) => { if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 { needRewrite = true; break } }
+					.Load(_, a, _, _, _) => { if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 { needRewrite = true; break } }
+					.RawLoad(_, a, _, _, _) => { if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 { needRewrite = true; break } }
+					.Store(a, _, _, _, _) => { if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 { needRewrite = true; break } }
+					.RawStore(a, _, _, _, _) => { if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 { needRewrite = true; break } }
+					_ => {}
+				}
+			}
+			if !needRewrite {
+				bi += 1
+				continue
+			}
+		}
+		let outInsts = List[IrInst].New()
+		if bi == 0 {
+			for ei in entryInit { outInsts.Push(ei) }
+		}
+		for inst in blk.insts {
+			match inst {
+				.SlotAddr(sd, sid) => {
+					if sd >= 0 && sd < nV && addrSlot[sd] == sid && sid >= 0 && slotVReg[sid] >= 0 {
+						continue
+					}
+					outInsts.Push(inst)
+				}
+				.ZeroMem(a, _) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 {
+						let sid = addrSlot[a]
+						let svr = slotVReg[sid]
+						let sk = inferredKind[sid]
+						match sk {
+							.Bool => outInsts.Push(IrInst.ConstBool(svr, false))
+							.Ptr => outInsts.Push(IrInst.ConstNull(svr, .Ptr))
+							.RawPtr => outInsts.Push(IrInst.ConstNull(svr, .RawPtr))
+							_ => outInsts.Push(IrInst.ConstInt(svr, 0, sk))
+						}
+						continue
+					}
+					outInsts.Push(inst)
+				}
+				.Load(d, a, _, lk, lsz) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 {
+						outInsts.Push(IrInst.Move(d, slotVReg[addrSlot[a]], lk, lsz))
+						continue
+					}
+					outInsts.Push(inst)
+				}
+				.RawLoad(d, a, _, lk, lsz) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 {
+						outInsts.Push(IrInst.Move(d, slotVReg[addrSlot[a]], lk, lsz))
+						continue
+					}
+					outInsts.Push(inst)
+				}
+				.Store(a, _, s, sk, ssz) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 {
+						outInsts.Push(IrInst.Move(slotVReg[addrSlot[a]], s, sk, ssz))
+						continue
+					}
+					outInsts.Push(inst)
+				}
+				.RawStore(a, _, s, sk, ssz) => {
+					if a >= 0 && a < nV && addrSlot[a] >= 0 && slotVReg[addrSlot[a]] >= 0 {
+						outInsts.Push(IrInst.Move(slotVReg[addrSlot[a]], s, sk, ssz))
+						continue
+					}
+					outInsts.Push(inst)
+				}
+				_ => outInsts.Push(inst)
+			}
+		}
+		blk.insts = outInsts
+		bi += 1
+	}
+}
+
+fun OptimizeIrFunc(fn: *IrFunc) {
+	if !fn.isBodyLowered || fn.blocks.Len() == 0 { return }
+	if fn.blocks.Len() == 1 && fn.blocks[0].insts.Len() <= 2 && fn.slots.Len() == 0 { return }
+	PromoteScalarSlots(fn)
+
+	let nV = fn.vregs.Len()
+	if nV == 0 { return }
+
+	// Intra-block copy propagation + single-use producer-to-Move retargeting + DCE
+	let defCnt = List[I64].New()
+	let uses = List[I64].New()
+	var vi = 0
+	for vi < nV {
+		defCnt.Push(0)
+		uses.Push(0)
+		vi += 1
+	}
+	for blk in fn.blocks {
+		for inst in blk.insts {
+			let d = IrInstDefVReg(inst)
+			if d >= 0 && d < nV { defCnt[d] = defCnt[d] + 1 }
+			IrMarkInstReads(uses, inst)
+		}
+		IrMarkTermReads(uses, blk.term)
+	}
+
+	let copyOf = List[I64].New()
+	let dirtyCopies = List[I64].New()
+	vi = 0
+	for vi < nV { copyOf.Push(-1); vi += 1 }
+
+	for blk in fn.blocks {
+		// Clear only dirty intra-block copy entries (O(block) instead of O(nV))
+		for dc in dirtyCopies { copyOf[dc] = -1 }
+		dirtyCopies.Clear()
+
+		let newInsts = List[IrInst].New()
+		var ii = 0
+		for ii < blk.insts.Len() {
+			var inst = if dirtyCopies.Len() > 0 { IrRewriteUses(blk.insts[ii], copyOf) } else { blk.insts[ii] }
+			let dst = IrInstDefVReg(inst)
+
+			// Fold `tmp = Op(...); Move(d, tmp)` when tmp is single-def, single-use immediately after
+			if ii + 1 < blk.insts.Len() && dst >= 0 && dst < nV && defCnt[dst] == 1 && uses[dst] == 1 && IrInstCanRetarget(inst) {
+				let nxt = if dirtyCopies.Len() > 0 { IrRewriteUses(blk.insts[ii + 1], copyOf) } else { blk.insts[ii + 1] }
+				match nxt {
+					.Move(md, ms, _, _) => {
+						if ms == dst && md >= 0 && md < nV {
+							let vd = fn.vregs[md]
+							let vs = fn.vregs[dst]
+							let isAgD = match vd.kind { .Aggregate(_) => true; _ => false }
+							let isAgS = match vs.kind { .Aggregate(_) => true; _ => false }
+							if !isAgD && !isAgS && !IrKindIsFloat(vd.kind) && !IrKindIsFloat(vs.kind) && vd.size == vs.size && IrKindCode(vd.kind) == IrKindCode(vs.kind) {
+								if defCnt[md] > 1 {
+									for cv in dirtyCopies {
+										if copyOf[cv] == md { copyOf[cv] = -1 }
+									}
+								}
+								newInsts.Push(IrWithNewDef(inst, md))
+								ii += 2
+								continue
+							}
+						}
+					}
+					_ => {}
+				}
+			}
+
+			if dst >= 0 && dst < nV && defCnt[dst] > 1 {
+				for cv in dirtyCopies {
+					if copyOf[cv] == dst { copyOf[cv] = -1 }
+				}
+			}
+			match inst {
+				.Move(d, s, _, _) => {
+					if d == s {
+						ii += 1
+						continue
+					}
+					if d >= 0 && d < nV && s >= 0 && s < nV && defCnt[d] == 1 {
+						let vd = fn.vregs[d]
+						let vs = fn.vregs[s]
+						let isAgD = match vd.kind { .Aggregate(_) => true; _ => false }
+						let isAgS = match vs.kind { .Aggregate(_) => true; _ => false }
+						if !isAgD && !isAgS && !IrKindIsFloat(vd.kind) && !IrKindIsFloat(vs.kind) && vd.size == vs.size && IrKindCode(vd.kind) == IrKindCode(vs.kind) {
+							let rootS = IrMapReg(copyOf, s)
+							if rootS != d {
+								if copyOf[d] < 0 { dirtyCopies.Push(d) }
+								copyOf[d] = rootS
+							}
+						}
+					}
+				}
+				_ => {}
+			}
+			newInsts.Push(inst)
+			ii += 1
+		}
+		blk.insts = newInsts
+		if dirtyCopies.Len() > 0 {
+			blk.term = match blk.term {
+				.CondBr(c, tb, eb) => IrTerm.CondBr(IrMapReg(copyOf, c), tb, eb)
+				.Switch(v, vs, bs, db) => IrTerm.Switch(IrMapReg(copyOf, v), vs, bs, db)
+				.Ret(hv, vr) => IrTerm.Ret(hv, if hv { IrMapReg(copyOf, vr) } else { vr })
+				_ => blk.term
+			}
+		}
+	}
+
+	// Dead pure instruction elimination (skip rebuilding blocks with no dead insts)
+	var pass = 0
+	for pass < 2 {
+		vi = 0
+		for vi < nV { uses[vi] = 0; vi += 1 }
+		for blk in fn.blocks {
+			for inst in blk.insts { IrMarkInstReads(uses, inst) }
+			IrMarkTermReads(uses, blk.term)
+		}
+		var removed = 0
+		for blk in fn.blocks {
+			var hasDead = false
+			for inst in blk.insts {
+				let d = IrInstDefVReg(inst)
+				if d >= 0 && d < nV && uses[d] == 0 && IrInstIsPure(inst) {
+					hasDead = true
+					break
+				}
+			}
+			if !hasDead { continue }
+			let kept = List[IrInst].New()
+			for inst in blk.insts {
+				let d = IrInstDefVReg(inst)
+				if d >= 0 && d < nV && uses[d] == 0 && IrInstIsPure(inst) {
+					removed += 1
+					continue
+				}
+				kept.Push(inst)
+			}
+			blk.insts = kept
+		}
+		if removed == 0 { break }
+		pass += 1
+	}
+}
+
+pub fun OptimizeIrProgram(prog: *IrProgram) {
+	if prog.errors.Len() > 0 { return }
+	for fn in prog.funcs {
+		OptimizeIrFunc(fn)
+	}
 }
 
 fun IrIsZeroInit(e: *ExprNode) -> Bool {

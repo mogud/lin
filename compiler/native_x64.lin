@@ -445,6 +445,14 @@ def X64Asm {
 		self.code.Emit8(0xC0 | (ext << 3) | (dst & 7))
 	}
 
+	fun ShiftRI(var self, ext: I64, dst: I64, imm: I64) {
+		if imm == 0 { return }
+		self.EmitRex(true, 0, 0, dst, false)
+		self.code.Emit8(0xC1)
+		self.code.Emit8(0xC0 | (ext << 3) | (dst & 7))
+		self.code.Emit8(imm & 63)
+	}
+
 	/// Emits `setcc r8` + zero-extend to 64 bits.
 	fun Setcc(var self, cc: I64, dst: I64) {
 		self.EmitRex(false, 0, 0, dst, dst >= 4)
@@ -729,6 +737,14 @@ fun CcCodeForCmp(op: String, isUnsigned: Bool) -> I64 {
 	13 // >=
 }
 
+fun CcInvertCmpOperands(op: String) -> String {
+	if op == "<" { return ">" }
+	if op == "<=" { return ">=" }
+	if op == ">" { return "<" }
+	if op == ">=" { return "<=" }
+	op
+}
+
 fun NatAlignUp(v: I64, a: I64) -> I64 {
 	if a <= 1 { return v }
 	((v + a - 1) / a) * a
@@ -887,10 +903,17 @@ fun NatParseFloatBits(s: String, isF32: Bool) -> I64 {
 	}
 }
 
-/// Allocates virtual registers via Linear Scan over callee-saved GPRs and computes frame layout.
+struct NatSpillSlot {
+	pub off: I64
+	pub size: I64
+	pub endPos: I64
+}
+
+/// Allocates virtual registers via Linear Scan over GPRs and computes frame layout with slot reuse.
 struct NatFuncPlan {
 	pub vregLocs: List[NatVRegLoc]
 	pub slotOffs: List[I64]     // negative offset from RBP (`[rbp + slotOff]`)
+	pub saveRegs: List[I64]     // callee-saved GPRs actually used in this function
 	pub frameSize: I64          // 16-byte aligned total frame subtraction (`sub rsp, frameSize`)
 	pub saveAreaOff: I64        // `-8` downwards
 	pub maxOutArgs: I64         // in bytes (>= 32)
@@ -898,12 +921,16 @@ struct NatFuncPlan {
 	pub isSretFunc: Bool
 	pub discardSretOff: I64     // safe scratch slot for discarded sret calls / recover wrapper
 	pub gcFrameOff: I64         // 40-byte RtGcRootFrame on stack (0 if none)
+	pub gcTopPtrOff: I64        // cached TLS &lin_gc_top_frame pointer slot (0 if none)
 	pub gcPtrArrOff: I64        // pointer table for RtGcRootFrame.slots
 	pub gcPtrSlotOffs: List[I64]
 	pub gcTraceSlotOffs: List[I64]
 	pub gcTraceSlotSyms: List[String]
 	pub gcZeroOffs: List[I64]
 	pub gcZeroSizes: List[I64]
+	pub vregStarts: List[I64]
+	pub vregEnds: List[I64]
+	pub blockStartPos: List[I64]
 }
 
 fun RecordIntervalUse(starts: List[I64], ends: List[I64], v: I64, pos: I64) {
@@ -912,8 +939,63 @@ fun RecordIntervalUse(starts: List[I64], ends: List[I64], v: I64, pos: I64) {
 	if pos > ends[v] { ends[v] = pos }
 }
 
-fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
+fun NatHasClobberInRange(clobbers: List[I64], loExclusive: I64, hiInclusive: I64) -> Bool {
+	if clobbers.Len() == 0 || hiInclusive <= loExclusive { return false }
+	var l = 0
+	var r = clobbers.Len()
+	for l < r {
+		let m = (l + r) / 2
+		if clobbers[m] <= loExclusive {
+			l = m + 1
+		} else {
+			r = m
+		}
+	}
+	l < clobbers.Len() && clobbers[l] <= hiInclusive
+}
+
+fun NatIsCallerSavedGpr(reg: I64) -> Bool {
+	reg == REG_RCX || reg == REG_RDX || reg == REG_R8 || reg == REG_R9
+}
+
+fun NatAllocSpillSlot(var cursorRef: I64, activeSpills: List[NatSpillSlot], freeSpills: List[NatSpillSlot], needSz: I64, startPos: I64, endPos: I64) -> I64 {
+	var bestIdx = -1
+	var bestSize = 0
+	var fi = freeSpills.Len() - 1
+	var checks = 0
+	for fi >= 0 && checks < 32 {
+		let fs = freeSpills[fi]
+		if fs.endPos < startPos && fs.size >= needSz && fs.size <= needSz * 2 + 16 {
+			if bestIdx < 0 || fs.size < bestSize {
+				bestIdx = fi
+				bestSize = fs.size
+				if bestSize == needSz { break }
+			}
+		}
+		fi -= 1
+		checks += 1
+	}
+	var off: I64 = 0
+	var actualSz = needSz
+	if bestIdx >= 0 {
+		off = freeSpills[bestIdx].off
+		actualSz = freeSpills[bestIdx].size
+		let last = freeSpills.Len() - 1
+		if bestIdx != last {
+			freeSpills[bestIdx] = freeSpills[last]
+		}
+		_ = freeSpills.Pop()
+	} else {
+		cursorRef = NatAlignUp(cursorRef + needSz, 8)
+		off = 0 - cursorRef
+	}
+	activeSpills.Push(NatSpillSlot{ off: off; size: actualSz; endPos: endPos })
+	off
+}
+
+fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram, tlsOffsets: Map[String, I64], fnCanGc: Bool) -> NatFuncPlan {
 	let nV = fn.vregs.Len()
+	let nSlots = fn.slots.Len()
 	let starts = List[I64].New()
 	let ends = List[I64].New()
 	var vi = 0
@@ -923,6 +1005,21 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 		vi += 1
 	}
 
+	let slotUsed = List[Bool].New()
+	var siInit = 0
+	for siInit < nSlots {
+		slotUsed.Push(false)
+		siInit += 1
+	}
+	for prm in fn.params {
+		if prm.slotId >= 0 && prm.slotId < nSlots {
+			slotUsed[prm.slotId] = true
+		}
+	}
+
+	let clobbers = List[I64].New()
+	let backStarts = List[I64].New()
+	let backEnds = List[I64].New()
 	let blockStartPos = List[I64].New()
 	var pos = 0
 	for blk in fn.blocks {
@@ -935,8 +1032,17 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 				.ConstStr(d, _, _) => RecordIntervalUse(starts, ends, d, pos)
 				.ConstSliceBytes(d, _, _) => RecordIntervalUse(starts, ends, d, pos)
 				.ConstNull(d, _) => RecordIntervalUse(starts, ends, d, pos)
-				.SlotAddr(d, _) => RecordIntervalUse(starts, ends, d, pos)
-				.GlobalAddr(d, _) => RecordIntervalUse(starts, ends, d, pos)
+				.SlotAddr(d, sid) => {
+					RecordIntervalUse(starts, ends, d, pos)
+					if sid >= 0 && sid < nSlots { slotUsed[sid] = true }
+				}
+				.GcRootSlot(sid, _) => {
+					if sid >= 0 && sid < nSlots { slotUsed[sid] = true }
+				}
+				.GlobalAddr(d, sym) => {
+					RecordIntervalUse(starts, ends, d, pos)
+					if tlsOffsets.Has(sym) { clobbers.Push(pos) }
+				}
 				.FuncAddr(d, _) => RecordIntervalUse(starts, ends, d, pos)
 				.Load(d, a, _, _, _) => {
 					RecordIntervalUse(starts, ends, a, pos)
@@ -976,10 +1082,13 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 					RecordIntervalUse(starts, ends, ix, pos)
 					RecordIntervalUse(starts, ends, d, pos)
 				}
-				.BinOp(d, _, l, r, _) => {
+				.BinOp(d, op, l, r, _) => {
 					RecordIntervalUse(starts, ends, l, pos)
 					RecordIntervalUse(starts, ends, r, pos)
 					RecordIntervalUse(starts, ends, d, pos)
+					if op == "/" || op == "%" || op == "<<" || op == ">>" {
+						clobbers.Push(pos)
+					}
 				}
 				.Cmp(d, _, l, r, _) => {
 					RecordIntervalUse(starts, ends, l, pos)
@@ -998,23 +1107,39 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 					RecordIntervalUse(starts, ends, s, pos)
 					RecordIntervalUse(starts, ends, d, pos)
 				}
-				.CallDirect(d, _, args, _, _) => {
+				.CallDirect(d, fnSym, args, _, _) => {
 					for a in args { RecordIntervalUse(starts, ends, a, pos) }
 					RecordIntervalUse(starts, ends, d, pos)
+					var isInlinedNoCall = (fnSym == "lin_list_len" && d >= 0 && args.Len() == 1) || (fnSym == "lin_list_clear" && d < 0 && args.Len() == 1)
+					if !isInlinedNoCall && fnSym == "lin_str_len" && d >= 0 && args.Len() == 1 {
+						let av = args[0]
+						if av >= 0 && av < nV {
+							let ak = fn.vregs[av].kind
+							if fn.vregs[av].size > 8 || match ak { .Aggregate(_) => true; _ => false } {
+								isInlinedNoCall = true
+							}
+						}
+					}
+					if !isInlinedNoCall {
+						clobbers.Push(pos)
+					}
 				}
 				.CallExtern(d, _, _, args, _, _, _, _) => {
 					for a in args { RecordIntervalUse(starts, ends, a, pos) }
 					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
 				}
 				.CallIndirect(d, fv, args, _, _, _) => {
 					RecordIntervalUse(starts, ends, fv, pos)
 					for a in args { RecordIntervalUse(starts, ends, a, pos) }
 					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
 				}
 				.CallDyn(d, dv, _, args, _, _) => {
 					RecordIntervalUse(starts, ends, dv, pos)
 					for a in args { RecordIntervalUse(starts, ends, a, pos) }
 					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
 				}
 				.MakeClosure(d, _, envR) => {
 					RecordIntervalUse(starts, ends, envR, pos)
@@ -1031,23 +1156,41 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 				.DynDowncast(d, dv, _, _, _) => {
 					RecordIntervalUse(starts, ends, dv, pos)
 					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
 				}
-				.GcAlloc(d, _, _) => RecordIntervalUse(starts, ends, d, pos)
+				.GcAlloc(d, _, _) => {
+					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
+				}
 				.PinEnter(r) => RecordIntervalUse(starts, ends, r, pos)
 				.PinExit(r) => RecordIntervalUse(starts, ends, r, pos)
-				.DeferPush(_, envR, _) => RecordIntervalUse(starts, ends, envR, pos)
-				.DeferMark(d) => RecordIntervalUse(starts, ends, d, pos)
-				.DeferRunUntil(mr) => RecordIntervalUse(starts, ends, mr, pos)
+				.DeferPush(_, envR, _) => {
+					RecordIntervalUse(starts, ends, envR, pos)
+					clobbers.Push(pos)
+				}
+				.DeferMark(d) => {
+					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
+				}
+				.DeferRunUntil(mr) => {
+					RecordIntervalUse(starts, ends, mr, pos)
+					clobbers.Push(pos)
+				}
 				.RecoverCall(d, _, envR, _, _) => {
 					RecordIntervalUse(starts, ends, envR, pos)
 					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
 				}
-				.Panic(mr) => RecordIntervalUse(starts, ends, mr, pos)
+				.Panic(mr) => {
+					RecordIntervalUse(starts, ends, mr, pos)
+					clobbers.Push(pos)
+				}
 				.AtomicOp(d, _, p, v, ex, _) => {
 					RecordIntervalUse(starts, ends, p, pos)
 					RecordIntervalUse(starts, ends, v, pos)
 					RecordIntervalUse(starts, ends, ex, pos)
 					RecordIntervalUse(starts, ends, d, pos)
+					clobbers.Push(pos)
 				}
 				_ => {}
 			}
@@ -1057,11 +1200,12 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 			.CondBr(c, _, _) => RecordIntervalUse(starts, ends, c, pos)
 			.Switch(v, _, _, _) => RecordIntervalUse(starts, ends, v, pos)
 			.Ret(hv, v) => {
-				if hv { RecordIntervalUse(starts, ends, v, pos) }
+				if hv {
+					RecordIntervalUse(starts, ends, v, pos)
+				}
 			}
 			_ => {}
 		}
-		// Extend intervals live across loop backedges
 		let curB = blk.id
 		var backTarget = -1
 		match blk.term {
@@ -1073,19 +1217,13 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 			_ => {}
 		}
 		if backTarget >= 0 {
-			let loopStart = blockStartPos[backTarget]
-			var v = 0
-			for v < nV {
-				if starts[v] >= 0 && starts[v] <= loopStart && ends[v] >= loopStart && ends[v] < pos {
-					ends[v] = pos
-				}
-				v += 1
-			}
+			backStarts.Push(blockStartPos[backTarget])
+			backEnds.Push(pos)
 		}
 		pos += 1
 	}
 
-	// Build sorted intervals (by startPos) for Linear Scan
+	// Build sorted intervals (by startPos) before backedge extension for early exit
 	let intervals = List[NatInterval].New()
 	vi = 0
 	for vi < nV {
@@ -1106,23 +1244,55 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 		vi += 1
 	}
 
-	// Insertion sort intervals by startPos
-	var i = 1
-	for i < intervals.Len() {
-		let cur = intervals[i]
-		var j = i
-		for j > 0 && intervals[j - 1].startPos > cur.startPos {
-			intervals[j] = intervals[j - 1]
-			j -= 1
+	let nIv = intervals.Len()
+	var gap = nIv / 2
+	for gap > 0 {
+		var i = gap
+		for i < nIv {
+			let cur = intervals[i]
+			var j = i
+			for j >= gap && intervals[j - gap].startPos > cur.startPos {
+				intervals[j] = intervals[j - gap]
+				j -= gap
+			}
+			intervals[j] = cur
+			i += 1
 		}
-		intervals[j] = cur
-		i += 1
+		gap = gap / 2
 	}
 
-	// 7 callee-saved GPRs preserved across calls: RBX, R12, R13, R14, R15, RSI, RDI
-	let gprPool = [REG_RBX, REG_R12, REG_R13, REG_R14, REG_R15, REG_RSI, REG_RDI]
+	// Fixed-point extension across nested loop backedges (sorted intervals allow O(header) break)
+	if backStarts.Len() > 0 && intervals.Len() > 0 {
+		var changed = true
+		for changed {
+			changed = false
+			var bi = 0
+			for bi < backStarts.Len() {
+				let loopStart = backStarts[bi]
+				let loopEnd = backEnds[bi]
+				var k = 0
+				for k < intervals.Len() {
+					var iv = intervals[k]
+					if iv.startPos > loopStart { break }
+					if iv.endPos >= loopStart && iv.endPos < loopEnd {
+						iv.endPos = loopEnd
+						intervals[k] = iv
+						ends[iv.vreg] = loopEnd
+						changed = true
+					}
+					k += 1
+				}
+				bi += 1
+			}
+		}
+	}
+
+	// Reserve max callee save area upfront for up to 7 callee-saved GPRs; actual count packed below
+	let calleePool = [REG_RBX, REG_R12, REG_R13, REG_R14, REG_R15, REG_RSI, REG_RDI]
+	let callerPool = [REG_RCX, REG_RDX, REG_R8, REG_R9]
 	let activeGpr = List[NatInterval].New()
-	var stackCursor: I64 = 56 // [rbp - 8 .. -56] saves RBX, R12, R13, R14, R15, RSI, RDI
+	let activeSpills = List[NatSpillSlot].New()
+	let freeSpills = List[NatSpillSlot].New()
 
 	let locs = List[NatVRegLoc].New()
 	vi = 0
@@ -1140,58 +1310,104 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 		vi += 1
 	}
 
-	// Linear Scan allocation
+	// First pass determines which callee-saved regs are used so prologue saves ONLY used ones
+	// Keep temporary cursor starting at 0, then shift spill offsets by saveBytes after register scan!
+	var spillCursor: I64 = 0
+	let calleeUsed = [false, false, false, false, false, false, false]
+	let spillVRegs = List[I64].New()
+
 	for iv in intervals {
+		// Expire finished active spills for slot reuse
+		var sw = 0
+		var sr = 0
+		for sr < activeSpills.Len() {
+			let actSp = activeSpills[sr]
+			if actSp.endPos < iv.startPos {
+				freeSpills.Push(actSp)
+			} else {
+				if sw != sr { activeSpills[sw] = actSp }
+				sw += 1
+			}
+			sr += 1
+		}
+		for activeSpills.Len() > sw { _ = activeSpills.Pop() }
+
 		if iv.isAgg || iv.isFloat {
-			let sz = if locs[iv.vreg].size > 8 { locs[iv.vreg].size } else { 8 }
-			stackCursor = NatAlignUp(stackCursor + sz, 8)
-			locs[iv.vreg].spillOff = 0 - stackCursor
+			let rawSz = if locs[iv.vreg].size > 8 { locs[iv.vreg].size } else { 8 }
+			let needSz = NatAlignUp(rawSz, 8)
+			locs[iv.vreg].spillOff = NatAllocSpillSlot(var spillCursor, activeSpills, freeSpills, needSz, iv.startPos, iv.endPos)
+			spillVRegs.Push(iv.vreg)
 			continue
 		}
-		// Expire old intervals
-		let kept = List[NatInterval].New()
-		for act in activeGpr {
-			if act.endPos >= iv.startPos {
-				kept.Push(act)
-			}
-		}
-		activeGpr.Clear()
-		for act in kept { activeGpr.Push(act) }
 
-		var freeReg = -1
-		for candidate in gprPool {
-			var inUse = false
-			for act in activeGpr {
-				if act.physReg == candidate { inUse = true; break }
+		// Expire old active register intervals in-place (zero allocation)
+		var gw = 0
+		var gr = 0
+		for gr < activeGpr.Len() {
+			let act = activeGpr[gr]
+			if act.endPos >= iv.startPos {
+				if gw != gr { activeGpr[gw] = act }
+				gw += 1
 			}
-			if !inUse {
-				freeReg = candidate
-				break
+			gr += 1
+		}
+		for activeGpr.Len() > gw { _ = activeGpr.Pop() }
+
+		let crossesCall = NatHasClobberInRange(clobbers, iv.startPos, iv.endPos)
+		var freeReg = -1
+		if !crossesCall {
+			for candidate in callerPool {
+				var inUse = false
+				for act in activeGpr {
+					if act.physReg == candidate { inUse = true; break }
+				}
+				if !inUse { freeReg = candidate; break }
 			}
 		}
+		if freeReg < 0 {
+			for candidate in calleePool {
+				var inUse = false
+				for act in activeGpr {
+					if act.physReg == candidate { inUse = true; break }
+				}
+				if !inUse { freeReg = candidate; break }
+			}
+		}
+
 		if freeReg >= 0 {
 			locs[iv.vreg].reg = freeReg
+			var cidx = 0
+			for cidx < calleePool.Len() {
+				if calleePool[cidx] == freeReg { calleeUsed[cidx] = true; break }
+				cidx += 1
+			}
 			var updated = iv
 			updated.physReg = freeReg
 			activeGpr.Push(updated)
 		} else {
-			// Spill longest-ending active interval if it ends later than current
+			// Spill longest-ending active interval from compatible register pool
 			var maxIdx = -1
 			var maxEnd = iv.endPos
 			var ai = 0
 			for ai < activeGpr.Len() {
-				if activeGpr[ai].endPos > maxEnd {
-					maxEnd = activeGpr[ai].endPos
+				let act = activeGpr[ai]
+				if (!crossesCall || !NatIsCallerSavedGpr(act.physReg)) && act.endPos > maxEnd {
+					maxEnd = act.endPos
 					maxIdx = ai
 				}
 				ai += 1
 			}
 			if maxIdx >= 0 {
 				let victim = activeGpr[maxIdx]
-				stackCursor = NatAlignUp(stackCursor + 8, 8)
 				locs[victim.vreg].reg = -1
-				locs[victim.vreg].spillOff = 0 - stackCursor
+				locs[victim.vreg].spillOff = NatAllocSpillSlot(var spillCursor, activeSpills, freeSpills, 8, victim.startPos, victim.endPos)
+				spillVRegs.Push(victim.vreg)
 				locs[iv.vreg].reg = victim.physReg
+				var cidx = 0
+				for cidx < calleePool.Len() {
+					if calleePool[cidx] == victim.physReg { calleeUsed[cidx] = true; break }
+					cidx += 1
+				}
 				activeGpr[maxIdx] = NatInterval{
 					vreg: iv.vreg
 					startPos: iv.startPos
@@ -1202,19 +1418,37 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 					spillOff: 0
 				}
 			} else {
-				stackCursor = NatAlignUp(stackCursor + 8, 8)
-				locs[iv.vreg].spillOff = 0 - stackCursor
+				locs[iv.vreg].spillOff = NatAllocSpillSlot(var spillCursor, activeSpills, freeSpills, 8, iv.startPos, iv.endPos)
+				spillVRegs.Push(iv.vreg)
 			}
 		}
 	}
 
-	// Assign frame offsets for function local slots
+	let saveRegs = List[I64].New()
+	var cidx = 0
+	for cidx < calleePool.Len() {
+		if calleeUsed[cidx] { saveRegs.Push(calleePool[cidx]) }
+		cidx += 1
+	}
+	let saveBytes = saveRegs.Len() * 8
+	for sv in spillVRegs {
+		locs[sv].spillOff = locs[sv].spillOff - saveBytes
+	}
+	var stackCursor: I64 = saveBytes + spillCursor
+
+	// Assign frame offsets ONLY for active (non-promoted) function local slots
 	let slotOffs = List[I64].New()
+	var ssi = 0
 	for sl in fn.slots {
-		let sz = if sl.size > 0 { sl.size } else { 1 }
-		let al = if sl.align > 8 { sl.align } else { 8 }
-		stackCursor = NatAlignUp(stackCursor + sz, al)
-		slotOffs.Push(0 - stackCursor)
+		if ssi < slotUsed.Len() && !slotUsed[ssi] {
+			slotOffs.Push(0)
+		} else {
+			let sz = if sl.size > 0 { sl.size } else { 1 }
+			let al = if sl.align > 8 { sl.align } else { 8 }
+			stackCursor = NatAlignUp(stackCursor + sz, al)
+			slotOffs.Push(0 - stackCursor)
+		}
+		ssi += 1
 	}
 
 	let isSret = NatIsSretType(fn.retKind, fn.retSize)
@@ -1277,7 +1511,7 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 	let gcTraceSlotSyms = List[String].New()
 	let gcZeroOffs = List[I64].New()
 	let gcZeroSizes = List[I64].New()
-	if !fn.isNoGC && fn.slots.Len() > 0 {
+	if !fn.isNoGC && fnCanGc && fn.slots.Len() > 0 {
 		let paramSlotSet = Set[I64].New()
 		for prm in fn.params {
 			if prm.slotId >= 0 { paramSlotSet.Add(prm.slotId) }
@@ -1285,7 +1519,7 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 		var si = 0
 		for si < fn.slots.Len() {
 			let sl = fn.slots[si]
-			if sl.isGcRoot && !sl.isVarParam && sl.layoutId >= 0 && sl.layoutId < prog.layouts.Len() {
+			if sl.isGcRoot && !sl.isVarParam && slotUsed[si] && sl.layoutId >= 0 && sl.layoutId < prog.layouts.Len() {
 				let soff = slotOffs[si]
 				if !paramSlotSet.Has(si) {
 					gcZeroOffs.Push(soff)
@@ -1309,15 +1543,18 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 		gcPtrArrOff = 0 - stackCursor
 	}
 	var gcFrameOff: I64 = 0
+	var gcTopPtrOff: I64 = 0
 	if gcPtrSlotOffs.Len() > 0 || gcTraceSlotOffs.Len() > 0 {
-		stackCursor = NatAlignUp(stackCursor + 40, 8)
+		stackCursor = NatAlignUp(stackCursor + 48, 8)
 		gcFrameOff = 0 - stackCursor
+		gcTopPtrOff = gcFrameOff + 40
 	}
 
 	let totalFrame = NatAlignUp(stackCursor + maxOutArgs + 16, 16)
 	NatFuncPlan{
 		vregLocs: locs
 		slotOffs: slotOffs
+		saveRegs: saveRegs
 		frameSize: totalFrame
 		saveAreaOff: -8
 		maxOutArgs: maxOutArgs
@@ -1325,12 +1562,16 @@ fun PlanFunctionFrameAndRegs(fn: *IrFunc, prog: *IrProgram) -> NatFuncPlan {
 		isSretFunc: isSret
 		discardSretOff: discardSretOff
 		gcFrameOff: gcFrameOff
+		gcTopPtrOff: gcTopPtrOff
 		gcPtrArrOff: gcPtrArrOff
 		gcPtrSlotOffs: gcPtrSlotOffs
 		gcTraceSlotOffs: gcTraceSlotOffs
 		gcTraceSlotSyms: gcTraceSlotSyms
 		gcZeroOffs: gcZeroOffs
 		gcZeroSizes: gcZeroSizes
+		vregStarts: starts
+		vregEnds: ends
+		blockStartPos: blockStartPos
 	}
 }
 
@@ -1349,6 +1590,7 @@ struct NatLinker {
 	pub usedExternSet: Set[String]
 	pub definedSyms: Set[String]
 	pub allFuncs: Map[String, *IrFunc]
+	pub canTriggerGc: Map[String, Bool]
 	pub errors: List[String]
 	pub traceHelperSeq: I64
 }
@@ -1397,8 +1639,106 @@ def NatLinker {
 			usedExternSet: Set[String].New()
 			definedSyms: Set[String].New()
 			allFuncs: Map[String, *IrFunc].New()
+			canTriggerGc: Map[String, Bool].New()
 			errors: List[String].New()
 			traceHelperSeq: 0
+		}
+	}
+
+	/// Computes per-function whether any reachable call/instruction can trigger GC.
+	fun ComputeCanTriggerGc(var self) {
+		self.canTriggerGc = Map[String, Bool].New()
+		let directEdges = Map[String, List[String]].New()
+		let funcNames = List[String].New()
+		let changedQueue = List[String].New()
+		let inQueue = Set[String].New()
+		for name in self.allFuncs.Keys() {
+			funcNames.Push(name)
+		}
+		funcNames.Sort()
+		for name in funcNames {
+			match self.allFuncs.Get(name) {
+				.Some(fn) => {
+					var direct = false
+					let callees = List[String].New()
+					for blk in fn.blocks {
+						for inst in blk.insts {
+							match inst {
+								.GcAlloc(_, _, _) => { direct = true }
+								.CallIndirect(_, _, _, _, _, _) => { direct = true }
+								.CallDyn(_, _, _, _, _, _) => { direct = true }
+								.RecoverCall(_, _, _, _, _) => { direct = true }
+								.Panic(_) => {}
+								.DeferPush(sym, _, _) => {
+									if sym != "" { callees.Push(sym) }
+								}
+								.DeferRunUntil(_) => { direct = true }
+								.CallDirect(_, fnSym, _, _, _) => {
+									if fnSym == "lin_gc_alloc" || fnSym == "lin_rt_gc_alloc_bytes" || fnSym == "lin_gc_collect" || fnSym == "lin_gc_maybe_collect" {
+										direct = true
+									} else if fnSym != "lin_panic" && fnSym != "lin_os_exit" && fnSym != "lin_test_fail" && fnSym != "lin_plat_test_fail" && fnSym != "lin_assert" && fnSym != "lin_assert_eq_i64" {
+										callees.Push(fnSym)
+									}
+								}
+								.CallExtern(_, sym, _, _, _, _, _, _) => {
+									if sym == "lin_gc_alloc" || sym == "lin_rt_gc_alloc_bytes" || sym == "lin_gc_collect" || sym == "lin_gc_maybe_collect" || sym == "lin_recover_run" || sym == "lin_plat_try_recover_unwind" {
+										direct = true
+									} else if sym != "lin_panic" && sym != "lin_os_exit" && sym != "lin_test_fail" && sym != "lin_plat_test_fail" && sym != "lin_assert" && sym != "lin_assert_eq_i64" && self.allFuncs.Has(sym) {
+										callees.Push(sym)
+									}
+								}
+								_ => {}
+							}
+						}
+					}
+					self.canTriggerGc.Set(name, direct)
+					directEdges.Set(name, callees)
+					if direct {
+						changedQueue.Push(name)
+						inQueue.Add(name)
+					}
+				}
+				.None => {}
+			}
+		}
+		let callers = Map[String, List[String]].New()
+		for callerName in funcNames {
+			let cs = directEdges.GetOr(callerName, List[String].New())
+			for callee in cs {
+				var rev = callers.GetOr(callee, List[String].New())
+				rev.Push(callerName)
+				callers.Set(callee, rev)
+			}
+		}
+		var qi = 0
+		for qi < changedQueue.Len() {
+			let cur = changedQueue[qi]
+			qi += 1
+			let cs = callers.GetOr(cur, List[String].New())
+			for caller in cs {
+				if !self.canTriggerGc.GetOr(caller, false) {
+					self.canTriggerGc.Set(caller, true)
+					if !inQueue.Has(caller) {
+						inQueue.Add(caller)
+						changedQueue.Push(caller)
+					}
+				}
+			}
+		}
+	}
+
+	fun EmitCondJump(var self, cc: I64, tb: I64, eb: I64, curBlkIdx: I64, jumpPatches: List[NatJumpPatch]) {
+		if eb == curBlkIdx + 1 {
+			let pT = self.asm.JccRel32Placeholder(cc)
+			jumpPatches.Push(NatJumpPatch{ patchOff: pT; targetBlock: tb })
+		} else if tb == curBlkIdx + 1 {
+			let pF = self.asm.JccRel32Placeholder(cc ^ 1)
+			jumpPatches.Push(NatJumpPatch{ patchOff: pF; targetBlock: eb })
+		} else {
+			let pT = self.asm.JccRel32Placeholder(cc)
+			jumpPatches.Push(NatJumpPatch{ patchOff: pT; targetBlock: tb })
+			let pF = self.asm.JmpRel32Placeholder()
+			jumpPatches.Push(NatJumpPatch{ patchOff: pF; targetBlock: eb })
 		}
 	}
 
@@ -1419,6 +1759,59 @@ def NatLinker {
 			self.usedExterns.Push(sym)
 		}
 		"__imp_" + sym
+	}
+
+	fun DestGprOrScratch(var self, plan: NatFuncPlan, vreg: I64, scratch: I64) -> I64 {
+		if vreg >= 0 && vreg < plan.vregLocs.Len() && !plan.vregLocs[vreg].isAgg && plan.vregLocs[vreg].reg >= 0 {
+			return plan.vregLocs[vreg].reg
+		}
+		scratch
+	}
+
+	fun EmitNormalizeNarrowGpr(var self, reg: I64, k: IrValKind) {
+		match k {
+			.Bool => {
+				self.asm.EmitRex(true, reg, 0, reg, reg >= 4)
+				self.asm.code.Emit8(0x0F)
+				self.asm.code.Emit8(0xB6)
+				self.asm.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+			}
+			.U8 => {
+				self.asm.EmitRex(true, reg, 0, reg, reg >= 4)
+				self.asm.code.Emit8(0x0F)
+				self.asm.code.Emit8(0xB6)
+				self.asm.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+			}
+			.I8 => {
+				self.asm.EmitRex(true, reg, 0, reg, reg >= 4)
+				self.asm.code.Emit8(0x0F)
+				self.asm.code.Emit8(0xBE)
+				self.asm.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+			}
+			.U16 => {
+				self.asm.EmitRex(true, reg, 0, reg, false)
+				self.asm.code.Emit8(0x0F)
+				self.asm.code.Emit8(0xB7)
+				self.asm.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+			}
+			.I16 => {
+				self.asm.EmitRex(true, reg, 0, reg, false)
+				self.asm.code.Emit8(0x0F)
+				self.asm.code.Emit8(0xBF)
+				self.asm.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+			}
+			.U32 => {
+				self.asm.EmitRex(false, reg, 0, reg, false)
+				self.asm.code.Emit8(0x89)
+				self.asm.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+			}
+			.I32 => {
+				self.asm.EmitRex(true, reg, 0, reg, false)
+				self.asm.code.Emit8(0x63)
+				self.asm.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+			}
+			_ => {}
+		}
 	}
 
 	fun LoadVRegToGpr(var self, plan: NatFuncPlan, vreg: I64, scratch: I64) -> I64 {
@@ -1512,65 +1905,63 @@ def NatLinker {
 
 	fun PassWin64CallArgs(var self, plan: NatFuncPlan, args: List[I64], isVarArg: Bool, hasSret: Bool, sretOff: I64, prependFirstArgReg: I64) {
 		let winRegs = [REG_RCX, REG_RDX, REG_R8, REG_R9]
-		let allArgs = List[I64].New()
-		let isPrepend = List[Bool].New()
-		if hasSret {
-			allArgs.Push(-2) // sentinel: sret addr in RCX
-			isPrepend.Push(false)
-		}
-		if prependFirstArgReg >= 0 {
-			allArgs.Push(prependFirstArgReg)
-			isPrepend.Push(true)
-		}
-		for a in args {
-			allArgs.Push(a)
-			isPrepend.Push(false)
-		}
-
-		// Store all arguments onto `[rsp + slot * 8]` or into reg directly (stack args first to preserve volatile scratch)
-		var slot = allArgs.Len() - 1
+		let totalArgs = (if hasSret { 1 } else { 0 }) + (if prependFirstArgReg >= 0 { 1 } else { 0 }) + args.Len()
+		var slot = totalArgs - 1
 		for slot >= 0 {
-			let av = allArgs[slot]
-			let isPhys = isPrepend[slot]
-			var valGpr = REG_RAX
+			var av = -1
+			var isSretArg = false
+			var isPrependArg = false
+			var idx = slot
+			if hasSret {
+				if idx == 0 {
+					isSretArg = true
+				} else {
+					idx -= 1
+				}
+			}
+			if !isSretArg && prependFirstArgReg >= 0 {
+				if idx == 0 {
+					isPrependArg = true
+				} else {
+					idx -= 1
+				}
+			}
+			if !isSretArg && !isPrependArg {
+				av = args[idx]
+			}
+
+			let targetGpr = if slot < 4 { winRegs[slot] } else { REG_RAX }
 			var isFloat = false
-			if av == -2 {
-				self.asm.LeaRM(REG_RAX, REG_RBP, sretOff)
-			} else if isPhys {
-				self.asm.MovRR(REG_RAX, av)
+			if isSretArg {
+				self.asm.LeaRM(targetGpr, REG_RBP, sretOff)
+			} else if isPrependArg {
+				self.asm.MovRR(targetGpr, prependFirstArgReg)
 			} else if av < 0 || av >= plan.vregLocs.Len() {
-				self.asm.XorR32(REG_RAX, REG_RAX)
+				self.asm.XorR32(targetGpr, targetGpr)
 			} else {
 				let loc = plan.vregLocs[av]
 				isFloat = loc.isFloat
 				if loc.isAgg {
 					if loc.size == 1 || loc.size == 2 || loc.size == 4 || loc.size == 8 {
-						self.asm.LoadMem(REG_RAX, REG_RBP, loc.spillOff, loc.size, false)
+						self.asm.LoadMem(targetGpr, REG_RBP, loc.spillOff, loc.size, false)
 					} else {
-						self.asm.LeaRM(REG_RAX, REG_RBP, loc.spillOff)
+						self.asm.LeaRM(targetGpr, REG_RBP, loc.spillOff)
 					}
 				} else {
-					self.LoadVRegForced(plan, av, REG_RAX)
+					self.LoadVRegForced(plan, av, targetGpr)
 				}
 			}
-			valGpr = REG_RAX
 			if slot < 4 {
-				self.asm.StoreMem(REG_RSP, slot * 8, valGpr, 8)
-				if isFloat && isVarArg {
-					self.asm.MovqXmmFromGpr(slot, valGpr)
+				if isFloat {
+					self.asm.MovqXmmFromGpr(slot, targetGpr)
+					if isVarArg {
+						self.asm.StoreMem(REG_RSP, slot * 8, targetGpr, 8)
+					}
 				}
 			} else {
-				self.asm.StoreMem(REG_RSP, slot * 8, valGpr, 8)
+				self.asm.StoreMem(REG_RSP, slot * 8, targetGpr, 8)
 			}
 			slot -= 1
-		}
-		var ri = 0
-		for ri < 4 && ri < allArgs.Len() {
-			self.asm.LoadMem(winRegs[ri], REG_RSP, ri * 8, 8, false)
-			if allArgs[ri] >= 0 && !isPrepend[ri] && plan.vregLocs[allArgs[ri]].isFloat {
-				self.asm.MovqXmmFromGpr(ri, winRegs[ri])
-			}
-			ri += 1
 		}
 	}
 
@@ -1594,6 +1985,7 @@ def NatLinker {
 			self.asm.StoreMem(REG_R11, 0, REG_RAX, if loc.size <= 8 { loc.size } else { 8 })
 			return
 		}
+		self.EmitNormalizeNarrowGpr(REG_RAX, retKind)
 		self.StoreGprToVReg(plan, dstVReg, REG_RAX)
 	}
 
@@ -1604,8 +1996,9 @@ def NatLinker {
 		let fnStart = self.asm.code.Len()
 		self.fnAddrs.Set(fn.name, fnStart)
 
-		let plan = PlanFunctionFrameAndRegs(fn, prog)
-		let saveRegs = [REG_RBX, REG_R12, REG_R13, REG_R14, REG_R15, REG_RSI, REG_RDI]
+		let fnCanGc = if fn.isNoGC { false } else { self.canTriggerGc.GetOr(fn.name, true) }
+		let plan = PlanFunctionFrameAndRegs(fn, prog, self.tlsOffsets, fnCanGc)
+		let saveRegs = plan.saveRegs
 
 		// Prologue
 		self.asm.PushR(REG_RBP)
@@ -1685,6 +2078,7 @@ def NatLinker {
 			let toff = self.tlsOffsets.GetOr("lin_gc_top_frame", 0)
 			self.asm.CallRel32("__lin_tls_get")
 			self.asm.AddRI32(REG_RAX, toff)
+			self.asm.StoreMem(REG_RBP, plan.gcTopPtrOff, REG_RAX, 8)
 			self.asm.LoadMem(REG_R10, REG_RAX, 0, 8, false)
 			self.asm.StoreMem(REG_RBP, plan.gcFrameOff + 0, REG_R10, 8)
 			self.asm.MovRI64(REG_R10, plan.gcPtrSlotOffs.Len())
@@ -1711,13 +2105,263 @@ def NatLinker {
 		let blockOffsets = List[I64].New()
 		let jumpPatches = List[NatJumpPatch].New()
 
-		for blk in fn.blocks {
+		var curBlkIdx = 0
+		for curBlkIdx < fn.blocks.Len() {
+			let blk = fn.blocks[curBlkIdx]
 			blockOffsets.Push(self.asm.code.Len())
-			for inst in blk.insts {
+			let nInst = blk.insts.Len()
+			let blkPos0 = plan.blockStartPos[curBlkIdx]
+			var fusedCondDone = false
+			var ii = 0
+			for ii < nInst {
+				let inst = blk.insts[ii]
+				if ii + 1 < nInst {
+					var hasConst = false
+					var constVreg = -1
+					var constVal: I64 = 0
+					match inst {
+						.ConstInt(cd, cv, _) => {
+							if cv >= -2147483648 && cv <= 2147483647 {
+								hasConst = true
+								constVreg = cd
+								constVal = cv
+							}
+						}
+						.ConstBool(cd, cb) => {
+							hasConst = true
+							constVreg = cd
+							constVal = if cb { 1 } else { 0 }
+						}
+						.ConstNull(cd, _) => {
+							hasConst = true
+							constVreg = cd
+							constVal = 0
+						}
+						_ => {}
+					}
+					if hasConst && constVreg >= 0 && plan.vregStarts[constVreg] == blkPos0 + ii && plan.vregEnds[constVreg] == blkPos0 + ii + 1 {
+						var fusedPair = false
+						let nextInst = blk.insts[ii + 1]
+						match nextInst {
+							.BinOp(bd, bop, bl, br, bk) => {
+								if !IrKindIsFloat(bk) && !(bl == constVreg && br == constVreg) {
+									var isRhs = br == constVreg
+									var isCommLhs = bl == constVreg && (bop == "+" || bop == "*" || bop == "&" || bop == "|" || bop == "^")
+									var opOk = bop == "+" || bop == "-" || bop == "*" || bop == "&" || bop == "|" || bop == "^"
+									if isRhs && (bop == "<<" || bop == ">>") && constVal >= 0 && constVal <= 63 {
+										opOk = true
+									}
+									if opOk && (isRhs || isCommLhs) {
+										let srcV = if isRhs { bl } else { br }
+										let srcReg = self.LoadVRegToGpr(plan, srcV, REG_RAX)
+										let dReg = self.DestGprOrScratch(plan, bd, REG_RAX)
+										if bop == "*" {
+											self.asm.ImulRRI32(dReg, srcReg, constVal)
+										} else {
+											if dReg != srcReg { self.asm.MovRR(dReg, srcReg) }
+											if bop == "+" {
+												self.asm.AddRI32(dReg, constVal)
+											} else if bop == "-" {
+												self.asm.SubRI32(dReg, constVal)
+											} else if bop == "&" {
+												self.asm.AluRI32(4, dReg, constVal)
+											} else if bop == "|" {
+												self.asm.AluRI32(1, dReg, constVal)
+											} else if bop == "^" {
+												self.asm.AluRI32(6, dReg, constVal)
+											} else if bop == "<<" || bop == ">>" {
+												if constVal > 0 {
+													let ext = if bop == "<<" { 4 } else if IrKindIsUnsigned(bk) { 5 } else { 7 }
+													self.asm.ShiftRI(ext, dReg, constVal)
+												}
+											}
+										}
+										if IrKindScalarSize(bk) < 8 {
+											self.EmitNormalizeNarrowGpr(dReg, bk)
+										}
+										if dReg == REG_RAX { self.StoreGprToVReg(plan, bd, dReg) }
+										fusedPair = true
+									}
+								}
+							}
+							.Cmp(cd, cop, cl, cr, ck) => {
+								if !IrKindIsFloat(ck) && !(cl == constVreg && cr == constVreg) && (cl == constVreg || cr == constVreg) && (!IrKindIsUnsigned(ck) || IrKindScalarSize(ck) == 8 || constVal >= 0) {
+									let srcV = if cr == constVreg { cl } else { cr }
+									let cmpOp = if cr == constVreg { cop } else { CcInvertCmpOperands(cop) }
+									let srcReg = self.LoadVRegToGpr(plan, srcV, REG_RAX)
+									self.asm.CmpRI32(srcReg, constVal)
+									let cc = CcCodeForCmp(cmpOp, IrKindIsUnsigned(ck) || IrKindIsPtr(ck))
+									var fusedToBranch = false
+									if ii + 2 == nInst {
+										match blk.term {
+											.CondBr(condV, tb, eb) => {
+												if condV == cd && plan.vregStarts[cd] == blkPos0 + ii + 1 && plan.vregEnds[cd] == blkPos0 + ii + 2 {
+													self.EmitCondJump(cc, tb, eb, curBlkIdx, jumpPatches)
+													fusedCondDone = true
+													fusedToBranch = true
+												}
+											}
+											_ => {}
+										}
+									}
+									if !fusedToBranch {
+										let dReg = self.DestGprOrScratch(plan, cd, REG_RAX)
+										self.asm.Setcc(cc, dReg)
+										if dReg == REG_RAX { self.StoreGprToVReg(plan, cd, dReg) }
+									}
+									fusedPair = true
+								}
+							}
+							_ => {}
+						}
+						if fusedPair {
+							ii += 2
+							continue
+						}
+					}
+					// Fuse single-use SlotAddr / FieldAddr into immediately following Load/Store/ZeroMem
+					var fusedAddr = false
+					match inst {
+						.SlotAddr(ad, slotId) => {
+							if ad >= 0 && slotId >= 0 && slotId < plan.slotOffs.Len() && plan.vregStarts[ad] == blkPos0 + ii && plan.vregEnds[ad] == blkPos0 + ii + 1 {
+								let soff = plan.slotOffs[slotId]
+								match blk.insts[ii + 1] {
+									.Load(ld, la, loff, lk, lsz) => {
+										if la == ad {
+											self.StoreLoadResult(plan, ld, REG_RBP, soff + loff, lk, lsz)
+											fusedAddr = true
+										}
+									}
+									.GcLoad(ld, la, loff, lk, lsz) => {
+										if la == ad {
+											self.StoreLoadResult(plan, ld, REG_RBP, soff + loff, lk, lsz)
+											fusedAddr = true
+										}
+									}
+									.RawLoad(ld, la, loff, lk, lsz) => {
+										if la == ad {
+											self.StoreLoadResult(plan, ld, REG_RBP, soff + loff, lk, lsz)
+											fusedAddr = true
+										}
+									}
+									.Store(sa, soff2, sv, _, ssz) => {
+										if sa == ad && sv != ad {
+											self.StoreValueToAddr(plan, REG_RBP, soff + soff2, sv, ssz)
+											fusedAddr = true
+										}
+									}
+									.GcStore(sa, soff2, sv, _, ssz) => {
+										if sa == ad && sv != ad {
+											self.StoreValueToAddr(plan, REG_RBP, soff + soff2, sv, ssz)
+											fusedAddr = true
+										}
+									}
+									.RawStore(sa, soff2, sv, _, ssz) => {
+										if sa == ad && sv != ad {
+											self.StoreValueToAddr(plan, REG_RBP, soff + soff2, sv, ssz)
+											fusedAddr = true
+										}
+									}
+									.ZeroMem(za, zsz) => {
+										if za == ad {
+											self.asm.LeaRM(REG_R11, REG_RBP, soff)
+											self.asm.EmitZeroMemReg(REG_R11, zsz)
+											fusedAddr = true
+										}
+									}
+									_ => {}
+								}
+							}
+						}
+						.FieldAddr(ad, bAddr, foff) => {
+							if ad >= 0 && plan.vregStarts[ad] == blkPos0 + ii && plan.vregEnds[ad] == blkPos0 + ii + 1 {
+								match blk.insts[ii + 1] {
+									.Load(ld, la, loff, lk, lsz) => {
+										if la == ad {
+											let bReg = self.LoadVRegToGpr(plan, bAddr, REG_R10)
+											self.StoreLoadResult(plan, ld, bReg, foff + loff, lk, lsz)
+											fusedAddr = true
+										}
+									}
+									.GcLoad(ld, la, loff, lk, lsz) => {
+										if la == ad {
+											let bReg = self.LoadVRegToGpr(plan, bAddr, REG_R10)
+											self.StoreLoadResult(plan, ld, bReg, foff + loff, lk, lsz)
+											fusedAddr = true
+										}
+									}
+									.RawLoad(ld, la, loff, lk, lsz) => {
+										if la == ad {
+											let bReg = self.LoadVRegToGpr(plan, bAddr, REG_R10)
+											self.StoreLoadResult(plan, ld, bReg, foff + loff, lk, lsz)
+											fusedAddr = true
+										}
+									}
+									.Store(sa, soff2, sv, _, ssz) => {
+										if sa == ad && sv != ad {
+											let bReg = self.LoadVRegToGpr(plan, bAddr, REG_R10)
+											self.StoreValueToAddr(plan, bReg, foff + soff2, sv, ssz)
+											fusedAddr = true
+										}
+									}
+									.GcStore(sa, soff2, sv, _, ssz) => {
+										if sa == ad && sv != ad {
+											let bReg = self.LoadVRegToGpr(plan, bAddr, REG_R10)
+											self.StoreValueToAddr(plan, bReg, foff + soff2, sv, ssz)
+											fusedAddr = true
+										}
+									}
+									.RawStore(sa, soff2, sv, _, ssz) => {
+										if sa == ad && sv != ad {
+											let bReg = self.LoadVRegToGpr(plan, bAddr, REG_R10)
+											self.StoreValueToAddr(plan, bReg, foff + soff2, sv, ssz)
+											fusedAddr = true
+										}
+									}
+									_ => {}
+								}
+							}
+						}
+						_ => {}
+					}
+					if fusedAddr {
+						ii += 2
+						continue
+					}
+				}
+				if ii + 1 == nInst {
+					var fusedCmpBr = false
+					match inst {
+						.Cmp(cd, cop, cl, cr, ck) => {
+							if !IrKindIsFloat(ck) {
+								match blk.term {
+									.CondBr(condV, tb, eb) => {
+										if condV == cd && plan.vregStarts[cd] == blkPos0 + ii && plan.vregEnds[cd] == blkPos0 + ii + 1 {
+											let lReg = self.LoadVRegToGpr(plan, cl, REG_RAX)
+											let rReg = self.LoadVRegToGpr(plan, cr, REG_R10)
+											self.asm.CmpRR(lReg, rReg)
+											let cc = CcCodeForCmp(cop, IrKindIsUnsigned(ck) || IrKindIsPtr(ck))
+											self.EmitCondJump(cc, tb, eb, curBlkIdx, jumpPatches)
+											fusedCmpBr = true
+											fusedCondDone = true
+										}
+									}
+									_ => {}
+								}
+							}
+						}
+						_ => {}
+					}
+					if fusedCmpBr {
+						ii += 1
+						continue
+					}
+				}
 				match inst {
 					.ConstInt(d, v, _) => {
-						self.asm.MovRI64(REG_RAX, v)
-						self.StoreGprToVReg(plan, d, REG_RAX)
+						let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+						self.asm.MovRI64(dReg, v)
+						if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 					}
 					.ConstFloat(d, numText, k) => {
 						let isF32 = match k { .F32 => true; _ => false }
@@ -1725,16 +2369,18 @@ def NatLinker {
 						self.StoreGprToVReg(plan, d, REG_RAX)
 					}
 					.ConstBool(d, b) => {
-						self.asm.MovRI64(REG_RAX, if b { 1 } else { 0 })
-						self.StoreGprToVReg(plan, d, REG_RAX)
+						let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+						self.asm.MovRI64(dReg, if b { 1 } else { 0 })
+						if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 					}
 					.ConstNull(d, _) => {
 						if d >= 0 && d < plan.vregLocs.Len() && plan.vregLocs[d].isAgg {
 							self.asm.LeaRM(REG_R11, REG_RBP, plan.vregLocs[d].spillOff)
 							self.asm.EmitZeroMemReg(REG_R11, plan.vregLocs[d].size)
 						} else {
-							self.asm.XorR32(REG_RAX, REG_RAX)
-							self.StoreGprToVReg(plan, d, REG_RAX)
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.XorR32(dReg, dReg)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 						}
 					}
 					.ConstStr(d, sym, len) => {
@@ -1760,8 +2406,9 @@ def NatLinker {
 					.SlotAddr(d, slotId) => {
 						if d >= 0 && slotId >= 0 && slotId < plan.slotOffs.Len() {
 							let soff = plan.slotOffs[slotId]
-							self.asm.LeaRM(REG_RAX, REG_RBP, soff)
-							self.StoreGprToVReg(plan, d, REG_RAX)
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.LeaRM(dReg, REG_RBP, soff)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 						}
 					}
 					.GlobalAddr(d, sym) => {
@@ -1771,13 +2418,15 @@ def NatLinker {
 							self.asm.AddRI32(REG_RAX, toff)
 							self.StoreGprToVReg(plan, d, REG_RAX)
 						} else {
-							self.asm.LeaRip(REG_RAX, sym, 0)
-							self.StoreGprToVReg(plan, d, REG_RAX)
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.LeaRip(dReg, sym, 0)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 						}
 					}
 					.FuncAddr(d, fnSym) => {
-						self.asm.LeaRip(REG_RAX, fnSym, 0)
-						self.StoreGprToVReg(plan, d, REG_RAX)
+						let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+						self.asm.LeaRip(dReg, fnSym, 0)
+						if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 					}
 					.Load(d, a, off, k, sz) => {
 						let aReg = self.LoadVRegToGpr(plan, a, REG_R10)
@@ -1828,13 +2477,26 @@ def NatLinker {
 						self.asm.EmitZeroMemReg(REG_R11, sz)
 					}
 					.FieldAddr(d, bAddr, off) => {
-						self.LoadVRegForced(plan, bAddr, REG_RAX)
-						self.asm.AddRI32(REG_RAX, off)
-						self.StoreGprToVReg(plan, d, REG_RAX)
+						let bReg = self.LoadVRegToGpr(plan, bAddr, REG_RAX)
+						let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+						if off == 0 {
+							self.asm.MovRR(dReg, bReg)
+						} else {
+							self.asm.LeaRM(dReg, bReg, off)
+						}
+						if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 					}
 					.IndexAddr(d, bAddr, idxR, stride) => {
 						self.LoadVRegForced(plan, idxR, REG_RAX)
-						if stride != 1 {
+						if stride == 2 {
+							self.asm.ShiftRI(4, REG_RAX, 1)
+						} else if stride == 4 {
+							self.asm.ShiftRI(4, REG_RAX, 2)
+						} else if stride == 8 {
+							self.asm.ShiftRI(4, REG_RAX, 3)
+						} else if stride == 16 {
+							self.asm.ShiftRI(4, REG_RAX, 4)
+						} else if stride != 1 {
 							self.asm.ImulRRI32(REG_RAX, REG_RAX, stride)
 						}
 						let bReg = self.LoadVRegToGpr(plan, bAddr, REG_R10)
@@ -1850,13 +2512,20 @@ def NatLinker {
 								self.asm.LeaRM(REG_R10, REG_RBP, sl.spillOff)
 								self.asm.EmitCopyMemRegs(REG_R11, REG_R10, dl.size)
 							} else if dl.isAgg && !sl.isAgg {
-								self.LoadVRegForced(plan, s, REG_RAX)
+								let sReg = self.LoadVRegToGpr(plan, s, REG_RAX)
 								self.asm.LeaRM(REG_R11, REG_RBP, dl.spillOff)
-								self.asm.StoreMem(REG_R11, 0, REG_RAX, if dl.size > 0 && dl.size <= 8 { dl.size } else { 8 })
+								self.asm.StoreMem(REG_R11, 0, sReg, if dl.size > 0 && dl.size <= 8 { dl.size } else { 8 })
 							} else if !dl.isAgg && sl.isAgg {
 								let sz = if sl.size > 0 && sl.size <= 8 { sl.size } else { 8 }
-								self.asm.LoadMem(REG_RAX, REG_RBP, sl.spillOff, sz, IrKindIsSigned(dl.kind))
-								self.StoreGprToVReg(plan, d, REG_RAX)
+								let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+								self.asm.LoadMem(dReg, REG_RBP, sl.spillOff, sz, IrKindIsSigned(dl.kind))
+								if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
+							} else if dl.reg >= 0 && sl.reg >= 0 {
+								self.asm.MovRR(dl.reg, sl.reg)
+							} else if dl.reg >= 0 && sl.reg < 0 {
+								self.LoadVRegForced(plan, s, dl.reg)
+							} else if dl.reg < 0 && sl.reg >= 0 {
+								self.StoreGprToVReg(plan, d, sl.reg)
 							} else {
 								self.LoadVRegForced(plan, s, REG_RAX)
 								self.StoreGprToVReg(plan, d, REG_RAX)
@@ -1881,6 +2550,9 @@ def NatLinker {
 							self.asm.Setcc(4, REG_RAX)
 						} else if op == "~" {
 							self.asm.NotR(REG_RAX)
+						}
+						if !IrKindIsFloat(k) {
+							self.EmitNormalizeNarrowGpr(REG_RAX, k)
 						}
 						self.StoreGprToVReg(plan, d, REG_RAX)
 					}
@@ -2008,40 +2680,86 @@ def NatLinker {
 							self.asm.MovqGprFromXmm(REG_RAX, 0)
 							self.StoreGprToVReg(plan, d, REG_RAX)
 						} else {
-							self.LoadVRegForced(plan, l, REG_RAX)
-							let rhs = self.LoadVRegToGpr(plan, r, REG_R10)
-							self.asm.MovRR(REG_R10, rhs)
-							if op == "+" {
-								self.asm.AddRR(REG_RAX, REG_R10)
-							} else if op == "-" {
-								self.asm.SubRR(REG_RAX, REG_R10)
-							} else if op == "*" {
-								self.asm.ImulRR(REG_RAX, REG_R10)
-							} else if op == "&" {
-								self.asm.AndRR(REG_RAX, REG_R10)
-							} else if op == "|" {
-								self.asm.OrRR(REG_RAX, REG_R10)
-							} else if op == "^" {
-								self.asm.XorRR(REG_RAX, REG_R10)
-							} else if op == "/" || op == "%" {
-								self.asm.TestRR(REG_R10, REG_R10)
-								let pNz = self.asm.JccRel32Placeholder(5)
-								self.asm.CallRel32(if op == "/" { "__lin_nat_panic_div0" } else { "__lin_nat_panic_mod0" })
-								self.asm.code.Patch32LE(pNz, self.asm.code.Len() - (pNz + 4))
-								if IrKindIsUnsigned(k) {
-									self.asm.XorR32(REG_RDX, REG_RDX)
-									self.asm.DivR(REG_R10)
+							let lReg = self.LoadVRegToGpr(plan, l, REG_RAX)
+							let rReg = self.LoadVRegToGpr(plan, r, REG_R10)
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							let isSimpleAlu = op == "+" || op == "-" || op == "*" || op == "&" || op == "|" || op == "^"
+							if isSimpleAlu && dReg != REG_RAX {
+								var acc = dReg
+								var src2 = rReg
+								if dReg == lReg && dReg != rReg {
+									acc = dReg
+									src2 = rReg
+								} else if dReg == rReg && dReg != lReg && (op == "+" || op == "*" || op == "&" || op == "|" || op == "^") {
+									acc = dReg
+									src2 = lReg
+								} else if dReg != rReg {
+									self.asm.MovRR(dReg, lReg)
+									acc = dReg
+									src2 = rReg
 								} else {
-									self.asm.Cqo()
-									self.asm.IdivR(REG_R10)
+									self.asm.MovRR(REG_RAX, lReg)
+									self.asm.MovRR(REG_R10, rReg)
+									acc = REG_RAX
+									src2 = REG_R10
 								}
-								if op == "%" { self.asm.MovRR(REG_RAX, REG_RDX) }
-							} else if op == "<<" || op == ">>" {
-								self.asm.MovRR(REG_RCX, REG_R10)
-								let ext = if op == "<<" { 4 } else if IrKindIsUnsigned(k) { 5 } else { 7 }
-								self.asm.ShiftCL(ext, REG_RAX)
+								if op == "+" {
+									self.asm.AddRR(acc, src2)
+								} else if op == "-" {
+									self.asm.SubRR(acc, src2)
+								} else if op == "*" {
+									self.asm.ImulRR(acc, src2)
+								} else if op == "&" {
+									self.asm.AndRR(acc, src2)
+								} else if op == "|" {
+									self.asm.OrRR(acc, src2)
+								} else if op == "^" {
+									self.asm.XorRR(acc, src2)
+								}
+								if acc != dReg {
+									self.asm.MovRR(dReg, acc)
+								}
+								if IrKindScalarSize(k) < 8 {
+									self.EmitNormalizeNarrowGpr(dReg, k)
+								}
+							} else {
+								self.asm.MovRR(REG_RAX, lReg)
+								self.asm.MovRR(REG_R10, rReg)
+								if op == "+" {
+									self.asm.AddRR(REG_RAX, REG_R10)
+								} else if op == "-" {
+									self.asm.SubRR(REG_RAX, REG_R10)
+								} else if op == "*" {
+									self.asm.ImulRR(REG_RAX, REG_R10)
+								} else if op == "&" {
+									self.asm.AndRR(REG_RAX, REG_R10)
+								} else if op == "|" {
+									self.asm.OrRR(REG_RAX, REG_R10)
+								} else if op == "^" {
+									self.asm.XorRR(REG_RAX, REG_R10)
+								} else if op == "/" || op == "%" {
+									self.asm.TestRR(REG_R10, REG_R10)
+									let pNz = self.asm.JccRel32Placeholder(5)
+									self.asm.CallRel32(if op == "/" { "__lin_nat_panic_div0" } else { "__lin_nat_panic_mod0" })
+									self.asm.code.Patch32LE(pNz, self.asm.code.Len() - (pNz + 4))
+									if IrKindIsUnsigned(k) {
+										self.asm.XorR32(REG_RDX, REG_RDX)
+										self.asm.DivR(REG_R10)
+									} else {
+										self.asm.Cqo()
+										self.asm.IdivR(REG_R10)
+									}
+									if op == "%" { self.asm.MovRR(REG_RAX, REG_RDX) }
+								} else if op == "<<" || op == ">>" {
+									self.asm.MovRR(REG_RCX, REG_R10)
+									let ext = if op == "<<" { 4 } else if IrKindIsUnsigned(k) { 5 } else { 7 }
+									self.asm.ShiftCL(ext, REG_RAX)
+								}
+								if IrKindScalarSize(k) < 8 {
+									self.EmitNormalizeNarrowGpr(REG_RAX, k)
+								}
+								self.StoreGprToVReg(plan, d, REG_RAX)
 							}
-							self.StoreGprToVReg(plan, d, REG_RAX)
 						}
 					}
 					.Cmp(d, op, l, r, k) => {
@@ -2070,21 +2788,117 @@ def NatLinker {
 							}
 							self.StoreGprToVReg(plan, d, REG_RAX)
 						} else {
-							self.LoadVRegForced(plan, l, REG_RAX)
-							let rhs = self.LoadVRegToGpr(plan, r, REG_R10)
-							self.asm.CmpRR(REG_RAX, rhs)
+							let lReg = self.LoadVRegToGpr(plan, l, REG_RAX)
+							let rReg = self.LoadVRegToGpr(plan, r, REG_R10)
+							self.asm.CmpRR(lReg, rReg)
 							let cc = CcCodeForCmp(op, IrKindIsUnsigned(k) || IrKindIsPtr(k))
-							self.asm.Setcc(cc, REG_RAX)
-							self.StoreGprToVReg(plan, d, REG_RAX)
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.Setcc(cc, dReg)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
 						}
 					}
 					.CallDirect(d, fnSym, args, rk, rsz) => {
-						let useSret = NatIsSretType(rk, rsz)
-						let tmpSretOff = if useSret && d >= 0 { plan.vregLocs[d].spillOff } else { plan.discardSretOff }
-						self.PassWin64CallArgs(plan, args, false, useSret, tmpSretOff, -1)
-						self.asm.CallRel32(fnSym)
-						if d >= 0 && !useSret {
-							self.ReceiveCallReturn(plan, d, rk, rsz, tmpSretOff)
+						if fnSym == "lin_list_check_bounds" && d < 0 && args.Len() == 2 {
+							let idxReg = self.LoadVRegToGpr(plan, args[0], REG_RAX)
+							let lenReg = self.LoadVRegToGpr(plan, args[1], REG_R10)
+							self.asm.TestRR(lenReg, lenReg)
+							let pNegLen = self.asm.JccRel32Placeholder(8) // JS
+							self.asm.CmpRR(idxReg, lenReg)
+							let pOk = self.asm.JccRel32Placeholder(2) // JB
+							self.asm.code.Patch32LE(pNegLen, self.asm.code.Len() - (pNegLen + 4))
+							self.PassWin64CallArgs(plan, args, false, false, plan.discardSretOff, -1)
+							self.asm.CallRel32("lin_list_check_bounds")
+							self.asm.code.Patch32LE(pOk, self.asm.code.Len() - (pOk + 4))
+						} else if fnSym == "lin_list_len" && d >= 0 && args.Len() == 1 {
+							let lp = self.LoadVRegToGpr(plan, args[0], REG_R10)
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.TestRR(lp, lp)
+							let pNull = self.asm.JccRel32Placeholder(4) // JE
+							self.asm.LoadMem(dReg, lp, 8, 8, false)
+							let pDone = self.asm.JmpRel32Placeholder()
+							self.asm.code.Patch32LE(pNull, self.asm.code.Len() - (pNull + 4))
+							self.asm.XorR32(dReg, dReg)
+							self.asm.code.Patch32LE(pDone, self.asm.code.Len() - (pDone + 4))
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
+						} else if fnSym == "lin_list_clear" && d < 0 && args.Len() == 1 {
+							let lp = self.LoadVRegToGpr(plan, args[0], REG_R10)
+							self.asm.TestRR(lp, lp)
+							let pDone = self.asm.JccRel32Placeholder(4) // JE
+							self.asm.XorR32(REG_RAX, REG_RAX)
+							self.asm.StoreMem(lp, 8, REG_RAX, 8)
+							self.asm.code.Patch32LE(pDone, self.asm.code.Len() - (pDone + 4))
+						} else if fnSym == "lin_str_len" && d >= 0 && args.Len() == 1 && plan.vregLocs[args[0]].isAgg {
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.LoadMem(dReg, REG_RBP, plan.vregLocs[args[0]].spillOff + 8, 8, false)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
+						} else if fnSym == "lin_str_byte_at" && d >= 0 && args.Len() == 2 && plan.vregLocs[args[0]].isAgg {
+							let sOff = plan.vregLocs[args[0]].spillOff
+							let idxReg = self.LoadVRegToGpr(plan, args[1], REG_RAX)
+							self.asm.LoadMem(REG_R10, REG_RBP, sOff + 8, 8, false)
+							self.asm.TestRR(REG_R10, REG_R10)
+							let pSlow1 = self.asm.JccRel32Placeholder(8) // JS
+							self.asm.CmpRR(idxReg, REG_R10)
+							let pSlow2 = self.asm.JccRel32Placeholder(3) // JAE
+							self.asm.LoadMem(REG_R10, REG_RBP, sOff + 0, 8, false)
+							self.asm.AddRR(REG_R10, idxReg)
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.LoadMem(dReg, REG_R10, 0, 1, false)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
+							let pDone = self.asm.JmpRel32Placeholder()
+							let slowOff = self.asm.code.Len()
+							self.asm.code.Patch32LE(pSlow1, slowOff - (pSlow1 + 4))
+							self.asm.code.Patch32LE(pSlow2, slowOff - (pSlow2 + 4))
+							self.PassWin64CallArgs(plan, args, false, false, plan.discardSretOff, -1)
+							self.asm.CallRel32("lin_str_byte_at")
+							self.ReceiveCallReturn(plan, d, rk, rsz, plan.discardSretOff)
+							self.asm.code.Patch32LE(pDone, self.asm.code.Len() - (pDone + 4))
+						} else if fnSym == "lin_str_eq" && d >= 0 && args.Len() == 2 && plan.vregLocs[args[0]].isAgg && plan.vregLocs[args[1]].isAgg {
+							let aOff = plan.vregLocs[args[0]].spillOff
+							let bOff = plan.vregLocs[args[1]].spillOff
+							let dReg = self.DestGprOrScratch(plan, d, REG_RAX)
+							self.asm.LoadMem(REG_R10, REG_RBP, aOff + 8, 8, false)
+							self.asm.LoadMem(REG_R11, REG_RBP, bOff + 8, 8, false)
+							self.asm.CmpRR(REG_R10, REG_R11)
+							let pFalse1 = self.asm.JccRel32Placeholder(5) // JNE
+							self.asm.TestRR(REG_R10, REG_R10)
+							let pTrue1 = self.asm.JccRel32Placeholder(4)  // JE (len == 0)
+							self.asm.LoadMem(REG_R10, REG_RBP, aOff + 0, 8, false)
+							self.asm.LoadMem(REG_RAX, REG_RBP, bOff + 0, 8, false)
+							self.asm.CmpRR(REG_R10, REG_RAX)
+							let pTrue2 = self.asm.JccRel32Placeholder(4)  // JE (ptr == ptr)
+							self.asm.LoadMem(REG_R10, REG_R10, 0, 1, false)
+							self.asm.LoadMem(REG_RAX, REG_RAX, 0, 1, false)
+							self.asm.CmpRR(REG_R10, REG_RAX)
+							let pFalse2 = self.asm.JccRel32Placeholder(5) // JNE
+							self.asm.CmpRI32(REG_R11, 1)
+							let pTrue3 = self.asm.JccRel32Placeholder(4)  // JE (len == 1)
+							self.PassWin64CallArgs(plan, args, false, false, plan.discardSretOff, -1)
+							self.asm.CallRel32("lin_str_eq")
+							self.ReceiveCallReturn(plan, d, rk, rsz, plan.discardSretOff)
+							let pDone1 = self.asm.JmpRel32Placeholder()
+							let fOff = self.asm.code.Len()
+							self.asm.code.Patch32LE(pFalse1, fOff - (pFalse1 + 4))
+							self.asm.code.Patch32LE(pFalse2, fOff - (pFalse2 + 4))
+							self.asm.XorR32(dReg, dReg)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
+							let pDone2 = self.asm.JmpRel32Placeholder()
+							let tOff = self.asm.code.Len()
+							self.asm.code.Patch32LE(pTrue1, tOff - (pTrue1 + 4))
+							self.asm.code.Patch32LE(pTrue2, tOff - (pTrue2 + 4))
+							self.asm.code.Patch32LE(pTrue3, tOff - (pTrue3 + 4))
+							self.asm.MovRI64(dReg, 1)
+							if dReg == REG_RAX { self.StoreGprToVReg(plan, d, dReg) }
+							let doneOff = self.asm.code.Len()
+							self.asm.code.Patch32LE(pDone1, doneOff - (pDone1 + 4))
+							self.asm.code.Patch32LE(pDone2, doneOff - (pDone2 + 4))
+						} else {
+							let useSret = NatIsSretType(rk, rsz)
+							let tmpSretOff = if useSret && d >= 0 { plan.vregLocs[d].spillOff } else { plan.discardSretOff }
+							self.PassWin64CallArgs(plan, args, false, useSret, tmpSretOff, -1)
+							self.asm.CallRel32(fnSym)
+							if d >= 0 && !useSret {
+								self.ReceiveCallReturn(plan, d, rk, rsz, tmpSretOff)
+							}
 						}
 					}
 					.CallExtern(d, sym, lib, args, _, rk, rsz, isVarArg) => {
@@ -2297,39 +3111,56 @@ def NatLinker {
 					}
 					_ => {}
 				}
+				ii += 1
 			}
 
-			match blk.term {
+			if !fusedCondDone {
+				match blk.term {
 				.Br(t) => {
-					let p = self.asm.JmpRel32Placeholder()
-					jumpPatches.Push(NatJumpPatch{ patchOff: p; targetBlock: t })
+					if t != curBlkIdx + 1 {
+						let p = self.asm.JmpRel32Placeholder()
+						jumpPatches.Push(NatJumpPatch{ patchOff: p; targetBlock: t })
+					}
 				}
 				.CondBr(c, tb, eb) => {
-					self.LoadVRegForced(plan, c, REG_RAX)
-					self.asm.CmpRI32(REG_RAX, 0)
-					let pNe = self.asm.JccRel32Placeholder(5) // JNE
-					jumpPatches.Push(NatJumpPatch{ patchOff: pNe; targetBlock: tb })
-					let pElse = self.asm.JmpRel32Placeholder()
-					jumpPatches.Push(NatJumpPatch{ patchOff: pElse; targetBlock: eb })
+					let cReg = self.LoadVRegToGpr(plan, c, REG_RAX)
+					self.asm.TestRR(cReg, cReg)
+					if eb == curBlkIdx + 1 {
+						let pNe = self.asm.JccRel32Placeholder(5) // JNE
+						jumpPatches.Push(NatJumpPatch{ patchOff: pNe; targetBlock: tb })
+					} else if tb == curBlkIdx + 1 {
+						let pEq = self.asm.JccRel32Placeholder(4) // JE
+						jumpPatches.Push(NatJumpPatch{ patchOff: pEq; targetBlock: eb })
+					} else {
+						let pNe = self.asm.JccRel32Placeholder(5) // JNE
+						jumpPatches.Push(NatJumpPatch{ patchOff: pNe; targetBlock: tb })
+						let pElse = self.asm.JmpRel32Placeholder()
+						jumpPatches.Push(NatJumpPatch{ patchOff: pElse; targetBlock: eb })
+					}
 				}
 				.Switch(v, vals, blks, defB) => {
-					self.LoadVRegForced(plan, v, REG_RAX)
+					let vReg = self.LoadVRegToGpr(plan, v, REG_RAX)
 					var ci = 0
 					for ci < vals.Len() {
-						self.asm.MovRI64(REG_R10, vals[ci])
-						self.asm.CmpRR(REG_RAX, REG_R10)
+						let cv = vals[ci]
+						if cv >= -2147483648 && cv <= 2147483647 {
+							self.asm.CmpRI32(vReg, cv)
+						} else {
+							self.asm.MovRI64(REG_R10, cv)
+							self.asm.CmpRR(vReg, REG_R10)
+						}
 						let pEq = self.asm.JccRel32Placeholder(4)
 						jumpPatches.Push(NatJumpPatch{ patchOff: pEq; targetBlock: blks[ci] })
 						ci += 1
 					}
-					let pDef = self.asm.JmpRel32Placeholder()
-					jumpPatches.Push(NatJumpPatch{ patchOff: pDef; targetBlock: defB })
+					if defB != curBlkIdx + 1 {
+						let pDef = self.asm.JmpRel32Placeholder()
+						jumpPatches.Push(NatJumpPatch{ patchOff: pDef; targetBlock: defB })
+					}
 				}
 				.Ret(hv, vr) => {
 					if useGcFrame {
-						let toff = self.tlsOffsets.GetOr("lin_gc_top_frame", 0)
-						self.asm.CallRel32("__lin_tls_get")
-						self.asm.AddRI32(REG_RAX, toff)
+						self.asm.LoadMem(REG_RAX, REG_RBP, plan.gcTopPtrOff, 8, false)
 						self.asm.LoadMem(REG_R10, REG_RBP, plan.gcFrameOff + 0, 8, false)
 						self.asm.StoreMem(REG_RAX, 0, REG_R10, 8)
 					}
@@ -2370,6 +3201,8 @@ def NatLinker {
 					self.asm.Int3()
 				}
 			}
+			}
+			curBlkIdx += 1
 		}
 
 		// Patch internal CFG branches within function
@@ -3344,6 +4177,7 @@ pub fun CompileNativePE64(files: List[FileNode], rtFilesIn: List[FileNode], outE
 		}
 	}
 
+	lk.ComputeCanTriggerGc()
 	lk.EmitNativeCoreStubs(entrySym, entryRetNonVoid)
 	if rtFiles.Len() > 0 {
 		lk.EmitProgramDataAndFuncs(rtIr)

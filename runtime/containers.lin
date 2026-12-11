@@ -137,12 +137,12 @@ pub fun LinEqI64Ptr(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool {
 @Export("lin_hash_str")
 pub fun LinHashStr(key: RawPtr[CVoid]) -> U64 {
 	unsafe {
-		var s = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
-		_ = c_memcpy((&s).Cast[CVoid](), key, SizeOf[RtString]() as CSize)
+		let s = key.Cast[RtString]()
 		var h: U64 = 14695981039346656037
-		let p = s.data.Cast[U8]()
+		let p = s->data.Cast[U8]()
+		let n = s->len
 		var i = 0
-		for i < s.len {
+		for i < n {
 			h = h ^ p[i] as U64
 			h = h * 1099511628211
 			i += 1
@@ -155,11 +155,18 @@ pub fun LinHashStr(key: RawPtr[CVoid]) -> U64 {
 @Export("lin_eq_str_ptr")
 pub fun LinEqStrPtr(a: RawPtr[CVoid], b: RawPtr[CVoid]) -> Bool {
 	unsafe {
-		var x = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
-		var y = RtString{ data: RawPtr.Null(); len: 0; heap: 0 }
-		_ = c_memcpy((&x).Cast[CVoid](), a, SizeOf[RtString]() as CSize)
-		_ = c_memcpy((&y).Cast[CVoid](), b, SizeOf[RtString]() as CSize)
-		RtStrEq(x, y)
+		let x = a.Cast[RtString]()
+		let y = b.Cast[RtString]()
+		if x->len != y->len { return false }
+		if x->len == 0 || x->data.Addr() == y->data.Addr() { return true }
+		let px = x->data.Cast[U8]()
+		let py = y->data.Cast[U8]()
+		var i = 0
+		for i < x->len {
+			if px[i] != py[i] { return false }
+			i += 1
+		}
+		true
 	}
 }
 
@@ -269,7 +276,9 @@ pub fun LinMapSet(mPtr: RawPtr[RtMap], key: RawPtr[CVoid], val: RawPtr[CVoid]) {
 				let dst = if firstTomb >= 0 { firstTomb } else { slot }
 				m.states[dst] = 1 as U8
 				_ = c_memcpy((m.keys + ksz * dst).Cast[CVoid](), key, m.keySize)
-				if vsz > 0 && !val.IsNull() {
+				if vsz == 8 && !val.IsNull() {
+					*((m.vals + 8 * dst).Cast[I64]()) = *val.Cast[I64]()
+				} else if vsz > 0 && !val.IsNull() {
 					c_memcpy((m.vals + vsz * dst).Cast[CVoid](), val, m.valSize)
 				}
 				m.len += 1
@@ -284,7 +293,9 @@ pub fun LinMapSet(mPtr: RawPtr[RtMap], key: RawPtr[CVoid], val: RawPtr[CVoid]) {
 				continue
 			}
 			if m.eq.Call((m.keys + ksz * slot).Cast[CVoid](), key) {
-				if vsz > 0 && !val.IsNull() {
+				if vsz == 8 && !val.IsNull() {
+					*((m.vals + 8 * slot).Cast[I64]()) = *val.Cast[I64]()
+				} else if vsz > 0 && !val.IsNull() {
 					c_memcpy((m.vals + vsz * slot).Cast[CVoid](), val, m.valSize)
 				}
 				return
@@ -333,7 +344,9 @@ pub fun LinMapGet(mPtr: RawPtr[RtMap], key: RawPtr[CVoid], outVal: RawPtr[CVoid]
 	unsafe {
 		let m = *mPtr
 		let vsz = m.valSize as I64
-		if vsz > 0 && !outVal.IsNull() {
+		if vsz == 8 && !outVal.IsNull() {
+			*outVal.Cast[I64]() = *((m.vals + 8 * slot).Cast[I64]())
+		} else if vsz > 0 && !outVal.IsNull() {
 			c_memcpy(outVal, (m.vals + vsz * slot).Cast[CVoid](), m.valSize)
 		}
 		true
