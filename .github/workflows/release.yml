@@ -51,7 +51,7 @@ jobs:
             "`t`t_ { -1 }"
             "`t}"
             "`tlet _t = time.NowNanos()"
-            '`tPrintln("release-ok:" + I64ToString(v))'
+            "`tPrintln(`"release-ok:`" + I64ToString(v))"
             "`tif v == 42 { 0 } else { 1 }"
             '}'
           ) -join "`n"

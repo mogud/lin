@@ -7573,23 +7573,36 @@ fun HasAttrName(attrs: List[AttrNode], name: String) -> Bool {
 }
 
 pub fun EmitCProgram(files: List[FileNode]) -> String {
-	EmitCProgramWithMode(files, false, false, "", false)
+	EmitCProgramWithMode(files, false, false, "", false, "", "")
 }
 
 pub fun EmitCProgramNoRuntime(files: List[FileNode]) -> String {
-	EmitCProgramWithMode(files, false, false, "", true)
+	EmitCProgramWithMode(files, false, false, "", true, "", "")
+}
+
+pub fun EmitCProgramNoRuntimeForTarget(files: List[FileNode], targetOS: String, targetArch: String) -> String {
+	EmitCProgramWithMode(files, false, false, "", true, targetOS, targetArch)
+}
+
+pub fun EmitMultiPlatformRuntimeC(files: List[FileNode]) -> String {
+	let win = EmitCProgramNoRuntimeForTarget(files, "windows", "x86_64")
+	let macArm = EmitCProgramNoRuntimeForTarget(files, "macos", "aarch64")
+	let macX64 = EmitCProgramNoRuntimeForTarget(files, "macos", "x86_64")
+	let linArm = EmitCProgramNoRuntimeForTarget(files, "linux", "aarch64")
+	let linX64 = EmitCProgramNoRuntimeForTarget(files, "linux", "x86_64")
+	"#ifdef _WIN32\n" + win + "#elif defined(__APPLE__)\n#if defined(__aarch64__) || defined(__arm64__)\n" + macArm + "#else\n" + macX64 + "#endif\n#else\n#if defined(__aarch64__) || defined(__arm64__)\n" + linArm + "#else\n" + linX64 + "#endif\n#endif\n"
 }
 
 pub fun EmitCTestProgram(files: List[FileNode], filter: String) -> String {
-	EmitCProgramWithMode(files, true, false, filter, false)
+	EmitCProgramWithMode(files, true, false, filter, false, "", "")
 }
 
 pub fun EmitCBenchProgram(files: List[FileNode], filter: String) -> String {
-	EmitCProgramWithMode(files, false, true, filter, false)
+	EmitCProgramWithMode(files, false, true, filter, false, "", "")
 }
 
-fun EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool) -> String {
-	let env = BuildTypeEnv(files)
+fun EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool, targetOS: String, targetArch: String) -> String {
+	let env = BuildTypeEnvForTarget(files, targetOS, targetArch)
 	env.CheckAll()
 	if env.errors.Len() > 0 {
 		for err in env.errors {

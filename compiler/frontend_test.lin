@@ -1250,7 +1250,7 @@ fun TestPureLinRuntimeSync(t: *testing.Test) {
 		t.Log("runtime/*.lin sem error: " + env.errors[0])
 	}
 	t.Equal(env.errors.Len(), 0)
-	let emitted = EmitCProgramNoRuntime(rtFiles)
+	let emitted = EmitMultiPlatformRuntimeC(rtFiles)
 	t.Assert(emitted.Contains("lin_gc_alloc(") && emitted.Contains("lin_panic(") && emitted.Contains("lin_map_set("))
 	let committed = fs.ReadText("runtime/c/lin_core.c")
 	t.Assert(committed == emitted, "runtime/c/lin_core.c must stay in sync with `just update-runtime`")

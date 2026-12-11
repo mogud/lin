@@ -124,11 +124,11 @@ update-seed: bootstrap
 # 重新从 runtime/*.lin 生成 runtime/c/lin_core.c
 [windows]
 update-runtime: build
-    & .\.lin\bin\lin.exe emit-c runtime --no-runtime -o runtime/c/lin_core.c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Write-Output 'Updated runtime/c/lin_core.c from runtime/*.lin'
+    & .\.lin\bin\lin.exe emit-c runtime --no-runtime --all-platforms -o runtime/c/lin_core.c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Write-Output 'Updated runtime/c/lin_core.c from runtime/*.lin'
 
 [unix]
 update-runtime: build
-    ./.lin/bin/lin emit-c runtime --no-runtime -o runtime/c/lin_core.c
+    ./.lin/bin/lin emit-c runtime --no-runtime --all-platforms -o runtime/c/lin_core.c
     echo 'Updated runtime/c/lin_core.c from runtime/*.lin'
 
 # 将 editors/vscode 以软链/Junction 方式安装到本地 VS Code 扩展目录（可传自定义扩展目录）

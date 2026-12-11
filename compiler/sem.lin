@@ -639,6 +639,22 @@ fun AttrEnumVariantName(e: *ExprNode) -> String {
 	}
 }
 
+pub fun EffectiveTargetOS() -> String {
+	let ov = os.Env("LIN_TARGET_OS")
+	if ov == "windows" || ov == "linux" || ov == "macos" {
+		return ov
+	}
+	os.HostOS()
+}
+
+pub fun EffectiveTargetArch() -> String {
+	let ov = os.Env("LIN_TARGET_ARCH")
+	if ov == "x86_64" || ov == "aarch64" {
+		return ov
+	}
+	os.HostArch()
+}
+
 pub fun MatchesWhenAttrs(attrs: List[AttrNode], targetOS: String, targetArch: String) -> Bool {
 	for a in attrs {
 		if a.modAlias == "" && a.name == "When" {
@@ -1745,6 +1761,10 @@ pub fun TypeKeyStr(t: String) -> String {
 }
 
 pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
+	BuildTypeEnvForTarget(files, EffectiveTargetOS(), EffectiveTargetArch())
+}
+
+pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArch: String) -> *TypeEnv {
 	let env = box TypeEnv{
 		structs: [:]
 		structOrder: []
@@ -1822,8 +1842,8 @@ pub fun BuildTypeEnv(files: List[FileNode]) -> *TypeEnv {
 	}
 
 	RegisterBuiltinAttrs(env)
-	let hostOS = os.HostOS()
-	let hostArch = os.HostArch()
+	let hostOS = if targetOS != "" { targetOS } else { EffectiveTargetOS() }
+	let hostArch = if targetArch != "" { targetArch } else { EffectiveTargetArch() }
 
 	var isRuntimeMode = false
 	var hasBuiltinPrelude = false

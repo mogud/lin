@@ -354,8 +354,8 @@ fun TempWorkDir(entry: String) -> String {
 }
 
 fun CollectExternLinkFlags(files: List[FileNode]) -> String {
-	let hostOS = os.HostOS()
-	let hostArch = os.HostArch()
+	let hostOS = EffectiveTargetOS()
+	let hostArch = EffectiveTargetArch()
 	let seen: Set[String] = []
 	let sb = StringBuilder.New()
 	for f in files {
@@ -783,6 +783,7 @@ pub fun Main() -> I64 {
 		var outC = ""
 		var stdDirArg = ""
 		var noRuntime = false
+		var allPlatforms = false
 		var i = 2
 		for i < args.Len() {
 			if args[i] == "-o" && i + 1 < args.Len() {
@@ -794,6 +795,9 @@ pub fun Main() -> I64 {
 			} else if args[i] == "--no-runtime" {
 				noRuntime = true
 				i += 1
+			} else if args[i] == "--all-platforms" {
+				allPlatforms = true
+				i += 1
 			} else {
 				target = args[i]
 				i += 1
@@ -801,11 +805,11 @@ pub fun Main() -> I64 {
 		}
 		let ctx = ResolveTargetContext(target)
 		if ctx.entry == "" || outC == "" {
-			Println("用法: lin emit-c [file.lin | dir] [--std <dir>] [--no-runtime] -o <out.c>")
+			Println("用法: lin emit-c [file.lin | dir] [--std <dir>] [--no-runtime] [--all-platforms] -o <out.c>")
 			return 2
 		}
 		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ctx.manifest.deps, false, stdDirArg)
-		let csrc = if noRuntime { EmitCProgramNoRuntime(files) } else { EmitCProgram(files) }
+		let csrc = if allPlatforms { EmitMultiPlatformRuntimeC(files) } else if noRuntime { EmitCProgramNoRuntime(files) } else { EmitCProgram(files) }
 		let outDir = DirOfPath(outC)
 		if outDir != "." { fs.EnsureDir(outDir) }
 		if !fs.WriteText(outC, csrc) {
