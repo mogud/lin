@@ -58,6 +58,9 @@ typedef struct lin_T_NatJumpPatch lin_T_NatJumpPatch;
 typedef struct lin_T_NatBuf lin_T_NatBuf;
 typedef struct lin_T_X64Asm lin_T_X64Asm;
 typedef struct lin_T_NatSpillSlot lin_T_NatSpillSlot;
+typedef struct lin_T_NatStackFuncRec lin_T_NatStackFuncRec;
+typedef struct lin_T_NatStackAggItem lin_T_NatStackAggItem;
+typedef struct lin_T_NatStackSiteRec lin_T_NatStackSiteRec;
 typedef struct lin_T_NatFuncPlan lin_T_NatFuncPlan;
 typedef struct lin_T_NatLinker lin_T_NatLinker;
 typedef struct lin_T_Parser lin_T_Parser;
@@ -710,6 +713,24 @@ struct lin_T_NatSpillSlot {
     int64_t f_size;
     int64_t f_endPos;
 };
+struct lin_T_NatStackFuncRec {
+    int64_t f_startOff;
+    int64_t f_endOff;
+    int64_t f_saveRegsPacked;
+    LinList * f_ptrOffs;
+    LinString f_traceSym;
+};
+struct lin_T_NatStackAggItem {
+    int64_t f_off;
+    LinString f_traceSym;
+};
+struct lin_T_NatStackSiteRec {
+    int64_t f_retOff;
+    int64_t f_funcIdx;
+    int64_t f_liveRegMask;
+    LinList * f_extraPtrs;
+    LinList * f_extraAggs;
+};
 struct lin_T_NatFuncPlan {
     LinList * f_vregLocs;
     LinList * f_slotOffs;
@@ -720,9 +741,6 @@ struct lin_T_NatFuncPlan {
     int64_t f_sretSlotOff;
     bool f_isSretFunc;
     int64_t f_discardSretOff;
-    int64_t f_gcFrameOff;
-    int64_t f_gcTopPtrOff;
-    int64_t f_gcPtrArrOff;
     LinList * f_gcPtrSlotOffs;
     LinList * f_gcTraceSlotOffs;
     LinList * f_gcTraceSlotSyms;
@@ -731,6 +749,7 @@ struct lin_T_NatFuncPlan {
     LinList * f_vregStarts;
     LinList * f_vregEnds;
     LinList * f_blockStartPos;
+    LinList * f_vregIsGcPtr;
 };
 struct lin_T_NatLinker {
     lin_T_X64Asm f_asm;
@@ -741,12 +760,18 @@ struct lin_T_NatLinker {
     LinMap * f_dataAddrs;
     LinMap * f_tlsOffsets;
     int64_t f_tlsTotalSize;
+    int64_t f_userTlsOff;
+    int64_t f_userTlsSize;
     LinMap * f_externLibs;
     LinList * f_usedExterns;
     LinMap * f_usedExternSet;
     LinMap * f_definedSyms;
     LinMap * f_allFuncs;
     LinMap * f_canTriggerGc;
+    LinList * f_stackFuncs;
+    LinList * f_stackSites;
+    LinList * f_blockingWrappers;
+    LinMap * f_blockingWrapperSet;
     LinList * f_errors;
     int64_t f_traceHelperSeq;
 };
@@ -1866,6 +1891,9 @@ static void lin_trace_S_NatJumpPatch(void *raw);
 static void lin_trace_S_NatBuf(void *raw);
 static void lin_trace_S_X64Asm(void *raw);
 static void lin_trace_S_NatSpillSlot(void *raw);
+static void lin_trace_S_NatStackFuncRec(void *raw);
+static void lin_trace_S_NatStackAggItem(void *raw);
+static void lin_trace_S_NatStackSiteRec(void *raw);
 static void lin_trace_S_NatFuncPlan(void *raw);
 static void lin_trace_S_NatLinker(void *raw);
 static void lin_trace_S_Parser(void *raw);
@@ -2445,6 +2473,26 @@ static void lin_trace_S_NatSpillSlot(void *raw) {
     (void)v;
 }
 static const LinTypeDesc lin_td_S_NatSpillSlot = { "NatSpillSlot", sizeof(lin_T_NatSpillSlot), 0, NULL, lin_trace_S_NatSpillSlot };
+static void lin_trace_S_NatStackFuncRec(void *raw) {
+    lin_T_NatStackFuncRec *v = (lin_T_NatStackFuncRec *)raw;
+    (void)v;
+    lin_gc_mark((void *)(v->f_ptrOffs));
+    lin_gc_mark_str(v->f_traceSym);
+}
+static const LinTypeDesc lin_td_S_NatStackFuncRec = { "NatStackFuncRec", sizeof(lin_T_NatStackFuncRec), 0, NULL, lin_trace_S_NatStackFuncRec };
+static void lin_trace_S_NatStackAggItem(void *raw) {
+    lin_T_NatStackAggItem *v = (lin_T_NatStackAggItem *)raw;
+    (void)v;
+    lin_gc_mark_str(v->f_traceSym);
+}
+static const LinTypeDesc lin_td_S_NatStackAggItem = { "NatStackAggItem", sizeof(lin_T_NatStackAggItem), 0, NULL, lin_trace_S_NatStackAggItem };
+static void lin_trace_S_NatStackSiteRec(void *raw) {
+    lin_T_NatStackSiteRec *v = (lin_T_NatStackSiteRec *)raw;
+    (void)v;
+    lin_gc_mark((void *)(v->f_extraPtrs));
+    lin_gc_mark((void *)(v->f_extraAggs));
+}
+static const LinTypeDesc lin_td_S_NatStackSiteRec = { "NatStackSiteRec", sizeof(lin_T_NatStackSiteRec), 0, NULL, lin_trace_S_NatStackSiteRec };
 static void lin_trace_S_NatFuncPlan(void *raw) {
     lin_T_NatFuncPlan *v = (lin_T_NatFuncPlan *)raw;
     (void)v;
@@ -2459,6 +2507,7 @@ static void lin_trace_S_NatFuncPlan(void *raw) {
     lin_gc_mark((void *)(v->f_vregStarts));
     lin_gc_mark((void *)(v->f_vregEnds));
     lin_gc_mark((void *)(v->f_blockStartPos));
+    lin_gc_mark((void *)(v->f_vregIsGcPtr));
 }
 static const LinTypeDesc lin_td_S_NatFuncPlan = { "NatFuncPlan", sizeof(lin_T_NatFuncPlan), 0, NULL, lin_trace_S_NatFuncPlan };
 static void lin_trace_S_NatLinker(void *raw) {
@@ -2477,6 +2526,10 @@ static void lin_trace_S_NatLinker(void *raw) {
     lin_gc_mark((void *)(v->f_definedSyms));
     lin_gc_mark((void *)(v->f_allFuncs));
     lin_gc_mark((void *)(v->f_canTriggerGc));
+    lin_gc_mark((void *)(v->f_stackFuncs));
+    lin_gc_mark((void *)(v->f_stackSites));
+    lin_gc_mark((void *)(v->f_blockingWrappers));
+    lin_gc_mark((void *)(v->f_blockingWrapperSet));
     lin_gc_mark((void *)(v->f_errors));
 }
 static const LinTypeDesc lin_td_S_NatLinker = { "NatLinker", sizeof(lin_T_NatLinker), 0, NULL, lin_trace_S_NatLinker };
@@ -3900,6 +3953,14 @@ static void lin_list_set_NatReloc(LinList *l, int64_t idx, lin_T_NatReloc val) {
 static void lin_list_swap_NatReloc(LinList *l, int64_t i, int64_t j) { lin_list_check_bounds(i, l->len); lin_list_check_bounds(j, l->len); lin_T_NatReloc tmp = ((lin_T_NatReloc *)l->data)[i]; ((lin_T_NatReloc *)l->data)[i] = ((lin_T_NatReloc *)l->data)[j]; ((lin_T_NatReloc *)l->data)[j] = tmp; }
 static lin_T_NatReloc *lin_slice_at_NatReloc(LinSlice s, int64_t idx) { lin_list_check_bounds(idx, s.len); return &((lin_T_NatReloc *)s.data)[idx]; }
 static LinList *lin_list_from_NatReloc(lin_T_NatReloc *items, int64_t count) { LinList *l = lin_list_new_NatReloc(count > 4 ? count : 4); for (int64_t i = 0; i < count; i++) { ((lin_T_NatReloc *)l->data)[i] = items[i]; } l->len = count; return l; }
+static LinList *lin_list_new_NatStackAggItem(int64_t cap) { return lin_list_new_traced(sizeof(lin_T_NatStackAggItem), cap, LIN_ELEM_STRUCT, &lin_td_S_NatStackAggItem); }
+static void lin_list_push_NatStackAggItem(LinList *l, lin_T_NatStackAggItem val) { lin_list_ensure(l, l->len + 1); ((lin_T_NatStackAggItem *)l->data)[l->len++] = val; }
+static lin_T_NatStackAggItem lin_list_pop_NatStackAggItem(LinList *l) { lin_list_check_bounds(l->len - 1, l->len); return ((lin_T_NatStackAggItem *)l->data)[--l->len]; }
+static lin_T_NatStackAggItem *lin_list_at_NatStackAggItem(LinList *l, int64_t idx) { lin_list_check_bounds(idx, l->len); return &((lin_T_NatStackAggItem *)l->data)[idx]; }
+static void lin_list_set_NatStackAggItem(LinList *l, int64_t idx, lin_T_NatStackAggItem val) { lin_list_check_bounds(idx, l->len); ((lin_T_NatStackAggItem *)l->data)[idx] = val; }
+static void lin_list_swap_NatStackAggItem(LinList *l, int64_t i, int64_t j) { lin_list_check_bounds(i, l->len); lin_list_check_bounds(j, l->len); lin_T_NatStackAggItem tmp = ((lin_T_NatStackAggItem *)l->data)[i]; ((lin_T_NatStackAggItem *)l->data)[i] = ((lin_T_NatStackAggItem *)l->data)[j]; ((lin_T_NatStackAggItem *)l->data)[j] = tmp; }
+static lin_T_NatStackAggItem *lin_slice_at_NatStackAggItem(LinSlice s, int64_t idx) { lin_list_check_bounds(idx, s.len); return &((lin_T_NatStackAggItem *)s.data)[idx]; }
+static LinList *lin_list_from_NatStackAggItem(lin_T_NatStackAggItem *items, int64_t count) { LinList *l = lin_list_new_NatStackAggItem(count > 4 ? count : 4); for (int64_t i = 0; i < count; i++) { ((lin_T_NatStackAggItem *)l->data)[i] = items[i]; } l->len = count; return l; }
 static LinList *lin_list_new_NatVRegLoc(int64_t cap) { return lin_list_new_traced(sizeof(lin_T_NatVRegLoc), cap, LIN_ELEM_STRUCT, &lin_td_S_NatVRegLoc); }
 static void lin_list_push_NatVRegLoc(LinList *l, lin_T_NatVRegLoc val) { lin_list_ensure(l, l->len + 1); ((lin_T_NatVRegLoc *)l->data)[l->len++] = val; }
 static lin_T_NatVRegLoc lin_list_pop_NatVRegLoc(LinList *l) { lin_list_check_bounds(l->len - 1, l->len); return ((lin_T_NatVRegLoc *)l->data)[--l->len]; }
@@ -3908,6 +3969,22 @@ static void lin_list_set_NatVRegLoc(LinList *l, int64_t idx, lin_T_NatVRegLoc va
 static void lin_list_swap_NatVRegLoc(LinList *l, int64_t i, int64_t j) { lin_list_check_bounds(i, l->len); lin_list_check_bounds(j, l->len); lin_T_NatVRegLoc tmp = ((lin_T_NatVRegLoc *)l->data)[i]; ((lin_T_NatVRegLoc *)l->data)[i] = ((lin_T_NatVRegLoc *)l->data)[j]; ((lin_T_NatVRegLoc *)l->data)[j] = tmp; }
 static lin_T_NatVRegLoc *lin_slice_at_NatVRegLoc(LinSlice s, int64_t idx) { lin_list_check_bounds(idx, s.len); return &((lin_T_NatVRegLoc *)s.data)[idx]; }
 static LinList *lin_list_from_NatVRegLoc(lin_T_NatVRegLoc *items, int64_t count) { LinList *l = lin_list_new_NatVRegLoc(count > 4 ? count : 4); for (int64_t i = 0; i < count; i++) { ((lin_T_NatVRegLoc *)l->data)[i] = items[i]; } l->len = count; return l; }
+static LinList *lin_list_new_NatStackFuncRec(int64_t cap) { return lin_list_new_traced(sizeof(lin_T_NatStackFuncRec), cap, LIN_ELEM_STRUCT, &lin_td_S_NatStackFuncRec); }
+static void lin_list_push_NatStackFuncRec(LinList *l, lin_T_NatStackFuncRec val) { lin_list_ensure(l, l->len + 1); ((lin_T_NatStackFuncRec *)l->data)[l->len++] = val; }
+static lin_T_NatStackFuncRec lin_list_pop_NatStackFuncRec(LinList *l) { lin_list_check_bounds(l->len - 1, l->len); return ((lin_T_NatStackFuncRec *)l->data)[--l->len]; }
+static lin_T_NatStackFuncRec *lin_list_at_NatStackFuncRec(LinList *l, int64_t idx) { lin_list_check_bounds(idx, l->len); return &((lin_T_NatStackFuncRec *)l->data)[idx]; }
+static void lin_list_set_NatStackFuncRec(LinList *l, int64_t idx, lin_T_NatStackFuncRec val) { lin_list_check_bounds(idx, l->len); ((lin_T_NatStackFuncRec *)l->data)[idx] = val; }
+static void lin_list_swap_NatStackFuncRec(LinList *l, int64_t i, int64_t j) { lin_list_check_bounds(i, l->len); lin_list_check_bounds(j, l->len); lin_T_NatStackFuncRec tmp = ((lin_T_NatStackFuncRec *)l->data)[i]; ((lin_T_NatStackFuncRec *)l->data)[i] = ((lin_T_NatStackFuncRec *)l->data)[j]; ((lin_T_NatStackFuncRec *)l->data)[j] = tmp; }
+static lin_T_NatStackFuncRec *lin_slice_at_NatStackFuncRec(LinSlice s, int64_t idx) { lin_list_check_bounds(idx, s.len); return &((lin_T_NatStackFuncRec *)s.data)[idx]; }
+static LinList *lin_list_from_NatStackFuncRec(lin_T_NatStackFuncRec *items, int64_t count) { LinList *l = lin_list_new_NatStackFuncRec(count > 4 ? count : 4); for (int64_t i = 0; i < count; i++) { ((lin_T_NatStackFuncRec *)l->data)[i] = items[i]; } l->len = count; return l; }
+static LinList *lin_list_new_NatStackSiteRec(int64_t cap) { return lin_list_new_traced(sizeof(lin_T_NatStackSiteRec), cap, LIN_ELEM_STRUCT, &lin_td_S_NatStackSiteRec); }
+static void lin_list_push_NatStackSiteRec(LinList *l, lin_T_NatStackSiteRec val) { lin_list_ensure(l, l->len + 1); ((lin_T_NatStackSiteRec *)l->data)[l->len++] = val; }
+static lin_T_NatStackSiteRec lin_list_pop_NatStackSiteRec(LinList *l) { lin_list_check_bounds(l->len - 1, l->len); return ((lin_T_NatStackSiteRec *)l->data)[--l->len]; }
+static lin_T_NatStackSiteRec *lin_list_at_NatStackSiteRec(LinList *l, int64_t idx) { lin_list_check_bounds(idx, l->len); return &((lin_T_NatStackSiteRec *)l->data)[idx]; }
+static void lin_list_set_NatStackSiteRec(LinList *l, int64_t idx, lin_T_NatStackSiteRec val) { lin_list_check_bounds(idx, l->len); ((lin_T_NatStackSiteRec *)l->data)[idx] = val; }
+static void lin_list_swap_NatStackSiteRec(LinList *l, int64_t i, int64_t j) { lin_list_check_bounds(i, l->len); lin_list_check_bounds(j, l->len); lin_T_NatStackSiteRec tmp = ((lin_T_NatStackSiteRec *)l->data)[i]; ((lin_T_NatStackSiteRec *)l->data)[i] = ((lin_T_NatStackSiteRec *)l->data)[j]; ((lin_T_NatStackSiteRec *)l->data)[j] = tmp; }
+static lin_T_NatStackSiteRec *lin_slice_at_NatStackSiteRec(LinSlice s, int64_t idx) { lin_list_check_bounds(idx, s.len); return &((lin_T_NatStackSiteRec *)s.data)[idx]; }
+static LinList *lin_list_from_NatStackSiteRec(lin_T_NatStackSiteRec *items, int64_t count) { LinList *l = lin_list_new_NatStackSiteRec(count > 4 ? count : 4); for (int64_t i = 0; i < count; i++) { ((lin_T_NatStackSiteRec *)l->data)[i] = items[i]; } l->len = count; return l; }
 static LinList *lin_list_new_VariantDeclNode(int64_t cap) { return lin_list_new_traced(sizeof(lin_T_VariantDeclNode), cap, LIN_ELEM_STRUCT, &lin_td_S_VariantDeclNode); }
 static void lin_list_push_VariantDeclNode(LinList *l, lin_T_VariantDeclNode val) { lin_list_ensure(l, l->len + 1); ((lin_T_VariantDeclNode *)l->data)[l->len++] = val; }
 static lin_T_VariantDeclNode lin_list_pop_VariantDeclNode(LinList *l) { lin_list_check_bounds(l->len - 1, l->len); return ((lin_T_VariantDeclNode *)l->data)[--l->len]; }
@@ -4764,6 +4841,7 @@ static void lin_m_X64Asm_MovRI64(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v
 static void lin_m_X64Asm_XorR32(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_src);
 static void lin_m_X64Asm_LeaRM(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_base, int64_t v_disp);
 static void lin_m_X64Asm_LeaRip(lin_T_X64Asm * v_self, int64_t v_dst, LinString v_sym, int64_t v_addend);
+static void lin_m_X64Asm_MovRipLoad(lin_T_X64Asm * v_self, int64_t v_dst, LinString v_sym);
 static void lin_m_X64Asm_MovRipStore32(lin_T_X64Asm * v_self, LinString v_sym, int64_t v_src);
 static void lin_m_X64Asm_MovRipLoad32(lin_T_X64Asm * v_self, int64_t v_dst, LinString v_sym);
 static void lin_m_X64Asm_LoadMem(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_base, int64_t v_disp, int64_t v_sz, bool v_isSigned);
@@ -4823,9 +4901,12 @@ static bool lin_fn_NatHasClobberInRange(LinList * v_clobbers, int64_t v_loExclus
 static bool lin_fn_NatIsCallerSavedGpr(int64_t v_reg);
 static int64_t lin_fn_NatAllocSpillSlot(int64_t *v_cursorRef, LinList * v_activeSpills, LinList * v_freeSpills, int64_t v_needSz, int64_t v_startPos, int64_t v_endPos);
 static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, lin_T_IrProgram * v_prog, LinMap * v_tlsOffsets, bool v_fnCanGc);
+static int64_t lin_fn_NatPackSaveRegs(LinList * v_saveRegs);
 static LinString lin_fn_NatAsciiLower(LinString v_s);
 static LinString lin_fn_CanonicalDllName(LinString v_lib, LinString v_sym);
 static lin_T_NatLinker lin_m_NatLinker_New(void);
+static LinString lin_m_NatLinker_RequireBlockingWrapper(lin_T_NatLinker * v_self, LinString v_sym, LinString v_libHint);
+static void lin_m_NatLinker_RecordCallSite(lin_T_NatLinker * v_self, lin_T_IrFunc * v_fn, lin_T_IrProgram * v_prog, lin_T_NatFuncPlan v_plan, int64_t v_funcIdx, int64_t v_pos, int64_t v_retOff);
 static void lin_m_NatLinker_ComputeCanTriggerGc(lin_T_NatLinker * v_self);
 static void lin_m_NatLinker_EmitCondJump(lin_T_NatLinker * v_self, int64_t v_cc, int64_t v_tb, int64_t v_eb, int64_t v_curBlkIdx, LinList * v_jumpPatches);
 static LinString lin_m_NatLinker_RequireExtern(lin_T_NatLinker * v_self, LinString v_sym, LinString v_libHint);
@@ -4841,10 +4922,16 @@ static void lin_m_NatLinker_ReceiveCallReturn(lin_T_NatLinker * v_self, lin_T_Na
 static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * v_fn, lin_T_IrProgram * v_prog);
 static void lin_m_NatLinker_EmitNativeCoreStubs(lin_T_NatLinker * v_self, LinString v_entryMainSym, bool v_entryRetNonVoid);
 static void lin_m_NatLinker_EmitNativeRuntimeHelpers(lin_T_NatLinker * v_self);
+static void lin_m_NatLinker_EmitBlockingWrappers(lin_T_NatLinker * v_self);
 static void lin_m_NatLinker_EmitProgramDataAndFuncs(lin_T_NatLinker * v_self, lin_T_IrProgram * v_prog);
+static void lin_m_NatLinker_EmitStackMapTables(lin_T_NatLinker * v_self);
 static LinList * lin_m_NatLinker_LinkPE64Exe(lin_T_NatLinker * v_self);
 static void lin_fn_EmitPESectionHdr(lin_T_NatBuf *v_pe, LinString v_name, int64_t v_vSize, int64_t v_vAddr, int64_t v_rawSize, int64_t v_rawPtr, int64_t v_chars);
 static void lin_fn_NamespaceAnonymousSymbols(lin_T_IrProgram * v_prog, LinString v_pfx);
+static void lin_fn_NatSortIndicesByKey(LinList * v_indices, LinList * v_keys);
+static bool lin_fn_NatFileIsLegacyGc(lin_T_FileNode v_rf);
+static bool lin_fn_NatFileIsLegacySync(lin_T_FileNode v_rf);
+static bool lin_fn_NatFileIsLegacyDefer(lin_T_FileNode v_rf);
 static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFilesIn, LinString v_outExe, bool v_testMode, bool v_benchMode, LinString v_filter);
 static lin_E_TypeNode * lin_fn_DummyType(void);
 static lin_E_ExprNode * lin_fn_DummyExpr(void);
@@ -7712,18 +7799,101 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
         lin_gc_top_frame = _lin_entry_frame;
         return _lin_ret;
     }
+    LinString v_natGcSrc = lin_fn_mod_fs_ReadText(lin_str_lit("runtime/native/native_gc.lin", 28));
+    LIN_GC_TRACE(7, &v_natGcSrc, lin_gc_trace_str);
+    bool v_hasNatGc = false;
+    LinList * _lin_t1 = lin_list_new_P_DeclNode(4);
+    LIN_GC_ROOT(8, &_lin_t1);
+    lin_T_FileNode v_natGcFile = ((lin_T_FileNode){ .f_modAlias = lin_str_lit("", 0), .f_decls = _lin_t1, .f_fileDoc = lin_str_lit("", 0), .f_docs = lin_list_new_DocEntry(4), .f_pkgName = lin_str_lit("", 0) });
+    LIN_GC_TRACE(9, &v_natGcFile, lin_trace_S_FileNode);
+    if (((lin_list_len(v_rtFilesIn) > ((int64_t)0)) && (lin_str_len(v_natGcSrc) > ((int64_t)0)))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        lin_T_ParseResult v_gsr = lin_fn_ParseSource(v_natGcSrc);
+        LIN_GC_TRACE(1, &v_gsr, lin_trace_S_ParseResult);
+        if ((lin_list_len((v_gsr).f_errors) > ((int64_t)0))) {
+            {
+                LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                LinList * _lin_b3 = (v_gsr).f_errors;
+                LIN_GC_ROOT(1, &_lin_b3);
+                for (int64_t _lin_b4 = 0; _lin_b4 < _lin_b3->len; _lin_b4++) {
+                    LinString v_e = ((LinString *)_lin_b3->data)[_lin_b4];
+                    LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                    (void)_lin_loop_frame;
+                    LIN_GC_TRACE(1, &v_e, lin_gc_trace_str);
+                    lin_list_push_String(v_errs, lin_str_concat(lin_str_lit("runtime/native/native_gc.lin: ", 30), v_e));
+                    lin_gc_top_frame = _lin_loop_frame;
+                }
+                lin_gc_top_frame = _lin_iter_frame;
+            }
+            LinList * _lin_ret = v_errs;
+            lin_gc_top_frame = _lin_entry_frame;
+            return _lin_ret;
+        }
+        v_natGcFile = (v_gsr).f_file;
+        v_hasNatGc = true;
+        lin_gc_top_frame = _lin_blk_frame;
+    }
+    LinString v_natSchedSrc = lin_fn_mod_fs_ReadText(lin_str_lit("runtime/native/native_sched.lin", 31));
+    LIN_GC_TRACE(10, &v_natSchedSrc, lin_gc_trace_str);
+    bool v_hasNatSched = false;
+    LinList * _lin_t2 = lin_list_new_P_DeclNode(4);
+    LIN_GC_ROOT(11, &_lin_t2);
+    lin_T_FileNode v_natSchedFile = ((lin_T_FileNode){ .f_modAlias = lin_str_lit("", 0), .f_decls = _lin_t2, .f_fileDoc = lin_str_lit("", 0), .f_docs = lin_list_new_DocEntry(4), .f_pkgName = lin_str_lit("", 0) });
+    LIN_GC_TRACE(12, &v_natSchedFile, lin_trace_S_FileNode);
+    if (((lin_list_len(v_rtFilesIn) > ((int64_t)0)) && (lin_str_len(v_natSchedSrc) > ((int64_t)0)))) {
+        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        lin_T_ParseResult v_scsr = lin_fn_ParseSource(v_natSchedSrc);
+        LIN_GC_TRACE(1, &v_scsr, lin_trace_S_ParseResult);
+        if ((lin_list_len((v_scsr).f_errors) > ((int64_t)0))) {
+            {
+                LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                LinList * _lin_b5 = (v_scsr).f_errors;
+                LIN_GC_ROOT(1, &_lin_b5);
+                for (int64_t _lin_b6 = 0; _lin_b6 < _lin_b5->len; _lin_b6++) {
+                    LinString v_e = ((LinString *)_lin_b5->data)[_lin_b6];
+                    LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                    (void)_lin_loop_frame;
+                    LIN_GC_TRACE(1, &v_e, lin_gc_trace_str);
+                    lin_list_push_String(v_errs, lin_str_concat(lin_str_lit("runtime/native/native_sched.lin: ", 33), v_e));
+                    lin_gc_top_frame = _lin_loop_frame;
+                }
+                lin_gc_top_frame = _lin_iter_frame;
+            }
+            LinList * _lin_ret = v_errs;
+            lin_gc_top_frame = _lin_entry_frame;
+            return _lin_ret;
+        }
+        v_natSchedFile = (v_scsr).f_file;
+        v_hasNatSched = true;
+        lin_gc_top_frame = _lin_blk_frame;
+    }
     LinList * v_rtFiles = lin_list_new_FileNode(4);
-    LIN_GC_ROOT(7, &v_rtFiles);
+    LIN_GC_ROOT(13, &v_rtFiles);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b3 = v_rtFilesIn;
-        LIN_GC_ROOT(1, &_lin_b3);
-        for (int64_t _lin_b4 = 0; _lin_b4 < _lin_b3->len; _lin_b4++) {
-            lin_T_FileNode v_rf = ((lin_T_FileNode *)_lin_b3->data)[_lin_b4];
+        LinList * _lin_b7 = v_rtFilesIn;
+        LIN_GC_ROOT(1, &_lin_b7);
+        for (int64_t _lin_b8 = 0; _lin_b8 < _lin_b7->len; _lin_b8++) {
+            lin_T_FileNode v_rf = ((lin_T_FileNode *)_lin_b7->data)[_lin_b8];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_rf, lin_trace_S_FileNode);
-            lin_list_push_FileNode(v_rtFiles, v_rf);
+            if ((v_hasNatGc && lin_fn_NatFileIsLegacyGc(v_rf))) {
+                (v_natGcFile).f_pkgName = (v_rf).f_pkgName;
+                (v_natGcFile).f_modAlias = (v_rf).f_modAlias;
+                lin_list_push_FileNode(v_rtFiles, v_natGcFile);
+            } else {
+                if ((v_hasNatSched && lin_fn_NatFileIsLegacySync(v_rf))) {
+                    (v_natSchedFile).f_pkgName = (v_rf).f_pkgName;
+                    (v_natSchedFile).f_modAlias = (v_rf).f_modAlias;
+                    lin_list_push_FileNode(v_rtFiles, v_natSchedFile);
+                } else {
+                    if ((v_hasNatSched && lin_fn_NatFileIsLegacyDefer(v_rf))) {
+                    } else {
+                        lin_list_push_FileNode(v_rtFiles, v_rf);
+                    }
+                }
+            }
             lin_gc_top_frame = _lin_loop_frame;
         }
         lin_gc_top_frame = _lin_iter_frame;
@@ -7739,10 +7909,10 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
             if ((lin_list_len((v_sr).f_errors) > ((int64_t)0))) {
                 {
                     LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                    LinList * _lin_b5 = (v_sr).f_errors;
-                    LIN_GC_ROOT(1, &_lin_b5);
-                    for (int64_t _lin_b6 = 0; _lin_b6 < _lin_b5->len; _lin_b6++) {
-                        LinString v_e = ((LinString *)_lin_b5->data)[_lin_b6];
+                    LinList * _lin_b9 = (v_sr).f_errors;
+                    LIN_GC_ROOT(1, &_lin_b9);
+                    for (int64_t _lin_b10 = 0; _lin_b10 < _lin_b9->len; _lin_b10++) {
+                        LinString v_e = ((LinString *)_lin_b9->data)[_lin_b10];
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         LIN_GC_TRACE(1, &v_e, lin_gc_trace_str);
@@ -7761,46 +7931,46 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
         lin_gc_top_frame = _lin_blk_frame;
     }
     lin_T_NatLinker v_lk = lin_m_NatLinker_New();
-    LIN_GC_TRACE(8, &v_lk, lin_trace_S_NatLinker);
-    LinList * _lin_t1 = lin_list_new_P_IrTypeLayout(4);
-    LIN_GC_ROOT(9, &_lin_t1);
-    LinMap * _lin_t2 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(10, &_lin_t2);
-    LinList * _lin_t3 = lin_list_new_IrGlobal(4);
-    LIN_GC_ROOT(11, &_lin_t3);
+    LIN_GC_TRACE(14, &v_lk, lin_trace_S_NatLinker);
+    LinList * _lin_t3 = lin_list_new_P_IrTypeLayout(4);
+    LIN_GC_ROOT(15, &_lin_t3);
     LinMap * _lin_t4 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(12, &_lin_t4);
-    LinList * _lin_t5 = lin_list_new_IrExternSym(4);
-    LIN_GC_ROOT(13, &_lin_t5);
+    LIN_GC_ROOT(16, &_lin_t4);
+    LinList * _lin_t5 = lin_list_new_IrGlobal(4);
+    LIN_GC_ROOT(17, &_lin_t5);
     LinMap * _lin_t6 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(14, &_lin_t6);
-    LinList * _lin_t7 = lin_list_new_IrVtable(4);
-    LIN_GC_ROOT(15, &_lin_t7);
+    LIN_GC_ROOT(18, &_lin_t6);
+    LinList * _lin_t7 = lin_list_new_IrExternSym(4);
+    LIN_GC_ROOT(19, &_lin_t7);
     LinMap * _lin_t8 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(16, &_lin_t8);
-    LinList * _lin_t9 = lin_list_new_P_IrFunc(4);
-    LIN_GC_ROOT(17, &_lin_t9);
+    LIN_GC_ROOT(20, &_lin_t8);
+    LinList * _lin_t9 = lin_list_new_IrVtable(4);
+    LIN_GC_ROOT(21, &_lin_t9);
     LinMap * _lin_t10 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(18, &_lin_t10);
-    LinMap * _lin_t11 = lin_map_new_Map_String_String();
-    LIN_GC_ROOT(19, &_lin_t11);
-    LinMap * _lin_t12 = lin_map_new_Map_String_String();
-    LIN_GC_ROOT(20, &_lin_t12);
-    LinList * _lin_t13 = lin_list_new_String(4);
-    LIN_GC_ROOT(21, &_lin_t13);
-    LinList * _lin_t14 = lin_list_new_String(4);
-    LIN_GC_ROOT(22, &_lin_t14);
-    lin_T_IrProgram * v_rtIr = lin_alloc_IrProgram(((lin_T_IrProgram){ .f_layouts = _lin_t1, .f_layoutByType = _lin_t2, .f_globals = _lin_t3, .f_globalBySym = _lin_t4, .f_externs = _lin_t5, .f_externBySym = _lin_t6, .f_vtables = _lin_t7, .f_vtableByKey = _lin_t8, .f_funcs = _lin_t9, .f_funcByName = _lin_t10, .f_strPool = _lin_t11, .f_byteStrPool = _lin_t12, .f_testEntries = _lin_t13, .f_benchEntries = _lin_t14, .f_hasMain = false, .f_testMode = false, .f_benchMode = false, .f_errors = lin_list_new_String(4) }));
-    LIN_GC_ROOT(23, &v_rtIr);
+    LIN_GC_ROOT(22, &_lin_t10);
+    LinList * _lin_t11 = lin_list_new_P_IrFunc(4);
+    LIN_GC_ROOT(23, &_lin_t11);
+    LinMap * _lin_t12 = lin_map_new_Map_String_I64();
+    LIN_GC_ROOT(24, &_lin_t12);
+    LinMap * _lin_t13 = lin_map_new_Map_String_String();
+    LIN_GC_ROOT(25, &_lin_t13);
+    LinMap * _lin_t14 = lin_map_new_Map_String_String();
+    LIN_GC_ROOT(26, &_lin_t14);
+    LinList * _lin_t15 = lin_list_new_String(4);
+    LIN_GC_ROOT(27, &_lin_t15);
+    LinList * _lin_t16 = lin_list_new_String(4);
+    LIN_GC_ROOT(28, &_lin_t16);
+    lin_T_IrProgram * v_rtIr = lin_alloc_IrProgram(((lin_T_IrProgram){ .f_layouts = _lin_t3, .f_layoutByType = _lin_t4, .f_globals = _lin_t5, .f_globalBySym = _lin_t6, .f_externs = _lin_t7, .f_externBySym = _lin_t8, .f_vtables = _lin_t9, .f_vtableByKey = _lin_t10, .f_funcs = _lin_t11, .f_funcByName = _lin_t12, .f_strPool = _lin_t13, .f_byteStrPool = _lin_t14, .f_testEntries = _lin_t15, .f_benchEntries = _lin_t16, .f_hasMain = false, .f_testMode = false, .f_benchMode = false, .f_errors = lin_list_new_String(4) }));
+    LIN_GC_ROOT(29, &v_rtIr);
     if ((lin_list_len(v_rtFiles) > ((int64_t)0))) {
         v_rtIr = lin_fn_LowerProgramToIRForTarget(v_rtFiles, false, false, lin_str_lit("", 0), true, lin_str_lit("windows", 7), lin_str_lit("x86_64", 6));
         if ((lin_list_len((v_rtIr)->f_errors) > ((int64_t)0))) {
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_b7 = (v_rtIr)->f_errors;
-                LIN_GC_ROOT(1, &_lin_b7);
-                for (int64_t _lin_b8 = 0; _lin_b8 < _lin_b7->len; _lin_b8++) {
-                    LinString v_e = ((LinString *)_lin_b7->data)[_lin_b8];
+                LinList * _lin_b11 = (v_rtIr)->f_errors;
+                LIN_GC_ROOT(1, &_lin_b11);
+                for (int64_t _lin_b12 = 0; _lin_b12 < _lin_b11->len; _lin_b12++) {
+                    LinString v_e = ((LinString *)_lin_b11->data)[_lin_b12];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     LIN_GC_TRACE(1, &v_e, lin_gc_trace_str);
@@ -7816,10 +7986,10 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
         lin_fn_NamespaceAnonymousSymbols(v_rtIr, lin_str_lit("rt_", 3));
         {
             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-            LinList * _lin_b9 = (v_rtIr)->f_funcs;
-            LIN_GC_ROOT(1, &_lin_b9);
-            for (int64_t _lin_b10 = 0; _lin_b10 < _lin_b9->len; _lin_b10++) {
-                lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b9->data)[_lin_b10];
+            LinList * _lin_b13 = (v_rtIr)->f_funcs;
+            LIN_GC_ROOT(1, &_lin_b13);
+            for (int64_t _lin_b14 = 0; _lin_b14 < _lin_b13->len; _lin_b14++) {
+                lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b13->data)[_lin_b14];
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 LIN_GC_ROOT(1, &v_fn);
@@ -7831,10 +8001,10 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
     }
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b11 = (v_userIr)->f_funcs;
-        LIN_GC_ROOT(1, &_lin_b11);
-        for (int64_t _lin_b12 = 0; _lin_b12 < _lin_b11->len; _lin_b12++) {
-            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b11->data)[_lin_b12];
+        LinList * _lin_b15 = (v_userIr)->f_funcs;
+        LIN_GC_ROOT(1, &_lin_b15);
+        for (int64_t _lin_b16 = 0; _lin_b16 < _lin_b15->len; _lin_b16++) {
+            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b15->data)[_lin_b16];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_ROOT(1, &v_fn);
@@ -7844,32 +8014,32 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
         lin_gc_top_frame = _lin_iter_frame;
     }
     LinString v_entrySym = lin_str_lit("", 0);
-    LIN_GC_TRACE(24, &v_entrySym, lin_gc_trace_str);
+    LIN_GC_TRACE(30, &v_entrySym, lin_gc_trace_str);
     bool v_entryRetNonVoid = false;
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b13 = (v_userIr)->f_funcs;
-        LIN_GC_ROOT(1, &_lin_b13);
-        for (int64_t _lin_b14 = 0; _lin_b14 < _lin_b13->len; _lin_b14++) {
-            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b13->data)[_lin_b14];
+        LinList * _lin_b17 = (v_userIr)->f_funcs;
+        LIN_GC_ROOT(1, &_lin_b17);
+        for (int64_t _lin_b18 = 0; _lin_b18 < _lin_b17->len; _lin_b18++) {
+            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b17->data)[_lin_b18];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_ROOT(1, &v_fn);
             if ((v_fn)->f_isEntryMain) {
                 v_entrySym = (v_fn)->f_name;
-                bool _lin_b15 = {0};
+                bool _lin_b19 = {0};
                 {
                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                    lin_E_IrValKind _lin_b16 = (v_fn)->f_retKind;
-                    LIN_GC_TRACE(1, &_lin_b16, lin_trace_E_IrValKind);
-                    if ((_lin_b16).tag == 0) {
-                        _lin_b15 = false;
+                    lin_E_IrValKind _lin_b20 = (v_fn)->f_retKind;
+                    LIN_GC_TRACE(1, &_lin_b20, lin_trace_E_IrValKind);
+                    if ((_lin_b20).tag == 0) {
+                        _lin_b19 = false;
                     } else {
-                        _lin_b15 = true;
+                        _lin_b19 = true;
                     }
                     lin_gc_top_frame = _lin_match_frame;
                 }
-                v_entryRetNonVoid = _lin_b15;
+                v_entryRetNonVoid = _lin_b19;
                 lin_gc_top_frame = _lin_loop_frame;
                 break;
             }
@@ -7879,37 +8049,7 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
     }
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b17 = (v_rtIr)->f_globals;
-        LIN_GC_ROOT(1, &_lin_b17);
-        for (int64_t _lin_b18 = 0; _lin_b18 < _lin_b17->len; _lin_b18++) {
-            lin_T_IrGlobal v_g = ((lin_T_IrGlobal *)_lin_b17->data)[_lin_b18];
-            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-            (void)_lin_loop_frame;
-            LIN_GC_TRACE(1, &v_g, lin_trace_S_IrGlobal);
-            if (((v_g).f_isThreadLocal && (!(lin_map_has_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym))))) {
-                int64_t _lin_b19 = {0};
-                if (((v_g).f_align > ((int64_t)1))) {
-                    _lin_b19 = (v_g).f_align;
-                } else {
-                    _lin_b19 = ((int64_t)1);
-                }
-                int64_t v_off = lin_fn_NatAlignUp((v_lk).f_tlsTotalSize, _lin_b19);
-                lin_map_set_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym, v_off);
-                int64_t _lin_b20 = {0};
-                if (((v_g).f_size > ((int64_t)0))) {
-                    _lin_b20 = (v_g).f_size;
-                } else {
-                    _lin_b20 = ((int64_t)8);
-                }
-                (v_lk).f_tlsTotalSize = (v_off + _lin_b20);
-            }
-            lin_gc_top_frame = _lin_loop_frame;
-        }
-        lin_gc_top_frame = _lin_iter_frame;
-    }
-    {
-        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b21 = (v_userIr)->f_globals;
+        LinList * _lin_b21 = (v_rtIr)->f_globals;
         LIN_GC_ROOT(1, &_lin_b21);
         for (int64_t _lin_b22 = 0; _lin_b22 < _lin_b21->len; _lin_b22++) {
             lin_T_IrGlobal v_g = ((lin_T_IrGlobal *)_lin_b21->data)[_lin_b22];
@@ -7937,6 +8077,38 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
         }
         lin_gc_top_frame = _lin_iter_frame;
     }
+    (v_lk).f_userTlsOff = (v_lk).f_tlsTotalSize;
+    {
+        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+        LinList * _lin_b25 = (v_userIr)->f_globals;
+        LIN_GC_ROOT(1, &_lin_b25);
+        for (int64_t _lin_b26 = 0; _lin_b26 < _lin_b25->len; _lin_b26++) {
+            lin_T_IrGlobal v_g = ((lin_T_IrGlobal *)_lin_b25->data)[_lin_b26];
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            LIN_GC_TRACE(1, &v_g, lin_trace_S_IrGlobal);
+            if (((v_g).f_isThreadLocal && (!(lin_map_has_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym))))) {
+                int64_t _lin_b27 = {0};
+                if (((v_g).f_align > ((int64_t)1))) {
+                    _lin_b27 = (v_g).f_align;
+                } else {
+                    _lin_b27 = ((int64_t)1);
+                }
+                int64_t v_off = lin_fn_NatAlignUp((v_lk).f_tlsTotalSize, _lin_b27);
+                lin_map_set_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym, v_off);
+                int64_t _lin_b28 = {0};
+                if (((v_g).f_size > ((int64_t)0))) {
+                    _lin_b28 = (v_g).f_size;
+                } else {
+                    _lin_b28 = ((int64_t)8);
+                }
+                (v_lk).f_tlsTotalSize = (v_off + _lin_b28);
+            }
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        lin_gc_top_frame = _lin_iter_frame;
+    }
+    (v_lk).f_userTlsSize = ((v_lk).f_tlsTotalSize - (v_lk).f_userTlsOff);
     lin_m_NatLinker_ComputeCanTriggerGc(&(v_lk));
     lin_m_NatLinker_EmitNativeCoreStubs(&(v_lk), v_entrySym, v_entryRetNonVoid);
     if ((lin_list_len(v_rtFiles) > ((int64_t)0))) {
@@ -7944,13 +8116,13 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
     }
     lin_m_NatLinker_EmitProgramDataAndFuncs(&(v_lk), v_userIr);
     LinList * v_exeBytes = lin_m_NatLinker_LinkPE64Exe(&(v_lk));
-    LIN_GC_ROOT(25, &v_exeBytes);
+    LIN_GC_ROOT(31, &v_exeBytes);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b25 = (v_lk).f_errors;
-        LIN_GC_ROOT(1, &_lin_b25);
-        for (int64_t _lin_b26 = 0; _lin_b26 < _lin_b25->len; _lin_b26++) {
-            LinString v_le = ((LinString *)_lin_b25->data)[_lin_b26];
+        LinList * _lin_b29 = (v_lk).f_errors;
+        LIN_GC_ROOT(1, &_lin_b29);
+        for (int64_t _lin_b30 = 0; _lin_b30 < _lin_b29->len; _lin_b30++) {
+            LinString v_le = ((LinString *)_lin_b29->data)[_lin_b30];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_le, lin_gc_trace_str);
@@ -7965,13 +8137,13 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
         return _lin_ret;
     }
     LinStringBuilder * v_sb = lin_sb_new();
-    LIN_GC_ROOT(26, &v_sb);
+    LIN_GC_ROOT(32, &v_sb);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b27 = v_exeBytes;
-        LIN_GC_ROOT(1, &_lin_b27);
-        for (int64_t _lin_b28 = 0; _lin_b28 < _lin_b27->len; _lin_b28++) {
-            uint8_t v_b = ((uint8_t *)_lin_b27->data)[_lin_b28];
+        LinList * _lin_b31 = v_exeBytes;
+        LIN_GC_ROOT(1, &_lin_b31);
+        for (int64_t _lin_b32 = 0; _lin_b32 < _lin_b31->len; _lin_b32++) {
+            uint8_t v_b = ((uint8_t *)_lin_b31->data)[_lin_b32];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             lin_sb_append_char(v_sb, v_b);
@@ -7980,7 +8152,7 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
         lin_gc_top_frame = _lin_iter_frame;
     }
     LinString v_outDir = lin_fn_DirOfPath(v_outExe);
-    LIN_GC_TRACE(27, &v_outDir, lin_gc_trace_str);
+    LIN_GC_TRACE(33, &v_outDir, lin_gc_trace_str);
     if ((!lin_str_eq(v_outDir, lin_str_lit(".", 1)))) {
         lin_fn_mod_fs_EnsureDir(v_outDir);
     }
@@ -15031,6 +15203,126 @@ static lin_T_IrProgram * lin_fn_LowerProgramToIRForTarget(LinList * v_files, boo
     return _lin_ret;
 }
 
+static bool lin_fn_NatFileIsLegacyGc(lin_T_FileNode v_rf) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_rf, lin_trace_S_FileNode);
+    {
+        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+        LinList * _lin_b1 = (v_rf).f_decls;
+        LIN_GC_ROOT(1, &_lin_b1);
+        for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
+            lin_E_DeclNode * v_d = ((lin_E_DeclNode * *)_lin_b1->data)[_lin_b2];
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            LIN_GC_ROOT(1, &v_d);
+            {
+                LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                lin_E_DeclNode _lin_b3 = (*(v_d));
+                LIN_GC_TRACE(2, &_lin_b3, lin_trace_E_DeclNode);
+                if ((_lin_b3).tag == 8) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    lin_T_FuncDeclNode v_fn = (_lin_b3).payload.v_Func.f_0;
+                    LIN_GC_TRACE(1, &v_fn, lin_trace_S_FuncDeclNode);
+                    if (lin_str_eq((v_fn).f_name, lin_str_lit("LinGcAlloc", 10))) {
+                        bool _lin_ret = true;
+                        lin_gc_top_frame = _lin_entry_frame;
+                        return _lin_ret;
+                    }
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else {
+                }
+                lin_gc_top_frame = _lin_match_frame;
+            }
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        lin_gc_top_frame = _lin_iter_frame;
+    }
+    bool _lin_ret = false;
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
+static bool lin_fn_NatFileIsLegacySync(lin_T_FileNode v_rf) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_rf, lin_trace_S_FileNode);
+    {
+        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+        LinList * _lin_b1 = (v_rf).f_decls;
+        LIN_GC_ROOT(1, &_lin_b1);
+        for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
+            lin_E_DeclNode * v_d = ((lin_E_DeclNode * *)_lin_b1->data)[_lin_b2];
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            LIN_GC_ROOT(1, &v_d);
+            {
+                LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                lin_E_DeclNode _lin_b3 = (*(v_d));
+                LIN_GC_TRACE(2, &_lin_b3, lin_trace_E_DeclNode);
+                if ((_lin_b3).tag == 8) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    lin_T_FuncDeclNode v_fn = (_lin_b3).payload.v_Func.f_0;
+                    LIN_GC_TRACE(1, &v_fn, lin_trace_S_FuncDeclNode);
+                    if (lin_str_eq((v_fn).f_name, lin_str_lit("LinTaskSpawnTraced", 18))) {
+                        bool _lin_ret = true;
+                        lin_gc_top_frame = _lin_entry_frame;
+                        return _lin_ret;
+                    }
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else {
+                }
+                lin_gc_top_frame = _lin_match_frame;
+            }
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        lin_gc_top_frame = _lin_iter_frame;
+    }
+    bool _lin_ret = false;
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
+static bool lin_fn_NatFileIsLegacyDefer(lin_T_FileNode v_rf) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_TRACE(1, &v_rf, lin_trace_S_FileNode);
+    {
+        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+        LinList * _lin_b1 = (v_rf).f_decls;
+        LIN_GC_ROOT(1, &_lin_b1);
+        for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
+            lin_E_DeclNode * v_d = ((lin_E_DeclNode * *)_lin_b1->data)[_lin_b2];
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            LIN_GC_ROOT(1, &v_d);
+            {
+                LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                lin_E_DeclNode _lin_b3 = (*(v_d));
+                LIN_GC_TRACE(2, &_lin_b3, lin_trace_E_DeclNode);
+                if ((_lin_b3).tag == 8) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    lin_T_FuncDeclNode v_fn = (_lin_b3).payload.v_Func.f_0;
+                    LIN_GC_TRACE(1, &v_fn, lin_trace_S_FuncDeclNode);
+                    if (lin_str_eq((v_fn).f_name, lin_str_lit("LinDeferPush", 12))) {
+                        bool _lin_ret = true;
+                        lin_gc_top_frame = _lin_entry_frame;
+                        return _lin_ret;
+                    }
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else {
+                }
+                lin_gc_top_frame = _lin_match_frame;
+            }
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        lin_gc_top_frame = _lin_iter_frame;
+    }
+    bool _lin_ret = false;
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
 static lin_T_NatLinker lin_m_NatLinker_New(void) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -15060,7 +15352,15 @@ static lin_T_NatLinker lin_m_NatLinker_New(void) {
     LIN_GC_ROOT(12, &_lin_t12);
     LinMap * _lin_t13 = lin_map_new_Map_String_Bool();
     LIN_GC_ROOT(13, &_lin_t13);
-    lin_T_NatLinker _lin_ret = ((lin_T_NatLinker){ .f_asm = _lin_t1, .f_rdata = _lin_t2, .f_data = _lin_t3, .f_fnAddrs = _lin_t4, .f_rdataAddrs = _lin_t5, .f_dataAddrs = _lin_t6, .f_tlsOffsets = _lin_t7, .f_tlsTotalSize = ((int64_t)0), .f_externLibs = _lin_t8, .f_usedExterns = _lin_t9, .f_usedExternSet = _lin_t10, .f_definedSyms = _lin_t11, .f_allFuncs = _lin_t12, .f_canTriggerGc = _lin_t13, .f_errors = lin_list_new_String(4), .f_traceHelperSeq = ((int64_t)0) });
+    LinList * _lin_t14 = lin_list_new_NatStackFuncRec(4);
+    LIN_GC_ROOT(14, &_lin_t14);
+    LinList * _lin_t15 = lin_list_new_NatStackSiteRec(4);
+    LIN_GC_ROOT(15, &_lin_t15);
+    LinList * _lin_t16 = lin_list_new_String(4);
+    LIN_GC_ROOT(16, &_lin_t16);
+    LinMap * _lin_t17 = lin_set_new_String();
+    LIN_GC_ROOT(17, &_lin_t17);
+    lin_T_NatLinker _lin_ret = ((lin_T_NatLinker){ .f_asm = _lin_t1, .f_rdata = _lin_t2, .f_data = _lin_t3, .f_fnAddrs = _lin_t4, .f_rdataAddrs = _lin_t5, .f_dataAddrs = _lin_t6, .f_tlsOffsets = _lin_t7, .f_tlsTotalSize = ((int64_t)0), .f_userTlsOff = ((int64_t)0), .f_userTlsSize = ((int64_t)0), .f_externLibs = _lin_t8, .f_usedExterns = _lin_t9, .f_usedExternSet = _lin_t10, .f_definedSyms = _lin_t11, .f_allFuncs = _lin_t12, .f_canTriggerGc = _lin_t13, .f_stackFuncs = _lin_t14, .f_stackSites = _lin_t15, .f_blockingWrappers = _lin_t16, .f_blockingWrapperSet = _lin_t17, .f_errors = lin_list_new_String(4), .f_traceHelperSeq = ((int64_t)0) });
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -15369,6 +15669,11 @@ static void lin_m_NatLinker_ComputeCanTriggerGc(lin_T_NatLinker * v_self) {
                                         } else if ((_lin_b10).tag == 40) {
                                             v_direct = true;
                                         } else if ((_lin_b10).tag == 41) {
+                                        } else if ((_lin_b10).tag == 36) {
+                                            int64_t v_arg = (_lin_b10).payload.v_Safepoint.f_0;
+                                            if ((v_arg == ((int64_t)0))) {
+                                                v_direct = true;
+                                            }
                                         } else if ((_lin_b10).tag == 37) {
                                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
                                             LinString v_sym = (_lin_b10).payload.v_DeferPush.f_0;
@@ -15502,6 +15807,8 @@ static void lin_m_NatLinker_EmitNativeCoreStubs(lin_T_NatLinker * v_self, LinStr
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
     LIN_GC_TRACE(1, &v_entryMainSym, lin_gc_trace_str);
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("__lin_text_base", 15), ((int64_t)0));
+    lin_map_set_Map_String_I64((v_self)->f_rdataAddrs, lin_str_lit("__lin_rdata_base", 16), ((int64_t)0));
     lin_m_NatLinker_RequireExtern(v_self, lin_str_lit("ExitProcess", 11), lin_str_lit("kernel32", 8));
     lin_m_NatLinker_RequireExtern(v_self, lin_str_lit("TlsAlloc", 8), lin_str_lit("kernel32", 8));
     lin_m_NatLinker_RequireExtern(v_self, lin_str_lit("TlsGetValue", 11), lin_str_lit("kernel32", 8));
@@ -15513,10 +15820,17 @@ static void lin_m_NatLinker_EmitNativeCoreStubs(lin_T_NatLinker * v_self, LinStr
     lin_m_NatBuf_AlignTo(&((v_self)->f_data), ((int64_t)8), ((int64_t)0));
     lin_map_set_Map_String_I64((v_self)->f_dataAddrs, lin_str_lit("__lin_tls_slot_var", 18), lin_m_NatBuf_Len((v_self)->f_data));
     lin_m_NatBuf_Emit64LE(&((v_self)->f_data), ((int64_t)0));
+    lin_map_set_Map_String_I64((v_self)->f_dataAddrs, lin_str_lit("__lin_gc_safepoint_flag", 23), lin_m_NatBuf_Len((v_self)->f_data));
+    lin_m_NatBuf_Emit64LE(&((v_self)->f_data), ((int64_t)0));
+    lin_map_set_Map_String_I64((v_self)->f_dataAddrs, lin_str_lit("__lin_gc_wb_enabled", 19), lin_m_NatBuf_Len((v_self)->f_data));
+    lin_m_NatBuf_Emit64LE(&((v_self)->f_data), ((int64_t)0));
     lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
     lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("_start", 6), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
     lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("_start", 6));
-    lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40));
+    lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_RBP, lin_c_REG_RBP);
+    lin_m_X64Asm_PushR(&((v_self)->f_asm), lin_c_REG_RBP);
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RBP, lin_c_REG_RSP);
+    lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)32));
     lin_m_X64Asm_CallRipInd(&((v_self)->f_asm), lin_str_lit("__imp_TlsAlloc", 14));
     lin_m_X64Asm_MovRipStore32(&((v_self)->f_asm), lin_str_lit("__lin_tls_slot_var", 18), lin_c_REG_RAX);
     if (lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("__lin_rt_init_globals", 21))) {
@@ -15633,10 +15947,71 @@ static void lin_m_NatLinker_EmitNativeCoreStubs(lin_T_NatLinker * v_self, LinStr
     lin_m_NatBuf_Emit8(&(((v_self)->f_asm).f_code), ((int64_t)0xFF));
     lin_m_NatBuf_Emit8(&(((v_self)->f_asm).f_code), ((int64_t)0xE2));
     lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
-    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_recover_tramp", 21), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
-    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_recover_tramp", 21));
-    lin_m_X64Asm_PushR(&((v_self)->f_asm), lin_c_REG_RBX);
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_ctx_switch", 18), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_ctx_switch", 18));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)0), lin_c_REG_RBX, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)8), lin_c_REG_RBP, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)16), lin_c_REG_RDI, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)24), lin_c_REG_RSI, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)32), lin_c_REG_R12, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)40), lin_c_REG_R13, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)48), lin_c_REG_R14, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)56), lin_c_REG_R15, ((int64_t)8));
+    lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RSP, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)64), lin_c_REG_RAX, ((int64_t)8));
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RSP, ((int64_t)0), ((int64_t)8), false);
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RCX, ((int64_t)72), lin_c_REG_RAX, ((int64_t)8));
+    v_xi = ((int64_t)6);
+    while ((v_xi <= ((int64_t)15))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_m_X64Asm_MovdquStoreXmm(&((v_self)->f_asm), lin_c_REG_RCX, (((int64_t)80) + ((v_xi - ((int64_t)6)) * ((int64_t)16))), v_xi);
+        v_xi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RBX, lin_c_REG_RDX, ((int64_t)0), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RBP, lin_c_REG_RDX, ((int64_t)8), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RDI, lin_c_REG_RDX, ((int64_t)16), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RSI, lin_c_REG_RDX, ((int64_t)24), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R12, lin_c_REG_RDX, ((int64_t)32), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R13, lin_c_REG_RDX, ((int64_t)40), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R14, lin_c_REG_RDX, ((int64_t)48), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R15, lin_c_REG_RDX, ((int64_t)56), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RSP, lin_c_REG_RDX, ((int64_t)64), ((int64_t)8), false);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RDX, ((int64_t)72), ((int64_t)8), false);
+    v_xi = ((int64_t)6);
+    while ((v_xi <= ((int64_t)15))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_m_X64Asm_MovdquLoadXmm(&((v_self)->f_asm), v_xi, lin_c_REG_RDX, (((int64_t)80) + ((v_xi - ((int64_t)6)) * ((int64_t)16))));
+        v_xi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_m_NatBuf_Emit8(&(((v_self)->f_asm).f_code), ((int64_t)0x41));
+    lin_m_NatBuf_Emit8(&(((v_self)->f_asm).f_code), ((int64_t)0xFF));
+    lin_m_NatBuf_Emit8(&(((v_self)->f_asm).f_code), ((int64_t)0xE2));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_coro_tramp", 18), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_coro_tramp", 18));
+    lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_RBP, lin_c_REG_RBP);
+    lin_m_X64Asm_PushR(&((v_self)->f_asm), lin_c_REG_RBP);
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RBP, lin_c_REG_RSP);
     lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)32));
+    lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_nat_coro_entry", 18));
+    lin_m_X64Asm_Int3(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_coro_tramp_addr", 23), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_coro_tramp_addr", 23));
+    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("lin_nat_coro_tramp", 18), ((int64_t)0));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    int64_t v_recTrampStart = lin_m_NatBuf_Len(((v_self)->f_asm).f_code);
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_recover_tramp", 21), v_recTrampStart);
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_recover_tramp", 21));
+    lin_m_X64Asm_PushR(&((v_self)->f_asm), lin_c_REG_RBP);
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RBP, lin_c_REG_RSP);
+    lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)48));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, (-((int64_t)8)), lin_c_REG_RBX, ((int64_t)8));
     lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RBX, lin_c_REG_RCX);
     lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RBX, ((int64_t)16), ((int64_t)8), false);
     lin_m_X64Asm_CmpRI32(&((v_self)->f_asm), lin_c_REG_RAX, ((int64_t)1));
@@ -15662,9 +16037,13 @@ static void lin_m_NatLinker_EmitNativeCoreStubs(lin_T_NatLinker * v_self, LinStr
     int64_t v_rDoneOff = lin_m_NatBuf_Len(((v_self)->f_asm).f_code);
     lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pRecDone, (v_rDoneOff - (v_pRecDone + ((int64_t)4))));
     lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pRecVoid, (v_rDoneOff - (v_pRecVoid + ((int64_t)4))));
-    lin_m_X64Asm_AddRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)32));
-    lin_m_X64Asm_PopR(&((v_self)->f_asm), lin_c_REG_RBX);
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RBX, lin_c_REG_RBP, (-((int64_t)8)), ((int64_t)8), false);
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RSP, lin_c_REG_RBP);
+    lin_m_X64Asm_PopR(&((v_self)->f_asm), lin_c_REG_RBP);
     lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    LinList * _lin_t1 = (v_self)->f_stackFuncs;
+    LIN_GC_ROOT(2, &_lin_t1);
+    lin_list_push_NatStackFuncRec(_lin_t1, ((lin_T_NatStackFuncRec){ .f_startOff = v_recTrampStart, .f_endOff = lin_m_NatBuf_Len(((v_self)->f_asm).f_code), .f_saveRegsPacked = lin_fn_NatPackSaveRegs(lin_list_from_I64((int64_t[]){ lin_c_REG_RBX }, 1)), .f_ptrOffs = lin_list_new_I64(4), .f_traceSym = lin_str_lit("", 0) }));
     lin_map_set_Map_String_I64((v_self)->f_rdataAddrs, lin_str_lit("__nat_msg_div0", 14), lin_m_NatBuf_Len((v_self)->f_rdata));
     lin_m_NatBuf_EmitCStr(&((v_self)->f_rdata), lin_str_lit("division by zero", 16));
     lin_map_set_Map_String_I64((v_self)->f_rdataAddrs, lin_str_lit("__nat_msg_mod0", 14), lin_m_NatBuf_Len((v_self)->f_rdata));
@@ -15748,6 +16127,115 @@ static void lin_m_NatLinker_EmitNativeCoreStubs(lin_T_NatLinker * v_self, LinStr
     lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("atexit", 6));
     lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RAX);
     lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_text_base", 17), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_text_base", 17));
+    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_text_base", 15), ((int64_t)0));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_text_end", 16), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_text_end", 16));
+    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_text_end", 14), ((int64_t)0));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_rdata_base", 18), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_rdata_base", 18));
+    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_rdata_base", 16), ((int64_t)0));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_stack_funcs", 19), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_stack_funcs", 19));
+    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_stack_funcs", 17), ((int64_t)0));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_stack_func_count", 24), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_stack_func_count", 24));
+    lin_m_X64Asm_MovRipLoad(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_stack_func_count", 22));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_stack_sites", 19), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_stack_sites", 19));
+    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_stack_sites", 17), ((int64_t)0));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_stack_site_count", 24), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_stack_site_count", 24));
+    lin_m_X64Asm_MovRipLoad(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_stack_site_count", 22));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_gc_capture_and_collect", 30), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_gc_capture_and_collect", 30));
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RSP, ((int64_t)0), ((int64_t)8), false);
+    lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)104));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)32), lin_c_REG_RBX, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40), lin_c_REG_R12, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)48), lin_c_REG_R13, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)56), lin_c_REG_R14, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)64), lin_c_REG_R15, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)72), lin_c_REG_RSI, ((int64_t)8));
+    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)80), lin_c_REG_RDI, ((int64_t)8));
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RCX);
+    lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RCX, lin_c_REG_RSP, ((int64_t)32));
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_RBP);
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R8, lin_c_REG_R10);
+    lin_m_X64Asm_CallReg(&((v_self)->f_asm), lin_c_REG_RAX);
+    lin_m_X64Asm_AddRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)104));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_set_gc_flags", 20), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_set_gc_flags", 20));
+    lin_m_X64Asm_MovRipStore32(&((v_self)->f_asm), lin_str_lit("__lin_gc_safepoint_flag", 23), lin_c_REG_RCX);
+    lin_m_X64Asm_MovRipStore32(&((v_self)->f_asm), lin_str_lit("__lin_gc_wb_enabled", 19), lin_c_REG_RDX);
+    lin_m_X64Asm_Mfence(&((v_self)->f_asm));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_atomic_load_i64", 23), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_atomic_load_i64", 23));
+    lin_m_X64Asm_Mfence(&((v_self)->f_asm));
+    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RCX, ((int64_t)0), ((int64_t)8), false);
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_atomic_store_i64", 24), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_atomic_store_i64", 24));
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RDX);
+    lin_m_X64Asm_LockXchgMemReg(&((v_self)->f_asm), lin_c_REG_RCX, lin_c_REG_RAX);
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_atomic_cas_i64", 22), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_atomic_cas_i64", 22));
+    lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RDX);
+    lin_m_X64Asm_LockCmpxchgMemReg(&((v_self)->f_asm), lin_c_REG_RCX, lin_c_REG_R8);
+    lin_m_X64Asm_Setcc(&((v_self)->f_asm), ((int64_t)4), lin_c_REG_RAX);
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_tls_base", 16), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_tls_base", 16));
+    lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40));
+    lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("__lin_tls_get", 13));
+    lin_m_X64Asm_AddRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40));
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_user_tls_off", 20), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_user_tls_off", 20));
+    lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_RAX, (v_self)->f_userTlsOff);
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_user_tls_size", 21), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_user_tls_size", 21));
+    lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_RAX, (v_self)->f_userTlsSize);
+    lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_user_tls_init", 21), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_user_tls_init", 21));
+    if (lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("__lin_user_tls_init", 19))) {
+        lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40));
+        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("__lin_user_tls_init", 19));
+        lin_m_X64Asm_AddRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    } else {
+        lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RAX);
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
     lin_m_NatLinker_EmitNativeRuntimeHelpers(v_self);
     lin_gc_top_frame = _lin_entry_frame;
 }
@@ -15999,6 +16487,8 @@ static void lin_m_NatLinker_EmitProgramDataAndFuncs(lin_T_NatLinker * v_self, li
 static LinList * lin_m_NatLinker_LinkPE64Exe(lin_T_NatLinker * v_self) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
+    lin_m_NatLinker_EmitBlockingWrappers(v_self);
+    lin_m_NatLinker_EmitStackMapTables(v_self);
     LinList * v_dllOrder = lin_list_new_String(4);
     LIN_GC_ROOT(1, &v_dllOrder);
     LinMap * v_dllSyms = lin_map_new_Map_String_List_String();
@@ -33972,6 +34462,38 @@ static void lin_m_NatBuf_Emit64LE(lin_T_NatBuf * v_self, int64_t v_v) {
     lin_gc_top_frame = _lin_entry_frame;
 }
 
+static void lin_m_X64Asm_XorR32(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_src) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    lin_m_X64Asm_EmitRex(v_self, false, v_src, ((int64_t)0), v_dst, false);
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x31));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)((v_src & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_X64Asm_PushR(lin_T_X64Asm * v_self, int64_t v_r) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    if (((v_r & ((int64_t)8)) != ((int64_t)0))) {
+        lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x41));
+    }
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)0x50) + (v_r & ((int64_t)7))));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_X64Asm_MovRR(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_src) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    if ((v_dst == v_src)) {
+        lin_gc_top_frame = _lin_entry_frame;
+        return;
+    }
+    lin_m_X64Asm_EmitRex(v_self, true, v_src, ((int64_t)0), v_dst, false);
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x89));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)((v_src & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
 static void lin_m_X64Asm_SubRI32(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_imm) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -34016,28 +34538,6 @@ static void lin_m_X64Asm_CallRel32(lin_T_X64Asm * v_self, LinString v_sym) {
     int64_t v_p = lin_m_NatBuf_Len((v_self)->f_code);
     lin_m_NatBuf_Emit32LE(&((v_self)->f_code), ((int64_t)0));
     lin_list_push_NatReloc((v_self)->f_relocs, ((lin_T_NatReloc){ .f_sec = ((int64_t)0), .f_off = v_p, .f_sym = v_sym, .f_isAbs64 = false, .f_addend = ((int64_t)0) }));
-    lin_gc_top_frame = _lin_entry_frame;
-}
-
-static void lin_m_X64Asm_XorR32(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_src) {
-    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
-    (void)_lin_entry_frame;
-    lin_m_X64Asm_EmitRex(v_self, false, v_src, ((int64_t)0), v_dst, false);
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x31));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)((v_src & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
-    lin_gc_top_frame = _lin_entry_frame;
-}
-
-static void lin_m_X64Asm_MovRR(lin_T_X64Asm * v_self, int64_t v_dst, int64_t v_src) {
-    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
-    (void)_lin_entry_frame;
-    if ((v_dst == v_src)) {
-        lin_gc_top_frame = _lin_entry_frame;
-        return;
-    }
-    lin_m_X64Asm_EmitRex(v_self, true, v_src, ((int64_t)0), v_dst, false);
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x89));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)((v_src & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
     lin_gc_top_frame = _lin_entry_frame;
 }
 
@@ -34266,13 +34766,16 @@ static void lin_m_NatBuf_Emit8(lin_T_NatBuf * v_self, int64_t v_b) {
     lin_gc_top_frame = _lin_entry_frame;
 }
 
-static void lin_m_X64Asm_PushR(lin_T_X64Asm * v_self, int64_t v_r) {
+static void lin_m_X64Asm_LeaRip(lin_T_X64Asm * v_self, int64_t v_dst, LinString v_sym, int64_t v_addend) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    if (((v_r & ((int64_t)8)) != ((int64_t)0))) {
-        lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x41));
-    }
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)0x50) + (v_r & ((int64_t)7))));
+    LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
+    lin_m_X64Asm_EmitRex(v_self, true, v_dst, ((int64_t)0), ((int64_t)0), false);
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x8D));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)lin_i_shl((int64_t)((v_dst & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8))) | ((int64_t)5)));
+    int64_t v_patchOff = lin_m_NatBuf_Len((v_self)->f_code);
+    lin_m_NatBuf_Emit32LE(&((v_self)->f_code), ((int64_t)0));
+    lin_list_push_NatReloc((v_self)->f_relocs, ((lin_T_NatReloc){ .f_sec = ((int64_t)0), .f_off = v_patchOff, .f_sym = v_sym, .f_isAbs64 = false, .f_addend = v_addend }));
     lin_gc_top_frame = _lin_entry_frame;
 }
 
@@ -34319,6 +34822,44 @@ static void lin_m_X64Asm_PopR(lin_T_X64Asm * v_self, int64_t v_r) {
     lin_gc_top_frame = _lin_entry_frame;
 }
 
+static int64_t lin_fn_NatPackSaveRegs(LinList * v_saveRegs) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_ROOT(1, &v_saveRegs);
+    LinList * v_calleePool = lin_list_from_I64((int64_t[]){ lin_c_REG_RBX, lin_c_REG_R12, lin_c_REG_R13, lin_c_REG_R14, lin_c_REG_R15, lin_c_REG_RSI, lin_c_REG_RDI }, 7);
+    LIN_GC_ROOT(2, &v_calleePool);
+    int64_t v_packed = ((int64_t)0);
+    int64_t v_pi = ((int64_t)0);
+    while ((v_pi < ((int64_t)7))) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        int64_t v_r = (*lin_list_at_I64(v_calleePool, v_pi));
+        int64_t v_found = (-((int64_t)1));
+        int64_t v_si = ((int64_t)0);
+        while ((v_si < lin_list_len(v_saveRegs))) {
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            if (((*lin_list_at_I64(v_saveRegs, v_si)) == v_r)) {
+                v_found = v_si;
+                lin_gc_top_frame = _lin_loop_frame;
+                break;
+            }
+            v_si += ((int64_t)1);
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        if ((v_found >= ((int64_t)0))) {
+            v_packed = ((v_packed | ((int64_t)lin_i_shl((int64_t)(((int64_t)1)), (int64_t)(v_pi), (int64_t)(sizeof(int64_t) * 8)))) | ((int64_t)lin_i_shl((int64_t)(v_found), (int64_t)((((int64_t)8) + (v_pi * ((int64_t)4)))), (int64_t)(sizeof(int64_t) * 8))));
+        } else {
+            v_packed = (v_packed | ((int64_t)lin_i_shl((int64_t)(((int64_t)15)), (int64_t)((((int64_t)8) + (v_pi * ((int64_t)4)))), (int64_t)(sizeof(int64_t) * 8))));
+        }
+        v_pi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    int64_t _lin_ret = v_packed;
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
 static void lin_m_NatBuf_EmitCStr(lin_T_NatBuf * v_self, LinString v_s) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -34328,16 +34869,59 @@ static void lin_m_NatBuf_EmitCStr(lin_T_NatBuf * v_self, LinString v_s) {
     lin_gc_top_frame = _lin_entry_frame;
 }
 
-static void lin_m_X64Asm_LeaRip(lin_T_X64Asm * v_self, int64_t v_dst, LinString v_sym, int64_t v_addend) {
+static void lin_m_X64Asm_MovRipLoad(lin_T_X64Asm * v_self, int64_t v_dst, LinString v_sym) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
     LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
     lin_m_X64Asm_EmitRex(v_self, true, v_dst, ((int64_t)0), ((int64_t)0), false);
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x8D));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x8B));
     lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)lin_i_shl((int64_t)((v_dst & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8))) | ((int64_t)5)));
     int64_t v_patchOff = lin_m_NatBuf_Len((v_self)->f_code);
     lin_m_NatBuf_Emit32LE(&((v_self)->f_code), ((int64_t)0));
-    lin_list_push_NatReloc((v_self)->f_relocs, ((lin_T_NatReloc){ .f_sec = ((int64_t)0), .f_off = v_patchOff, .f_sym = v_sym, .f_isAbs64 = false, .f_addend = v_addend }));
+    lin_list_push_NatReloc((v_self)->f_relocs, ((lin_T_NatReloc){ .f_sec = ((int64_t)0), .f_off = v_patchOff, .f_sym = v_sym, .f_isAbs64 = false, .f_addend = ((int64_t)0) }));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_X64Asm_Mfence(lin_T_X64Asm * v_self) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xAE));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xF0));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_X64Asm_LockXchgMemReg(lin_T_X64Asm * v_self, int64_t v_ptrReg, int64_t v_valReg) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    lin_m_X64Asm_EmitRex(v_self, true, v_valReg, ((int64_t)0), v_ptrReg, false);
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x87));
+    lin_m_X64Asm_EmitModRMDisp(v_self, v_valReg, v_ptrReg, ((int64_t)0));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_X64Asm_LockCmpxchgMemReg(lin_T_X64Asm * v_self, int64_t v_ptrReg, int64_t v_newReg) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xF0));
+    lin_m_X64Asm_EmitRex(v_self, true, v_newReg, ((int64_t)0), v_ptrReg, false);
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xB1));
+    lin_m_X64Asm_EmitModRMDisp(v_self, v_newReg, v_ptrReg, ((int64_t)0));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_X64Asm_Setcc(lin_T_X64Asm * v_self, int64_t v_cc, int64_t v_dst) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    lin_m_X64Asm_EmitRex(v_self, false, ((int64_t)0), ((int64_t)0), v_dst, (v_dst >= ((int64_t)4)));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)0x90) + v_cc));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)0xC0) | (v_dst & ((int64_t)7))));
+    lin_m_X64Asm_EmitRex(v_self, false, v_dst, ((int64_t)0), v_dst, (v_dst >= ((int64_t)4)));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xB6));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)((v_dst & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
     lin_gc_top_frame = _lin_entry_frame;
 }
 
@@ -34436,6 +35020,72 @@ static void lin_m_NatLinker_EmitNativeRuntimeHelpers(lin_T_NatLinker * v_self) {
         lin_m_X64Asm_CallReg(&((v_self)->f_asm), lin_c_REG_RAX);
         lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_RAX, ((int64_t)1));
         lin_m_X64Asm_AddRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_nat_safepoint_poll", 22))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_safepoint_poll", 22), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_safepoint_poll", 22));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_gc_wb", 9))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_gc_wb", 9), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_gc_wb", 9));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_gc_wb_struct", 16))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_gc_wb_struct", 16), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_gc_wb_struct", 16));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_gc_wb_str", 13))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_gc_wb_str", 13), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_gc_wb_str", 13));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_gc_wb_map", 13))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_gc_wb_map", 13), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_gc_wb_map", 13));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_gc_wb_chan", 14))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_gc_wb_chan", 14), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_gc_wb_chan", 14));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_nat_gc_enter_blocking", 25))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_gc_enter_blocking", 25), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_gc_enter_blocking", 25));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_nat_gc_exit_blocking", 24))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_gc_exit_blocking", 24), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_gc_exit_blocking", 24));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_nat_coro_entry", 18))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_coro_entry", 18), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_coro_entry", 18));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_nat_gc_walk_coros", 21))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_gc_walk_coros", 21), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_gc_walk_coros", 21));
+        lin_m_X64Asm_Ret(&((v_self)->f_asm));
+    }
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_nat_sched_shutdown", 22))))) {
+        lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_nat_sched_shutdown", 22), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_nat_sched_shutdown", 22));
         lin_m_X64Asm_Ret(&((v_self)->f_asm));
     }
     lin_gc_top_frame = _lin_entry_frame;
@@ -34607,15 +35257,32 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
     LIN_GC_TRACE(3, &v_plan, lin_trace_S_NatFuncPlan);
     LinList * v_saveRegs = (v_plan).f_saveRegs;
     LIN_GC_ROOT(4, &v_saveRegs);
+    int64_t v_saveRegsPacked = lin_fn_NatPackSaveRegs(v_saveRegs);
+    int64_t v_funcIdx = lin_list_len((v_self)->f_stackFuncs);
+    LinString v_ftraceSym = lin_str_lit("", 0);
+    LIN_GC_TRACE(5, &v_ftraceSym, lin_gc_trace_str);
+    if ((((!((v_fn)->f_isNoGC)) && v_fnCanGc) && (lin_list_len((v_plan).f_gcTraceSlotOffs) > ((int64_t)0)))) {
+        v_ftraceSym = lin_str_concat(lin_str_lit("__lin_ftrace_", 13), lin_i64_to_str((v_self)->f_traceHelperSeq));
+        (v_self)->f_traceHelperSeq += ((int64_t)1);
+    }
+    LinList * _lin_t1 = (v_self)->f_stackFuncs;
+    LIN_GC_ROOT(6, &_lin_t1);
+    LinList * _lin_b2 = {0};
+    if (((!((v_fn)->f_isNoGC)) && v_fnCanGc)) {
+        _lin_b2 = (v_plan).f_gcPtrSlotOffs;
+    } else {
+        _lin_b2 = lin_list_new_I64(4);
+    }
+    lin_list_push_NatStackFuncRec(_lin_t1, ((lin_T_NatStackFuncRec){ .f_startOff = v_fnStart, .f_endOff = v_fnStart, .f_saveRegsPacked = v_saveRegsPacked, .f_ptrOffs = _lin_b2, .f_traceSym = v_ftraceSym }));
     lin_m_X64Asm_PushR(&((v_self)->f_asm), lin_c_REG_RBP);
     lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RBP, lin_c_REG_RSP);
-    if (((v_plan).f_frameSize >= ((int64_t)4096))) {
+    if (((v_plan).f_frameSize >= ((int64_t)1536))) {
         lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RSP);
         lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_R11, (v_plan).f_frameSize);
         int64_t v_chkOff = lin_m_NatBuf_Len(((v_self)->f_asm).f_code);
-        lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_R10, ((int64_t)4096));
+        lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_R10, ((int64_t)1536));
         lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_R10, ((int64_t)0), ((int64_t)1), false);
-        lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)4096));
+        lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)1536));
         lin_m_X64Asm_CmpRI32(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0));
         int64_t v_pCont = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)15));
         lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pCont, (v_chkOff - (v_pCont + ((int64_t)4))));
@@ -34639,7 +35306,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
         lin_gc_top_frame = _lin_loop_frame;
     }
     LinList * v_winRegs = lin_list_from_I64((int64_t[]){ lin_c_REG_RCX, lin_c_REG_RDX, lin_c_REG_R8, lin_c_REG_R9 }, 4);
-    LIN_GC_ROOT(5, &v_winRegs);
+    LIN_GC_ROOT(7, &v_winRegs);
     int64_t v_argIdx = ((int64_t)0);
     if ((v_plan).f_isSretFunc) {
         lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, (v_plan).f_sretSlotOff, lin_c_REG_RCX, ((int64_t)8));
@@ -34671,13 +35338,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                 lin_m_X64Asm_EmitCopyMemRegs(&((v_self)->f_asm), lin_c_REG_R11, v_inGpr, (v_prm).f_size);
             } else {
                 if (((v_prm).f_size > ((int64_t)0))) {
-                    int64_t _lin_b2 = {0};
+                    int64_t _lin_b3 = {0};
                     if (((v_prm).f_size <= ((int64_t)8))) {
-                        _lin_b2 = (v_prm).f_size;
+                        _lin_b3 = (v_prm).f_size;
                     } else {
-                        _lin_b2 = ((int64_t)8);
+                        _lin_b3 = ((int64_t)8);
                     }
-                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, v_slotOff, v_inGpr, _lin_b2);
+                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, v_slotOff, v_inGpr, _lin_b3);
                 }
             }
         }
@@ -34685,53 +35352,10 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
         v_pi += ((int64_t)1);
         lin_gc_top_frame = _lin_loop_frame;
     }
-    bool v_useGcFrame = (((v_plan).f_gcFrameOff != ((int64_t)0)) && lin_map_has_Map_String_I64((v_self)->f_tlsOffsets, lin_str_lit("lin_gc_top_frame", 16)));
-    LinString v_ftraceSym = lin_str_lit("", 0);
-    LIN_GC_TRACE(6, &v_ftraceSym, lin_gc_trace_str);
-    if (v_useGcFrame) {
-        if ((lin_list_len((v_plan).f_gcTraceSlotOffs) > ((int64_t)0))) {
-            v_ftraceSym = lin_str_concat(lin_str_lit("__lin_ftrace_", 13), lin_i64_to_str((v_self)->f_traceHelperSeq));
-            (v_self)->f_traceHelperSeq += ((int64_t)1);
-        }
-        int64_t v_gpi = ((int64_t)0);
-        while ((v_gpi < lin_list_len((v_plan).f_gcPtrSlotOffs))) {
-            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-            (void)_lin_loop_frame;
-            lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RBP, (*lin_list_at_I64((v_plan).f_gcPtrSlotOffs, v_gpi)));
-            lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcPtrArrOff + (v_gpi * ((int64_t)8))), lin_c_REG_RAX, ((int64_t)8));
-            v_gpi += ((int64_t)1);
-            lin_gc_top_frame = _lin_loop_frame;
-        }
-        int64_t v_toff = lin_map_get_or_Map_String_I64((v_self)->f_tlsOffsets, lin_str_lit("lin_gc_top_frame", 16), ((int64_t)0));
-        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("__lin_tls_get", 13));
-        lin_m_X64Asm_AddRI32(&((v_self)->f_asm), lin_c_REG_RAX, v_toff);
-        lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, (v_plan).f_gcTopPtrOff, lin_c_REG_RAX, ((int64_t)8));
-        lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RAX, ((int64_t)0), ((int64_t)8), false);
-        lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)0)), lin_c_REG_R10, ((int64_t)8));
-        lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_R10, lin_list_len((v_plan).f_gcPtrSlotOffs));
-        lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)8)), lin_c_REG_R10, ((int64_t)8));
-        if ((lin_list_len((v_plan).f_gcPtrSlotOffs) > ((int64_t)0))) {
-            lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, (v_plan).f_gcPtrArrOff);
-        } else {
-            lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_R10);
-        }
-        lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)16)), lin_c_REG_R10, ((int64_t)8));
-        if ((!lin_str_eq(v_ftraceSym, lin_str_lit("", 0)))) {
-            lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)24)), lin_c_REG_RBP, ((int64_t)8));
-            lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_R10, v_ftraceSym, ((int64_t)0));
-            lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)32)), lin_c_REG_R10, ((int64_t)8));
-        } else {
-            lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_R10);
-            lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)24)), lin_c_REG_R10, ((int64_t)8));
-            lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)32)), lin_c_REG_R10, ((int64_t)8));
-        }
-        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, (v_plan).f_gcFrameOff);
-        lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RAX, ((int64_t)0), lin_c_REG_R10, ((int64_t)8));
-    }
     LinList * v_blockOffsets = lin_list_new_I64(4);
-    LIN_GC_ROOT(7, &v_blockOffsets);
+    LIN_GC_ROOT(8, &v_blockOffsets);
     LinList * v_jumpPatches = lin_list_new_NatJumpPatch(4);
-    LIN_GC_ROOT(8, &v_jumpPatches);
+    LIN_GC_ROOT(9, &v_jumpPatches);
     int64_t v_curBlkIdx = ((int64_t)0);
     while ((v_curBlkIdx < lin_list_len((v_fn)->f_blocks))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
@@ -34746,6 +35370,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
         while ((v_ii < v_nInst)) {
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
+            int64_t v_pos = (v_blkPos0 + v_ii);
             lin_E_IrInst v_inst = (*lin_list_at_IrInst((v_blk)->f_insts, v_ii));
             LIN_GC_TRACE(1, &v_inst, lin_trace_E_IrInst);
             if (((v_ii + ((int64_t)1)) < v_nInst)) {
@@ -34754,30 +35379,30 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                 int64_t v_constVal = ((int64_t)0);
                 {
                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                    lin_E_IrInst _lin_b3 = v_inst;
-                    LIN_GC_TRACE(1, &_lin_b3, lin_trace_E_IrInst);
-                    if ((_lin_b3).tag == 0) {
-                        int64_t v_cd = (_lin_b3).payload.v_ConstInt.f_0;
-                        int64_t v_cv = (_lin_b3).payload.v_ConstInt.f_1;
+                    lin_E_IrInst _lin_b4 = v_inst;
+                    LIN_GC_TRACE(1, &_lin_b4, lin_trace_E_IrInst);
+                    if ((_lin_b4).tag == 0) {
+                        int64_t v_cd = (_lin_b4).payload.v_ConstInt.f_0;
+                        int64_t v_cv = (_lin_b4).payload.v_ConstInt.f_1;
                         if (((v_cv >= (-((int64_t)2147483648))) && (v_cv <= ((int64_t)2147483647)))) {
                             v_hasConst = true;
                             v_constVreg = v_cd;
                             v_constVal = v_cv;
                         }
-                    } else if ((_lin_b3).tag == 2) {
-                        int64_t v_cd = (_lin_b3).payload.v_ConstBool.f_0;
-                        bool v_cb = (_lin_b3).payload.v_ConstBool.f_1;
+                    } else if ((_lin_b4).tag == 2) {
+                        int64_t v_cd = (_lin_b4).payload.v_ConstBool.f_0;
+                        bool v_cb = (_lin_b4).payload.v_ConstBool.f_1;
                         v_hasConst = true;
                         v_constVreg = v_cd;
-                        int64_t _lin_b4 = {0};
+                        int64_t _lin_b5 = {0};
                         if (v_cb) {
-                            _lin_b4 = ((int64_t)1);
+                            _lin_b5 = ((int64_t)1);
                         } else {
-                            _lin_b4 = ((int64_t)0);
+                            _lin_b5 = ((int64_t)0);
                         }
-                        v_constVal = _lin_b4;
-                    } else if ((_lin_b3).tag == 5) {
-                        int64_t v_cd = (_lin_b3).payload.v_ConstNull.f_0;
+                        v_constVal = _lin_b5;
+                    } else if ((_lin_b4).tag == 5) {
+                        int64_t v_cd = (_lin_b4).payload.v_ConstNull.f_0;
                         v_hasConst = true;
                         v_constVreg = v_cd;
                         v_constVal = ((int64_t)0);
@@ -34792,16 +35417,16 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     LIN_GC_TRACE(1, &v_nextInst, lin_trace_E_IrInst);
                     {
                         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                        lin_E_IrInst _lin_b5 = v_nextInst;
-                        LIN_GC_TRACE(2, &_lin_b5, lin_trace_E_IrInst);
-                        if ((_lin_b5).tag == 19) {
+                        lin_E_IrInst _lin_b6 = v_nextInst;
+                        LIN_GC_TRACE(2, &_lin_b6, lin_trace_E_IrInst);
+                        if ((_lin_b6).tag == 19) {
                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                            int64_t v_bd = (_lin_b5).payload.v_BinOp.f_0;
-                            LinString v_bop = (_lin_b5).payload.v_BinOp.f_1;
+                            int64_t v_bd = (_lin_b6).payload.v_BinOp.f_0;
+                            LinString v_bop = (_lin_b6).payload.v_BinOp.f_1;
                             LIN_GC_TRACE(1, &v_bop, lin_gc_trace_str);
-                            int64_t v_bl = (_lin_b5).payload.v_BinOp.f_2;
-                            int64_t v_br = (_lin_b5).payload.v_BinOp.f_3;
-                            lin_E_IrValKind v_bk = (_lin_b5).payload.v_BinOp.f_4;
+                            int64_t v_bl = (_lin_b6).payload.v_BinOp.f_2;
+                            int64_t v_br = (_lin_b6).payload.v_BinOp.f_3;
+                            lin_E_IrValKind v_bk = (_lin_b6).payload.v_BinOp.f_4;
                             LIN_GC_TRACE(2, &v_bk, lin_trace_E_IrValKind);
                             if (((!(lin_fn_IrKindIsFloat(v_bk))) && (!(((v_bl == v_constVreg) && (v_br == v_constVreg)))))) {
                                 bool v_isRhs = (v_br == v_constVreg);
@@ -34811,13 +35436,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                     v_opOk = true;
                                 }
                                 if ((v_opOk && (v_isRhs || v_isCommLhs))) {
-                                    int64_t _lin_b6 = {0};
+                                    int64_t _lin_b7 = {0};
                                     if (v_isRhs) {
-                                        _lin_b6 = v_bl;
+                                        _lin_b7 = v_bl;
                                     } else {
-                                        _lin_b6 = v_br;
+                                        _lin_b7 = v_br;
                                     }
-                                    int64_t v_srcV = _lin_b6;
+                                    int64_t v_srcV = _lin_b7;
                                     int64_t v_srcReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_srcV, lin_c_REG_RAX);
                                     int64_t v_dReg = lin_m_NatLinker_DestGprOrScratch(v_self, v_plan, v_bd, lin_c_REG_RAX);
                                     if (lin_str_eq(v_bop, lin_str_lit("*", 1))) {
@@ -34843,19 +35468,19 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                                         } else {
                                                             if ((lin_str_eq(v_bop, lin_str_lit("<<", 2)) || lin_str_eq(v_bop, lin_str_lit(">>", 2)))) {
                                                                 if ((v_constVal > ((int64_t)0))) {
-                                                                    int64_t _lin_b7 = {0};
+                                                                    int64_t _lin_b8 = {0};
                                                                     if (lin_str_eq(v_bop, lin_str_lit("<<", 2))) {
-                                                                        _lin_b7 = ((int64_t)4);
+                                                                        _lin_b8 = ((int64_t)4);
                                                                     } else {
-                                                                        int64_t _lin_b8 = {0};
+                                                                        int64_t _lin_b9 = {0};
                                                                         if (lin_fn_IrKindIsUnsigned(v_bk)) {
-                                                                            _lin_b8 = ((int64_t)5);
+                                                                            _lin_b9 = ((int64_t)5);
                                                                         } else {
-                                                                            _lin_b8 = ((int64_t)7);
+                                                                            _lin_b9 = ((int64_t)7);
                                                                         }
-                                                                        _lin_b7 = _lin_b8;
+                                                                        _lin_b8 = _lin_b9;
                                                                     }
-                                                                    int64_t v_ext = _lin_b7;
+                                                                    int64_t v_ext = _lin_b8;
                                                                     lin_m_X64Asm_ShiftRI(&((v_self)->f_asm), v_ext, v_dReg, v_constVal);
                                                                 }
                                                             }
@@ -34875,31 +35500,31 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                 }
                             }
                             lin_gc_top_frame = _lin_arm_frame;
-                        } else if ((_lin_b5).tag == 20) {
+                        } else if ((_lin_b6).tag == 20) {
                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                            int64_t v_cd = (_lin_b5).payload.v_Cmp.f_0;
-                            LinString v_cop = (_lin_b5).payload.v_Cmp.f_1;
+                            int64_t v_cd = (_lin_b6).payload.v_Cmp.f_0;
+                            LinString v_cop = (_lin_b6).payload.v_Cmp.f_1;
                             LIN_GC_TRACE(1, &v_cop, lin_gc_trace_str);
-                            int64_t v_cl = (_lin_b5).payload.v_Cmp.f_2;
-                            int64_t v_cr = (_lin_b5).payload.v_Cmp.f_3;
-                            lin_E_IrValKind v_ck = (_lin_b5).payload.v_Cmp.f_4;
+                            int64_t v_cl = (_lin_b6).payload.v_Cmp.f_2;
+                            int64_t v_cr = (_lin_b6).payload.v_Cmp.f_3;
+                            lin_E_IrValKind v_ck = (_lin_b6).payload.v_Cmp.f_4;
                             LIN_GC_TRACE(2, &v_ck, lin_trace_E_IrValKind);
                             if (((((!(lin_fn_IrKindIsFloat(v_ck))) && (!(((v_cl == v_constVreg) && (v_cr == v_constVreg))))) && ((v_cl == v_constVreg) || (v_cr == v_constVreg))) && (((!(lin_fn_IrKindIsUnsigned(v_ck))) || (lin_fn_IrKindScalarSize(v_ck) == ((int64_t)8))) || (v_constVal >= ((int64_t)0))))) {
                                 LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
-                                int64_t _lin_b9 = {0};
+                                int64_t _lin_b10 = {0};
                                 if ((v_cr == v_constVreg)) {
-                                    _lin_b9 = v_cl;
+                                    _lin_b10 = v_cl;
                                 } else {
-                                    _lin_b9 = v_cr;
+                                    _lin_b10 = v_cr;
                                 }
-                                int64_t v_srcV = _lin_b9;
-                                LinString _lin_b10 = {0};
+                                int64_t v_srcV = _lin_b10;
+                                LinString _lin_b11 = {0};
                                 if ((v_cr == v_constVreg)) {
-                                    _lin_b10 = v_cop;
+                                    _lin_b11 = v_cop;
                                 } else {
-                                    _lin_b10 = lin_fn_CcInvertCmpOperands(v_cop);
+                                    _lin_b11 = lin_fn_CcInvertCmpOperands(v_cop);
                                 }
-                                LinString v_cmpOp = _lin_b10;
+                                LinString v_cmpOp = _lin_b11;
                                 LIN_GC_TRACE(1, &v_cmpOp, lin_gc_trace_str);
                                 int64_t v_srcReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_srcV, lin_c_REG_RAX);
                                 lin_m_X64Asm_CmpRI32(&((v_self)->f_asm), v_srcReg, v_constVal);
@@ -34908,12 +35533,12 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                 if (((v_ii + ((int64_t)2)) == v_nInst)) {
                                     {
                                         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                        lin_E_IrTerm _lin_b11 = (v_blk)->f_term;
-                                        LIN_GC_TRACE(1, &_lin_b11, lin_trace_E_IrTerm);
-                                        if ((_lin_b11).tag == 2) {
-                                            int64_t v_condV = (_lin_b11).payload.v_CondBr.f_0;
-                                            int64_t v_tb = (_lin_b11).payload.v_CondBr.f_1;
-                                            int64_t v_eb = (_lin_b11).payload.v_CondBr.f_2;
+                                        lin_E_IrTerm _lin_b12 = (v_blk)->f_term;
+                                        LIN_GC_TRACE(1, &_lin_b12, lin_trace_E_IrTerm);
+                                        if ((_lin_b12).tag == 2) {
+                                            int64_t v_condV = (_lin_b12).payload.v_CondBr.f_0;
+                                            int64_t v_tb = (_lin_b12).payload.v_CondBr.f_1;
+                                            int64_t v_eb = (_lin_b12).payload.v_CondBr.f_2;
                                             if ((((v_condV == v_cd) && ((*lin_list_at_I64((v_plan).f_vregStarts, v_cd)) == ((v_blkPos0 + v_ii) + ((int64_t)1)))) && ((*lin_list_at_I64((v_plan).f_vregEnds, v_cd)) == ((v_blkPos0 + v_ii) + ((int64_t)2))))) {
                                                 lin_m_NatLinker_EmitCondJump(v_self, v_cc, v_tb, v_eb, v_curBlkIdx, v_jumpPatches);
                                                 v_fusedCondDone = true;
@@ -34949,101 +35574,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                 bool v_fusedAddr = false;
                 {
                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                    lin_E_IrInst _lin_b12 = v_inst;
-                    LIN_GC_TRACE(2, &_lin_b12, lin_trace_E_IrInst);
-                    if ((_lin_b12).tag == 6) {
-                        int64_t v_ad = (_lin_b12).payload.v_SlotAddr.f_0;
-                        int64_t v_slotId = (_lin_b12).payload.v_SlotAddr.f_1;
+                    lin_E_IrInst _lin_b13 = v_inst;
+                    LIN_GC_TRACE(2, &_lin_b13, lin_trace_E_IrInst);
+                    if ((_lin_b13).tag == 6) {
+                        int64_t v_ad = (_lin_b13).payload.v_SlotAddr.f_0;
+                        int64_t v_slotId = (_lin_b13).payload.v_SlotAddr.f_1;
                         if ((((((v_ad >= ((int64_t)0)) && (v_slotId >= ((int64_t)0))) && (v_slotId < lin_list_len((v_plan).f_slotOffs))) && ((*lin_list_at_I64((v_plan).f_vregStarts, v_ad)) == (v_blkPos0 + v_ii))) && ((*lin_list_at_I64((v_plan).f_vregEnds, v_ad)) == ((v_blkPos0 + v_ii) + ((int64_t)1))))) {
                             int64_t v_soff = (*lin_list_at_I64((v_plan).f_slotOffs, v_slotId));
-                            {
-                                LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                lin_E_IrInst _lin_b13 = (*lin_list_at_IrInst((v_blk)->f_insts, (v_ii + ((int64_t)1))));
-                                LIN_GC_TRACE(1, &_lin_b13, lin_trace_E_IrInst);
-                                if ((_lin_b13).tag == 9) {
-                                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                                    int64_t v_ld = (_lin_b13).payload.v_Load.f_0;
-                                    int64_t v_la = (_lin_b13).payload.v_Load.f_1;
-                                    int64_t v_loff = (_lin_b13).payload.v_Load.f_2;
-                                    lin_E_IrValKind v_lk = (_lin_b13).payload.v_Load.f_3;
-                                    LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
-                                    int64_t v_lsz = (_lin_b13).payload.v_Load.f_4;
-                                    if ((v_la == v_ad)) {
-                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, lin_c_REG_RBP, (v_soff + v_loff), v_lk, v_lsz);
-                                        v_fusedAddr = true;
-                                    }
-                                    lin_gc_top_frame = _lin_arm_frame;
-                                } else if ((_lin_b13).tag == 11) {
-                                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                                    int64_t v_ld = (_lin_b13).payload.v_GcLoad.f_0;
-                                    int64_t v_la = (_lin_b13).payload.v_GcLoad.f_1;
-                                    int64_t v_loff = (_lin_b13).payload.v_GcLoad.f_2;
-                                    lin_E_IrValKind v_lk = (_lin_b13).payload.v_GcLoad.f_3;
-                                    LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
-                                    int64_t v_lsz = (_lin_b13).payload.v_GcLoad.f_4;
-                                    if ((v_la == v_ad)) {
-                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, lin_c_REG_RBP, (v_soff + v_loff), v_lk, v_lsz);
-                                        v_fusedAddr = true;
-                                    }
-                                    lin_gc_top_frame = _lin_arm_frame;
-                                } else if ((_lin_b13).tag == 13) {
-                                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                                    int64_t v_ld = (_lin_b13).payload.v_RawLoad.f_0;
-                                    int64_t v_la = (_lin_b13).payload.v_RawLoad.f_1;
-                                    int64_t v_loff = (_lin_b13).payload.v_RawLoad.f_2;
-                                    lin_E_IrValKind v_lk = (_lin_b13).payload.v_RawLoad.f_3;
-                                    LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
-                                    int64_t v_lsz = (_lin_b13).payload.v_RawLoad.f_4;
-                                    if ((v_la == v_ad)) {
-                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, lin_c_REG_RBP, (v_soff + v_loff), v_lk, v_lsz);
-                                        v_fusedAddr = true;
-                                    }
-                                    lin_gc_top_frame = _lin_arm_frame;
-                                } else if ((_lin_b13).tag == 10) {
-                                    int64_t v_sa = (_lin_b13).payload.v_Store.f_0;
-                                    int64_t v_soff2 = (_lin_b13).payload.v_Store.f_1;
-                                    int64_t v_sv = (_lin_b13).payload.v_Store.f_2;
-                                    int64_t v_ssz = (_lin_b13).payload.v_Store.f_4;
-                                    if (((v_sa == v_ad) && (v_sv != v_ad))) {
-                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, lin_c_REG_RBP, (v_soff + v_soff2), v_sv, v_ssz);
-                                        v_fusedAddr = true;
-                                    }
-                                } else if ((_lin_b13).tag == 12) {
-                                    int64_t v_sa = (_lin_b13).payload.v_GcStore.f_0;
-                                    int64_t v_soff2 = (_lin_b13).payload.v_GcStore.f_1;
-                                    int64_t v_sv = (_lin_b13).payload.v_GcStore.f_2;
-                                    int64_t v_ssz = (_lin_b13).payload.v_GcStore.f_4;
-                                    if (((v_sa == v_ad) && (v_sv != v_ad))) {
-                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, lin_c_REG_RBP, (v_soff + v_soff2), v_sv, v_ssz);
-                                        v_fusedAddr = true;
-                                    }
-                                } else if ((_lin_b13).tag == 14) {
-                                    int64_t v_sa = (_lin_b13).payload.v_RawStore.f_0;
-                                    int64_t v_soff2 = (_lin_b13).payload.v_RawStore.f_1;
-                                    int64_t v_sv = (_lin_b13).payload.v_RawStore.f_2;
-                                    int64_t v_ssz = (_lin_b13).payload.v_RawStore.f_4;
-                                    if (((v_sa == v_ad) && (v_sv != v_ad))) {
-                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, lin_c_REG_RBP, (v_soff + v_soff2), v_sv, v_ssz);
-                                        v_fusedAddr = true;
-                                    }
-                                } else if ((_lin_b13).tag == 16) {
-                                    int64_t v_za = (_lin_b13).payload.v_ZeroMem.f_0;
-                                    int64_t v_zsz = (_lin_b13).payload.v_ZeroMem.f_1;
-                                    if ((v_za == v_ad)) {
-                                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, v_soff);
-                                        lin_m_X64Asm_EmitZeroMemReg(&((v_self)->f_asm), lin_c_REG_R11, v_zsz);
-                                        v_fusedAddr = true;
-                                    }
-                                } else {
-                                }
-                                lin_gc_top_frame = _lin_match_frame;
-                            }
-                        }
-                    } else if ((_lin_b12).tag == 17) {
-                        int64_t v_ad = (_lin_b12).payload.v_FieldAddr.f_0;
-                        int64_t v_bAddr = (_lin_b12).payload.v_FieldAddr.f_1;
-                        int64_t v_foff = (_lin_b12).payload.v_FieldAddr.f_2;
-                        if ((((v_ad >= ((int64_t)0)) && ((*lin_list_at_I64((v_plan).f_vregStarts, v_ad)) == (v_blkPos0 + v_ii))) && ((*lin_list_at_I64((v_plan).f_vregEnds, v_ad)) == ((v_blkPos0 + v_ii) + ((int64_t)1))))) {
                             {
                                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
                                 lin_E_IrInst _lin_b14 = (*lin_list_at_IrInst((v_blk)->f_insts, (v_ii + ((int64_t)1))));
@@ -35057,8 +35594,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                     LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
                                     int64_t v_lsz = (_lin_b14).payload.v_Load.f_4;
                                     if ((v_la == v_ad)) {
-                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
-                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, v_bReg, (v_foff + v_loff), v_lk, v_lsz);
+                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, lin_c_REG_RBP, (v_soff + v_loff), v_lk, v_lsz);
                                         v_fusedAddr = true;
                                     }
                                     lin_gc_top_frame = _lin_arm_frame;
@@ -35071,8 +35607,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                     LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
                                     int64_t v_lsz = (_lin_b14).payload.v_GcLoad.f_4;
                                     if ((v_la == v_ad)) {
-                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
-                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, v_bReg, (v_foff + v_loff), v_lk, v_lsz);
+                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, lin_c_REG_RBP, (v_soff + v_loff), v_lk, v_lsz);
                                         v_fusedAddr = true;
                                     }
                                     lin_gc_top_frame = _lin_arm_frame;
@@ -35085,8 +35620,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                     LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
                                     int64_t v_lsz = (_lin_b14).payload.v_RawLoad.f_4;
                                     if ((v_la == v_ad)) {
-                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
-                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, v_bReg, (v_foff + v_loff), v_lk, v_lsz);
+                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, lin_c_REG_RBP, (v_soff + v_loff), v_lk, v_lsz);
                                         v_fusedAddr = true;
                                     }
                                     lin_gc_top_frame = _lin_arm_frame;
@@ -35096,8 +35630,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                     int64_t v_sv = (_lin_b14).payload.v_Store.f_2;
                                     int64_t v_ssz = (_lin_b14).payload.v_Store.f_4;
                                     if (((v_sa == v_ad) && (v_sv != v_ad))) {
-                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
-                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_bReg, (v_foff + v_soff2), v_sv, v_ssz);
+                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, lin_c_REG_RBP, (v_soff + v_soff2), v_sv, v_ssz);
                                         v_fusedAddr = true;
                                     }
                                 } else if ((_lin_b14).tag == 12) {
@@ -35106,8 +35639,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                     int64_t v_sv = (_lin_b14).payload.v_GcStore.f_2;
                                     int64_t v_ssz = (_lin_b14).payload.v_GcStore.f_4;
                                     if (((v_sa == v_ad) && (v_sv != v_ad))) {
-                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
-                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_bReg, (v_foff + v_soff2), v_sv, v_ssz);
+                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, lin_c_REG_RBP, (v_soff + v_soff2), v_sv, v_ssz);
                                         v_fusedAddr = true;
                                     }
                                 } else if ((_lin_b14).tag == 14) {
@@ -35115,6 +35647,99 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                     int64_t v_soff2 = (_lin_b14).payload.v_RawStore.f_1;
                                     int64_t v_sv = (_lin_b14).payload.v_RawStore.f_2;
                                     int64_t v_ssz = (_lin_b14).payload.v_RawStore.f_4;
+                                    if (((v_sa == v_ad) && (v_sv != v_ad))) {
+                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, lin_c_REG_RBP, (v_soff + v_soff2), v_sv, v_ssz);
+                                        v_fusedAddr = true;
+                                    }
+                                } else if ((_lin_b14).tag == 16) {
+                                    int64_t v_za = (_lin_b14).payload.v_ZeroMem.f_0;
+                                    int64_t v_zsz = (_lin_b14).payload.v_ZeroMem.f_1;
+                                    if ((v_za == v_ad)) {
+                                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, v_soff);
+                                        lin_m_X64Asm_EmitZeroMemReg(&((v_self)->f_asm), lin_c_REG_R11, v_zsz);
+                                        v_fusedAddr = true;
+                                    }
+                                } else {
+                                }
+                                lin_gc_top_frame = _lin_match_frame;
+                            }
+                        }
+                    } else if ((_lin_b13).tag == 17) {
+                        int64_t v_ad = (_lin_b13).payload.v_FieldAddr.f_0;
+                        int64_t v_bAddr = (_lin_b13).payload.v_FieldAddr.f_1;
+                        int64_t v_foff = (_lin_b13).payload.v_FieldAddr.f_2;
+                        if ((((v_ad >= ((int64_t)0)) && ((*lin_list_at_I64((v_plan).f_vregStarts, v_ad)) == (v_blkPos0 + v_ii))) && ((*lin_list_at_I64((v_plan).f_vregEnds, v_ad)) == ((v_blkPos0 + v_ii) + ((int64_t)1))))) {
+                            {
+                                LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                                lin_E_IrInst _lin_b15 = (*lin_list_at_IrInst((v_blk)->f_insts, (v_ii + ((int64_t)1))));
+                                LIN_GC_TRACE(1, &_lin_b15, lin_trace_E_IrInst);
+                                if ((_lin_b15).tag == 9) {
+                                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                                    int64_t v_ld = (_lin_b15).payload.v_Load.f_0;
+                                    int64_t v_la = (_lin_b15).payload.v_Load.f_1;
+                                    int64_t v_loff = (_lin_b15).payload.v_Load.f_2;
+                                    lin_E_IrValKind v_lk = (_lin_b15).payload.v_Load.f_3;
+                                    LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
+                                    int64_t v_lsz = (_lin_b15).payload.v_Load.f_4;
+                                    if ((v_la == v_ad)) {
+                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
+                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, v_bReg, (v_foff + v_loff), v_lk, v_lsz);
+                                        v_fusedAddr = true;
+                                    }
+                                    lin_gc_top_frame = _lin_arm_frame;
+                                } else if ((_lin_b15).tag == 11) {
+                                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                                    int64_t v_ld = (_lin_b15).payload.v_GcLoad.f_0;
+                                    int64_t v_la = (_lin_b15).payload.v_GcLoad.f_1;
+                                    int64_t v_loff = (_lin_b15).payload.v_GcLoad.f_2;
+                                    lin_E_IrValKind v_lk = (_lin_b15).payload.v_GcLoad.f_3;
+                                    LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
+                                    int64_t v_lsz = (_lin_b15).payload.v_GcLoad.f_4;
+                                    if ((v_la == v_ad)) {
+                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
+                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, v_bReg, (v_foff + v_loff), v_lk, v_lsz);
+                                        v_fusedAddr = true;
+                                    }
+                                    lin_gc_top_frame = _lin_arm_frame;
+                                } else if ((_lin_b15).tag == 13) {
+                                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                                    int64_t v_ld = (_lin_b15).payload.v_RawLoad.f_0;
+                                    int64_t v_la = (_lin_b15).payload.v_RawLoad.f_1;
+                                    int64_t v_loff = (_lin_b15).payload.v_RawLoad.f_2;
+                                    lin_E_IrValKind v_lk = (_lin_b15).payload.v_RawLoad.f_3;
+                                    LIN_GC_TRACE(1, &v_lk, lin_trace_E_IrValKind);
+                                    int64_t v_lsz = (_lin_b15).payload.v_RawLoad.f_4;
+                                    if ((v_la == v_ad)) {
+                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
+                                        lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_ld, v_bReg, (v_foff + v_loff), v_lk, v_lsz);
+                                        v_fusedAddr = true;
+                                    }
+                                    lin_gc_top_frame = _lin_arm_frame;
+                                } else if ((_lin_b15).tag == 10) {
+                                    int64_t v_sa = (_lin_b15).payload.v_Store.f_0;
+                                    int64_t v_soff2 = (_lin_b15).payload.v_Store.f_1;
+                                    int64_t v_sv = (_lin_b15).payload.v_Store.f_2;
+                                    int64_t v_ssz = (_lin_b15).payload.v_Store.f_4;
+                                    if (((v_sa == v_ad) && (v_sv != v_ad))) {
+                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
+                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_bReg, (v_foff + v_soff2), v_sv, v_ssz);
+                                        v_fusedAddr = true;
+                                    }
+                                } else if ((_lin_b15).tag == 12) {
+                                    int64_t v_sa = (_lin_b15).payload.v_GcStore.f_0;
+                                    int64_t v_soff2 = (_lin_b15).payload.v_GcStore.f_1;
+                                    int64_t v_sv = (_lin_b15).payload.v_GcStore.f_2;
+                                    int64_t v_ssz = (_lin_b15).payload.v_GcStore.f_4;
+                                    if (((v_sa == v_ad) && (v_sv != v_ad))) {
+                                        int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
+                                        lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_bReg, (v_foff + v_soff2), v_sv, v_ssz);
+                                        v_fusedAddr = true;
+                                    }
+                                } else if ((_lin_b15).tag == 14) {
+                                    int64_t v_sa = (_lin_b15).payload.v_RawStore.f_0;
+                                    int64_t v_soff2 = (_lin_b15).payload.v_RawStore.f_1;
+                                    int64_t v_sv = (_lin_b15).payload.v_RawStore.f_2;
+                                    int64_t v_ssz = (_lin_b15).payload.v_RawStore.f_4;
                                     if (((v_sa == v_ad) && (v_sv != v_ad))) {
                                         int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
                                         lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_bReg, (v_foff + v_soff2), v_sv, v_ssz);
@@ -35139,26 +35764,26 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                 bool v_fusedCmpBr = false;
                 {
                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                    lin_E_IrInst _lin_b15 = v_inst;
-                    LIN_GC_TRACE(1, &_lin_b15, lin_trace_E_IrInst);
-                    if ((_lin_b15).tag == 20) {
+                    lin_E_IrInst _lin_b16 = v_inst;
+                    LIN_GC_TRACE(1, &_lin_b16, lin_trace_E_IrInst);
+                    if ((_lin_b16).tag == 20) {
                         LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                        int64_t v_cd = (_lin_b15).payload.v_Cmp.f_0;
-                        LinString v_cop = (_lin_b15).payload.v_Cmp.f_1;
+                        int64_t v_cd = (_lin_b16).payload.v_Cmp.f_0;
+                        LinString v_cop = (_lin_b16).payload.v_Cmp.f_1;
                         LIN_GC_TRACE(1, &v_cop, lin_gc_trace_str);
-                        int64_t v_cl = (_lin_b15).payload.v_Cmp.f_2;
-                        int64_t v_cr = (_lin_b15).payload.v_Cmp.f_3;
-                        lin_E_IrValKind v_ck = (_lin_b15).payload.v_Cmp.f_4;
+                        int64_t v_cl = (_lin_b16).payload.v_Cmp.f_2;
+                        int64_t v_cr = (_lin_b16).payload.v_Cmp.f_3;
+                        lin_E_IrValKind v_ck = (_lin_b16).payload.v_Cmp.f_4;
                         LIN_GC_TRACE(2, &v_ck, lin_trace_E_IrValKind);
                         if ((!(lin_fn_IrKindIsFloat(v_ck)))) {
                             {
                                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                lin_E_IrTerm _lin_b16 = (v_blk)->f_term;
-                                LIN_GC_TRACE(1, &_lin_b16, lin_trace_E_IrTerm);
-                                if ((_lin_b16).tag == 2) {
-                                    int64_t v_condV = (_lin_b16).payload.v_CondBr.f_0;
-                                    int64_t v_tb = (_lin_b16).payload.v_CondBr.f_1;
-                                    int64_t v_eb = (_lin_b16).payload.v_CondBr.f_2;
+                                lin_E_IrTerm _lin_b17 = (v_blk)->f_term;
+                                LIN_GC_TRACE(1, &_lin_b17, lin_trace_E_IrTerm);
+                                if ((_lin_b17).tag == 2) {
+                                    int64_t v_condV = (_lin_b17).payload.v_CondBr.f_0;
+                                    int64_t v_tb = (_lin_b17).payload.v_CondBr.f_1;
+                                    int64_t v_eb = (_lin_b17).payload.v_CondBr.f_2;
                                     if ((((v_condV == v_cd) && ((*lin_list_at_I64((v_plan).f_vregStarts, v_cd)) == (v_blkPos0 + v_ii))) && ((*lin_list_at_I64((v_plan).f_vregEnds, v_cd)) == ((v_blkPos0 + v_ii) + ((int64_t)1))))) {
                                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                         int64_t v_lReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_cl, lin_c_REG_RAX);
@@ -35190,55 +35815,55 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
             }
             {
                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                lin_E_IrInst _lin_b17 = v_inst;
-                LIN_GC_TRACE(2, &_lin_b17, lin_trace_E_IrInst);
-                if ((_lin_b17).tag == 0) {
-                    int64_t v_d = (_lin_b17).payload.v_ConstInt.f_0;
-                    int64_t v_v = (_lin_b17).payload.v_ConstInt.f_1;
+                lin_E_IrInst _lin_b18 = v_inst;
+                LIN_GC_TRACE(2, &_lin_b18, lin_trace_E_IrInst);
+                if ((_lin_b18).tag == 0) {
+                    int64_t v_d = (_lin_b18).payload.v_ConstInt.f_0;
+                    int64_t v_v = (_lin_b18).payload.v_ConstInt.f_1;
                     int64_t v_dReg = lin_m_NatLinker_DestGprOrScratch(v_self, v_plan, v_d, lin_c_REG_RAX);
                     lin_m_X64Asm_MovRI64(&((v_self)->f_asm), v_dReg, v_v);
                     if ((v_dReg == lin_c_REG_RAX)) {
                         lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, v_dReg);
                     }
-                } else if ((_lin_b17).tag == 1) {
+                } else if ((_lin_b18).tag == 1) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_ConstFloat.f_0;
-                    LinString v_numText = (_lin_b17).payload.v_ConstFloat.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_ConstFloat.f_0;
+                    LinString v_numText = (_lin_b18).payload.v_ConstFloat.f_1;
                     LIN_GC_TRACE(1, &v_numText, lin_gc_trace_str);
-                    lin_E_IrValKind v_k = (_lin_b17).payload.v_ConstFloat.f_2;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_ConstFloat.f_2;
                     LIN_GC_TRACE(2, &v_k, lin_trace_E_IrValKind);
-                    bool _lin_b18 = {0};
+                    bool _lin_b19 = {0};
                     {
                         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                        lin_E_IrValKind _lin_b19 = v_k;
-                        LIN_GC_TRACE(3, &_lin_b19, lin_trace_E_IrValKind);
-                        if ((_lin_b19).tag == 9) {
-                            _lin_b18 = true;
+                        lin_E_IrValKind _lin_b20 = v_k;
+                        LIN_GC_TRACE(3, &_lin_b20, lin_trace_E_IrValKind);
+                        if ((_lin_b20).tag == 9) {
+                            _lin_b19 = true;
                         } else {
-                            _lin_b18 = false;
+                            _lin_b19 = false;
                         }
                         lin_gc_top_frame = _lin_match_frame;
                     }
-                    bool v_isF32 = _lin_b18;
+                    bool v_isF32 = _lin_b19;
                     lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_RAX, lin_fn_NatParseFloatBits(v_numText, v_isF32));
                     lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 2) {
-                    int64_t v_d = (_lin_b17).payload.v_ConstBool.f_0;
-                    bool v_b = (_lin_b17).payload.v_ConstBool.f_1;
+                } else if ((_lin_b18).tag == 2) {
+                    int64_t v_d = (_lin_b18).payload.v_ConstBool.f_0;
+                    bool v_b = (_lin_b18).payload.v_ConstBool.f_1;
                     int64_t v_dReg = lin_m_NatLinker_DestGprOrScratch(v_self, v_plan, v_d, lin_c_REG_RAX);
-                    int64_t _lin_b20 = {0};
+                    int64_t _lin_b21 = {0};
                     if (v_b) {
-                        _lin_b20 = ((int64_t)1);
+                        _lin_b21 = ((int64_t)1);
                     } else {
-                        _lin_b20 = ((int64_t)0);
+                        _lin_b21 = ((int64_t)0);
                     }
-                    lin_m_X64Asm_MovRI64(&((v_self)->f_asm), v_dReg, _lin_b20);
+                    lin_m_X64Asm_MovRI64(&((v_self)->f_asm), v_dReg, _lin_b21);
                     if ((v_dReg == lin_c_REG_RAX)) {
                         lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, v_dReg);
                     }
-                } else if ((_lin_b17).tag == 5) {
-                    int64_t v_d = (_lin_b17).payload.v_ConstNull.f_0;
+                } else if ((_lin_b18).tag == 5) {
+                    int64_t v_d = (_lin_b18).payload.v_ConstNull.f_0;
                     if ((((v_d >= ((int64_t)0)) && (v_d < lin_list_len((v_plan).f_vregLocs))) && ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_isAgg)) {
                         lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
                         lin_m_X64Asm_EmitZeroMemReg(&((v_self)->f_asm), lin_c_REG_R11, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_size);
@@ -35249,12 +35874,12 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                             lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, v_dReg);
                         }
                     }
-                } else if ((_lin_b17).tag == 3) {
+                } else if ((_lin_b18).tag == 3) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_ConstStr.f_0;
-                    LinString v_sym = (_lin_b17).payload.v_ConstStr.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_ConstStr.f_0;
+                    LinString v_sym = (_lin_b18).payload.v_ConstStr.f_1;
                     LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
-                    int64_t v_len = (_lin_b17).payload.v_ConstStr.f_2;
+                    int64_t v_len = (_lin_b18).payload.v_ConstStr.f_2;
                     if (((v_d >= ((int64_t)0)) && (v_d < lin_list_len((v_plan).f_vregLocs)))) {
                         lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
                         lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, v_sym, ((int64_t)0));
@@ -35265,12 +35890,12 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)16), lin_c_REG_RAX, ((int64_t)8));
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 4) {
+                } else if ((_lin_b18).tag == 4) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_ConstSliceBytes.f_0;
-                    LinString v_sym = (_lin_b17).payload.v_ConstSliceBytes.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_ConstSliceBytes.f_0;
+                    LinString v_sym = (_lin_b18).payload.v_ConstSliceBytes.f_1;
                     LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
-                    int64_t v_len = (_lin_b17).payload.v_ConstSliceBytes.f_2;
+                    int64_t v_len = (_lin_b18).payload.v_ConstSliceBytes.f_2;
                     if (((v_d >= ((int64_t)0)) && (v_d < lin_list_len((v_plan).f_vregLocs)))) {
                         lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
                         lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, v_sym, ((int64_t)0));
@@ -35279,9 +35904,9 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)8), lin_c_REG_RAX, ((int64_t)8));
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 6) {
-                    int64_t v_d = (_lin_b17).payload.v_SlotAddr.f_0;
-                    int64_t v_slotId = (_lin_b17).payload.v_SlotAddr.f_1;
+                } else if ((_lin_b18).tag == 6) {
+                    int64_t v_d = (_lin_b18).payload.v_SlotAddr.f_0;
+                    int64_t v_slotId = (_lin_b18).payload.v_SlotAddr.f_1;
                     if ((((v_d >= ((int64_t)0)) && (v_slotId >= ((int64_t)0))) && (v_slotId < lin_list_len((v_plan).f_slotOffs)))) {
                         int64_t v_soff = (*lin_list_at_I64((v_plan).f_slotOffs, v_slotId));
                         int64_t v_dReg = lin_m_NatLinker_DestGprOrScratch(v_self, v_plan, v_d, lin_c_REG_RAX);
@@ -35290,10 +35915,10 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                             lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, v_dReg);
                         }
                     }
-                } else if ((_lin_b17).tag == 7) {
+                } else if ((_lin_b18).tag == 7) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_GlobalAddr.f_0;
-                    LinString v_sym = (_lin_b17).payload.v_GlobalAddr.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_GlobalAddr.f_0;
+                    LinString v_sym = (_lin_b18).payload.v_GlobalAddr.f_1;
                     LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
                     if (lin_map_has_Map_String_I64((v_self)->f_tlsOffsets, v_sym)) {
                         int64_t v_toff = lin_map_get_or_Map_String_I64((v_self)->f_tlsOffsets, v_sym, ((int64_t)0));
@@ -35308,10 +35933,10 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         }
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 8) {
+                } else if ((_lin_b18).tag == 8) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_FuncAddr.f_0;
-                    LinString v_fnSym = (_lin_b17).payload.v_FuncAddr.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_FuncAddr.f_0;
+                    LinString v_fnSym = (_lin_b18).payload.v_FuncAddr.f_1;
                     LIN_GC_TRACE(1, &v_fnSym, lin_gc_trace_str);
                     int64_t v_dReg = lin_m_NatLinker_DestGprOrScratch(v_self, v_plan, v_d, lin_c_REG_RAX);
                     lin_m_X64Asm_LeaRip(&((v_self)->f_asm), v_dReg, v_fnSym, ((int64_t)0));
@@ -35319,44 +35944,44 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, v_dReg);
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 9) {
+                } else if ((_lin_b18).tag == 9) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_Load.f_0;
-                    int64_t v_a = (_lin_b17).payload.v_Load.f_1;
-                    int64_t v_off = (_lin_b17).payload.v_Load.f_2;
-                    lin_E_IrValKind v_k = (_lin_b17).payload.v_Load.f_3;
+                    int64_t v_d = (_lin_b18).payload.v_Load.f_0;
+                    int64_t v_a = (_lin_b18).payload.v_Load.f_1;
+                    int64_t v_off = (_lin_b18).payload.v_Load.f_2;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_Load.f_3;
                     LIN_GC_TRACE(1, &v_k, lin_trace_E_IrValKind);
-                    int64_t v_sz = (_lin_b17).payload.v_Load.f_4;
+                    int64_t v_sz = (_lin_b18).payload.v_Load.f_4;
                     int64_t v_aReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_a, lin_c_REG_R10);
                     lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_d, v_aReg, v_off, v_k, v_sz);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 11) {
+                } else if ((_lin_b18).tag == 11) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_GcLoad.f_0;
-                    int64_t v_a = (_lin_b17).payload.v_GcLoad.f_1;
-                    int64_t v_off = (_lin_b17).payload.v_GcLoad.f_2;
-                    lin_E_IrValKind v_k = (_lin_b17).payload.v_GcLoad.f_3;
+                    int64_t v_d = (_lin_b18).payload.v_GcLoad.f_0;
+                    int64_t v_a = (_lin_b18).payload.v_GcLoad.f_1;
+                    int64_t v_off = (_lin_b18).payload.v_GcLoad.f_2;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_GcLoad.f_3;
                     LIN_GC_TRACE(1, &v_k, lin_trace_E_IrValKind);
-                    int64_t v_sz = (_lin_b17).payload.v_GcLoad.f_4;
+                    int64_t v_sz = (_lin_b18).payload.v_GcLoad.f_4;
                     int64_t v_aReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_a, lin_c_REG_R10);
                     lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_d, v_aReg, v_off, v_k, v_sz);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 13) {
+                } else if ((_lin_b18).tag == 13) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_RawLoad.f_0;
-                    int64_t v_a = (_lin_b17).payload.v_RawLoad.f_1;
-                    int64_t v_off = (_lin_b17).payload.v_RawLoad.f_2;
-                    lin_E_IrValKind v_k = (_lin_b17).payload.v_RawLoad.f_3;
+                    int64_t v_d = (_lin_b18).payload.v_RawLoad.f_0;
+                    int64_t v_a = (_lin_b18).payload.v_RawLoad.f_1;
+                    int64_t v_off = (_lin_b18).payload.v_RawLoad.f_2;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_RawLoad.f_3;
                     LIN_GC_TRACE(1, &v_k, lin_trace_E_IrValKind);
-                    int64_t v_sz = (_lin_b17).payload.v_RawLoad.f_4;
+                    int64_t v_sz = (_lin_b18).payload.v_RawLoad.f_4;
                     int64_t v_aReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_a, lin_c_REG_R10);
                     lin_m_NatLinker_StoreLoadResult(v_self, v_plan, v_d, v_aReg, v_off, v_k, v_sz);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 10) {
-                    int64_t v_a = (_lin_b17).payload.v_Store.f_0;
-                    int64_t v_off = (_lin_b17).payload.v_Store.f_1;
-                    int64_t v_s = (_lin_b17).payload.v_Store.f_2;
-                    int64_t v_sz = (_lin_b17).payload.v_Store.f_4;
+                } else if ((_lin_b18).tag == 10) {
+                    int64_t v_a = (_lin_b18).payload.v_Store.f_0;
+                    int64_t v_off = (_lin_b18).payload.v_Store.f_1;
+                    int64_t v_s = (_lin_b18).payload.v_Store.f_2;
+                    int64_t v_sz = (_lin_b18).payload.v_Store.f_4;
                     int64_t v_aReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_a, lin_c_REG_R10);
                     if ((v_aReg == lin_c_REG_RAX)) {
                         lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R10, v_aReg);
@@ -35364,11 +35989,81 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     } else {
                         lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_aReg, v_off, v_s, v_sz);
                     }
-                } else if ((_lin_b17).tag == 12) {
-                    int64_t v_a = (_lin_b17).payload.v_GcStore.f_0;
-                    int64_t v_off = (_lin_b17).payload.v_GcStore.f_1;
-                    int64_t v_s = (_lin_b17).payload.v_GcStore.f_2;
-                    int64_t v_sz = (_lin_b17).payload.v_GcStore.f_4;
+                } else if ((_lin_b18).tag == 12) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    int64_t v_a = (_lin_b18).payload.v_GcStore.f_0;
+                    int64_t v_off = (_lin_b18).payload.v_GcStore.f_1;
+                    int64_t v_s = (_lin_b18).payload.v_GcStore.f_2;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_GcStore.f_3;
+                    LIN_GC_TRACE(1, &v_k, lin_trace_E_IrValKind);
+                    int64_t v_sz = (_lin_b18).payload.v_GcStore.f_4;
+                    if ((!((v_fn)->f_isNoGC))) {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        int64_t v_wbKind = ((int64_t)0);
+                        LinString v_wbSym = lin_str_lit("", 0);
+                        LIN_GC_TRACE(1, &v_wbSym, lin_gc_trace_str);
+                        {
+                            LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                            lin_E_IrValKind _lin_b22 = v_k;
+                            LIN_GC_TRACE(2, &_lin_b22, lin_trace_E_IrValKind);
+                            if ((_lin_b22).tag == 12) {
+                                if ((v_sz == ((int64_t)8))) {
+                                    v_wbKind = ((int64_t)1);
+                                }
+                            } else if ((_lin_b22).tag == 14) {
+                                int64_t v_lid = (_lin_b22).payload.v_Aggregate.f_0;
+                                if (((v_lid >= ((int64_t)0)) && (v_lid < lin_list_len((v_prog)->f_layouts)))) {
+                                    LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                                    lin_T_IrTypeLayout * v_lay = (*lin_list_at_P_IrTypeLayout((v_prog)->f_layouts, v_lid));
+                                    LIN_GC_ROOT(1, &v_lay);
+                                    if (((!lin_str_eq((v_lay)->f_descSym, lin_str_lit("", 0))) && (((lin_list_len((v_lay)->f_gcPtrOffsets) > ((int64_t)0)) || (lin_list_len((v_lay)->f_strOffsets) > ((int64_t)0))) || (!lin_str_eq((v_lay)->f_traceSym, lin_str_lit("", 0)))))) {
+                                        v_wbKind = ((int64_t)2);
+                                        v_wbSym = (v_lay)->f_descSym;
+                                    } else {
+                                        if (lin_str_eq((v_lay)->f_traceSym, lin_str_lit("lin_gc_trace_str", 16))) {
+                                            v_wbKind = ((int64_t)3);
+                                        } else {
+                                            if ((!lin_str_eq((v_lay)->f_traceSym, lin_str_lit("", 0)))) {
+                                                v_wbKind = ((int64_t)4);
+                                                v_wbSym = (v_lay)->f_traceSym;
+                                            }
+                                        }
+                                    }
+                                    lin_gc_top_frame = _lin_blk_frame;
+                                }
+                            } else {
+                            }
+                            lin_gc_top_frame = _lin_match_frame;
+                        }
+                        if ((v_wbKind > ((int64_t)0))) {
+                            lin_m_X64Asm_MovRipLoad32(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_gc_wb_enabled", 19));
+                            lin_m_X64Asm_TestRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RAX);
+                            int64_t v_pSkipWb = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)4));
+                            int64_t v_wbA = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_a, lin_c_REG_R10);
+                            lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RCX, v_wbA, v_off);
+                            if ((v_wbKind == ((int64_t)1))) {
+                                lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_s, lin_c_REG_RDX);
+                                lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_gc_wb", 9));
+                            } else {
+                                if ((v_wbKind == ((int64_t)2))) {
+                                    lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_s))).f_spillOff);
+                                    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_R8, v_wbSym, ((int64_t)0));
+                                    lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_gc_wb_struct", 16));
+                                } else {
+                                    if ((v_wbKind == ((int64_t)3))) {
+                                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_s))).f_spillOff);
+                                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_gc_wb_str", 13));
+                                    } else {
+                                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), v_wbSym);
+                                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RCX, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_s))).f_spillOff);
+                                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), v_wbSym);
+                                    }
+                                }
+                            }
+                            lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pSkipWb, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pSkipWb + ((int64_t)4))));
+                        }
+                        lin_gc_top_frame = _lin_blk_frame;
+                    }
                     int64_t v_aReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_a, lin_c_REG_R10);
                     if ((v_aReg == lin_c_REG_RAX)) {
                         lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R10, v_aReg);
@@ -35376,11 +36071,12 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     } else {
                         lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_aReg, v_off, v_s, v_sz);
                     }
-                } else if ((_lin_b17).tag == 14) {
-                    int64_t v_a = (_lin_b17).payload.v_RawStore.f_0;
-                    int64_t v_off = (_lin_b17).payload.v_RawStore.f_1;
-                    int64_t v_s = (_lin_b17).payload.v_RawStore.f_2;
-                    int64_t v_sz = (_lin_b17).payload.v_RawStore.f_4;
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else if ((_lin_b18).tag == 14) {
+                    int64_t v_a = (_lin_b18).payload.v_RawStore.f_0;
+                    int64_t v_off = (_lin_b18).payload.v_RawStore.f_1;
+                    int64_t v_s = (_lin_b18).payload.v_RawStore.f_2;
+                    int64_t v_sz = (_lin_b18).payload.v_RawStore.f_4;
                     int64_t v_aReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_a, lin_c_REG_R10);
                     if ((v_aReg == lin_c_REG_RAX)) {
                         lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R10, v_aReg);
@@ -35388,22 +36084,22 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     } else {
                         lin_m_NatLinker_StoreValueToAddr(v_self, v_plan, v_aReg, v_off, v_s, v_sz);
                     }
-                } else if ((_lin_b17).tag == 15) {
-                    int64_t v_dAddr = (_lin_b17).payload.v_CopyMem.f_0;
-                    int64_t v_sAddr = (_lin_b17).payload.v_CopyMem.f_1;
-                    int64_t v_sz = (_lin_b17).payload.v_CopyMem.f_2;
+                } else if ((_lin_b18).tag == 15) {
+                    int64_t v_dAddr = (_lin_b18).payload.v_CopyMem.f_0;
+                    int64_t v_sAddr = (_lin_b18).payload.v_CopyMem.f_1;
+                    int64_t v_sz = (_lin_b18).payload.v_CopyMem.f_2;
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_dAddr, lin_c_REG_R11);
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_sAddr, lin_c_REG_R10);
                     lin_m_X64Asm_EmitCopyMemRegs(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_R10, v_sz);
-                } else if ((_lin_b17).tag == 16) {
-                    int64_t v_dAddr = (_lin_b17).payload.v_ZeroMem.f_0;
-                    int64_t v_sz = (_lin_b17).payload.v_ZeroMem.f_1;
+                } else if ((_lin_b18).tag == 16) {
+                    int64_t v_dAddr = (_lin_b18).payload.v_ZeroMem.f_0;
+                    int64_t v_sz = (_lin_b18).payload.v_ZeroMem.f_1;
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_dAddr, lin_c_REG_R11);
                     lin_m_X64Asm_EmitZeroMemReg(&((v_self)->f_asm), lin_c_REG_R11, v_sz);
-                } else if ((_lin_b17).tag == 17) {
-                    int64_t v_d = (_lin_b17).payload.v_FieldAddr.f_0;
-                    int64_t v_bAddr = (_lin_b17).payload.v_FieldAddr.f_1;
-                    int64_t v_off = (_lin_b17).payload.v_FieldAddr.f_2;
+                } else if ((_lin_b18).tag == 17) {
+                    int64_t v_d = (_lin_b18).payload.v_FieldAddr.f_0;
+                    int64_t v_bAddr = (_lin_b18).payload.v_FieldAddr.f_1;
+                    int64_t v_off = (_lin_b18).payload.v_FieldAddr.f_2;
                     int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_RAX);
                     int64_t v_dReg = lin_m_NatLinker_DestGprOrScratch(v_self, v_plan, v_d, lin_c_REG_RAX);
                     if ((v_off == ((int64_t)0))) {
@@ -35414,11 +36110,11 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     if ((v_dReg == lin_c_REG_RAX)) {
                         lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, v_dReg);
                     }
-                } else if ((_lin_b17).tag == 18) {
-                    int64_t v_d = (_lin_b17).payload.v_IndexAddr.f_0;
-                    int64_t v_bAddr = (_lin_b17).payload.v_IndexAddr.f_1;
-                    int64_t v_idxR = (_lin_b17).payload.v_IndexAddr.f_2;
-                    int64_t v_stride = (_lin_b17).payload.v_IndexAddr.f_3;
+                } else if ((_lin_b18).tag == 18) {
+                    int64_t v_d = (_lin_b18).payload.v_IndexAddr.f_0;
+                    int64_t v_bAddr = (_lin_b18).payload.v_IndexAddr.f_1;
+                    int64_t v_idxR = (_lin_b18).payload.v_IndexAddr.f_2;
+                    int64_t v_stride = (_lin_b18).payload.v_IndexAddr.f_3;
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_idxR, lin_c_REG_RAX);
                     if ((v_stride == ((int64_t)2))) {
                         lin_m_X64Asm_ShiftRI(&((v_self)->f_asm), ((int64_t)4), lin_c_REG_RAX, ((int64_t)1));
@@ -35442,9 +36138,9 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     int64_t v_bReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_bAddr, lin_c_REG_R10);
                     lin_m_X64Asm_AddRR(&((v_self)->f_asm), lin_c_REG_RAX, v_bReg);
                     lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
-                } else if ((_lin_b17).tag == 23) {
-                    int64_t v_d = (_lin_b17).payload.v_Move.f_0;
-                    int64_t v_s = (_lin_b17).payload.v_Move.f_1;
+                } else if ((_lin_b18).tag == 23) {
+                    int64_t v_d = (_lin_b18).payload.v_Move.f_0;
+                    int64_t v_s = (_lin_b18).payload.v_Move.f_1;
                     if (((v_d >= ((int64_t)0)) && (v_s >= ((int64_t)0)))) {
                         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                         lin_T_NatVRegLoc v_dl = (*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d));
@@ -35459,22 +36155,22 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                             if (((v_dl).f_isAgg && (!((v_sl).f_isAgg)))) {
                                 int64_t v_sReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_s, lin_c_REG_RAX);
                                 lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, (v_dl).f_spillOff);
-                                int64_t _lin_b21 = {0};
+                                int64_t _lin_b23 = {0};
                                 if ((((v_dl).f_size > ((int64_t)0)) && ((v_dl).f_size <= ((int64_t)8)))) {
-                                    _lin_b21 = (v_dl).f_size;
+                                    _lin_b23 = (v_dl).f_size;
                                 } else {
-                                    _lin_b21 = ((int64_t)8);
+                                    _lin_b23 = ((int64_t)8);
                                 }
-                                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), v_sReg, _lin_b21);
+                                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), v_sReg, _lin_b23);
                             } else {
                                 if (((!((v_dl).f_isAgg)) && (v_sl).f_isAgg)) {
-                                    int64_t _lin_b22 = {0};
+                                    int64_t _lin_b24 = {0};
                                     if ((((v_sl).f_size > ((int64_t)0)) && ((v_sl).f_size <= ((int64_t)8)))) {
-                                        _lin_b22 = (v_sl).f_size;
+                                        _lin_b24 = (v_sl).f_size;
                                     } else {
-                                        _lin_b22 = ((int64_t)8);
+                                        _lin_b24 = ((int64_t)8);
                                     }
-                                    int64_t v_sz = _lin_b22;
+                                    int64_t v_sz = _lin_b24;
                                     int64_t v_dReg = lin_m_NatLinker_DestGprOrScratch(v_self, v_plan, v_d, lin_c_REG_RAX);
                                     lin_m_X64Asm_LoadMem(&((v_self)->f_asm), v_dReg, lin_c_REG_RBP, (v_sl).f_spillOff, v_sz, lin_fn_IrKindIsSigned((v_dl).f_kind));
                                     if ((v_dReg == lin_c_REG_RAX)) {
@@ -35500,30 +36196,30 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         }
                         lin_gc_top_frame = _lin_blk_frame;
                     }
-                } else if ((_lin_b17).tag == 21) {
+                } else if ((_lin_b18).tag == 21) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_UnaryOp.f_0;
-                    LinString v_op = (_lin_b17).payload.v_UnaryOp.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_UnaryOp.f_0;
+                    LinString v_op = (_lin_b18).payload.v_UnaryOp.f_1;
                     LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
-                    int64_t v_s = (_lin_b17).payload.v_UnaryOp.f_2;
-                    lin_E_IrValKind v_k = (_lin_b17).payload.v_UnaryOp.f_3;
+                    int64_t v_s = (_lin_b18).payload.v_UnaryOp.f_2;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_UnaryOp.f_3;
                     LIN_GC_TRACE(2, &v_k, lin_trace_E_IrValKind);
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_s, lin_c_REG_RAX);
                     if (lin_fn_IrKindIsFloat(v_k)) {
                         if (lin_str_eq(v_op, lin_str_lit("-", 1))) {
-                            int64_t _lin_b23 = {0};
+                            int64_t _lin_b25 = {0};
                             {
                                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                lin_E_IrValKind _lin_b24 = v_k;
-                                LIN_GC_TRACE(1, &_lin_b24, lin_trace_E_IrValKind);
-                                if ((_lin_b24).tag == 9) {
-                                    _lin_b23 = ((int64_t)0x80000000);
+                                lin_E_IrValKind _lin_b26 = v_k;
+                                LIN_GC_TRACE(1, &_lin_b26, lin_trace_E_IrValKind);
+                                if ((_lin_b26).tag == 9) {
+                                    _lin_b25 = ((int64_t)0x80000000);
                                 } else {
-                                    _lin_b23 = ((-(((int64_t)9223372036854775807))) - ((int64_t)1));
+                                    _lin_b25 = ((-(((int64_t)9223372036854775807))) - ((int64_t)1));
                                 }
                                 lin_gc_top_frame = _lin_match_frame;
                             }
-                            int64_t v_mask = _lin_b23;
+                            int64_t v_mask = _lin_b25;
                             lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_R10, v_mask);
                             lin_m_X64Asm_XorRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_R10);
                         }
@@ -35546,13 +36242,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     }
                     lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 22) {
+                } else if ((_lin_b18).tag == 22) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_Cast.f_0;
-                    int64_t v_s = (_lin_b17).payload.v_Cast.f_1;
-                    lin_E_IrValKind v_fk = (_lin_b17).payload.v_Cast.f_2;
+                    int64_t v_d = (_lin_b18).payload.v_Cast.f_0;
+                    int64_t v_s = (_lin_b18).payload.v_Cast.f_1;
+                    lin_E_IrValKind v_fk = (_lin_b18).payload.v_Cast.f_2;
                     LIN_GC_TRACE(1, &v_fk, lin_trace_E_IrValKind);
-                    lin_E_IrValKind v_tk = (_lin_b17).payload.v_Cast.f_3;
+                    lin_E_IrValKind v_tk = (_lin_b18).payload.v_Cast.f_3;
                     LIN_GC_TRACE(2, &v_tk, lin_trace_E_IrValKind);
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_s, lin_c_REG_RAX);
                     if (((!(lin_fn_IrKindIsFloat(v_fk))) && (!(lin_fn_IrKindIsFloat(v_tk))))) {
@@ -35632,19 +36328,19 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         }
                     } else {
                         if (((!(lin_fn_IrKindIsFloat(v_fk))) && lin_fn_IrKindIsFloat(v_tk))) {
-                            bool _lin_b25 = {0};
+                            bool _lin_b27 = {0};
                             {
                                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                lin_E_IrValKind _lin_b26 = v_tk;
-                                LIN_GC_TRACE(1, &_lin_b26, lin_trace_E_IrValKind);
-                                if ((_lin_b26).tag == 9) {
-                                    _lin_b25 = true;
+                                lin_E_IrValKind _lin_b28 = v_tk;
+                                LIN_GC_TRACE(1, &_lin_b28, lin_trace_E_IrValKind);
+                                if ((_lin_b28).tag == 9) {
+                                    _lin_b27 = true;
                                 } else {
-                                    _lin_b25 = false;
+                                    _lin_b27 = false;
                                 }
                                 lin_gc_top_frame = _lin_match_frame;
                             }
-                            bool v_isToF32 = _lin_b25;
+                            bool v_isToF32 = _lin_b27;
                             if (v_isToF32) {
                                 lin_m_X64Asm_Cvtsi2ss(&((v_self)->f_asm), ((int64_t)0), lin_c_REG_RAX);
                             } else {
@@ -35653,19 +36349,19 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                             lin_m_X64Asm_MovqGprFromXmm(&((v_self)->f_asm), lin_c_REG_RAX, ((int64_t)0));
                         } else {
                             if ((lin_fn_IrKindIsFloat(v_fk) && (!(lin_fn_IrKindIsFloat(v_tk))))) {
-                                bool _lin_b27 = {0};
+                                bool _lin_b29 = {0};
                                 {
                                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                    lin_E_IrValKind _lin_b28 = v_fk;
-                                    LIN_GC_TRACE(1, &_lin_b28, lin_trace_E_IrValKind);
-                                    if ((_lin_b28).tag == 9) {
-                                        _lin_b27 = true;
+                                    lin_E_IrValKind _lin_b30 = v_fk;
+                                    LIN_GC_TRACE(1, &_lin_b30, lin_trace_E_IrValKind);
+                                    if ((_lin_b30).tag == 9) {
+                                        _lin_b29 = true;
                                     } else {
-                                        _lin_b27 = false;
+                                        _lin_b29 = false;
                                     }
                                     lin_gc_top_frame = _lin_match_frame;
                                 }
-                                bool v_isFromF32 = _lin_b27;
+                                bool v_isFromF32 = _lin_b29;
                                 lin_m_X64Asm_MovqXmmFromGpr(&((v_self)->f_asm), ((int64_t)0), lin_c_REG_RAX);
                                 if (v_isFromF32) {
                                     lin_m_X64Asm_Cvttss2si(&((v_self)->f_asm), lin_c_REG_RAX, ((int64_t)0));
@@ -35690,24 +36386,11 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                 }
                             } else {
                                 if ((lin_fn_IrKindIsFloat(v_fk) && lin_fn_IrKindIsFloat(v_tk))) {
-                                    bool _lin_b29 = {0};
-                                    {
-                                        LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                        lin_E_IrValKind _lin_b30 = v_fk;
-                                        LIN_GC_TRACE(1, &_lin_b30, lin_trace_E_IrValKind);
-                                        if ((_lin_b30).tag == 9) {
-                                            _lin_b29 = true;
-                                        } else {
-                                            _lin_b29 = false;
-                                        }
-                                        lin_gc_top_frame = _lin_match_frame;
-                                    }
-                                    bool v_isFromF32 = _lin_b29;
                                     bool _lin_b31 = {0};
                                     {
                                         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                        lin_E_IrValKind _lin_b32 = v_tk;
-                                        LIN_GC_TRACE(2, &_lin_b32, lin_trace_E_IrValKind);
+                                        lin_E_IrValKind _lin_b32 = v_fk;
+                                        LIN_GC_TRACE(1, &_lin_b32, lin_trace_E_IrValKind);
                                         if ((_lin_b32).tag == 9) {
                                             _lin_b31 = true;
                                         } else {
@@ -35715,7 +36398,20 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                         }
                                         lin_gc_top_frame = _lin_match_frame;
                                     }
-                                    bool v_isToF32 = _lin_b31;
+                                    bool v_isFromF32 = _lin_b31;
+                                    bool _lin_b33 = {0};
+                                    {
+                                        LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                                        lin_E_IrValKind _lin_b34 = v_tk;
+                                        LIN_GC_TRACE(2, &_lin_b34, lin_trace_E_IrValKind);
+                                        if ((_lin_b34).tag == 9) {
+                                            _lin_b33 = true;
+                                        } else {
+                                            _lin_b33 = false;
+                                        }
+                                        lin_gc_top_frame = _lin_match_frame;
+                                    }
+                                    bool v_isToF32 = _lin_b33;
                                     if ((v_isFromF32 != v_isToF32)) {
                                         lin_m_X64Asm_MovqXmmFromGpr(&((v_self)->f_asm), ((int64_t)0), lin_c_REG_RAX);
                                         if (v_isFromF32) {
@@ -35731,52 +36427,52 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     }
                     lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 19) {
+                } else if ((_lin_b18).tag == 19) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_BinOp.f_0;
-                    LinString v_op = (_lin_b17).payload.v_BinOp.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_BinOp.f_0;
+                    LinString v_op = (_lin_b18).payload.v_BinOp.f_1;
                     LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
-                    int64_t v_l = (_lin_b17).payload.v_BinOp.f_2;
-                    int64_t v_r = (_lin_b17).payload.v_BinOp.f_3;
-                    lin_E_IrValKind v_k = (_lin_b17).payload.v_BinOp.f_4;
+                    int64_t v_l = (_lin_b18).payload.v_BinOp.f_2;
+                    int64_t v_r = (_lin_b18).payload.v_BinOp.f_3;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_BinOp.f_4;
                     LIN_GC_TRACE(2, &v_k, lin_trace_E_IrValKind);
                     if (lin_fn_IrKindIsFloat(v_k)) {
                         lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_l, lin_c_REG_RAX);
                         lin_m_X64Asm_MovqXmmFromGpr(&((v_self)->f_asm), ((int64_t)0), lin_c_REG_RAX);
                         lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_r, lin_c_REG_RAX);
                         lin_m_X64Asm_MovqXmmFromGpr(&((v_self)->f_asm), ((int64_t)1), lin_c_REG_RAX);
-                        int64_t _lin_b33 = {0};
+                        int64_t _lin_b35 = {0};
                         {
                             LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                            lin_E_IrValKind _lin_b34 = v_k;
-                            LIN_GC_TRACE(1, &_lin_b34, lin_trace_E_IrValKind);
-                            if ((_lin_b34).tag == 9) {
-                                _lin_b33 = ((int64_t)0xF3);
+                            lin_E_IrValKind _lin_b36 = v_k;
+                            LIN_GC_TRACE(1, &_lin_b36, lin_trace_E_IrValKind);
+                            if ((_lin_b36).tag == 9) {
+                                _lin_b35 = ((int64_t)0xF3);
                             } else {
-                                _lin_b33 = ((int64_t)0xF2);
+                                _lin_b35 = ((int64_t)0xF2);
                             }
                             lin_gc_top_frame = _lin_match_frame;
                         }
-                        int64_t v_pfx = _lin_b33;
-                        int64_t _lin_b35 = {0};
+                        int64_t v_pfx = _lin_b35;
+                        int64_t _lin_b37 = {0};
                         if (lin_str_eq(v_op, lin_str_lit("+", 1))) {
-                            _lin_b35 = ((int64_t)0x58);
+                            _lin_b37 = ((int64_t)0x58);
                         } else {
-                            int64_t _lin_b36 = {0};
+                            int64_t _lin_b38 = {0};
                             if (lin_str_eq(v_op, lin_str_lit("-", 1))) {
-                                _lin_b36 = ((int64_t)0x5C);
+                                _lin_b38 = ((int64_t)0x5C);
                             } else {
-                                int64_t _lin_b37 = {0};
+                                int64_t _lin_b39 = {0};
                                 if (lin_str_eq(v_op, lin_str_lit("*", 1))) {
-                                    _lin_b37 = ((int64_t)0x59);
+                                    _lin_b39 = ((int64_t)0x59);
                                 } else {
-                                    _lin_b37 = ((int64_t)0x5E);
+                                    _lin_b39 = ((int64_t)0x5E);
                                 }
-                                _lin_b36 = _lin_b37;
+                                _lin_b38 = _lin_b39;
                             }
-                            _lin_b35 = _lin_b36;
+                            _lin_b37 = _lin_b38;
                         }
-                        int64_t v_opc = _lin_b35;
+                        int64_t v_opc = _lin_b37;
                         lin_m_X64Asm_SseOpRR(&((v_self)->f_asm), v_pfx, v_opc, ((int64_t)0), ((int64_t)1));
                         lin_m_X64Asm_MovqGprFromXmm(&((v_self)->f_asm), lin_c_REG_RAX, ((int64_t)0));
                         lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
@@ -35861,13 +36557,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                                     if ((lin_str_eq(v_op, lin_str_lit("/", 1)) || lin_str_eq(v_op, lin_str_lit("%", 1)))) {
                                                         lin_m_X64Asm_TestRR(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_R10);
                                                         int64_t v_pNz = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)5));
-                                                        LinString _lin_b38 = {0};
+                                                        LinString _lin_b40 = {0};
                                                         if (lin_str_eq(v_op, lin_str_lit("/", 1))) {
-                                                            _lin_b38 = lin_str_lit("__lin_nat_panic_div0", 20);
+                                                            _lin_b40 = lin_str_lit("__lin_nat_panic_div0", 20);
                                                         } else {
-                                                            _lin_b38 = lin_str_lit("__lin_nat_panic_mod0", 20);
+                                                            _lin_b40 = lin_str_lit("__lin_nat_panic_mod0", 20);
                                                         }
-                                                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), _lin_b38);
+                                                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), _lin_b40);
                                                         lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pNz, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pNz + ((int64_t)4))));
                                                         if (lin_fn_IrKindIsUnsigned(v_k)) {
                                                             lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_RDX);
@@ -35882,19 +36578,19 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                                     } else {
                                                         if ((lin_str_eq(v_op, lin_str_lit("<<", 2)) || lin_str_eq(v_op, lin_str_lit(">>", 2)))) {
                                                             lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RCX, lin_c_REG_R10);
-                                                            int64_t _lin_b39 = {0};
+                                                            int64_t _lin_b41 = {0};
                                                             if (lin_str_eq(v_op, lin_str_lit("<<", 2))) {
-                                                                _lin_b39 = ((int64_t)4);
+                                                                _lin_b41 = ((int64_t)4);
                                                             } else {
-                                                                int64_t _lin_b40 = {0};
+                                                                int64_t _lin_b42 = {0};
                                                                 if (lin_fn_IrKindIsUnsigned(v_k)) {
-                                                                    _lin_b40 = ((int64_t)5);
+                                                                    _lin_b42 = ((int64_t)5);
                                                                 } else {
-                                                                    _lin_b40 = ((int64_t)7);
+                                                                    _lin_b42 = ((int64_t)7);
                                                                 }
-                                                                _lin_b39 = _lin_b40;
+                                                                _lin_b41 = _lin_b42;
                                                             }
-                                                            int64_t v_ext = _lin_b39;
+                                                            int64_t v_ext = _lin_b41;
                                                             lin_m_X64Asm_ShiftCL(&((v_self)->f_asm), v_ext, lin_c_REG_RAX);
                                                         }
                                                     }
@@ -35911,29 +36607,29 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         }
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 20) {
+                } else if ((_lin_b18).tag == 20) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_Cmp.f_0;
-                    LinString v_op = (_lin_b17).payload.v_Cmp.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_Cmp.f_0;
+                    LinString v_op = (_lin_b18).payload.v_Cmp.f_1;
                     LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
-                    int64_t v_l = (_lin_b17).payload.v_Cmp.f_2;
-                    int64_t v_r = (_lin_b17).payload.v_Cmp.f_3;
-                    lin_E_IrValKind v_k = (_lin_b17).payload.v_Cmp.f_4;
+                    int64_t v_l = (_lin_b18).payload.v_Cmp.f_2;
+                    int64_t v_r = (_lin_b18).payload.v_Cmp.f_3;
+                    lin_E_IrValKind v_k = (_lin_b18).payload.v_Cmp.f_4;
                     LIN_GC_TRACE(2, &v_k, lin_trace_E_IrValKind);
                     if (lin_fn_IrKindIsFloat(v_k)) {
-                        bool _lin_b41 = {0};
+                        bool _lin_b43 = {0};
                         {
                             LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                            lin_E_IrValKind _lin_b42 = v_k;
-                            LIN_GC_TRACE(1, &_lin_b42, lin_trace_E_IrValKind);
-                            if ((_lin_b42).tag == 9) {
-                                _lin_b41 = true;
+                            lin_E_IrValKind _lin_b44 = v_k;
+                            LIN_GC_TRACE(1, &_lin_b44, lin_trace_E_IrValKind);
+                            if ((_lin_b44).tag == 9) {
+                                _lin_b43 = true;
                             } else {
-                                _lin_b41 = false;
+                                _lin_b43 = false;
                             }
                             lin_gc_top_frame = _lin_match_frame;
                         }
-                        bool v_isF32 = _lin_b41;
+                        bool v_isF32 = _lin_b43;
                         lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_l, lin_c_REG_RAX);
                         lin_m_X64Asm_MovqXmmFromGpr(&((v_self)->f_asm), ((int64_t)0), lin_c_REG_RAX);
                         lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_r, lin_c_REG_RAX);
@@ -35944,13 +36640,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                             } else {
                                 lin_m_X64Asm_Ucomisd(&((v_self)->f_asm), ((int64_t)1), ((int64_t)0));
                             }
-                            int64_t _lin_b43 = {0};
+                            int64_t _lin_b45 = {0};
                             if (lin_str_eq(v_op, lin_str_lit("<", 1))) {
-                                _lin_b43 = ((int64_t)7);
+                                _lin_b45 = ((int64_t)7);
                             } else {
-                                _lin_b43 = ((int64_t)3);
+                                _lin_b45 = ((int64_t)3);
                             }
-                            lin_m_X64Asm_Setcc(&((v_self)->f_asm), _lin_b43, lin_c_REG_RAX);
+                            lin_m_X64Asm_Setcc(&((v_self)->f_asm), _lin_b45, lin_c_REG_RAX);
                         } else {
                             if ((lin_str_eq(v_op, lin_str_lit(">", 1)) || lin_str_eq(v_op, lin_str_lit(">=", 2)))) {
                                 if (v_isF32) {
@@ -35958,13 +36654,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                 } else {
                                     lin_m_X64Asm_Ucomisd(&((v_self)->f_asm), ((int64_t)0), ((int64_t)1));
                                 }
-                                int64_t _lin_b44 = {0};
+                                int64_t _lin_b46 = {0};
                                 if (lin_str_eq(v_op, lin_str_lit(">", 1))) {
-                                    _lin_b44 = ((int64_t)7);
+                                    _lin_b46 = ((int64_t)7);
                                 } else {
-                                    _lin_b44 = ((int64_t)3);
+                                    _lin_b46 = ((int64_t)3);
                                 }
-                                lin_m_X64Asm_Setcc(&((v_self)->f_asm), _lin_b44, lin_c_REG_RAX);
+                                lin_m_X64Asm_Setcc(&((v_self)->f_asm), _lin_b46, lin_c_REG_RAX);
                             } else {
                                 if (lin_str_eq(v_op, lin_str_lit("==", 2))) {
                                     if (v_isF32) {
@@ -36004,16 +36700,16 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         lin_gc_top_frame = _lin_blk_frame;
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 24) {
+                } else if ((_lin_b18).tag == 24) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_CallDirect.f_0;
-                    LinString v_fnSym = (_lin_b17).payload.v_CallDirect.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_CallDirect.f_0;
+                    LinString v_fnSym = (_lin_b18).payload.v_CallDirect.f_1;
                     LIN_GC_TRACE(1, &v_fnSym, lin_gc_trace_str);
-                    LinList * v_args = (_lin_b17).payload.v_CallDirect.f_2;
+                    LinList * v_args = (_lin_b18).payload.v_CallDirect.f_2;
                     LIN_GC_ROOT(2, &v_args);
-                    lin_E_IrValKind v_rk = (_lin_b17).payload.v_CallDirect.f_3;
+                    lin_E_IrValKind v_rk = (_lin_b18).payload.v_CallDirect.f_3;
                     LIN_GC_TRACE(3, &v_rk, lin_trace_E_IrValKind);
-                    int64_t v_rsz = (_lin_b17).payload.v_CallDirect.f_4;
+                    int64_t v_rsz = (_lin_b18).payload.v_CallDirect.f_4;
                     if (((lin_str_eq(v_fnSym, lin_str_lit("lin_list_check_bounds", 21)) && (v_d < ((int64_t)0))) && (lin_list_len(v_args) == ((int64_t)2)))) {
                         int64_t v_idxReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, (*lin_list_at_I64(v_args, ((int64_t)0))), lin_c_REG_RAX);
                         int64_t v_lenReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, (*lin_list_at_I64(v_args, ((int64_t)1))), lin_c_REG_R10);
@@ -36024,6 +36720,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pNegLen, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pNegLen + ((int64_t)4))));
                         lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, false, (v_plan).f_discardSretOff, (-((int64_t)1)));
                         lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_list_check_bounds", 21));
+                        lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                         lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pOk, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pOk + ((int64_t)4))));
                     } else {
                         if (((lin_str_eq(v_fnSym, lin_str_lit("lin_list_len", 12)) && (v_d >= ((int64_t)0))) && (lin_list_len(v_args) == ((int64_t)1)))) {
@@ -36076,6 +36773,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                         lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pSlow2, (v_slowOff - (v_pSlow2 + ((int64_t)4))));
                                         lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, false, (v_plan).f_discardSretOff, (-((int64_t)1)));
                                         lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_str_byte_at", 15));
+                                        lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                                         lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, (v_plan).f_discardSretOff);
                                         lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pDone, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pDone + ((int64_t)4))));
                                     } else {
@@ -36101,6 +36799,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                             int64_t v_pTrue3 = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)4));
                                             lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, false, (v_plan).f_discardSretOff, (-((int64_t)1)));
                                             lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_str_eq", 10));
+                                            lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                                             lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, (v_plan).f_discardSretOff);
                                             int64_t v_pDone1 = lin_m_X64Asm_JmpRel32Placeholder(&((v_self)->f_asm));
                                             int64_t v_fOff = lin_m_NatBuf_Len(((v_self)->f_asm).f_code);
@@ -36123,16 +36822,37 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                             lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pDone1, (v_doneOff - (v_pDone1 + ((int64_t)4))));
                                             lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pDone2, (v_doneOff - (v_pDone2 + ((int64_t)4))));
                                         } else {
-                                            bool v_useSret = lin_fn_NatIsSretType(v_rk, v_rsz);
-                                            int64_t _lin_b45 = {0};
-                                            if ((v_useSret && (v_d >= ((int64_t)0)))) {
-                                                _lin_b45 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
+                                            if ((((!((v_fn)->f_isNoGC)) && lin_str_eq(v_fnSym, lin_str_lit("lin_map_set", 11))) && (lin_list_len(v_args) == ((int64_t)3)))) {
+                                                lin_m_X64Asm_MovRipLoad32(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_gc_wb_enabled", 19));
+                                                lin_m_X64Asm_TestRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RAX);
+                                                int64_t v_pSkipMapWb = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)4));
+                                                lin_m_NatLinker_LoadVRegForced(v_self, v_plan, (*lin_list_at_I64(v_args, ((int64_t)0))), lin_c_REG_RCX);
+                                                lin_m_NatLinker_LoadVRegForced(v_self, v_plan, (*lin_list_at_I64(v_args, ((int64_t)1))), lin_c_REG_RDX);
+                                                lin_m_NatLinker_LoadVRegForced(v_self, v_plan, (*lin_list_at_I64(v_args, ((int64_t)2))), lin_c_REG_R8);
+                                                lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_gc_wb_map", 13));
+                                                lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pSkipMapWb, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pSkipMapWb + ((int64_t)4))));
                                             } else {
-                                                _lin_b45 = (v_plan).f_discardSretOff;
+                                                if ((((!((v_fn)->f_isNoGC)) && (lin_str_eq(v_fnSym, lin_str_lit("lin_chan_send_res", 17)) || lin_str_eq(v_fnSym, lin_str_lit("lin_chan_try_send", 17)))) && (lin_list_len(v_args) >= ((int64_t)2)))) {
+                                                    lin_m_X64Asm_MovRipLoad32(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_gc_wb_enabled", 19));
+                                                    lin_m_X64Asm_TestRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RAX);
+                                                    int64_t v_pSkipChWb = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)4));
+                                                    lin_m_NatLinker_LoadVRegForced(v_self, v_plan, (*lin_list_at_I64(v_args, ((int64_t)0))), lin_c_REG_RCX);
+                                                    lin_m_NatLinker_LoadVRegForced(v_self, v_plan, (*lin_list_at_I64(v_args, ((int64_t)1))), lin_c_REG_RDX);
+                                                    lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_gc_wb_chan", 14));
+                                                    lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pSkipChWb, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pSkipChWb + ((int64_t)4))));
+                                                }
                                             }
-                                            int64_t v_tmpSretOff = _lin_b45;
+                                            bool v_useSret = lin_fn_NatIsSretType(v_rk, v_rsz);
+                                            int64_t _lin_b47 = {0};
+                                            if ((v_useSret && (v_d >= ((int64_t)0)))) {
+                                                _lin_b47 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
+                                            } else {
+                                                _lin_b47 = (v_plan).f_discardSretOff;
+                                            }
+                                            int64_t v_tmpSretOff = _lin_b47;
                                             lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, v_useSret, v_tmpSretOff, (-((int64_t)1)));
                                             lin_m_X64Asm_CallRel32(&((v_self)->f_asm), v_fnSym);
+                                            lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                                             if (((v_d >= ((int64_t)0)) && (!(v_useSret)))) {
                                                 lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, v_tmpSretOff);
                                             }
@@ -36143,108 +36863,19 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         }
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 25) {
+                } else if ((_lin_b18).tag == 25) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_CallExtern.f_0;
-                    LinString v_sym = (_lin_b17).payload.v_CallExtern.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_CallExtern.f_0;
+                    LinString v_sym = (_lin_b18).payload.v_CallExtern.f_1;
                     LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
-                    LinString v_lib = (_lin_b17).payload.v_CallExtern.f_2;
+                    LinString v_lib = (_lin_b18).payload.v_CallExtern.f_2;
                     LIN_GC_TRACE(2, &v_lib, lin_gc_trace_str);
-                    LinList * v_args = (_lin_b17).payload.v_CallExtern.f_3;
+                    LinList * v_args = (_lin_b18).payload.v_CallExtern.f_3;
                     LIN_GC_ROOT(3, &v_args);
-                    lin_E_IrValKind v_rk = (_lin_b17).payload.v_CallExtern.f_5;
+                    lin_E_IrValKind v_rk = (_lin_b18).payload.v_CallExtern.f_5;
                     LIN_GC_TRACE(4, &v_rk, lin_trace_E_IrValKind);
-                    int64_t v_rsz = (_lin_b17).payload.v_CallExtern.f_6;
-                    bool v_isVarArg = (_lin_b17).payload.v_CallExtern.f_7;
-                    bool v_useSret = lin_fn_NatIsSretType(v_rk, v_rsz);
-                    int64_t _lin_b46 = {0};
-                    if ((v_useSret && (v_d >= ((int64_t)0)))) {
-                        _lin_b46 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
-                    } else {
-                        _lin_b46 = (v_plan).f_discardSretOff;
-                    }
-                    int64_t v_tmpSretOff = _lin_b46;
-                    lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, v_isVarArg, v_useSret, v_tmpSretOff, (-((int64_t)1)));
-                    LinString v_targetSym = lin_m_NatLinker_RequireExtern(v_self, v_sym, v_lib);
-                    LIN_GC_TRACE(5, &v_targetSym, lin_gc_trace_str);
-                    if (lin_str_starts_with(v_targetSym, lin_str_lit("__imp_", 6))) {
-                        lin_m_X64Asm_CallRipInd(&((v_self)->f_asm), v_targetSym);
-                    } else {
-                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), v_targetSym);
-                    }
-                    if (((v_d >= ((int64_t)0)) && (!(v_useSret)))) {
-                        lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, v_tmpSretOff);
-                    }
-                    lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 26) {
-                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_CallIndirect.f_0;
-                    int64_t v_fv = (_lin_b17).payload.v_CallIndirect.f_1;
-                    LinList * v_args = (_lin_b17).payload.v_CallIndirect.f_2;
-                    LIN_GC_ROOT(1, &v_args);
-                    lin_E_IrValKind v_rk = (_lin_b17).payload.v_CallIndirect.f_3;
-                    LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
-                    int64_t v_rsz = (_lin_b17).payload.v_CallIndirect.f_4;
-                    bool v_isCFunc = (_lin_b17).payload.v_CallIndirect.f_5;
-                    bool v_useSret = lin_fn_NatIsSretType(v_rk, v_rsz);
-                    int64_t _lin_b47 = {0};
-                    if ((v_useSret && (v_d >= ((int64_t)0)))) {
-                        _lin_b47 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
-                    } else {
-                        _lin_b47 = (v_plan).f_discardSretOff;
-                    }
-                    int64_t v_tmpSretOff = _lin_b47;
-                    if (v_isCFunc) {
-                        lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_fv, lin_c_REG_RAX);
-                        lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RAX);
-                        lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, v_useSret, v_tmpSretOff, (-((int64_t)1)));
-                        lin_m_X64Asm_CallReg(&((v_self)->f_asm), lin_c_REG_R11);
-                    } else {
-                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_fv))).f_spillOff);
-                        lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_R10, ((int64_t)8), ((int64_t)8), false);
-                        lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, v_useSret, v_tmpSretOff, lin_c_REG_R11);
-                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_fv))).f_spillOff);
-                        lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_R10, ((int64_t)0), ((int64_t)8), false);
-                        lin_m_X64Asm_CallReg(&((v_self)->f_asm), lin_c_REG_RAX);
-                    }
-                    if (((v_d >= ((int64_t)0)) && (!(v_useSret)))) {
-                        lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, v_tmpSretOff);
-                    }
-                    lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 28) {
-                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_MakeClosure.f_0;
-                    LinString v_fnSym = (_lin_b17).payload.v_MakeClosure.f_1;
-                    LIN_GC_TRACE(1, &v_fnSym, lin_gc_trace_str);
-                    int64_t v_envR = (_lin_b17).payload.v_MakeClosure.f_2;
-                    lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
-                    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, v_fnSym, ((int64_t)0));
-                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), lin_c_REG_RAX, ((int64_t)8));
-                    lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_envR, lin_c_REG_RAX);
-                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)8), lin_c_REG_RAX, ((int64_t)8));
-                    lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 29) {
-                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_MakeDynBox.f_0;
-                    int64_t v_dp = (_lin_b17).payload.v_MakeDynBox.f_1;
-                    LinString v_vtSym = (_lin_b17).payload.v_MakeDynBox.f_2;
-                    LIN_GC_TRACE(1, &v_vtSym, lin_gc_trace_str);
-                    lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
-                    lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_dp, lin_c_REG_RAX);
-                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), lin_c_REG_RAX, ((int64_t)8));
-                    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, v_vtSym, ((int64_t)0));
-                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)8), lin_c_REG_RAX, ((int64_t)8));
-                    lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 27) {
-                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_CallDyn.f_0;
-                    int64_t v_dv = (_lin_b17).payload.v_CallDyn.f_1;
-                    int64_t v_slotIdx = (_lin_b17).payload.v_CallDyn.f_2;
-                    LinList * v_args = (_lin_b17).payload.v_CallDyn.f_3;
-                    LIN_GC_ROOT(1, &v_args);
-                    lin_E_IrValKind v_rk = (_lin_b17).payload.v_CallDyn.f_4;
-                    LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
-                    int64_t v_rsz = (_lin_b17).payload.v_CallDyn.f_5;
+                    int64_t v_rsz = (_lin_b18).payload.v_CallExtern.f_6;
+                    bool v_isVarArg = (_lin_b18).payload.v_CallExtern.f_7;
                     bool v_useSret = lin_fn_NatIsSretType(v_rk, v_rsz);
                     int64_t _lin_b48 = {0};
                     if ((v_useSret && (v_d >= ((int64_t)0)))) {
@@ -36253,6 +36884,109 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         _lin_b48 = (v_plan).f_discardSretOff;
                     }
                     int64_t v_tmpSretOff = _lin_b48;
+                    lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, v_isVarArg, v_useSret, v_tmpSretOff, (-((int64_t)1)));
+                    bool v_isBlkSym = ((((!(v_isVarArg)) && (lin_list_len(v_args) <= ((int64_t)4))) && lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_nat_gc_enter_blocking", 25))) && ((((((lin_str_eq(v_sym, lin_str_lit("WaitForSingleObject", 19)) || lin_str_eq(v_sym, lin_str_lit("SleepConditionVariableSRW", 25))) || lin_str_eq(v_sym, lin_str_lit("Sleep", 5))) || lin_str_eq(v_sym, lin_str_lit("recv", 4))) || lin_str_eq(v_sym, lin_str_lit("accept", 6))) || lin_str_eq(v_sym, lin_str_lit("connect", 7))) || (lin_str_eq(v_sym, lin_str_lit("AcquireSRWLockExclusive", 23)) && lin_str_eq((v_fn)->f_name, lin_str_lit("lin_plat_mutex_lock", 19)))));
+                    if (v_isBlkSym) {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        LinString v_blkSym = lin_m_NatLinker_RequireBlockingWrapper(v_self, v_sym, v_lib);
+                        LIN_GC_TRACE(1, &v_blkSym, lin_gc_trace_str);
+                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), v_blkSym);
+                        lin_gc_top_frame = _lin_blk_frame;
+                    } else {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        LinString v_targetSym = lin_m_NatLinker_RequireExtern(v_self, v_sym, v_lib);
+                        LIN_GC_TRACE(1, &v_targetSym, lin_gc_trace_str);
+                        if (lin_str_starts_with(v_targetSym, lin_str_lit("__imp_", 6))) {
+                            lin_m_X64Asm_CallRipInd(&((v_self)->f_asm), v_targetSym);
+                        } else {
+                            lin_m_X64Asm_CallRel32(&((v_self)->f_asm), v_targetSym);
+                        }
+                        lin_gc_top_frame = _lin_blk_frame;
+                    }
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+                    if (((v_d >= ((int64_t)0)) && (!(v_useSret)))) {
+                        lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, v_tmpSretOff);
+                    }
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else if ((_lin_b18).tag == 26) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    int64_t v_d = (_lin_b18).payload.v_CallIndirect.f_0;
+                    int64_t v_fv = (_lin_b18).payload.v_CallIndirect.f_1;
+                    LinList * v_args = (_lin_b18).payload.v_CallIndirect.f_2;
+                    LIN_GC_ROOT(1, &v_args);
+                    lin_E_IrValKind v_rk = (_lin_b18).payload.v_CallIndirect.f_3;
+                    LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
+                    int64_t v_rsz = (_lin_b18).payload.v_CallIndirect.f_4;
+                    bool v_isCFunc = (_lin_b18).payload.v_CallIndirect.f_5;
+                    bool v_useSret = lin_fn_NatIsSretType(v_rk, v_rsz);
+                    int64_t _lin_b49 = {0};
+                    if ((v_useSret && (v_d >= ((int64_t)0)))) {
+                        _lin_b49 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
+                    } else {
+                        _lin_b49 = (v_plan).f_discardSretOff;
+                    }
+                    int64_t v_tmpSretOff = _lin_b49;
+                    if (v_isCFunc) {
+                        lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_fv, lin_c_REG_RAX);
+                        lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RAX);
+                        lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, v_useSret, v_tmpSretOff, (-((int64_t)1)));
+                        lin_m_X64Asm_CallReg(&((v_self)->f_asm), lin_c_REG_R11);
+                        lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+                    } else {
+                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_fv))).f_spillOff);
+                        lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_R10, ((int64_t)8), ((int64_t)8), false);
+                        lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, v_useSret, v_tmpSretOff, lin_c_REG_R11);
+                        lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_fv))).f_spillOff);
+                        lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_R10, ((int64_t)0), ((int64_t)8), false);
+                        lin_m_X64Asm_CallReg(&((v_self)->f_asm), lin_c_REG_RAX);
+                        lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+                    }
+                    if (((v_d >= ((int64_t)0)) && (!(v_useSret)))) {
+                        lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, v_tmpSretOff);
+                    }
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else if ((_lin_b18).tag == 28) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    int64_t v_d = (_lin_b18).payload.v_MakeClosure.f_0;
+                    LinString v_fnSym = (_lin_b18).payload.v_MakeClosure.f_1;
+                    LIN_GC_TRACE(1, &v_fnSym, lin_gc_trace_str);
+                    int64_t v_envR = (_lin_b18).payload.v_MakeClosure.f_2;
+                    lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
+                    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, v_fnSym, ((int64_t)0));
+                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), lin_c_REG_RAX, ((int64_t)8));
+                    lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_envR, lin_c_REG_RAX);
+                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)8), lin_c_REG_RAX, ((int64_t)8));
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else if ((_lin_b18).tag == 29) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    int64_t v_d = (_lin_b18).payload.v_MakeDynBox.f_0;
+                    int64_t v_dp = (_lin_b18).payload.v_MakeDynBox.f_1;
+                    LinString v_vtSym = (_lin_b18).payload.v_MakeDynBox.f_2;
+                    LIN_GC_TRACE(1, &v_vtSym, lin_gc_trace_str);
+                    lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
+                    lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_dp, lin_c_REG_RAX);
+                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), lin_c_REG_RAX, ((int64_t)8));
+                    lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, v_vtSym, ((int64_t)0));
+                    lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)8), lin_c_REG_RAX, ((int64_t)8));
+                    lin_gc_top_frame = _lin_arm_frame;
+                } else if ((_lin_b18).tag == 27) {
+                    LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
+                    int64_t v_d = (_lin_b18).payload.v_CallDyn.f_0;
+                    int64_t v_dv = (_lin_b18).payload.v_CallDyn.f_1;
+                    int64_t v_slotIdx = (_lin_b18).payload.v_CallDyn.f_2;
+                    LinList * v_args = (_lin_b18).payload.v_CallDyn.f_3;
+                    LIN_GC_ROOT(1, &v_args);
+                    lin_E_IrValKind v_rk = (_lin_b18).payload.v_CallDyn.f_4;
+                    LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
+                    int64_t v_rsz = (_lin_b18).payload.v_CallDyn.f_5;
+                    bool v_useSret = lin_fn_NatIsSretType(v_rk, v_rsz);
+                    int64_t _lin_b50 = {0};
+                    if ((v_useSret && (v_d >= ((int64_t)0)))) {
+                        _lin_b50 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
+                    } else {
+                        _lin_b50 = (v_plan).f_discardSretOff;
+                    }
+                    int64_t v_tmpSretOff = _lin_b50;
                     lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_dv))).f_spillOff);
                     lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_R10, ((int64_t)0), ((int64_t)8), false);
                     lin_m_NatLinker_PassWin64CallArgs(v_self, v_plan, v_args, false, v_useSret, v_tmpSretOff, lin_c_REG_R11);
@@ -36260,60 +36994,66 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_R10, ((int64_t)8), ((int64_t)8), false);
                     lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_R10, (((int64_t)16) + (v_slotIdx * ((int64_t)8))), ((int64_t)8), false);
                     lin_m_X64Asm_CallReg(&((v_self)->f_asm), lin_c_REG_RAX);
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                     if (((v_d >= ((int64_t)0)) && (!(v_useSret)))) {
                         lin_m_NatLinker_ReceiveCallReturn(v_self, v_plan, v_d, v_rk, v_rsz, v_tmpSretOff);
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 32) {
+                } else if ((_lin_b18).tag == 32) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_GcAlloc.f_0;
-                    int64_t v_sz = (_lin_b17).payload.v_GcAlloc.f_1;
-                    LinString v_descSym = (_lin_b17).payload.v_GcAlloc.f_2;
+                    int64_t v_d = (_lin_b18).payload.v_GcAlloc.f_0;
+                    int64_t v_sz = (_lin_b18).payload.v_GcAlloc.f_1;
+                    LinString v_descSym = (_lin_b18).payload.v_GcAlloc.f_2;
                     LIN_GC_TRACE(1, &v_descSym, lin_gc_trace_str);
                     if ((!lin_str_eq(v_descSym, lin_str_lit("", 0)))) {
                         lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RCX, v_descSym, ((int64_t)0));
                         lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_gc_alloc", 12));
                     } else {
-                        int64_t _lin_b49 = {0};
+                        int64_t _lin_b51 = {0};
                         if ((v_sz > ((int64_t)0))) {
-                            _lin_b49 = v_sz;
+                            _lin_b51 = v_sz;
                         } else {
-                            _lin_b49 = ((int64_t)1);
+                            _lin_b51 = ((int64_t)1);
                         }
-                        lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_RCX, _lin_b49);
+                        lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_RCX, _lin_b51);
                         lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_rt_gc_alloc_bytes", 21));
                     }
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                     lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 38) {
-                    int64_t v_d = (_lin_b17).payload.v_DeferMark.f_0;
+                } else if ((_lin_b18).tag == 38) {
+                    int64_t v_d = (_lin_b18).payload.v_DeferMark.f_0;
                     lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_defer_mark", 14));
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                     lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
-                } else if ((_lin_b17).tag == 37) {
+                } else if ((_lin_b18).tag == 37) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    LinString v_fnSym = (_lin_b17).payload.v_DeferPush.f_0;
+                    LinString v_fnSym = (_lin_b18).payload.v_DeferPush.f_0;
                     LIN_GC_TRACE(1, &v_fnSym, lin_gc_trace_str);
-                    int64_t v_envR = (_lin_b17).payload.v_DeferPush.f_1;
-                    int64_t v_envSz = (_lin_b17).payload.v_DeferPush.f_2;
+                    int64_t v_envR = (_lin_b18).payload.v_DeferPush.f_1;
+                    int64_t v_envSz = (_lin_b18).payload.v_DeferPush.f_2;
                     lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RCX, v_fnSym, ((int64_t)0));
                     lin_m_X64Asm_XorR32(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_RDX);
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_envR, lin_c_REG_R8);
                     lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_R9, v_envSz);
                     lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_defer_push", 14));
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 39) {
-                    int64_t v_mr = (_lin_b17).payload.v_DeferRunUntil.f_0;
+                } else if ((_lin_b18).tag == 39) {
+                    int64_t v_mr = (_lin_b18).payload.v_DeferRunUntil.f_0;
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_mr, lin_c_REG_RCX);
                     lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_defer_run_until", 19));
-                } else if ((_lin_b17).tag == 41) {
-                    int64_t v_mr = (_lin_b17).payload.v_Panic.f_0;
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+                } else if ((_lin_b18).tag == 41) {
+                    int64_t v_mr = (_lin_b18).payload.v_Panic.f_0;
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_mr, lin_c_REG_RCX);
                     lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_panic", 9));
-                } else if ((_lin_b17).tag == 30) {
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+                } else if ((_lin_b18).tag == 30) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_DynIsType.f_0;
-                    int64_t v_dv = (_lin_b17).payload.v_DynIsType.f_1;
-                    LinString v_typeIdHex = (_lin_b17).payload.v_DynIsType.f_2;
+                    int64_t v_d = (_lin_b18).payload.v_DynIsType.f_0;
+                    int64_t v_dv = (_lin_b18).payload.v_DynIsType.f_1;
+                    LinString v_typeIdHex = (_lin_b18).payload.v_DynIsType.f_2;
                     LIN_GC_TRACE(1, &v_typeIdHex, lin_gc_trace_str);
                     int64_t v_expId = lin_fn_IrParseIntDigits(v_typeIdHex);
                     lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_dv))).f_spillOff);
@@ -36330,11 +37070,11 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pDone, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pDone + ((int64_t)4))));
                     lin_m_NatLinker_StoreGprToVReg(v_self, v_plan, v_d, lin_c_REG_RAX);
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 31) {
+                } else if ((_lin_b18).tag == 31) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_DynDowncast.f_0;
-                    int64_t v_dv = (_lin_b17).payload.v_DynDowncast.f_1;
-                    LinString v_typeIdHex = (_lin_b17).payload.v_DynDowncast.f_2;
+                    int64_t v_d = (_lin_b18).payload.v_DynDowncast.f_0;
+                    int64_t v_dv = (_lin_b18).payload.v_DynDowncast.f_1;
+                    LinString v_typeIdHex = (_lin_b18).payload.v_DynDowncast.f_2;
                     LIN_GC_TRACE(1, &v_typeIdHex, lin_gc_trace_str);
                     int64_t v_expId = lin_fn_IrParseIntDigits(v_typeIdHex);
                     lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff);
@@ -36359,59 +37099,59 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)8), lin_c_REG_RAX, ((int64_t)8));
                     lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pDone, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pDone + ((int64_t)4))));
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 40) {
+                } else if ((_lin_b18).tag == 40) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_RecoverCall.f_0;
-                    LinString v_thunkName = (_lin_b17).payload.v_RecoverCall.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_RecoverCall.f_0;
+                    LinString v_thunkName = (_lin_b18).payload.v_RecoverCall.f_1;
                     LIN_GC_TRACE(1, &v_thunkName, lin_gc_trace_str);
-                    int64_t v_envAddr = (_lin_b17).payload.v_RecoverCall.f_2;
-                    lin_E_IrValKind v_okKind = (_lin_b17).payload.v_RecoverCall.f_3;
+                    int64_t v_envAddr = (_lin_b18).payload.v_RecoverCall.f_2;
+                    lin_E_IrValKind v_okKind = (_lin_b18).payload.v_RecoverCall.f_3;
                     LIN_GC_TRACE(2, &v_okKind, lin_trace_E_IrValKind);
-                    int64_t v_okSize = (_lin_b17).payload.v_RecoverCall.f_4;
-                    int64_t _lin_b50 = {0};
+                    int64_t v_okSize = (_lin_b18).payload.v_RecoverCall.f_4;
+                    int64_t _lin_b52 = {0};
                     if (((v_d >= ((int64_t)0)) && ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_isAgg)) {
-                        _lin_b50 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
+                        _lin_b52 = ((*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_d))).f_spillOff;
                     } else {
-                        _lin_b50 = ((v_plan).f_discardSretOff + ((int64_t)64));
+                        _lin_b52 = ((v_plan).f_discardSretOff + ((int64_t)64));
                     }
-                    int64_t v_resOff = _lin_b50;
+                    int64_t v_resOff = _lin_b52;
                     int64_t v_wrapOff = (v_plan).f_discardSretOff;
                     lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, v_wrapOff);
                     lin_m_X64Asm_LeaRip(&((v_self)->f_asm), lin_c_REG_RAX, v_thunkName, ((int64_t)0));
                     lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), lin_c_REG_RAX, ((int64_t)8));
                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_envAddr, lin_c_REG_RAX);
                     lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)8), lin_c_REG_RAX, ((int64_t)8));
-                    int64_t _lin_b51 = {0};
-                    bool _lin_b52 = {0};
+                    int64_t _lin_b53 = {0};
+                    bool _lin_b54 = {0};
                     {
                         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                        lin_E_IrValKind _lin_b53 = v_okKind;
-                        LIN_GC_TRACE(3, &_lin_b53, lin_trace_E_IrValKind);
-                        if ((_lin_b53).tag == 0) {
-                            _lin_b52 = true;
+                        lin_E_IrValKind _lin_b55 = v_okKind;
+                        LIN_GC_TRACE(3, &_lin_b55, lin_trace_E_IrValKind);
+                        if ((_lin_b55).tag == 0) {
+                            _lin_b54 = true;
                         } else {
-                            _lin_b52 = false;
+                            _lin_b54 = false;
                         }
                         lin_gc_top_frame = _lin_match_frame;
                     }
-                    if (((v_okSize == ((int64_t)0)) || _lin_b52)) {
-                        _lin_b51 = ((int64_t)3);
+                    if (((v_okSize == ((int64_t)0)) || _lin_b54)) {
+                        _lin_b53 = ((int64_t)3);
                     } else {
-                        int64_t _lin_b54 = {0};
+                        int64_t _lin_b56 = {0};
                         if (lin_fn_NatIsSretType(v_okKind, v_okSize)) {
-                            _lin_b54 = ((int64_t)1);
+                            _lin_b56 = ((int64_t)1);
                         } else {
-                            int64_t _lin_b55 = {0};
+                            int64_t _lin_b57 = {0};
                             if (lin_fn_IrKindIsFloat(v_okKind)) {
-                                _lin_b55 = ((int64_t)2);
+                                _lin_b57 = ((int64_t)2);
                             } else {
-                                _lin_b55 = ((int64_t)0);
+                                _lin_b57 = ((int64_t)0);
                             }
-                            _lin_b54 = _lin_b55;
+                            _lin_b56 = _lin_b57;
                         }
-                        _lin_b51 = _lin_b54;
+                        _lin_b53 = _lin_b56;
                     }
-                    int64_t v_mode = _lin_b51;
+                    int64_t v_mode = _lin_b53;
                     lin_m_X64Asm_MovRI64(&((v_self)->f_asm), lin_c_REG_RAX, v_mode);
                     lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)16), lin_c_REG_RAX, ((int64_t)8));
                     lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RBP, (v_resOff + ((int64_t)8)));
@@ -36420,6 +37160,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_R11);
                     lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R8, lin_c_REG_RAX);
                     lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_recover_run", 15));
+                    lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
                     lin_m_X64Asm_TestRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RAX);
                     int64_t v_pErr = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)4));
                     lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, v_resOff);
@@ -36432,14 +37173,14 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_R11, ((int64_t)0), lin_c_REG_RAX, ((int64_t)4));
                     lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pDone, (lin_m_NatBuf_Len(((v_self)->f_asm).f_code) - (v_pDone + ((int64_t)4))));
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 42) {
+                } else if ((_lin_b18).tag == 42) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_d = (_lin_b17).payload.v_AtomicOp.f_0;
-                    LinString v_op = (_lin_b17).payload.v_AtomicOp.f_1;
+                    int64_t v_d = (_lin_b18).payload.v_AtomicOp.f_0;
+                    LinString v_op = (_lin_b18).payload.v_AtomicOp.f_1;
                     LIN_GC_TRACE(1, &v_op, lin_gc_trace_str);
-                    int64_t v_ptrR = (_lin_b17).payload.v_AtomicOp.f_2;
-                    int64_t v_valR = (_lin_b17).payload.v_AtomicOp.f_3;
-                    int64_t v_expR = (_lin_b17).payload.v_AtomicOp.f_4;
+                    int64_t v_ptrR = (_lin_b18).payload.v_AtomicOp.f_2;
+                    int64_t v_valR = (_lin_b18).payload.v_AtomicOp.f_3;
+                    int64_t v_expR = (_lin_b18).payload.v_AtomicOp.f_4;
                     if (lin_str_eq(v_op, lin_str_lit("fence", 5))) {
                         lin_m_X64Asm_Mfence(&((v_self)->f_asm));
                     } else {
@@ -36484,7 +37225,18 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         }
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b17).tag == 43) {
+                } else if ((_lin_b18).tag == 36) {
+                    int64_t v_arg = (_lin_b18).payload.v_Safepoint.f_0;
+                    if (((v_arg == ((int64_t)0)) && (!((v_fn)->f_isNoGC)))) {
+                        lin_m_X64Asm_MovRipLoad32(&((v_self)->f_asm), lin_c_REG_RAX, lin_str_lit("__lin_gc_safepoint_flag", 23));
+                        lin_m_X64Asm_TestRR(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RAX);
+                        int64_t v_pSkip = lin_m_X64Asm_JccRel32Placeholder(&((v_self)->f_asm), ((int64_t)4));
+                        lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_nat_safepoint_poll", 22));
+                        int64_t v_spRetOff = lin_m_NatBuf_Len(((v_self)->f_asm).f_code);
+                        lin_m_NatBuf_Patch32LE(&(((v_self)->f_asm).f_code), v_pSkip, (v_spRetOff - (v_pSkip + ((int64_t)4))));
+                        lin_m_NatLinker_RecordCallSite(v_self, v_fn, v_prog, v_plan, v_funcIdx, v_pos, v_spRetOff);
+                    }
+                } else if ((_lin_b18).tag == 43) {
                     lin_m_X64Asm_Mfence(&((v_self)->f_asm));
                 } else {
                 }
@@ -36496,18 +37248,18 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
         if ((!(v_fusedCondDone))) {
             {
                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                lin_E_IrTerm _lin_b56 = (v_blk)->f_term;
-                LIN_GC_TRACE(1, &_lin_b56, lin_trace_E_IrTerm);
-                if ((_lin_b56).tag == 1) {
-                    int64_t v_t = (_lin_b56).payload.v_Br.f_0;
+                lin_E_IrTerm _lin_b58 = (v_blk)->f_term;
+                LIN_GC_TRACE(1, &_lin_b58, lin_trace_E_IrTerm);
+                if ((_lin_b58).tag == 1) {
+                    int64_t v_t = (_lin_b58).payload.v_Br.f_0;
                     if ((v_t != (v_curBlkIdx + ((int64_t)1)))) {
                         int64_t v_p = lin_m_X64Asm_JmpRel32Placeholder(&((v_self)->f_asm));
                         lin_list_push_NatJumpPatch(v_jumpPatches, ((lin_T_NatJumpPatch){ .f_patchOff = v_p, .f_targetBlock = v_t }));
                     }
-                } else if ((_lin_b56).tag == 2) {
-                    int64_t v_c = (_lin_b56).payload.v_CondBr.f_0;
-                    int64_t v_tb = (_lin_b56).payload.v_CondBr.f_1;
-                    int64_t v_eb = (_lin_b56).payload.v_CondBr.f_2;
+                } else if ((_lin_b58).tag == 2) {
+                    int64_t v_c = (_lin_b58).payload.v_CondBr.f_0;
+                    int64_t v_tb = (_lin_b58).payload.v_CondBr.f_1;
+                    int64_t v_eb = (_lin_b58).payload.v_CondBr.f_2;
                     int64_t v_cReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_c, lin_c_REG_RAX);
                     lin_m_X64Asm_TestRR(&((v_self)->f_asm), v_cReg, v_cReg);
                     if ((v_eb == (v_curBlkIdx + ((int64_t)1)))) {
@@ -36524,14 +37276,14 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                             lin_list_push_NatJumpPatch(v_jumpPatches, ((lin_T_NatJumpPatch){ .f_patchOff = v_pElse, .f_targetBlock = v_eb }));
                         }
                     }
-                } else if ((_lin_b56).tag == 3) {
+                } else if ((_lin_b58).tag == 3) {
                     LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                    int64_t v_v = (_lin_b56).payload.v_Switch.f_0;
-                    LinList * v_vals = (_lin_b56).payload.v_Switch.f_1;
+                    int64_t v_v = (_lin_b58).payload.v_Switch.f_0;
+                    LinList * v_vals = (_lin_b58).payload.v_Switch.f_1;
                     LIN_GC_ROOT(1, &v_vals);
-                    LinList * v_blks = (_lin_b56).payload.v_Switch.f_2;
+                    LinList * v_blks = (_lin_b58).payload.v_Switch.f_2;
                     LIN_GC_ROOT(2, &v_blks);
-                    int64_t v_defB = (_lin_b56).payload.v_Switch.f_3;
+                    int64_t v_defB = (_lin_b58).payload.v_Switch.f_3;
                     int64_t v_vReg = lin_m_NatLinker_LoadVRegToGpr(v_self, v_plan, v_v, lin_c_REG_RAX);
                     int64_t v_ci = ((int64_t)0);
                     while ((v_ci < lin_list_len(v_vals))) {
@@ -36554,14 +37306,9 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                         lin_list_push_NatJumpPatch(v_jumpPatches, ((lin_T_NatJumpPatch){ .f_patchOff = v_pDef, .f_targetBlock = v_defB }));
                     }
                     lin_gc_top_frame = _lin_arm_frame;
-                } else if ((_lin_b56).tag == 4) {
-                    bool v_hv = (_lin_b56).payload.v_Ret.f_0;
-                    int64_t v_vr = (_lin_b56).payload.v_Ret.f_1;
-                    if (v_useGcFrame) {
-                        lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RBP, (v_plan).f_gcTopPtrOff, ((int64_t)8), false);
-                        lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RBP, ((v_plan).f_gcFrameOff + ((int64_t)0)), ((int64_t)8), false);
-                        lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RAX, ((int64_t)0), lin_c_REG_R10, ((int64_t)8));
-                    }
+                } else if ((_lin_b58).tag == 4) {
+                    bool v_hv = (_lin_b58).payload.v_Ret.f_0;
+                    int64_t v_vr = (_lin_b58).payload.v_Ret.f_1;
                     if ((v_hv && (v_vr >= ((int64_t)0)))) {
                         if ((v_plan).f_isSretFunc) {
                             lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R11, lin_c_REG_RBP, (v_plan).f_sretSlotOff, ((int64_t)8), false);
@@ -36577,13 +37324,13 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                                 lin_T_NatVRegLoc v_loc = (*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_vr));
                                 LIN_GC_TRACE(1, &v_loc, lin_trace_S_NatVRegLoc);
                                 if ((v_loc).f_isAgg) {
-                                    int64_t _lin_b57 = {0};
+                                    int64_t _lin_b59 = {0};
                                     if (((v_fn)->f_retSize <= ((int64_t)8))) {
-                                        _lin_b57 = (v_fn)->f_retSize;
+                                        _lin_b59 = (v_fn)->f_retSize;
                                     } else {
-                                        _lin_b57 = ((int64_t)8);
+                                        _lin_b59 = ((int64_t)8);
                                     }
-                                    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RBP, (v_loc).f_spillOff, _lin_b57, false);
+                                    lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RBP, (v_loc).f_spillOff, _lin_b59, false);
                                 } else {
                                     lin_m_NatLinker_LoadVRegForced(v_self, v_plan, v_vr, lin_c_REG_RAX);
                                 }
@@ -36604,9 +37351,9 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
                     lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RSP, lin_c_REG_RBP);
                     lin_m_X64Asm_PopR(&((v_self)->f_asm), lin_c_REG_RBP);
                     lin_m_X64Asm_Ret(&((v_self)->f_asm));
-                } else if ((_lin_b56).tag == 5) {
+                } else if ((_lin_b58).tag == 5) {
                     lin_m_X64Asm_Int3(&((v_self)->f_asm));
-                } else if ((_lin_b56).tag == 0) {
+                } else if ((_lin_b58).tag == 0) {
                     lin_m_X64Asm_Int3(&((v_self)->f_asm));
                 }
                 lin_gc_top_frame = _lin_match_frame;
@@ -36617,10 +37364,10 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
     }
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b58 = v_jumpPatches;
-        LIN_GC_ROOT(1, &_lin_b58);
-        for (int64_t _lin_b59 = 0; _lin_b59 < _lin_b58->len; _lin_b59++) {
-            lin_T_NatJumpPatch v_jp = ((lin_T_NatJumpPatch *)_lin_b58->data)[_lin_b59];
+        LinList * _lin_b60 = v_jumpPatches;
+        LIN_GC_ROOT(1, &_lin_b60);
+        for (int64_t _lin_b61 = 0; _lin_b61 < _lin_b60->len; _lin_b61++) {
+            lin_T_NatJumpPatch v_jp = ((lin_T_NatJumpPatch *)_lin_b60->data)[_lin_b61];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_jp, lin_trace_S_NatJumpPatch);
@@ -36633,6 +37380,7 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
         }
         lin_gc_top_frame = _lin_iter_frame;
     }
+    ((*lin_list_at_NatStackFuncRec((v_self)->f_stackFuncs, v_funcIdx))).f_endOff = lin_m_NatBuf_Len(((v_self)->f_asm).f_code);
     lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
     if ((!lin_str_eq(v_ftraceSym, lin_str_lit("", 0)))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
@@ -36658,6 +37406,252 @@ static void lin_m_NatLinker_EmitIrFunc(lin_T_NatLinker * v_self, lin_T_IrFunc * 
         lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
         lin_gc_top_frame = _lin_blk_frame;
     }
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_NatLinker_EmitBlockingWrappers(lin_T_NatLinker * v_self) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    {
+        LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+        LinList * _lin_b1 = (v_self)->f_blockingWrappers;
+        LIN_GC_ROOT(1, &_lin_b1);
+        for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
+            LinString v_sym = ((LinString *)_lin_b1->data)[_lin_b2];
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
+            LinString v_wSym = lin_str_concat(lin_str_lit("__nat_blk_", 10), v_sym);
+            LIN_GC_TRACE(2, &v_wSym, lin_gc_trace_str);
+            if ((!(lin_set_has_String((v_self)->f_definedSyms, v_wSym)))) {
+                lin_m_NatBuf_AlignTo(&(((v_self)->f_asm).f_code), ((int64_t)16), ((int64_t)0xCC));
+                lin_map_set_Map_String_I64((v_self)->f_fnAddrs, v_wSym, lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+                lin_set_add_String((v_self)->f_definedSyms, v_wSym);
+                lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R10, lin_c_REG_RSP, ((int64_t)0), ((int64_t)8), false);
+                lin_m_X64Asm_SubRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)136));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)32), lin_c_REG_RBX, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)40), lin_c_REG_R12, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)48), lin_c_REG_R13, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)56), lin_c_REG_R14, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)64), lin_c_REG_R15, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)72), lin_c_REG_RSI, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)80), lin_c_REG_RDI, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)96), lin_c_REG_RCX, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)104), lin_c_REG_RDX, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)112), lin_c_REG_R8, ((int64_t)8));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)120), lin_c_REG_R9, ((int64_t)8));
+                lin_m_X64Asm_LeaRM(&((v_self)->f_asm), lin_c_REG_RCX, lin_c_REG_RSP, ((int64_t)32));
+                lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_RBP);
+                lin_m_X64Asm_MovRR(&((v_self)->f_asm), lin_c_REG_R8, lin_c_REG_R10);
+                lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_nat_gc_enter_blocking", 25));
+                lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RCX, lin_c_REG_RSP, ((int64_t)96), ((int64_t)8), false);
+                lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RDX, lin_c_REG_RSP, ((int64_t)104), ((int64_t)8), false);
+                lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R8, lin_c_REG_RSP, ((int64_t)112), ((int64_t)8), false);
+                lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_R9, lin_c_REG_RSP, ((int64_t)120), ((int64_t)8), false);
+                lin_m_X64Asm_CallRipInd(&((v_self)->f_asm), lin_str_concat(lin_str_lit("__imp_", 6), v_sym));
+                lin_m_X64Asm_StoreMem(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)96), lin_c_REG_RAX, ((int64_t)8));
+                lin_m_X64Asm_CallRel32(&((v_self)->f_asm), lin_str_lit("lin_nat_gc_exit_blocking", 24));
+                lin_m_X64Asm_LoadMem(&((v_self)->f_asm), lin_c_REG_RAX, lin_c_REG_RSP, ((int64_t)96), ((int64_t)8), false);
+                lin_m_X64Asm_AddRI32(&((v_self)->f_asm), lin_c_REG_RSP, ((int64_t)136));
+                lin_m_X64Asm_Ret(&((v_self)->f_asm));
+            }
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        lin_gc_top_frame = _lin_iter_frame;
+    }
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_NatLinker_EmitStackMapTables(lin_T_NatLinker * v_self) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("__lin_text_end", 14), lin_m_NatBuf_Len(((v_self)->f_asm).f_code));
+    int64_t v_nFuncs = lin_list_len((v_self)->f_stackFuncs);
+    LinList * v_fOrder = lin_list_new_I64(4);
+    LIN_GC_ROOT(1, &v_fOrder);
+    LinList * v_fKeys = lin_list_new_I64(4);
+    LIN_GC_ROOT(2, &v_fKeys);
+    int64_t v_fi = ((int64_t)0);
+    while ((v_fi < v_nFuncs)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_list_push_I64(v_fOrder, v_fi);
+        lin_list_push_I64(v_fKeys, ((*lin_list_at_NatStackFuncRec((v_self)->f_stackFuncs, v_fi))).f_startOff);
+        v_fi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_fn_NatSortIndicesByKey(v_fOrder, v_fKeys);
+    LinList * v_fNewIdx = lin_list_new_I64(4);
+    LIN_GC_ROOT(3, &v_fNewIdx);
+    v_fi = ((int64_t)0);
+    while ((v_fi < v_nFuncs)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_list_push_I64(v_fNewIdx, ((int64_t)0));
+        v_fi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    v_fi = ((int64_t)0);
+    while ((v_fi < v_nFuncs)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        (*lin_list_at_I64(v_fNewIdx, (*lin_list_at_I64(v_fOrder, v_fi)))) = v_fi;
+        v_fi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    LinList * v_fPtrOffRels = lin_list_new_I64(4);
+    LIN_GC_ROOT(4, &v_fPtrOffRels);
+    v_fi = ((int64_t)0);
+    while ((v_fi < v_nFuncs)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_T_NatStackFuncRec v_sf = (*lin_list_at_NatStackFuncRec((v_self)->f_stackFuncs, (*lin_list_at_I64(v_fOrder, v_fi))));
+        LIN_GC_TRACE(1, &v_sf, lin_trace_S_NatStackFuncRec);
+        if ((lin_list_len((v_sf).f_ptrOffs) > ((int64_t)0))) {
+            lin_m_NatBuf_AlignTo(&((v_self)->f_rdata), ((int64_t)4), ((int64_t)0));
+            lin_list_push_I64(v_fPtrOffRels, lin_m_NatBuf_Len((v_self)->f_rdata));
+            {
+                LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                LinList * _lin_b1 = (v_sf).f_ptrOffs;
+                LIN_GC_ROOT(1, &_lin_b1);
+                for (int64_t _lin_b2 = 0; _lin_b2 < _lin_b1->len; _lin_b2++) {
+                    int64_t v_off = ((int64_t *)_lin_b1->data)[_lin_b2];
+                    LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                    (void)_lin_loop_frame;
+                    lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), v_off);
+                    lin_gc_top_frame = _lin_loop_frame;
+                }
+                lin_gc_top_frame = _lin_iter_frame;
+            }
+        } else {
+            lin_list_push_I64(v_fPtrOffRels, ((int64_t)0));
+        }
+        v_fi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_m_NatBuf_AlignTo(&((v_self)->f_rdata), ((int64_t)8), ((int64_t)0));
+    lin_map_set_Map_String_I64((v_self)->f_rdataAddrs, lin_str_lit("__lin_stack_funcs", 17), lin_m_NatBuf_Len((v_self)->f_rdata));
+    v_fi = ((int64_t)0);
+    while ((v_fi < v_nFuncs)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_T_NatStackFuncRec v_sf = (*lin_list_at_NatStackFuncRec((v_self)->f_stackFuncs, (*lin_list_at_I64(v_fOrder, v_fi))));
+        LIN_GC_TRACE(1, &v_sf, lin_trace_S_NatStackFuncRec);
+        int64_t _lin_b3 = {0};
+        if ((!lin_str_eq((v_sf).f_traceSym, lin_str_lit("", 0)))) {
+            _lin_b3 = lin_map_get_or_Map_String_I64((v_self)->f_fnAddrs, (v_sf).f_traceSym, ((int64_t)0));
+        } else {
+            _lin_b3 = ((int64_t)0);
+        }
+        int64_t v_trRel = _lin_b3;
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (v_sf).f_startOff);
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (v_sf).f_endOff);
+        lin_m_NatBuf_Emit64LE(&((v_self)->f_rdata), (v_sf).f_saveRegsPacked);
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), lin_list_len((v_sf).f_ptrOffs));
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (*lin_list_at_I64(v_fPtrOffRels, v_fi)));
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), v_trRel);
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), ((int64_t)0));
+        v_fi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    int64_t v_nSites = lin_list_len((v_self)->f_stackSites);
+    LinList * v_sOrder = lin_list_new_I64(4);
+    LIN_GC_ROOT(5, &v_sOrder);
+    LinList * v_sKeys = lin_list_new_I64(4);
+    LIN_GC_ROOT(6, &v_sKeys);
+    int64_t v_si = ((int64_t)0);
+    while ((v_si < v_nSites)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_list_push_I64(v_sOrder, v_si);
+        lin_list_push_I64(v_sKeys, ((*lin_list_at_NatStackSiteRec((v_self)->f_stackSites, v_si))).f_retOff);
+        v_si += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_fn_NatSortIndicesByKey(v_sOrder, v_sKeys);
+    LinList * v_sEpRels = lin_list_new_I64(4);
+    LIN_GC_ROOT(7, &v_sEpRels);
+    LinList * v_sEaRels = lin_list_new_I64(4);
+    LIN_GC_ROOT(8, &v_sEaRels);
+    v_si = ((int64_t)0);
+    while ((v_si < v_nSites)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_T_NatStackSiteRec v_ss = (*lin_list_at_NatStackSiteRec((v_self)->f_stackSites, (*lin_list_at_I64(v_sOrder, v_si))));
+        LIN_GC_TRACE(1, &v_ss, lin_trace_S_NatStackSiteRec);
+        if ((lin_list_len((v_ss).f_extraPtrs) > ((int64_t)0))) {
+            lin_m_NatBuf_AlignTo(&((v_self)->f_rdata), ((int64_t)4), ((int64_t)0));
+            lin_list_push_I64(v_sEpRels, lin_m_NatBuf_Len((v_self)->f_rdata));
+            {
+                LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                LinList * _lin_b4 = (v_ss).f_extraPtrs;
+                LIN_GC_ROOT(1, &_lin_b4);
+                for (int64_t _lin_b5 = 0; _lin_b5 < _lin_b4->len; _lin_b5++) {
+                    int64_t v_off = ((int64_t *)_lin_b4->data)[_lin_b5];
+                    LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                    (void)_lin_loop_frame;
+                    lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), v_off);
+                    lin_gc_top_frame = _lin_loop_frame;
+                }
+                lin_gc_top_frame = _lin_iter_frame;
+            }
+        } else {
+            lin_list_push_I64(v_sEpRels, ((int64_t)0));
+        }
+        if ((lin_list_len((v_ss).f_extraAggs) > ((int64_t)0))) {
+            lin_m_NatBuf_AlignTo(&((v_self)->f_rdata), ((int64_t)4), ((int64_t)0));
+            lin_list_push_I64(v_sEaRels, lin_m_NatBuf_Len((v_self)->f_rdata));
+            {
+                LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                LinList * _lin_b6 = (v_ss).f_extraAggs;
+                LIN_GC_ROOT(1, &_lin_b6);
+                for (int64_t _lin_b7 = 0; _lin_b7 < _lin_b6->len; _lin_b7++) {
+                    lin_T_NatStackAggItem v_ag = ((lin_T_NatStackAggItem *)_lin_b6->data)[_lin_b7];
+                    LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                    (void)_lin_loop_frame;
+                    LIN_GC_TRACE(1, &v_ag, lin_trace_S_NatStackAggItem);
+                    lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (v_ag).f_off);
+                    lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), lin_map_get_or_Map_String_I64((v_self)->f_fnAddrs, (v_ag).f_traceSym, ((int64_t)0)));
+                    lin_gc_top_frame = _lin_loop_frame;
+                }
+                lin_gc_top_frame = _lin_iter_frame;
+            }
+        } else {
+            lin_list_push_I64(v_sEaRels, ((int64_t)0));
+        }
+        v_si += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_m_NatBuf_AlignTo(&((v_self)->f_rdata), ((int64_t)8), ((int64_t)0));
+    lin_map_set_Map_String_I64((v_self)->f_rdataAddrs, lin_str_lit("__lin_stack_sites", 17), lin_m_NatBuf_Len((v_self)->f_rdata));
+    v_si = ((int64_t)0);
+    while ((v_si < v_nSites)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_T_NatStackSiteRec v_ss = (*lin_list_at_NatStackSiteRec((v_self)->f_stackSites, (*lin_list_at_I64(v_sOrder, v_si))));
+        LIN_GC_TRACE(1, &v_ss, lin_trace_S_NatStackSiteRec);
+        int64_t _lin_b8 = {0};
+        if ((((v_ss).f_funcIdx >= ((int64_t)0)) && ((v_ss).f_funcIdx < v_nFuncs))) {
+            _lin_b8 = (*lin_list_at_I64(v_fNewIdx, (v_ss).f_funcIdx));
+        } else {
+            _lin_b8 = ((int64_t)0);
+        }
+        int64_t v_mappedFi = _lin_b8;
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (v_ss).f_retOff);
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), v_mappedFi);
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (v_ss).f_liveRegMask);
+        lin_m_NatBuf_Emit16LE(&((v_self)->f_rdata), lin_list_len((v_ss).f_extraPtrs));
+        lin_m_NatBuf_Emit16LE(&((v_self)->f_rdata), lin_list_len((v_ss).f_extraAggs));
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (*lin_list_at_I64(v_sEpRels, v_si)));
+        lin_m_NatBuf_Emit32LE(&((v_self)->f_rdata), (*lin_list_at_I64(v_sEaRels, v_si)));
+        v_si += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_m_NatBuf_AlignTo(&((v_self)->f_rdata), ((int64_t)8), ((int64_t)0));
+    lin_map_set_Map_String_I64((v_self)->f_rdataAddrs, lin_str_lit("__lin_stack_func_count", 22), lin_m_NatBuf_Len((v_self)->f_rdata));
+    lin_m_NatBuf_Emit64LE(&((v_self)->f_rdata), v_nFuncs);
+    lin_map_set_Map_String_I64((v_self)->f_rdataAddrs, lin_str_lit("__lin_stack_site_count", 22), lin_m_NatBuf_Len((v_self)->f_rdata));
+    lin_m_NatBuf_Emit64LE(&((v_self)->f_rdata), v_nSites);
     lin_gc_top_frame = _lin_entry_frame;
 }
 
@@ -53616,23 +54610,6 @@ static void lin_fn_OptimizeIrFunc(lin_T_IrFunc * v_fn) {
     lin_gc_top_frame = _lin_entry_frame;
 }
 
-static void lin_m_X64Asm_AluRI32(lin_T_X64Asm * v_self, int64_t v_ext, int64_t v_dst, int64_t v_imm) {
-    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
-    (void)_lin_entry_frame;
-    lin_m_X64Asm_EmitRex(v_self, true, ((int64_t)0), ((int64_t)0), v_dst, false);
-    if (((v_imm >= (-((int64_t)128))) && (v_imm <= ((int64_t)127)))) {
-        lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x83));
-        lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)(v_ext), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
-        lin_m_NatBuf_Emit8(&((v_self)->f_code), v_imm);
-        lin_gc_top_frame = _lin_entry_frame;
-        return;
-    }
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x81));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)(v_ext), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
-    lin_m_NatBuf_Emit32LE(&((v_self)->f_code), v_imm);
-    lin_gc_top_frame = _lin_entry_frame;
-}
-
 static void lin_m_X64Asm_EmitRex(lin_T_X64Asm * v_self, bool v_w, int64_t v_reg, int64_t v_idx, int64_t v_rm, bool v_forceRex) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -53652,6 +54629,23 @@ static void lin_m_X64Asm_EmitRex(lin_T_X64Asm * v_self, bool v_w, int64_t v_reg,
     if (((v_rex != ((int64_t)0x40)) || v_forceRex)) {
         lin_m_NatBuf_Emit8(&((v_self)->f_code), v_rex);
     }
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
+static void lin_m_X64Asm_AluRI32(lin_T_X64Asm * v_self, int64_t v_ext, int64_t v_dst, int64_t v_imm) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    lin_m_X64Asm_EmitRex(v_self, true, ((int64_t)0), ((int64_t)0), v_dst, false);
+    if (((v_imm >= (-((int64_t)128))) && (v_imm <= ((int64_t)127)))) {
+        lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x83));
+        lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)(v_ext), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
+        lin_m_NatBuf_Emit8(&((v_self)->f_code), v_imm);
+        lin_gc_top_frame = _lin_entry_frame;
+        return;
+    }
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x81));
+    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)(v_ext), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
+    lin_m_NatBuf_Emit32LE(&((v_self)->f_code), v_imm);
     lin_gc_top_frame = _lin_entry_frame;
 }
 
@@ -53704,20 +54698,6 @@ static void lin_m_X64Asm_CmpRR(lin_T_X64Asm * v_self, int64_t v_a, int64_t v_b) 
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
     lin_m_X64Asm_AluRR(v_self, ((int64_t)0x39), v_a, v_b);
-    lin_gc_top_frame = _lin_entry_frame;
-}
-
-static void lin_m_X64Asm_Setcc(lin_T_X64Asm * v_self, int64_t v_cc, int64_t v_dst) {
-    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
-    (void)_lin_entry_frame;
-    lin_m_X64Asm_EmitRex(v_self, false, ((int64_t)0), ((int64_t)0), v_dst, (v_dst >= ((int64_t)4)));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)0x90) + v_cc));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), (((int64_t)0xC0) | (v_dst & ((int64_t)7))));
-    lin_m_X64Asm_EmitRex(v_self, false, v_dst, ((int64_t)0), v_dst, (v_dst >= ((int64_t)4)));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xB6));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((((int64_t)0xC0) | ((int64_t)lin_i_shl((int64_t)((v_dst & ((int64_t)7))), (int64_t)(((int64_t)3)), (int64_t)(sizeof(int64_t) * 8)))) | (v_dst & ((int64_t)7))));
     lin_gc_top_frame = _lin_entry_frame;
 }
 
@@ -53800,6 +54780,19 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
     LIN_GC_ROOT(9, &v_backEnds);
     LinList * v_blockStartPos = lin_list_new_I64(4);
     LIN_GC_ROOT(10, &v_blockStartPos);
+    LinList * v_vregNotGcBase = lin_list_new_Bool(4);
+    LIN_GC_ROOT(11, &v_vregNotGcBase);
+    LinList * v_varParamAddrVRegs = lin_list_new_Bool(4);
+    LIN_GC_ROOT(12, &v_varParamAddrVRegs);
+    v_vi = ((int64_t)0);
+    while ((v_vi < v_nV)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_list_push_Bool(v_vregNotGcBase, false);
+        lin_list_push_Bool(v_varParamAddrVRegs, false);
+        v_vi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
     int64_t v_pos = ((int64_t)0);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
@@ -53849,6 +54842,12 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             if (((v_sid >= ((int64_t)0)) && (v_sid < v_nSlots))) {
                                 (*lin_list_at_Bool(v_slotUsed, v_sid)) = true;
                             }
+                            if (((v_d >= ((int64_t)0)) && (v_d < v_nV))) {
+                                (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                                if ((((v_sid >= ((int64_t)0)) && (v_sid < v_nSlots)) && ((*lin_list_at_IrSlot((v_fn)->f_slots, v_sid))).f_isVarParam)) {
+                                    (*lin_list_at_Bool(v_varParamAddrVRegs, v_d)) = true;
+                                }
+                            }
                         } else if ((_lin_b7).tag == 33) {
                             int64_t v_sid = (_lin_b7).payload.v_GcRootSlot.f_0;
                             if (((v_sid >= ((int64_t)0)) && (v_sid < v_nSlots))) {
@@ -53863,10 +54862,16 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             if (lin_map_has_Map_String_I64(v_tlsOffsets, v_sym)) {
                                 lin_list_push_I64(v_clobbers, v_pos);
                             }
+                            if (((v_d >= ((int64_t)0)) && (v_d < v_nV))) {
+                                (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                            }
                             lin_gc_top_frame = _lin_arm_frame;
                         } else if ((_lin_b7).tag == 8) {
                             int64_t v_d = (_lin_b7).payload.v_FuncAddr.f_0;
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_d, v_pos);
+                            if (((v_d >= ((int64_t)0)) && (v_d < v_nV))) {
+                                (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                            }
                         } else if ((_lin_b7).tag == 9) {
                             int64_t v_d = (_lin_b7).payload.v_Load.f_0;
                             int64_t v_a = (_lin_b7).payload.v_Load.f_1;
@@ -53883,10 +54888,36 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_a, v_pos);
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_d, v_pos);
                         } else if ((_lin_b7).tag == 12) {
+                            LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
                             int64_t v_a = (_lin_b7).payload.v_GcStore.f_0;
                             int64_t v_s = (_lin_b7).payload.v_GcStore.f_2;
+                            lin_E_IrValKind v_k = (_lin_b7).payload.v_GcStore.f_3;
+                            LIN_GC_TRACE(1, &v_k, lin_trace_E_IrValKind);
+                            int64_t v_sz = (_lin_b7).payload.v_GcStore.f_4;
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_a, v_pos);
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_s, v_pos);
+                            if ((!((v_fn)->f_isNoGC))) {
+                                bool _lin_b8 = {0};
+                                {
+                                    LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                                    lin_E_IrValKind _lin_b9 = v_k;
+                                    LIN_GC_TRACE(1, &_lin_b9, lin_trace_E_IrValKind);
+                                    if ((_lin_b9).tag == 12) {
+                                        _lin_b8 = (v_sz == ((int64_t)8));
+                                    } else if ((_lin_b9).tag == 14) {
+                                        int64_t v_lid = (_lin_b9).payload.v_Aggregate.f_0;
+                                        _lin_b8 = (((v_lid >= ((int64_t)0)) && (v_lid < lin_list_len((v_prog)->f_layouts))) && (((lin_list_len(((*lin_list_at_P_IrTypeLayout((v_prog)->f_layouts, v_lid)))->f_gcPtrOffsets) > ((int64_t)0)) || (lin_list_len(((*lin_list_at_P_IrTypeLayout((v_prog)->f_layouts, v_lid)))->f_strOffsets) > ((int64_t)0))) || (!lin_str_eq(((*lin_list_at_P_IrTypeLayout((v_prog)->f_layouts, v_lid)))->f_traceSym, lin_str_lit("", 0)))));
+                                    } else {
+                                        _lin_b8 = false;
+                                    }
+                                    lin_gc_top_frame = _lin_match_frame;
+                                }
+                                bool v_needsWb = _lin_b8;
+                                if (v_needsWb) {
+                                    lin_list_push_I64(v_clobbers, v_pos);
+                                }
+                            }
+                            lin_gc_top_frame = _lin_arm_frame;
                         } else if ((_lin_b7).tag == 13) {
                             int64_t v_d = (_lin_b7).payload.v_RawLoad.f_0;
                             int64_t v_a = (_lin_b7).payload.v_RawLoad.f_1;
@@ -53910,6 +54941,9 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             int64_t v_b = (_lin_b7).payload.v_FieldAddr.f_1;
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_b, v_pos);
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_d, v_pos);
+                            if (((v_d >= ((int64_t)0)) && (v_d < v_nV))) {
+                                (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                            }
                         } else if ((_lin_b7).tag == 18) {
                             int64_t v_d = (_lin_b7).payload.v_IndexAddr.f_0;
                             int64_t v_b = (_lin_b7).payload.v_IndexAddr.f_1;
@@ -53917,6 +54951,9 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_b, v_pos);
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_ix, v_pos);
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_d, v_pos);
+                            if (((v_d >= ((int64_t)0)) && (v_d < v_nV))) {
+                                (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                            }
                         } else if ((_lin_b7).tag == 19) {
                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
                             int64_t v_d = (_lin_b7).payload.v_BinOp.f_0;
@@ -53962,10 +54999,10 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             LIN_GC_ROOT(2, &v_args);
                             {
                                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                LinList * _lin_b8 = v_args;
-                                LIN_GC_ROOT(1, &_lin_b8);
-                                for (int64_t _lin_b9 = 0; _lin_b9 < _lin_b8->len; _lin_b9++) {
-                                    int64_t v_a = ((int64_t *)_lin_b8->data)[_lin_b9];
+                                LinList * _lin_b10 = v_args;
+                                LIN_GC_ROOT(1, &_lin_b10);
+                                for (int64_t _lin_b11 = 0; _lin_b11 < _lin_b10->len; _lin_b11++) {
+                                    int64_t v_a = ((int64_t *)_lin_b10->data)[_lin_b11];
                                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                     (void)_lin_loop_frame;
                                     lin_fn_RecordIntervalUse(v_starts, v_ends, v_a, v_pos);
@@ -53981,19 +55018,19 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                                     LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
                                     lin_E_IrValKind v_ak = ((*lin_list_at_IrVReg((v_fn)->f_vregs, v_av))).f_kind;
                                     LIN_GC_TRACE(1, &v_ak, lin_trace_E_IrValKind);
-                                    bool _lin_b10 = {0};
+                                    bool _lin_b12 = {0};
                                     {
                                         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                                        lin_E_IrValKind _lin_b11 = v_ak;
-                                        LIN_GC_TRACE(2, &_lin_b11, lin_trace_E_IrValKind);
-                                        if ((_lin_b11).tag == 14) {
-                                            _lin_b10 = true;
+                                        lin_E_IrValKind _lin_b13 = v_ak;
+                                        LIN_GC_TRACE(2, &_lin_b13, lin_trace_E_IrValKind);
+                                        if ((_lin_b13).tag == 14) {
+                                            _lin_b12 = true;
                                         } else {
-                                            _lin_b10 = false;
+                                            _lin_b12 = false;
                                         }
                                         lin_gc_top_frame = _lin_match_frame;
                                     }
-                                    if (((((*lin_list_at_IrVReg((v_fn)->f_vregs, v_av))).f_size > ((int64_t)8)) || _lin_b10)) {
+                                    if (((((*lin_list_at_IrVReg((v_fn)->f_vregs, v_av))).f_size > ((int64_t)8)) || _lin_b12)) {
                                         v_isInlinedNoCall = true;
                                     }
                                     lin_gc_top_frame = _lin_blk_frame;
@@ -54010,10 +55047,10 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             LIN_GC_ROOT(1, &v_args);
                             {
                                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                LinList * _lin_b12 = v_args;
-                                LIN_GC_ROOT(1, &_lin_b12);
-                                for (int64_t _lin_b13 = 0; _lin_b13 < _lin_b12->len; _lin_b13++) {
-                                    int64_t v_a = ((int64_t *)_lin_b12->data)[_lin_b13];
+                                LinList * _lin_b14 = v_args;
+                                LIN_GC_ROOT(1, &_lin_b14);
+                                for (int64_t _lin_b15 = 0; _lin_b15 < _lin_b14->len; _lin_b15++) {
+                                    int64_t v_a = ((int64_t *)_lin_b14->data)[_lin_b15];
                                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                     (void)_lin_loop_frame;
                                     lin_fn_RecordIntervalUse(v_starts, v_ends, v_a, v_pos);
@@ -54033,10 +55070,10 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_fv, v_pos);
                             {
                                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                LinList * _lin_b14 = v_args;
-                                LIN_GC_ROOT(1, &_lin_b14);
-                                for (int64_t _lin_b15 = 0; _lin_b15 < _lin_b14->len; _lin_b15++) {
-                                    int64_t v_a = ((int64_t *)_lin_b14->data)[_lin_b15];
+                                LinList * _lin_b16 = v_args;
+                                LIN_GC_ROOT(1, &_lin_b16);
+                                for (int64_t _lin_b17 = 0; _lin_b17 < _lin_b16->len; _lin_b17++) {
+                                    int64_t v_a = ((int64_t *)_lin_b16->data)[_lin_b17];
                                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                     (void)_lin_loop_frame;
                                     lin_fn_RecordIntervalUse(v_starts, v_ends, v_a, v_pos);
@@ -54056,10 +55093,10 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_dv, v_pos);
                             {
                                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                                LinList * _lin_b16 = v_args;
-                                LIN_GC_ROOT(1, &_lin_b16);
-                                for (int64_t _lin_b17 = 0; _lin_b17 < _lin_b16->len; _lin_b17++) {
-                                    int64_t v_a = ((int64_t *)_lin_b16->data)[_lin_b17];
+                                LinList * _lin_b18 = v_args;
+                                LIN_GC_ROOT(1, &_lin_b18);
+                                for (int64_t _lin_b19 = 0; _lin_b19 < _lin_b18->len; _lin_b19++) {
+                                    int64_t v_a = ((int64_t *)_lin_b18->data)[_lin_b19];
                                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                     (void)_lin_loop_frame;
                                     lin_fn_RecordIntervalUse(v_starts, v_ends, v_a, v_pos);
@@ -54123,6 +55160,11 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                             int64_t v_mr = (_lin_b7).payload.v_Panic.f_0;
                             lin_fn_RecordIntervalUse(v_starts, v_ends, v_mr, v_pos);
                             lin_list_push_I64(v_clobbers, v_pos);
+                        } else if ((_lin_b7).tag == 36) {
+                            int64_t v_arg = (_lin_b7).payload.v_Safepoint.f_0;
+                            if ((v_arg == ((int64_t)0))) {
+                                lin_list_push_I64(v_clobbers, v_pos);
+                            }
                         } else if ((_lin_b7).tag == 42) {
                             int64_t v_d = (_lin_b7).payload.v_AtomicOp.f_0;
                             int64_t v_p = (_lin_b7).payload.v_AtomicOp.f_2;
@@ -54144,17 +55186,17 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
             }
             {
                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                lin_E_IrTerm _lin_b18 = (v_blk)->f_term;
-                LIN_GC_TRACE(2, &_lin_b18, lin_trace_E_IrTerm);
-                if ((_lin_b18).tag == 2) {
-                    int64_t v_c = (_lin_b18).payload.v_CondBr.f_0;
+                lin_E_IrTerm _lin_b20 = (v_blk)->f_term;
+                LIN_GC_TRACE(2, &_lin_b20, lin_trace_E_IrTerm);
+                if ((_lin_b20).tag == 2) {
+                    int64_t v_c = (_lin_b20).payload.v_CondBr.f_0;
                     lin_fn_RecordIntervalUse(v_starts, v_ends, v_c, v_pos);
-                } else if ((_lin_b18).tag == 3) {
-                    int64_t v_v = (_lin_b18).payload.v_Switch.f_0;
+                } else if ((_lin_b20).tag == 3) {
+                    int64_t v_v = (_lin_b20).payload.v_Switch.f_0;
                     lin_fn_RecordIntervalUse(v_starts, v_ends, v_v, v_pos);
-                } else if ((_lin_b18).tag == 4) {
-                    bool v_hv = (_lin_b18).payload.v_Ret.f_0;
-                    int64_t v_v = (_lin_b18).payload.v_Ret.f_1;
+                } else if ((_lin_b20).tag == 4) {
+                    bool v_hv = (_lin_b20).payload.v_Ret.f_0;
+                    int64_t v_v = (_lin_b20).payload.v_Ret.f_1;
                     if (v_hv) {
                         lin_fn_RecordIntervalUse(v_starts, v_ends, v_v, v_pos);
                     }
@@ -54166,16 +55208,16 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
             int64_t v_backTarget = (-((int64_t)1));
             {
                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                lin_E_IrTerm _lin_b19 = (v_blk)->f_term;
-                LIN_GC_TRACE(3, &_lin_b19, lin_trace_E_IrTerm);
-                if ((_lin_b19).tag == 1) {
-                    int64_t v_t = (_lin_b19).payload.v_Br.f_0;
+                lin_E_IrTerm _lin_b21 = (v_blk)->f_term;
+                LIN_GC_TRACE(3, &_lin_b21, lin_trace_E_IrTerm);
+                if ((_lin_b21).tag == 1) {
+                    int64_t v_t = (_lin_b21).payload.v_Br.f_0;
                     if ((v_t <= v_curB)) {
                         v_backTarget = v_t;
                     }
-                } else if ((_lin_b19).tag == 2) {
-                    int64_t v_tb = (_lin_b19).payload.v_CondBr.f_1;
-                    int64_t v_eb = (_lin_b19).payload.v_CondBr.f_2;
+                } else if ((_lin_b21).tag == 2) {
+                    int64_t v_tb = (_lin_b21).payload.v_CondBr.f_1;
+                    int64_t v_eb = (_lin_b21).payload.v_CondBr.f_2;
                     if ((v_tb <= v_curB)) {
                         v_backTarget = v_tb;
                     }
@@ -54195,8 +55237,105 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
         }
         lin_gc_top_frame = _lin_iter_frame;
     }
+    bool v_propChanged = true;
+    while (v_propChanged) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        v_propChanged = false;
+        {
+            LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+            LinList * _lin_b22 = (v_fn)->f_blocks;
+            LIN_GC_ROOT(1, &_lin_b22);
+            for (int64_t _lin_b23 = 0; _lin_b23 < _lin_b22->len; _lin_b23++) {
+                lin_T_IrBlock * v_blk = ((lin_T_IrBlock * *)_lin_b22->data)[_lin_b23];
+                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                (void)_lin_loop_frame;
+                LIN_GC_ROOT(1, &v_blk);
+                {
+                    LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                    LinList * _lin_b24 = (v_blk)->f_insts;
+                    LIN_GC_ROOT(1, &_lin_b24);
+                    for (int64_t _lin_b25 = 0; _lin_b25 < _lin_b24->len; _lin_b25++) {
+                        lin_E_IrInst v_inst = ((lin_E_IrInst *)_lin_b24->data)[_lin_b25];
+                        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                        (void)_lin_loop_frame;
+                        LIN_GC_TRACE(1, &v_inst, lin_trace_E_IrInst);
+                        {
+                            LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                            lin_E_IrInst _lin_b26 = v_inst;
+                            LIN_GC_TRACE(2, &_lin_b26, lin_trace_E_IrInst);
+                            if ((_lin_b26).tag == 9) {
+                                int64_t v_d = (_lin_b26).payload.v_Load.f_0;
+                                int64_t v_a = (_lin_b26).payload.v_Load.f_1;
+                                if (((((((v_d >= ((int64_t)0)) && (v_d < v_nV)) && (v_a >= ((int64_t)0))) && (v_a < v_nV)) && (*lin_list_at_Bool(v_varParamAddrVRegs, v_a))) && (!((*lin_list_at_Bool(v_vregNotGcBase, v_d)))))) {
+                                    (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                                    v_propChanged = true;
+                                }
+                            } else if ((_lin_b26).tag == 23) {
+                                int64_t v_d = (_lin_b26).payload.v_Move.f_0;
+                                int64_t v_s = (_lin_b26).payload.v_Move.f_1;
+                                if (((((v_d >= ((int64_t)0)) && (v_d < v_nV)) && (v_s >= ((int64_t)0))) && (v_s < v_nV))) {
+                                    if (((*lin_list_at_Bool(v_varParamAddrVRegs, v_s)) && (!((*lin_list_at_Bool(v_varParamAddrVRegs, v_d)))))) {
+                                        (*lin_list_at_Bool(v_varParamAddrVRegs, v_d)) = true;
+                                        v_propChanged = true;
+                                    }
+                                    if (((*lin_list_at_Bool(v_vregNotGcBase, v_s)) && (!((*lin_list_at_Bool(v_vregNotGcBase, v_d)))))) {
+                                        (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                                        v_propChanged = true;
+                                    }
+                                }
+                            } else if ((_lin_b26).tag == 22) {
+                                int64_t v_d = (_lin_b26).payload.v_Cast.f_0;
+                                int64_t v_s = (_lin_b26).payload.v_Cast.f_1;
+                                if (((((v_d >= ((int64_t)0)) && (v_d < v_nV)) && (v_s >= ((int64_t)0))) && (v_s < v_nV))) {
+                                    if (((*lin_list_at_Bool(v_varParamAddrVRegs, v_s)) && (!((*lin_list_at_Bool(v_varParamAddrVRegs, v_d)))))) {
+                                        (*lin_list_at_Bool(v_varParamAddrVRegs, v_d)) = true;
+                                        v_propChanged = true;
+                                    }
+                                    if (((*lin_list_at_Bool(v_vregNotGcBase, v_s)) && (!((*lin_list_at_Bool(v_vregNotGcBase, v_d)))))) {
+                                        (*lin_list_at_Bool(v_vregNotGcBase, v_d)) = true;
+                                        v_propChanged = true;
+                                    }
+                                }
+                            } else {
+                            }
+                            lin_gc_top_frame = _lin_match_frame;
+                        }
+                        lin_gc_top_frame = _lin_loop_frame;
+                    }
+                    lin_gc_top_frame = _lin_iter_frame;
+                }
+                lin_gc_top_frame = _lin_loop_frame;
+            }
+            lin_gc_top_frame = _lin_iter_frame;
+        }
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    LinList * v_vregIsGcPtr = lin_list_new_Bool(4);
+    LIN_GC_ROOT(13, &v_vregIsGcPtr);
+    v_vi = ((int64_t)0);
+    while ((v_vi < v_nV)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        bool _lin_b27 = {0};
+        {
+            LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+            lin_E_IrValKind _lin_b28 = ((*lin_list_at_IrVReg((v_fn)->f_vregs, v_vi))).f_kind;
+            LIN_GC_TRACE(1, &_lin_b28, lin_trace_E_IrValKind);
+            if ((_lin_b28).tag == 12) {
+                _lin_b27 = (!((*lin_list_at_Bool(v_vregNotGcBase, v_vi))));
+            } else {
+                _lin_b27 = false;
+            }
+            lin_gc_top_frame = _lin_match_frame;
+        }
+        bool v_isGp = _lin_b27;
+        lin_list_push_Bool(v_vregIsGcPtr, v_isGp);
+        v_vi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
     LinList * v_intervals = lin_list_new_NatInterval(4);
-    LIN_GC_ROOT(11, &v_intervals);
+    LIN_GC_ROOT(14, &v_intervals);
     v_vi = ((int64_t)0);
     while ((v_vi < v_nV)) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
@@ -54206,19 +55345,19 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
             lin_T_IrVReg v_vr = (*lin_list_at_IrVReg((v_fn)->f_vregs, v_vi));
             LIN_GC_TRACE(1, &v_vr, lin_trace_S_IrVReg);
             bool v_isFlt = lin_fn_IrKindIsFloat((v_vr).f_kind);
-            bool _lin_b20 = {0};
+            bool _lin_b29 = {0};
             {
                 LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                lin_E_IrValKind _lin_b21 = (v_vr).f_kind;
-                LIN_GC_TRACE(2, &_lin_b21, lin_trace_E_IrValKind);
-                if ((_lin_b21).tag == 14) {
-                    _lin_b20 = true;
+                lin_E_IrValKind _lin_b30 = (v_vr).f_kind;
+                LIN_GC_TRACE(2, &_lin_b30, lin_trace_E_IrValKind);
+                if ((_lin_b30).tag == 14) {
+                    _lin_b29 = true;
                 } else {
-                    _lin_b20 = false;
+                    _lin_b29 = false;
                 }
                 lin_gc_top_frame = _lin_match_frame;
             }
-            bool v_isAg = _lin_b20;
+            bool v_isAg = _lin_b29;
             lin_list_push_NatInterval(v_intervals, ((lin_T_NatInterval){ .f_vreg = v_vi, .f_startPos = (*lin_list_at_I64(v_starts, v_vi)), .f_endPos = (*lin_list_at_I64(v_ends, v_vi)), .f_isFloat = v_isFlt, .f_isAgg = (v_isAg || ((v_vr).f_size > ((int64_t)8))), .f_physReg = (-((int64_t)1)), .f_spillOff = ((int64_t)0) }));
             lin_gc_top_frame = _lin_blk_frame;
         }
@@ -54289,51 +55428,53 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
         }
     }
     LinList * v_calleePool = lin_list_from_I64((int64_t[]){ lin_c_REG_RBX, lin_c_REG_R12, lin_c_REG_R13, lin_c_REG_R14, lin_c_REG_R15, lin_c_REG_RSI, lin_c_REG_RDI }, 7);
-    LIN_GC_ROOT(12, &v_calleePool);
+    LIN_GC_ROOT(15, &v_calleePool);
     LinList * v_callerPool = lin_list_from_I64((int64_t[]){ lin_c_REG_RCX, lin_c_REG_RDX, lin_c_REG_R8, lin_c_REG_R9 }, 4);
-    LIN_GC_ROOT(13, &v_callerPool);
+    LIN_GC_ROOT(16, &v_callerPool);
     LinList * v_activeGpr = lin_list_new_NatInterval(4);
-    LIN_GC_ROOT(14, &v_activeGpr);
+    LIN_GC_ROOT(17, &v_activeGpr);
     LinList * v_activeSpills = lin_list_new_NatSpillSlot(4);
-    LIN_GC_ROOT(15, &v_activeSpills);
+    LIN_GC_ROOT(18, &v_activeSpills);
     LinList * v_freeSpills = lin_list_new_NatSpillSlot(4);
-    LIN_GC_ROOT(16, &v_freeSpills);
+    LIN_GC_ROOT(19, &v_freeSpills);
     LinList * v_locs = lin_list_new_NatVRegLoc(4);
-    LIN_GC_ROOT(17, &v_locs);
+    LIN_GC_ROOT(20, &v_locs);
     v_vi = ((int64_t)0);
     while ((v_vi < v_nV)) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
         (void)_lin_loop_frame;
         lin_T_IrVReg v_vr = (*lin_list_at_IrVReg((v_fn)->f_vregs, v_vi));
         LIN_GC_TRACE(1, &v_vr, lin_trace_S_IrVReg);
-        bool _lin_b22 = {0};
+        bool _lin_b31 = {0};
         {
             LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-            lin_E_IrValKind _lin_b23 = (v_vr).f_kind;
-            LIN_GC_TRACE(2, &_lin_b23, lin_trace_E_IrValKind);
-            if ((_lin_b23).tag == 14) {
-                _lin_b22 = true;
+            lin_E_IrValKind _lin_b32 = (v_vr).f_kind;
+            LIN_GC_TRACE(2, &_lin_b32, lin_trace_E_IrValKind);
+            if ((_lin_b32).tag == 14) {
+                _lin_b31 = true;
             } else {
-                _lin_b22 = false;
+                _lin_b31 = false;
             }
             lin_gc_top_frame = _lin_match_frame;
         }
-        bool v_isAg = _lin_b22;
+        bool v_isAg = _lin_b31;
         lin_list_push_NatVRegLoc(v_locs, ((lin_T_NatVRegLoc){ .f_reg = (-((int64_t)1)), .f_isFloat = lin_fn_IrKindIsFloat((v_vr).f_kind), .f_isAgg = (v_isAg || ((v_vr).f_size > ((int64_t)8))), .f_spillOff = ((int64_t)0), .f_size = (v_vr).f_size, .f_kind = (v_vr).f_kind }));
         v_vi += ((int64_t)1);
         lin_gc_top_frame = _lin_loop_frame;
     }
     int64_t v_spillCursor = ((int64_t)0);
     LinList * v_calleeUsed = lin_list_from_Bool((bool[]){ false, false, false, false, false, false, false }, 7);
-    LIN_GC_ROOT(18, &v_calleeUsed);
+    LIN_GC_ROOT(21, &v_calleeUsed);
     LinList * v_spillVRegs = lin_list_new_I64(4);
-    LIN_GC_ROOT(19, &v_spillVRegs);
+    LIN_GC_ROOT(22, &v_spillVRegs);
+    LinList * v_gcSpillVRegs = lin_list_new_I64(4);
+    LIN_GC_ROOT(23, &v_gcSpillVRegs);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b24 = v_intervals;
-        LIN_GC_ROOT(1, &_lin_b24);
-        for (int64_t _lin_b25 = 0; _lin_b25 < _lin_b24->len; _lin_b25++) {
-            lin_T_NatInterval v_iv = ((lin_T_NatInterval *)_lin_b24->data)[_lin_b25];
+        LinList * _lin_b33 = v_intervals;
+        LIN_GC_ROOT(1, &_lin_b33);
+        for (int64_t _lin_b34 = 0; _lin_b34 < _lin_b33->len; _lin_b34++) {
+            lin_T_NatInterval v_iv = ((lin_T_NatInterval *)_lin_b33->data)[_lin_b34];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_iv, lin_trace_S_NatInterval);
@@ -54361,14 +55502,47 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                 lin_list_pop_NatSpillSlot(v_activeSpills);
                 lin_gc_top_frame = _lin_loop_frame;
             }
-            if (((v_iv).f_isAgg || (v_iv).f_isFloat)) {
-                int64_t _lin_b26 = {0};
-                if ((((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_size > ((int64_t)8))) {
-                    _lin_b26 = ((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_size;
+            bool _lin_b35 = {0};
+            {
+                LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                lin_E_IrValKind _lin_b36 = ((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_kind;
+                LIN_GC_TRACE(2, &_lin_b36, lin_trace_E_IrValKind);
+                if ((_lin_b36).tag == 12) {
+                    _lin_b35 = (*lin_list_at_Bool(v_vregIsGcPtr, (v_iv).f_vreg));
+                } else if ((_lin_b36).tag == 14) {
+                    int64_t v_lid = (_lin_b36).payload.v_Aggregate.f_0;
+                    _lin_b35 = (((v_lid >= ((int64_t)0)) && (v_lid < lin_list_len((v_prog)->f_layouts))) && ((lin_list_len(((*lin_list_at_P_IrTypeLayout((v_prog)->f_layouts, v_lid)))->f_gcPtrOffsets) > ((int64_t)0)) || (!lin_str_eq(((*lin_list_at_P_IrTypeLayout((v_prog)->f_layouts, v_lid)))->f_traceSym, lin_str_lit("", 0)))));
                 } else {
-                    _lin_b26 = ((int64_t)8);
+                    _lin_b35 = false;
                 }
-                int64_t v_rawSz = _lin_b26;
+                lin_gc_top_frame = _lin_match_frame;
+            }
+            bool v_isGcVal = _lin_b35;
+            bool v_crossesCallGc = (v_isGcVal && ((v_iv).f_isAgg || lin_fn_NatHasClobberInRange(v_clobbers, (v_iv).f_startPos, (v_iv).f_endPos)));
+            if ((((!((v_fn)->f_isNoGC)) && v_fnCanGc) && v_crossesCallGc)) {
+                int64_t _lin_b37 = {0};
+                if ((((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_size > ((int64_t)8))) {
+                    _lin_b37 = ((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_size;
+                } else {
+                    _lin_b37 = ((int64_t)8);
+                }
+                int64_t v_rawSz = _lin_b37;
+                int64_t v_needSz = lin_fn_NatAlignUp(v_rawSz, ((int64_t)8));
+                v_spillCursor = lin_fn_NatAlignUp((v_spillCursor + v_needSz), ((int64_t)8));
+                ((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_spillOff = (((int64_t)0) - v_spillCursor);
+                lin_list_push_I64(v_spillVRegs, (v_iv).f_vreg);
+                lin_list_push_I64(v_gcSpillVRegs, (v_iv).f_vreg);
+                lin_gc_top_frame = _lin_loop_frame;
+                continue;
+            }
+            if (((v_iv).f_isAgg || (v_iv).f_isFloat)) {
+                int64_t _lin_b38 = {0};
+                if ((((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_size > ((int64_t)8))) {
+                    _lin_b38 = ((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_size;
+                } else {
+                    _lin_b38 = ((int64_t)8);
+                }
+                int64_t v_rawSz = _lin_b38;
                 int64_t v_needSz = lin_fn_NatAlignUp(v_rawSz, ((int64_t)8));
                 ((*lin_list_at_NatVRegLoc(v_locs, (v_iv).f_vreg))).f_spillOff = lin_fn_NatAllocSpillSlot(&(v_spillCursor), v_activeSpills, v_freeSpills, v_needSz, (v_iv).f_startPos, (v_iv).f_endPos);
                 lin_list_push_I64(v_spillVRegs, (v_iv).f_vreg);
@@ -54402,19 +55576,19 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
             if ((!(v_crossesCall))) {
                 {
                     LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                    LinList * _lin_b27 = v_callerPool;
-                    LIN_GC_ROOT(1, &_lin_b27);
-                    for (int64_t _lin_b28 = 0; _lin_b28 < _lin_b27->len; _lin_b28++) {
-                        int64_t v_candidate = ((int64_t *)_lin_b27->data)[_lin_b28];
+                    LinList * _lin_b39 = v_callerPool;
+                    LIN_GC_ROOT(1, &_lin_b39);
+                    for (int64_t _lin_b40 = 0; _lin_b40 < _lin_b39->len; _lin_b40++) {
+                        int64_t v_candidate = ((int64_t *)_lin_b39->data)[_lin_b40];
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         bool v_inUse = false;
                         {
                             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                            LinList * _lin_b29 = v_activeGpr;
-                            LIN_GC_ROOT(1, &_lin_b29);
-                            for (int64_t _lin_b30 = 0; _lin_b30 < _lin_b29->len; _lin_b30++) {
-                                lin_T_NatInterval v_act = ((lin_T_NatInterval *)_lin_b29->data)[_lin_b30];
+                            LinList * _lin_b41 = v_activeGpr;
+                            LIN_GC_ROOT(1, &_lin_b41);
+                            for (int64_t _lin_b42 = 0; _lin_b42 < _lin_b41->len; _lin_b42++) {
+                                lin_T_NatInterval v_act = ((lin_T_NatInterval *)_lin_b41->data)[_lin_b42];
                                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                 (void)_lin_loop_frame;
                                 LIN_GC_TRACE(1, &v_act, lin_trace_S_NatInterval);
@@ -54440,19 +55614,19 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
             if ((v_freeReg < ((int64_t)0))) {
                 {
                     LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                    LinList * _lin_b31 = v_calleePool;
-                    LIN_GC_ROOT(1, &_lin_b31);
-                    for (int64_t _lin_b32 = 0; _lin_b32 < _lin_b31->len; _lin_b32++) {
-                        int64_t v_candidate = ((int64_t *)_lin_b31->data)[_lin_b32];
+                    LinList * _lin_b43 = v_calleePool;
+                    LIN_GC_ROOT(1, &_lin_b43);
+                    for (int64_t _lin_b44 = 0; _lin_b44 < _lin_b43->len; _lin_b44++) {
+                        int64_t v_candidate = ((int64_t *)_lin_b43->data)[_lin_b44];
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         bool v_inUse = false;
                         {
                             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                            LinList * _lin_b33 = v_activeGpr;
-                            LIN_GC_ROOT(1, &_lin_b33);
-                            for (int64_t _lin_b34 = 0; _lin_b34 < _lin_b33->len; _lin_b34++) {
-                                lin_T_NatInterval v_act = ((lin_T_NatInterval *)_lin_b33->data)[_lin_b34];
+                            LinList * _lin_b45 = v_activeGpr;
+                            LIN_GC_ROOT(1, &_lin_b45);
+                            for (int64_t _lin_b46 = 0; _lin_b46 < _lin_b45->len; _lin_b46++) {
+                                lin_T_NatInterval v_act = ((lin_T_NatInterval *)_lin_b45->data)[_lin_b46];
                                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                                 (void)_lin_loop_frame;
                                 LIN_GC_TRACE(1, &v_act, lin_trace_S_NatInterval);
@@ -54543,7 +55717,7 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
         lin_gc_top_frame = _lin_iter_frame;
     }
     LinList * v_saveRegs = lin_list_new_I64(4);
-    LIN_GC_ROOT(20, &v_saveRegs);
+    LIN_GC_ROOT(24, &v_saveRegs);
     int64_t v_cidx = ((int64_t)0);
     while ((v_cidx < lin_list_len(v_calleePool))) {
         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
@@ -54557,10 +55731,10 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
     int64_t v_saveBytes = (lin_list_len(v_saveRegs) * ((int64_t)8));
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b35 = v_spillVRegs;
-        LIN_GC_ROOT(1, &_lin_b35);
-        for (int64_t _lin_b36 = 0; _lin_b36 < _lin_b35->len; _lin_b36++) {
-            int64_t v_sv = ((int64_t *)_lin_b35->data)[_lin_b36];
+        LinList * _lin_b47 = v_spillVRegs;
+        LIN_GC_ROOT(1, &_lin_b47);
+        for (int64_t _lin_b48 = 0; _lin_b48 < _lin_b47->len; _lin_b48++) {
+            int64_t v_sv = ((int64_t *)_lin_b47->data)[_lin_b48];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             ((*lin_list_at_NatVRegLoc(v_locs, v_sv))).f_spillOff = (((*lin_list_at_NatVRegLoc(v_locs, v_sv))).f_spillOff - v_saveBytes);
@@ -54570,34 +55744,34 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
     }
     int64_t v_stackCursor = (v_saveBytes + v_spillCursor);
     LinList * v_slotOffs = lin_list_new_I64(4);
-    LIN_GC_ROOT(21, &v_slotOffs);
+    LIN_GC_ROOT(25, &v_slotOffs);
     int64_t v_ssi = ((int64_t)0);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b37 = (v_fn)->f_slots;
-        LIN_GC_ROOT(1, &_lin_b37);
-        for (int64_t _lin_b38 = 0; _lin_b38 < _lin_b37->len; _lin_b38++) {
-            lin_T_IrSlot v_sl = ((lin_T_IrSlot *)_lin_b37->data)[_lin_b38];
+        LinList * _lin_b49 = (v_fn)->f_slots;
+        LIN_GC_ROOT(1, &_lin_b49);
+        for (int64_t _lin_b50 = 0; _lin_b50 < _lin_b49->len; _lin_b50++) {
+            lin_T_IrSlot v_sl = ((lin_T_IrSlot *)_lin_b49->data)[_lin_b50];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_sl, lin_trace_S_IrSlot);
             if (((v_ssi < lin_list_len(v_slotUsed)) && (!((*lin_list_at_Bool(v_slotUsed, v_ssi)))))) {
                 lin_list_push_I64(v_slotOffs, ((int64_t)0));
             } else {
-                int64_t _lin_b39 = {0};
+                int64_t _lin_b51 = {0};
                 if (((v_sl).f_size > ((int64_t)0))) {
-                    _lin_b39 = (v_sl).f_size;
+                    _lin_b51 = (v_sl).f_size;
                 } else {
-                    _lin_b39 = ((int64_t)1);
+                    _lin_b51 = ((int64_t)1);
                 }
-                int64_t v_sz = _lin_b39;
-                int64_t _lin_b40 = {0};
+                int64_t v_sz = _lin_b51;
+                int64_t _lin_b52 = {0};
                 if (((v_sl).f_align > ((int64_t)8))) {
-                    _lin_b40 = (v_sl).f_align;
+                    _lin_b52 = (v_sl).f_align;
                 } else {
-                    _lin_b40 = ((int64_t)8);
+                    _lin_b52 = ((int64_t)8);
                 }
-                int64_t v_al = _lin_b40;
+                int64_t v_al = _lin_b52;
                 v_stackCursor = lin_fn_NatAlignUp((v_stackCursor + v_sz), v_al);
                 lin_list_push_I64(v_slotOffs, (((int64_t)0) - v_stackCursor));
             }
@@ -54616,132 +55790,132 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
     int64_t v_maxDiscardSret = ((int64_t)0);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b41 = (v_fn)->f_blocks;
-        LIN_GC_ROOT(1, &_lin_b41);
-        for (int64_t _lin_b42 = 0; _lin_b42 < _lin_b41->len; _lin_b42++) {
-            lin_T_IrBlock * v_blk = ((lin_T_IrBlock * *)_lin_b41->data)[_lin_b42];
+        LinList * _lin_b53 = (v_fn)->f_blocks;
+        LIN_GC_ROOT(1, &_lin_b53);
+        for (int64_t _lin_b54 = 0; _lin_b54 < _lin_b53->len; _lin_b54++) {
+            lin_T_IrBlock * v_blk = ((lin_T_IrBlock * *)_lin_b53->data)[_lin_b54];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_ROOT(1, &v_blk);
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_b43 = (v_blk)->f_insts;
-                LIN_GC_ROOT(1, &_lin_b43);
-                for (int64_t _lin_b44 = 0; _lin_b44 < _lin_b43->len; _lin_b44++) {
-                    lin_E_IrInst v_inst = ((lin_E_IrInst *)_lin_b43->data)[_lin_b44];
+                LinList * _lin_b55 = (v_blk)->f_insts;
+                LIN_GC_ROOT(1, &_lin_b55);
+                for (int64_t _lin_b56 = 0; _lin_b56 < _lin_b55->len; _lin_b56++) {
+                    lin_E_IrInst v_inst = ((lin_E_IrInst *)_lin_b55->data)[_lin_b56];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     LIN_GC_TRACE(1, &v_inst, lin_trace_E_IrInst);
                     int64_t v_nArgs = ((int64_t)0);
                     {
                         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                        lin_E_IrInst _lin_b45 = v_inst;
-                        LIN_GC_TRACE(2, &_lin_b45, lin_trace_E_IrInst);
-                        if ((_lin_b45).tag == 24) {
+                        lin_E_IrInst _lin_b57 = v_inst;
+                        LIN_GC_TRACE(2, &_lin_b57, lin_trace_E_IrInst);
+                        if ((_lin_b57).tag == 24) {
                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                            int64_t v_d = (_lin_b45).payload.v_CallDirect.f_0;
-                            LinList * v_args = (_lin_b45).payload.v_CallDirect.f_2;
+                            int64_t v_d = (_lin_b57).payload.v_CallDirect.f_0;
+                            LinList * v_args = (_lin_b57).payload.v_CallDirect.f_2;
                             LIN_GC_ROOT(1, &v_args);
-                            lin_E_IrValKind v_rk = (_lin_b45).payload.v_CallDirect.f_3;
+                            lin_E_IrValKind v_rk = (_lin_b57).payload.v_CallDirect.f_3;
                             LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
-                            int64_t v_rsz = (_lin_b45).payload.v_CallDirect.f_4;
+                            int64_t v_rsz = (_lin_b57).payload.v_CallDirect.f_4;
                             bool v_sr = lin_fn_NatIsSretType(v_rk, v_rsz);
-                            int64_t _lin_b46 = {0};
+                            int64_t _lin_b58 = {0};
                             if (v_sr) {
-                                _lin_b46 = ((int64_t)1);
+                                _lin_b58 = ((int64_t)1);
                             } else {
-                                _lin_b46 = ((int64_t)0);
+                                _lin_b58 = ((int64_t)0);
                             }
-                            v_nArgs = (lin_list_len(v_args) + _lin_b46);
+                            v_nArgs = (lin_list_len(v_args) + _lin_b58);
                             if ((((v_d < ((int64_t)0)) && v_sr) && (v_rsz > v_maxDiscardSret))) {
                                 v_maxDiscardSret = v_rsz;
                             }
                             lin_gc_top_frame = _lin_arm_frame;
-                        } else if ((_lin_b45).tag == 25) {
+                        } else if ((_lin_b57).tag == 25) {
                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                            int64_t v_d = (_lin_b45).payload.v_CallExtern.f_0;
-                            LinList * v_args = (_lin_b45).payload.v_CallExtern.f_3;
+                            int64_t v_d = (_lin_b57).payload.v_CallExtern.f_0;
+                            LinList * v_args = (_lin_b57).payload.v_CallExtern.f_3;
                             LIN_GC_ROOT(1, &v_args);
-                            lin_E_IrValKind v_rk = (_lin_b45).payload.v_CallExtern.f_5;
+                            lin_E_IrValKind v_rk = (_lin_b57).payload.v_CallExtern.f_5;
                             LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
-                            int64_t v_rsz = (_lin_b45).payload.v_CallExtern.f_6;
+                            int64_t v_rsz = (_lin_b57).payload.v_CallExtern.f_6;
                             bool v_sr = lin_fn_NatIsSretType(v_rk, v_rsz);
-                            int64_t _lin_b47 = {0};
+                            int64_t _lin_b59 = {0};
                             if (v_sr) {
-                                _lin_b47 = ((int64_t)1);
+                                _lin_b59 = ((int64_t)1);
                             } else {
-                                _lin_b47 = ((int64_t)0);
+                                _lin_b59 = ((int64_t)0);
                             }
-                            v_nArgs = (lin_list_len(v_args) + _lin_b47);
+                            v_nArgs = (lin_list_len(v_args) + _lin_b59);
                             if ((((v_d < ((int64_t)0)) && v_sr) && (v_rsz > v_maxDiscardSret))) {
                                 v_maxDiscardSret = v_rsz;
                             }
                             lin_gc_top_frame = _lin_arm_frame;
-                        } else if ((_lin_b45).tag == 26) {
+                        } else if ((_lin_b57).tag == 26) {
                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                            int64_t v_d = (_lin_b45).payload.v_CallIndirect.f_0;
-                            LinList * v_args = (_lin_b45).payload.v_CallIndirect.f_2;
+                            int64_t v_d = (_lin_b57).payload.v_CallIndirect.f_0;
+                            LinList * v_args = (_lin_b57).payload.v_CallIndirect.f_2;
                             LIN_GC_ROOT(1, &v_args);
-                            lin_E_IrValKind v_rk = (_lin_b45).payload.v_CallIndirect.f_3;
+                            lin_E_IrValKind v_rk = (_lin_b57).payload.v_CallIndirect.f_3;
                             LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
-                            int64_t v_rsz = (_lin_b45).payload.v_CallIndirect.f_4;
-                            bool v_isCFunc = (_lin_b45).payload.v_CallIndirect.f_5;
+                            int64_t v_rsz = (_lin_b57).payload.v_CallIndirect.f_4;
+                            bool v_isCFunc = (_lin_b57).payload.v_CallIndirect.f_5;
                             bool v_sr = lin_fn_NatIsSretType(v_rk, v_rsz);
-                            int64_t _lin_b48 = {0};
+                            int64_t _lin_b60 = {0};
                             if (v_isCFunc) {
-                                _lin_b48 = ((int64_t)0);
+                                _lin_b60 = ((int64_t)0);
                             } else {
-                                _lin_b48 = ((int64_t)1);
+                                _lin_b60 = ((int64_t)1);
                             }
-                            int64_t _lin_b49 = {0};
+                            int64_t _lin_b61 = {0};
                             if (v_sr) {
-                                _lin_b49 = ((int64_t)1);
+                                _lin_b61 = ((int64_t)1);
                             } else {
-                                _lin_b49 = ((int64_t)0);
+                                _lin_b61 = ((int64_t)0);
                             }
-                            v_nArgs = ((lin_list_len(v_args) + _lin_b48) + _lin_b49);
+                            v_nArgs = ((lin_list_len(v_args) + _lin_b60) + _lin_b61);
                             if ((((v_d < ((int64_t)0)) && v_sr) && (v_rsz > v_maxDiscardSret))) {
                                 v_maxDiscardSret = v_rsz;
                             }
                             lin_gc_top_frame = _lin_arm_frame;
-                        } else if ((_lin_b45).tag == 27) {
+                        } else if ((_lin_b57).tag == 27) {
                             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
-                            int64_t v_d = (_lin_b45).payload.v_CallDyn.f_0;
-                            LinList * v_args = (_lin_b45).payload.v_CallDyn.f_3;
+                            int64_t v_d = (_lin_b57).payload.v_CallDyn.f_0;
+                            LinList * v_args = (_lin_b57).payload.v_CallDyn.f_3;
                             LIN_GC_ROOT(1, &v_args);
-                            lin_E_IrValKind v_rk = (_lin_b45).payload.v_CallDyn.f_4;
+                            lin_E_IrValKind v_rk = (_lin_b57).payload.v_CallDyn.f_4;
                             LIN_GC_TRACE(2, &v_rk, lin_trace_E_IrValKind);
-                            int64_t v_rsz = (_lin_b45).payload.v_CallDyn.f_5;
+                            int64_t v_rsz = (_lin_b57).payload.v_CallDyn.f_5;
                             bool v_sr = lin_fn_NatIsSretType(v_rk, v_rsz);
-                            int64_t _lin_b50 = {0};
+                            int64_t _lin_b62 = {0};
                             if (v_sr) {
-                                _lin_b50 = ((int64_t)1);
+                                _lin_b62 = ((int64_t)1);
                             } else {
-                                _lin_b50 = ((int64_t)0);
+                                _lin_b62 = ((int64_t)0);
                             }
-                            v_nArgs = ((lin_list_len(v_args) + ((int64_t)1)) + _lin_b50);
+                            v_nArgs = ((lin_list_len(v_args) + ((int64_t)1)) + _lin_b62);
                             if ((((v_d < ((int64_t)0)) && v_sr) && (v_rsz > v_maxDiscardSret))) {
                                 v_maxDiscardSret = v_rsz;
                             }
                             lin_gc_top_frame = _lin_arm_frame;
-                        } else if ((_lin_b45).tag == 40) {
+                        } else if ((_lin_b57).tag == 40) {
                             v_nArgs = ((int64_t)4);
                             if ((v_maxDiscardSret < ((int64_t)128))) {
                                 v_maxDiscardSret = ((int64_t)128);
                             }
-                        } else if ((_lin_b45).tag == 42) {
+                        } else if ((_lin_b57).tag == 42) {
                             v_nArgs = ((int64_t)4);
                         } else {
                         }
                         lin_gc_top_frame = _lin_match_frame;
                     }
-                    int64_t _lin_b51 = {0};
+                    int64_t _lin_b63 = {0};
                     if ((v_nArgs < ((int64_t)4))) {
-                        _lin_b51 = ((int64_t)4);
+                        _lin_b63 = ((int64_t)4);
                     } else {
-                        _lin_b51 = v_nArgs;
+                        _lin_b63 = v_nArgs;
                     }
-                    int64_t v_need = lin_fn_NatAlignUp((_lin_b51 * ((int64_t)8)), ((int64_t)16));
+                    int64_t v_need = lin_fn_NatAlignUp((_lin_b63 * ((int64_t)8)), ((int64_t)16));
                     if ((v_need > v_maxOutArgs)) {
                         v_maxOutArgs = v_need;
                     }
@@ -54759,25 +55933,48 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
         v_discardSretOff = (((int64_t)0) - v_stackCursor);
     }
     LinList * v_gcPtrSlotOffs = lin_list_new_I64(4);
-    LIN_GC_ROOT(22, &v_gcPtrSlotOffs);
+    LIN_GC_ROOT(26, &v_gcPtrSlotOffs);
     LinList * v_gcTraceSlotOffs = lin_list_new_I64(4);
-    LIN_GC_ROOT(23, &v_gcTraceSlotOffs);
+    LIN_GC_ROOT(27, &v_gcTraceSlotOffs);
     LinList * v_gcTraceSlotSyms = lin_list_new_String(4);
-    LIN_GC_ROOT(24, &v_gcTraceSlotSyms);
+    LIN_GC_ROOT(28, &v_gcTraceSlotSyms);
     LinList * v_gcZeroOffs = lin_list_new_I64(4);
-    LIN_GC_ROOT(25, &v_gcZeroOffs);
+    LIN_GC_ROOT(29, &v_gcZeroOffs);
     LinList * v_gcZeroSizes = lin_list_new_I64(4);
-    LIN_GC_ROOT(26, &v_gcZeroSizes);
+    LIN_GC_ROOT(30, &v_gcZeroSizes);
+    if (((!((v_fn)->f_isNoGC)) && v_fnCanGc)) {
+        {
+            LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+            LinList * _lin_b64 = v_gcSpillVRegs;
+            LIN_GC_ROOT(1, &_lin_b64);
+            for (int64_t _lin_b65 = 0; _lin_b65 < _lin_b64->len; _lin_b65++) {
+                int64_t v_gv = ((int64_t *)_lin_b64->data)[_lin_b65];
+                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                (void)_lin_loop_frame;
+                int64_t _lin_b66 = {0};
+                if ((((*lin_list_at_NatVRegLoc(v_locs, v_gv))).f_size > ((int64_t)8))) {
+                    _lin_b66 = ((*lin_list_at_NatVRegLoc(v_locs, v_gv))).f_size;
+                } else {
+                    _lin_b66 = ((int64_t)8);
+                }
+                int64_t v_gsz = _lin_b66;
+                lin_list_push_I64(v_gcZeroOffs, ((*lin_list_at_NatVRegLoc(v_locs, v_gv))).f_spillOff);
+                lin_list_push_I64(v_gcZeroSizes, lin_fn_NatAlignUp(v_gsz, ((int64_t)8)));
+                lin_gc_top_frame = _lin_loop_frame;
+            }
+            lin_gc_top_frame = _lin_iter_frame;
+        }
+    }
     if ((((!((v_fn)->f_isNoGC)) && v_fnCanGc) && (lin_list_len((v_fn)->f_slots) > ((int64_t)0)))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
         LinMap * v_paramSlotSet = lin_set_new_I64();
         LIN_GC_ROOT(1, &v_paramSlotSet);
         {
             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-            LinList * _lin_b52 = (v_fn)->f_params;
-            LIN_GC_ROOT(1, &_lin_b52);
-            for (int64_t _lin_b53 = 0; _lin_b53 < _lin_b52->len; _lin_b53++) {
-                lin_T_IrParam v_prm = ((lin_T_IrParam *)_lin_b52->data)[_lin_b53];
+            LinList * _lin_b67 = (v_fn)->f_params;
+            LIN_GC_ROOT(1, &_lin_b67);
+            for (int64_t _lin_b68 = 0; _lin_b68 < _lin_b67->len; _lin_b68++) {
+                lin_T_IrParam v_prm = ((lin_T_IrParam *)_lin_b67->data)[_lin_b68];
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 LIN_GC_TRACE(1, &v_prm, lin_trace_S_IrParam);
@@ -54805,10 +56002,10 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
                 LIN_GC_ROOT(1, &v_lay);
                 {
                     LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                    LinList * _lin_b54 = (v_lay)->f_gcPtrOffsets;
-                    LIN_GC_ROOT(1, &_lin_b54);
-                    for (int64_t _lin_b55 = 0; _lin_b55 < _lin_b54->len; _lin_b55++) {
-                        int64_t v_goff = ((int64_t *)_lin_b54->data)[_lin_b55];
+                    LinList * _lin_b69 = (v_lay)->f_gcPtrOffsets;
+                    LIN_GC_ROOT(1, &_lin_b69);
+                    for (int64_t _lin_b70 = 0; _lin_b70 < _lin_b69->len; _lin_b70++) {
+                        int64_t v_goff = ((int64_t *)_lin_b69->data)[_lin_b70];
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         lin_list_push_I64(v_gcPtrSlotOffs, (v_soff + v_goff));
@@ -54827,20 +56024,8 @@ static lin_T_NatFuncPlan lin_fn_PlanFunctionFrameAndRegs(lin_T_IrFunc * v_fn, li
         }
         lin_gc_top_frame = _lin_blk_frame;
     }
-    int64_t v_gcPtrArrOff = ((int64_t)0);
-    if ((lin_list_len(v_gcPtrSlotOffs) > ((int64_t)0))) {
-        v_stackCursor = lin_fn_NatAlignUp((v_stackCursor + (lin_list_len(v_gcPtrSlotOffs) * ((int64_t)8))), ((int64_t)8));
-        v_gcPtrArrOff = (((int64_t)0) - v_stackCursor);
-    }
-    int64_t v_gcFrameOff = ((int64_t)0);
-    int64_t v_gcTopPtrOff = ((int64_t)0);
-    if (((lin_list_len(v_gcPtrSlotOffs) > ((int64_t)0)) || (lin_list_len(v_gcTraceSlotOffs) > ((int64_t)0)))) {
-        v_stackCursor = lin_fn_NatAlignUp((v_stackCursor + ((int64_t)48)), ((int64_t)8));
-        v_gcFrameOff = (((int64_t)0) - v_stackCursor);
-        v_gcTopPtrOff = (v_gcFrameOff + ((int64_t)40));
-    }
     int64_t v_totalFrame = lin_fn_NatAlignUp(((v_stackCursor + v_maxOutArgs) + ((int64_t)16)), ((int64_t)16));
-    lin_T_NatFuncPlan _lin_ret = ((lin_T_NatFuncPlan){ .f_vregLocs = v_locs, .f_slotOffs = v_slotOffs, .f_saveRegs = v_saveRegs, .f_frameSize = v_totalFrame, .f_saveAreaOff = (-((int64_t)8)), .f_maxOutArgs = v_maxOutArgs, .f_sretSlotOff = v_sretOff, .f_isSretFunc = v_isSret, .f_discardSretOff = v_discardSretOff, .f_gcFrameOff = v_gcFrameOff, .f_gcTopPtrOff = v_gcTopPtrOff, .f_gcPtrArrOff = v_gcPtrArrOff, .f_gcPtrSlotOffs = v_gcPtrSlotOffs, .f_gcTraceSlotOffs = v_gcTraceSlotOffs, .f_gcTraceSlotSyms = v_gcTraceSlotSyms, .f_gcZeroOffs = v_gcZeroOffs, .f_gcZeroSizes = v_gcZeroSizes, .f_vregStarts = v_starts, .f_vregEnds = v_ends, .f_blockStartPos = v_blockStartPos });
+    lin_T_NatFuncPlan _lin_ret = ((lin_T_NatFuncPlan){ .f_vregLocs = v_locs, .f_slotOffs = v_slotOffs, .f_saveRegs = v_saveRegs, .f_frameSize = v_totalFrame, .f_saveAreaOff = (-((int64_t)8)), .f_maxOutArgs = v_maxOutArgs, .f_sretSlotOff = v_sretOff, .f_isSretFunc = v_isSret, .f_discardSretOff = v_discardSretOff, .f_gcPtrSlotOffs = v_gcPtrSlotOffs, .f_gcTraceSlotOffs = v_gcTraceSlotOffs, .f_gcTraceSlotSyms = v_gcTraceSlotSyms, .f_gcZeroOffs = v_gcZeroOffs, .f_gcZeroSizes = v_gcZeroSizes, .f_vregStarts = v_starts, .f_vregEnds = v_ends, .f_blockStartPos = v_blockStartPos, .f_vregIsGcPtr = v_vregIsGcPtr });
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
@@ -56098,6 +57283,101 @@ static void lin_m_NatLinker_PassWin64CallArgs(lin_T_NatLinker * v_self, lin_T_Na
     lin_gc_top_frame = _lin_entry_frame;
 }
 
+static void lin_m_NatLinker_RecordCallSite(lin_T_NatLinker * v_self, lin_T_IrFunc * v_fn, lin_T_IrProgram * v_prog, lin_T_NatFuncPlan v_plan, int64_t v_funcIdx, int64_t v_pos, int64_t v_retOff) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_ROOT(1, &v_fn);
+    LIN_GC_ROOT(2, &v_prog);
+    LIN_GC_TRACE(3, &v_plan, lin_trace_S_NatFuncPlan);
+    if ((v_fn)->f_isNoGC) {
+        lin_gc_top_frame = _lin_entry_frame;
+        return;
+    }
+    if ((!(lin_map_get_or_Map_String_Bool((v_self)->f_canTriggerGc, (v_fn)->f_name, true)))) {
+        lin_gc_top_frame = _lin_entry_frame;
+        return;
+    }
+    LinList * v_calleePool = lin_list_from_I64((int64_t[]){ lin_c_REG_RBX, lin_c_REG_R12, lin_c_REG_R13, lin_c_REG_R14, lin_c_REG_R15, lin_c_REG_RSI, lin_c_REG_RDI }, 7);
+    LIN_GC_ROOT(4, &v_calleePool);
+    int64_t v_liveRegMask = ((int64_t)0);
+    LinList * v_extraPtrs = lin_list_new_I64(4);
+    LIN_GC_ROOT(5, &v_extraPtrs);
+    LinList * v_extraAggs = lin_list_new_NatStackAggItem(4);
+    LIN_GC_ROOT(6, &v_extraAggs);
+    int64_t v_vi = ((int64_t)0);
+    int64_t v_nV = lin_list_len((v_fn)->f_vregs);
+    while ((v_vi < v_nV)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        if (((((*lin_list_at_I64((v_plan).f_vregStarts, v_vi)) >= ((int64_t)0)) && ((*lin_list_at_I64((v_plan).f_vregStarts, v_vi)) < v_pos)) && ((*lin_list_at_I64((v_plan).f_vregEnds, v_vi)) >= v_pos))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            lin_T_IrVReg v_vr = (*lin_list_at_IrVReg((v_fn)->f_vregs, v_vi));
+            LIN_GC_TRACE(1, &v_vr, lin_trace_S_IrVReg);
+            lin_T_NatVRegLoc v_loc = (*lin_list_at_NatVRegLoc((v_plan).f_vregLocs, v_vi));
+            LIN_GC_TRACE(2, &v_loc, lin_trace_S_NatVRegLoc);
+            {
+                LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
+                lin_E_IrValKind _lin_b1 = (v_vr).f_kind;
+                LIN_GC_TRACE(3, &_lin_b1, lin_trace_E_IrValKind);
+                if ((_lin_b1).tag == 12) {
+                    if ((!((*lin_list_at_Bool((v_plan).f_vregIsGcPtr, v_vi))))) {
+                        v_vi += ((int64_t)1);
+                        lin_gc_top_frame = _lin_loop_frame;
+                        continue;
+                    }
+                    if (((v_loc).f_reg >= ((int64_t)0))) {
+                        int64_t v_ci = ((int64_t)0);
+                        while ((v_ci < ((int64_t)7))) {
+                            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                            (void)_lin_loop_frame;
+                            if (((*lin_list_at_I64(v_calleePool, v_ci)) == (v_loc).f_reg)) {
+                                v_liveRegMask = (v_liveRegMask | ((int64_t)lin_i_shl((int64_t)(((int64_t)1)), (int64_t)(v_ci), (int64_t)(sizeof(int64_t) * 8))));
+                                lin_gc_top_frame = _lin_loop_frame;
+                                break;
+                            }
+                            v_ci += ((int64_t)1);
+                            lin_gc_top_frame = _lin_loop_frame;
+                        }
+                    } else {
+                        lin_list_push_I64(v_extraPtrs, (v_loc).f_spillOff);
+                    }
+                } else if ((_lin_b1).tag == 14) {
+                    int64_t v_lid = (_lin_b1).payload.v_Aggregate.f_0;
+                    if (((v_lid >= ((int64_t)0)) && (v_lid < lin_list_len((v_prog)->f_layouts)))) {
+                        LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+                        lin_T_IrTypeLayout * v_lay = (*lin_list_at_P_IrTypeLayout((v_prog)->f_layouts, v_lid));
+                        LIN_GC_ROOT(1, &v_lay);
+                        {
+                            LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                            LinList * _lin_b2 = (v_lay)->f_gcPtrOffsets;
+                            LIN_GC_ROOT(1, &_lin_b2);
+                            for (int64_t _lin_b3 = 0; _lin_b3 < _lin_b2->len; _lin_b3++) {
+                                int64_t v_goff = ((int64_t *)_lin_b2->data)[_lin_b3];
+                                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                                (void)_lin_loop_frame;
+                                lin_list_push_I64(v_extraPtrs, ((v_loc).f_spillOff + v_goff));
+                                lin_gc_top_frame = _lin_loop_frame;
+                            }
+                            lin_gc_top_frame = _lin_iter_frame;
+                        }
+                        if ((!lin_str_eq((v_lay)->f_traceSym, lin_str_lit("", 0)))) {
+                            lin_list_push_NatStackAggItem(v_extraAggs, ((lin_T_NatStackAggItem){ .f_off = (v_loc).f_spillOff, .f_traceSym = (v_lay)->f_traceSym }));
+                        }
+                        lin_gc_top_frame = _lin_blk_frame;
+                    }
+                } else {
+                }
+                lin_gc_top_frame = _lin_match_frame;
+            }
+            lin_gc_top_frame = _lin_blk_frame;
+        }
+        v_vi += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    lin_list_push_NatStackSiteRec((v_self)->f_stackSites, ((lin_T_NatStackSiteRec){ .f_retOff = v_retOff, .f_funcIdx = v_funcIdx, .f_liveRegMask = v_liveRegMask, .f_extraPtrs = v_extraPtrs, .f_extraAggs = v_extraAggs }));
+    lin_gc_top_frame = _lin_entry_frame;
+}
+
 static void lin_m_NatLinker_ReceiveCallReturn(lin_T_NatLinker * v_self, lin_T_NatFuncPlan v_plan, int64_t v_dstVReg, lin_E_IrValKind v_retKind, int64_t v_retSize, int64_t v_sretOff) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -56139,32 +57419,109 @@ static void lin_m_NatLinker_ReceiveCallReturn(lin_T_NatLinker * v_self, lin_T_Na
     lin_gc_top_frame = _lin_entry_frame;
 }
 
-static void lin_m_X64Asm_Mfence(lin_T_X64Asm * v_self) {
+static LinString lin_m_NatLinker_RequireBlockingWrapper(lin_T_NatLinker * v_self, LinString v_sym, LinString v_libHint) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xAE));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xF0));
+    LIN_GC_TRACE(1, &v_sym, lin_gc_trace_str);
+    LIN_GC_TRACE(2, &v_libHint, lin_gc_trace_str);
+    lin_m_NatLinker_RequireExtern(v_self, v_sym, v_libHint);
+    if ((!(lin_set_has_String((v_self)->f_blockingWrapperSet, v_sym)))) {
+        lin_set_add_String((v_self)->f_blockingWrapperSet, v_sym);
+        lin_list_push_String((v_self)->f_blockingWrappers, v_sym);
+    }
+    LinString _lin_ret = lin_str_concat(lin_str_lit("__nat_blk_", 10), v_sym);
     lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
 }
 
-static void lin_m_X64Asm_LockXchgMemReg(lin_T_X64Asm * v_self, int64_t v_ptrReg, int64_t v_valReg) {
+static void lin_fn_NatSortIndicesByKey(LinList * v_indices, LinList * v_keys) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
-    lin_m_X64Asm_EmitRex(v_self, true, v_valReg, ((int64_t)0), v_ptrReg, false);
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x87));
-    lin_m_X64Asm_EmitModRMDisp(v_self, v_valReg, v_ptrReg, ((int64_t)0));
-    lin_gc_top_frame = _lin_entry_frame;
-}
-
-static void lin_m_X64Asm_LockCmpxchgMemReg(lin_T_X64Asm * v_self, int64_t v_ptrReg, int64_t v_newReg) {
-    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
-    (void)_lin_entry_frame;
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xF0));
-    lin_m_X64Asm_EmitRex(v_self, true, v_newReg, ((int64_t)0), v_ptrReg, false);
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0x0F));
-    lin_m_NatBuf_Emit8(&((v_self)->f_code), ((int64_t)0xB1));
-    lin_m_X64Asm_EmitModRMDisp(v_self, v_newReg, v_ptrReg, ((int64_t)0));
+    LIN_GC_ROOT(1, &v_indices);
+    LIN_GC_ROOT(2, &v_keys);
+    int64_t v_n = lin_list_len(v_indices);
+    if ((v_n <= ((int64_t)1))) {
+        lin_gc_top_frame = _lin_entry_frame;
+        return;
+    }
+    LinList * v_tmp = lin_list_new_I64(4);
+    LIN_GC_ROOT(3, &v_tmp);
+    int64_t v_ti = ((int64_t)0);
+    while ((v_ti < v_n)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        lin_list_push_I64(v_tmp, ((int64_t)0));
+        v_ti += ((int64_t)1);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    int64_t v_width = ((int64_t)1);
+    while ((v_width < v_n)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        int64_t v_left = ((int64_t)0);
+        while ((v_left < v_n)) {
+            LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+            (void)_lin_loop_frame;
+            int64_t _lin_b1 = {0};
+            if (((v_left + v_width) < v_n)) {
+                _lin_b1 = (v_left + v_width);
+            } else {
+                _lin_b1 = v_n;
+            }
+            int64_t v_mid = _lin_b1;
+            int64_t _lin_b2 = {0};
+            if (((v_left + (v_width * ((int64_t)2))) < v_n)) {
+                _lin_b2 = (v_left + (v_width * ((int64_t)2)));
+            } else {
+                _lin_b2 = v_n;
+            }
+            int64_t v_right = _lin_b2;
+            int64_t v_i = v_left;
+            int64_t v_j = v_mid;
+            int64_t v_k = v_left;
+            while (((v_i < v_mid) && (v_j < v_right))) {
+                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                (void)_lin_loop_frame;
+                if (((*lin_list_at_I64(v_keys, (*lin_list_at_I64(v_indices, v_i)))) <= (*lin_list_at_I64(v_keys, (*lin_list_at_I64(v_indices, v_j)))))) {
+                    (*lin_list_at_I64(v_tmp, v_k)) = (*lin_list_at_I64(v_indices, v_i));
+                    v_i += ((int64_t)1);
+                } else {
+                    (*lin_list_at_I64(v_tmp, v_k)) = (*lin_list_at_I64(v_indices, v_j));
+                    v_j += ((int64_t)1);
+                }
+                v_k += ((int64_t)1);
+                lin_gc_top_frame = _lin_loop_frame;
+            }
+            while ((v_i < v_mid)) {
+                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                (void)_lin_loop_frame;
+                (*lin_list_at_I64(v_tmp, v_k)) = (*lin_list_at_I64(v_indices, v_i));
+                v_i += ((int64_t)1);
+                v_k += ((int64_t)1);
+                lin_gc_top_frame = _lin_loop_frame;
+            }
+            while ((v_j < v_right)) {
+                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                (void)_lin_loop_frame;
+                (*lin_list_at_I64(v_tmp, v_k)) = (*lin_list_at_I64(v_indices, v_j));
+                v_j += ((int64_t)1);
+                v_k += ((int64_t)1);
+                lin_gc_top_frame = _lin_loop_frame;
+            }
+            int64_t v_ci = v_left;
+            while ((v_ci < v_right)) {
+                LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                (void)_lin_loop_frame;
+                (*lin_list_at_I64(v_indices, v_ci)) = (*lin_list_at_I64(v_tmp, v_ci));
+                v_ci += ((int64_t)1);
+                lin_gc_top_frame = _lin_loop_frame;
+            }
+            v_left += (v_width * ((int64_t)2));
+            lin_gc_top_frame = _lin_loop_frame;
+        }
+        v_width *= ((int64_t)2);
+        lin_gc_top_frame = _lin_loop_frame;
+    }
     lin_gc_top_frame = _lin_entry_frame;
 }
 
@@ -73095,6 +74452,33 @@ static void lin_fn_RecordIntervalUse(LinList * v_starts, LinList * v_ends, int64
     lin_gc_top_frame = _lin_entry_frame;
 }
 
+static bool lin_fn_NatHasClobberInRange(LinList * v_clobbers, int64_t v_loExclusive, int64_t v_hiInclusive) {
+    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
+    (void)_lin_entry_frame;
+    LIN_GC_ROOT(1, &v_clobbers);
+    if (((lin_list_len(v_clobbers) == ((int64_t)0)) || (v_hiInclusive <= v_loExclusive))) {
+        bool _lin_ret = false;
+        lin_gc_top_frame = _lin_entry_frame;
+        return _lin_ret;
+    }
+    int64_t v_l = ((int64_t)0);
+    int64_t v_r = lin_list_len(v_clobbers);
+    while ((v_l < v_r)) {
+        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+        (void)_lin_loop_frame;
+        int64_t v_m = ((int64_t)lin_i64_div((int64_t)((v_l + v_r)), (int64_t)(((int64_t)2))));
+        if (((*lin_list_at_I64(v_clobbers, v_m)) <= v_loExclusive)) {
+            v_l = (v_m + ((int64_t)1));
+        } else {
+            v_r = v_m;
+        }
+        lin_gc_top_frame = _lin_loop_frame;
+    }
+    bool _lin_ret = ((v_l < lin_list_len(v_clobbers)) && ((*lin_list_at_I64(v_clobbers, v_l)) <= v_hiInclusive));
+    lin_gc_top_frame = _lin_entry_frame;
+    return _lin_ret;
+}
+
 static int64_t lin_fn_NatAllocSpillSlot(int64_t *v_cursorRef, LinList * v_activeSpills, LinList * v_freeSpills, int64_t v_needSz, int64_t v_startPos, int64_t v_endPos) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
@@ -73139,33 +74523,6 @@ static int64_t lin_fn_NatAllocSpillSlot(int64_t *v_cursorRef, LinList * v_active
     }
     lin_list_push_NatSpillSlot(v_activeSpills, ((lin_T_NatSpillSlot){ .f_off = v_off, .f_size = v_actualSz, .f_endPos = v_endPos }));
     int64_t _lin_ret = v_off;
-    lin_gc_top_frame = _lin_entry_frame;
-    return _lin_ret;
-}
-
-static bool lin_fn_NatHasClobberInRange(LinList * v_clobbers, int64_t v_loExclusive, int64_t v_hiInclusive) {
-    LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
-    (void)_lin_entry_frame;
-    LIN_GC_ROOT(1, &v_clobbers);
-    if (((lin_list_len(v_clobbers) == ((int64_t)0)) || (v_hiInclusive <= v_loExclusive))) {
-        bool _lin_ret = false;
-        lin_gc_top_frame = _lin_entry_frame;
-        return _lin_ret;
-    }
-    int64_t v_l = ((int64_t)0);
-    int64_t v_r = lin_list_len(v_clobbers);
-    while ((v_l < v_r)) {
-        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
-        (void)_lin_loop_frame;
-        int64_t v_m = ((int64_t)lin_i64_div((int64_t)((v_l + v_r)), (int64_t)(((int64_t)2))));
-        if (((*lin_list_at_I64(v_clobbers, v_m)) <= v_loExclusive)) {
-            v_l = (v_m + ((int64_t)1));
-        } else {
-            v_r = v_m;
-        }
-        lin_gc_top_frame = _lin_loop_frame;
-    }
-    bool _lin_ret = ((v_l < lin_list_len(v_clobbers)) && ((*lin_list_at_I64(v_clobbers, v_l)) <= v_hiInclusive));
     lin_gc_top_frame = _lin_entry_frame;
     return _lin_ret;
 }
