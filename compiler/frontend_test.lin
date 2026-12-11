@@ -3255,6 +3255,61 @@ fun TestNativeArm64ELF64MinimalExe(t: *testing.Test) {
 }
 
 @Test
+fun TestNativeArm64MachO64MinimalExe(t: *testing.Test) {
+	// Verify FIPS 180-4 SHA-256("abc") = ba7816bf 8f01cfea ... 15ad
+	let abc: List[U8] = [b'a', b'b', b'c']
+	let dig = Sha256Slice(abc, 0, 3)
+	t.Equal(dig.Len(), 32)
+	t.Equal(dig[0] as I64, 0xba)
+	t.Equal(dig[1] as I64, 0x78)
+	t.Equal(dig[2] as I64, 0x16)
+	t.Equal(dig[3] as I64, 0xbf)
+	t.Equal(dig[30] as I64, 0x15)
+	t.Equal(dig[31] as I64, 0xad)
+
+	let src = """
+		@When(BuildTarget.ARCH == .AArch64 && BuildTarget.OS == .MacOS)
+		fun Tag() -> String { "macos-arm64" }
+
+		@When(!(BuildTarget.ARCH == .AArch64 && BuildTarget.OS == .MacOS))
+		fun Tag() -> String { "other" }
+
+		pub fun Main() -> I64 {
+			Println("hello " + Tag())
+			0
+		}
+	"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files: List[FileNode] = [pr.file]
+	let dir = t.TempDir()
+	let machoPath = dir + "/hello_macos_arm64"
+	let macSpec = match ParseTargetSpec("aarch64-macos") { .Some(v) => v; .None => HostTargetSpec() }
+	let errs = CompileNativeArm64(files, machoPath, macSpec)
+	t.Equal(errs.Len(), 0)
+	let bytes = fs.ReadText(machoPath)
+	t.Assert(bytes.Len() > 32768, "arm64 macho64 too small")
+	// MH_MAGIC_64 = 0xFEEDFACF (LE: CF FA ED FE)
+	t.Assert(bytes.ByteAt(0) == 0xCF && bytes.ByteAt(1) == 0xFA && bytes.ByteAt(2) == 0xED && bytes.ByteAt(3) == 0xFE, "expected MH_MAGIC_64")
+	// CPU_TYPE_ARM64 = 0x0100000C (LE: 0C 00 00 01)
+	t.Assert(bytes.ByteAt(4) == 0x0C && bytes.ByteAt(5) == 0x00 && bytes.ByteAt(6) == 0x00 && bytes.ByteAt(7) == 0x01, "expected CPU_TYPE_ARM64")
+	t.Assert(bytes.Contains("__PAGEZERO") && bytes.Contains("__TEXT") && bytes.Contains("__DATA") && bytes.Contains("__LINKEDIT"), "expected Mach-O segments")
+	t.Assert(bytes.Contains("/usr/lib/dyld") && bytes.Contains("/usr/lib/libSystem.B.dylib"), "expected dyld and libSystem")
+	// Verify CS_SuperBlob (0xFADE0CC0) + CS_CodeDirectory (0xFADE0C02) embedded in __LINKEDIT
+	var foundSuper = false
+	var si = 0
+	for si + 4 <= bytes.Len() {
+		if bytes.ByteAt(si) == 0xFA && bytes.ByteAt(si + 1) == 0xDE && bytes.ByteAt(si + 2) == 0x0C && bytes.ByteAt(si + 3) == 0xC0 {
+			foundSuper = true
+			break
+		}
+		si += 1
+	}
+	t.Assert(foundSuper, "expected ad-hoc CS_SuperBlob code signature")
+	_ = fs.Remove(machoPath)
+}
+
+@Test
 fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
 	t.Assert(DefaultUseNative() == (os.HostOS() == "windows" || (os.HostOS() == "linux" && os.HostArch() == "x86_64")), "DefaultUseNative should match host OS")
 	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")

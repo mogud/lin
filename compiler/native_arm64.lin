@@ -499,27 +499,43 @@ def Arm64Linker {
 		}
 	}
 
-	/// Emits `_start` and Linux AArch64 syscall-backed core runtime helpers.
-	pub fun EmitCoreRuntime(var self, entrySym: String, entryRetNonVoid: Bool) {
+	/// Emits `_start` and Linux/macOS AArch64 syscall-backed core runtime helpers.
+	pub fun EmitCoreRuntime(var self, entrySym: String, entryRetNonVoid: Bool, isMacOS: Bool) {
 		self.AllocDataSym("__arm64_heap_cur", 8, 8)
 		self.AllocDataSym("__arm64_heap_end", 8, 8)
 		self.InternRdataStr("__arm64_nl", "\n")
 
-		// 1. _start: call entrySym, then SYS_exit_group (94)
+		// 1. _start
 		self.fnAddrs.Set("_start", self.asm.Pos())
 		self.definedSyms.Add("_start")
-		self.asm.MovImm64(ARM64_FP, 0)
-		if entrySym != "" {
-			self.asm.BlSym(entrySym)
-			if !entryRetNonVoid {
+		if isMacOS {
+			// On macOS, dyld calls LC_MAIN entry as a normal AAPCS64 function and exits with X0.
+			self.asm.PushPair(ARM64_FP, ARM64_LR)
+			self.asm.MovFromSp(ARM64_FP)
+			if entrySym != "" {
+				self.asm.BlSym(entrySym)
+				if !entryRetNonVoid {
+					self.asm.MovImm64(ARM64_X0, 0)
+				}
+			} else {
 				self.asm.MovImm64(ARM64_X0, 0)
 			}
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
 		} else {
-			self.asm.MovImm64(ARM64_X0, 0)
+			self.asm.MovImm64(ARM64_FP, 0)
+			if entrySym != "" {
+				self.asm.BlSym(entrySym)
+				if !entryRetNonVoid {
+					self.asm.MovImm64(ARM64_X0, 0)
+				}
+			} else {
+				self.asm.MovImm64(ARM64_X0, 0)
+			}
+			self.asm.MovImm64(ARM64_X8, 94) // Linux SYS_exit_group
+			self.asm.Svc(0)
+			self.asm.Brk(0)
 		}
-		self.asm.MovImm64(ARM64_X8, 94) // SYS_exit_group
-		self.asm.Svc(0)
-		self.asm.Brk(0)
 
 		// 2. __arm64_memcpy(dst: X0, src: X1, len: X2) -> X0
 		self.fnAddrs.Set("__arm64_memcpy", self.asm.Pos())
@@ -585,11 +601,19 @@ def Arm64Linker {
 		self.asm.MovReg(ARM64_X15, ARM64_X1) // save chunk size
 		self.asm.MovImm64(ARM64_X0, 0)
 		self.asm.MovImm64(ARM64_X2, 3)    // PROT_READ | PROT_WRITE
-		self.asm.MovImm64(ARM64_X3, 0x22) // MAP_PRIVATE | MAP_ANONYMOUS
-		self.asm.MovImm64(ARM64_X4, -1)
-		self.asm.MovImm64(ARM64_X5, 0)
-		self.asm.MovImm64(ARM64_X8, 222)  // SYS_mmap
-		self.asm.Svc(0)
+		if isMacOS {
+			self.asm.MovImm64(ARM64_X3, 0x1002) // Darwin MAP_PRIVATE | MAP_ANON
+			self.asm.MovImm64(ARM64_X4, -1)
+			self.asm.MovImm64(ARM64_X5, 0)
+			self.asm.MovImm64(ARM64_X16, 197)   // Darwin SYS_mmap
+			self.asm.Svc(0x80)
+		} else {
+			self.asm.MovImm64(ARM64_X3, 0x22)   // Linux MAP_PRIVATE | MAP_ANONYMOUS
+			self.asm.MovImm64(ARM64_X4, -1)
+			self.asm.MovImm64(ARM64_X5, 0)
+			self.asm.MovImm64(ARM64_X8, 222)    // Linux SYS_mmap
+			self.asm.Svc(0)
+		}
 		self.asm.MovReg(ARM64_X11, ARM64_X0) // new cur
 		self.asm.AddReg(ARM64_X13, ARM64_X11, ARM64_X15) // new end
 		self.asm.AddReg(ARM64_X14, ARM64_X11, ARM64_X9)  // new next
@@ -629,8 +653,13 @@ def Arm64Linker {
 		self.asm.CmpImm(ARM64_X2, 0)
 		let psEmpty = self.asm.BCondPlaceholder(ARM64_COND_LE)
 		self.asm.MovImm64(ARM64_X0, 1)  // stdout
-		self.asm.MovImm64(ARM64_X8, 64) // SYS_write
-		self.asm.Svc(0)
+		if isMacOS {
+			self.asm.MovImm64(ARM64_X16, 4) // Darwin SYS_write
+			self.asm.Svc(0x80)
+		} else {
+			self.asm.MovImm64(ARM64_X8, 64) // Linux SYS_write
+			self.asm.Svc(0)
+		}
 		self.asm.PatchBCond(psEmpty, ARM64_COND_LE, self.asm.Pos())
 		self.asm.PatchBCond(psSkip, ARM64_COND_EQ, self.asm.Pos())
 		self.asm.CmpImm(ARM64_X10, 0)
@@ -638,8 +667,13 @@ def Arm64Linker {
 		self.asm.MovImm64(ARM64_X0, 1)
 		self.asm.AdrpAddSym(ARM64_X1, "__arm64_nl", 0)
 		self.asm.MovImm64(ARM64_X2, 1)
-		self.asm.MovImm64(ARM64_X8, 64) // SYS_write
-		self.asm.Svc(0)
+		if isMacOS {
+			self.asm.MovImm64(ARM64_X16, 4) // Darwin SYS_write
+			self.asm.Svc(0x80)
+		} else {
+			self.asm.MovImm64(ARM64_X8, 64) // Linux SYS_write
+			self.asm.Svc(0)
+		}
 		self.asm.PatchBCond(psNoNl, ARM64_COND_EQ, self.asm.Pos())
 		self.asm.PopPair(ARM64_FP, ARM64_LR)
 		self.asm.Ret()
@@ -650,28 +684,39 @@ def Arm64Linker {
 		self.asm.MovImm64(ARM64_X1, 1)
 		self.asm.BlSym("lin_print_str")
 		self.asm.MovImm64(ARM64_X0, 1)
-		self.asm.MovImm64(ARM64_X8, 94) // SYS_exit_group(1)
-		self.asm.Svc(0)
+		if isMacOS {
+			self.asm.MovImm64(ARM64_X16, 1) // Darwin SYS_exit(1)
+			self.asm.Svc(0x80)
+		} else {
+			self.asm.MovImm64(ARM64_X8, 94) // Linux SYS_exit_group(1)
+			self.asm.Svc(0)
+		}
 		self.asm.Brk(0)
 
-		// 9. lin_os_now_nanos() -> X0 (SYS_clock_gettime 113, CLOCK_MONOTONIC = 1)
+		// 9. lin_os_now_nanos() -> X0
 		self.fnAddrs.Set("lin_os_now_nanos", self.asm.Pos())
 		self.definedSyms.Add("lin_os_now_nanos")
-		self.asm.PushPair(ARM64_FP, ARM64_LR)
-		self.asm.MovFromSp(ARM64_FP)
-		self.asm.SubImm(ARM64_SP, ARM64_SP, 16)
-		self.asm.MovImm64(ARM64_X0, 1) // CLOCK_MONOTONIC
-		self.asm.MovFromSp(ARM64_X1)
-		self.asm.MovImm64(ARM64_X8, 113) // SYS_clock_gettime
-		self.asm.Svc(0)
-		self.asm.Ldr64Off(ARM64_X9, ARM64_SP, 0)  // tv_sec
-		self.asm.Ldr64Off(ARM64_X10, ARM64_SP, 8) // tv_nsec
-		self.asm.MovImm64(ARM64_X11, 1000000000)
-		self.asm.MulReg(ARM64_X9, ARM64_X9, ARM64_X11)
-		self.asm.AddReg(ARM64_X0, ARM64_X9, ARM64_X10)
-		self.asm.MovToSp(ARM64_FP)
-		self.asm.PopPair(ARM64_FP, ARM64_LR)
-		self.asm.Ret()
+		if isMacOS {
+			// MRS X0, CNTVCT_EL0 (Apple Silicon monotonic virtual timer counter)
+			self.asm.Emit32(0xD53BE040)
+			self.asm.Ret()
+		} else {
+			self.asm.PushPair(ARM64_FP, ARM64_LR)
+			self.asm.MovFromSp(ARM64_FP)
+			self.asm.SubImm(ARM64_SP, ARM64_SP, 16)
+			self.asm.MovImm64(ARM64_X0, 1) // CLOCK_MONOTONIC
+			self.asm.MovFromSp(ARM64_X1)
+			self.asm.MovImm64(ARM64_X8, 113) // SYS_clock_gettime
+			self.asm.Svc(0)
+			self.asm.Ldr64Off(ARM64_X9, ARM64_SP, 0)  // tv_sec
+			self.asm.Ldr64Off(ARM64_X10, ARM64_SP, 8) // tv_nsec
+			self.asm.MovImm64(ARM64_X11, 1000000000)
+			self.asm.MulReg(ARM64_X9, ARM64_X9, ARM64_X11)
+			self.asm.AddReg(ARM64_X0, ARM64_X9, ARM64_X10)
+			self.asm.MovToSp(ARM64_FP)
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
+		}
 
 		// 10. lin_i64_to_str(sret: X8, val: X0) -> writes 24-byte String to [X8]
 		self.fnAddrs.Set("lin_i64_to_str", self.asm.Pos())
@@ -1578,8 +1623,9 @@ pub fun CompileNativeArm64(files: List[FileNode], outExe: String, spec: TargetSp
 		}
 	}
 
-	// 3. Emit _start & Linux AArch64 syscall runtime helpers
-	lk.EmitCoreRuntime(entrySym, entryRetNonVoid)
+	// 3. Emit _start & Linux/macOS AArch64 syscall runtime helpers
+	let isMacOS = spec.IsMacOS()
+	lk.EmitCoreRuntime(entrySym, entryRetNonVoid, isMacOS)
 
 	// 4. Emit all user IR functions
 	for fn in ir.funcs {
@@ -1587,13 +1633,17 @@ pub fun CompileNativeArm64(files: List[FileNode], outExe: String, spec: TargetSp
 		lk.EmitIrFunc(fn)
 	}
 
-	// 5. Link into ELF64 AArch64 binary
-	let elfBytes = LinkELF64Arm64Exe(var lk)
+	// 5. Link into ELF64 (aarch64-linux) or Mach-O 64 (aarch64-macos)
+	let outBytes = if isMacOS {
+		LinkMachO64Arm64Exe(var lk, "lin_app")
+	} else {
+		LinkELF64Arm64Exe(var lk)
+	}
 	for e in lk.errors { errs.Push(e) }
 	if errs.Len() > 0 { return errs }
 
 	let outSb = StringBuilder.New()
-	for b in elfBytes { outSb.AppendByte(b) }
+	for b in outBytes { outSb.AppendByte(b) }
 	let outDir = DirOfPath(outExe)
 	if outDir != "." { _ = fs.EnsureDir(outDir) }
 	if !fs.WriteText(outExe, outSb.Build()) {
