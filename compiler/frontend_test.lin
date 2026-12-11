@@ -3225,6 +3225,36 @@ fun TestNativeWasm32WasiAndFreestanding(t: *testing.Test) {
 }
 
 @Test
+fun TestNativeArm64ELF64MinimalExe(t: *testing.Test) {
+	let src = """
+		struct Pair { pub a: I64; pub b: I64 }
+
+		fun Compute(x: I64, y: I64) -> I64 {
+			let p = Pair{ a: x + y; b: x * y }
+			p.a + p.b
+		}
+
+		pub fun Main() -> I64 {
+			let r = Compute(6, 7)
+			if r == 55 { 0 } else { 1 }
+		}
+	"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files: List[FileNode] = [pr.file]
+	let dir = t.TempDir()
+	let elfPath = dir + "/hello_arm64"
+	let armSpec = match ParseTargetSpec("aarch64-linux") { .Some(v) => v; .None => HostTargetSpec() }
+	let errs = CompileNativeArm64(files, elfPath, armSpec)
+	t.Equal(errs.Len(), 0)
+	let bytes = fs.ReadText(elfPath)
+	t.Assert(bytes.Len() > 4096, "arm64 elf64 too small")
+	t.Assert(bytes.ByteAt(0) == 0x7F && bytes.ByteAt(1) == b'E' && bytes.ByteAt(2) == b'L' && bytes.ByteAt(3) == b'F', "expected ELF magic")
+	t.Assert(bytes.ByteAt(18) == 0xB7 && bytes.ByteAt(19) == 0x00, "expected EM_AARCH64 (183)")
+	_ = fs.Remove(elfPath)
+}
+
+@Test
 fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
 	t.Assert(DefaultUseNative() == (os.HostOS() == "windows" || (os.HostOS() == "linux" && os.HostArch() == "x86_64")), "DefaultUseNative should match host OS")
 	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")

@@ -963,8 +963,9 @@ pub fun Main() -> I64 {
 				if outDir != "." { fs.EnsureDir(outDir) }
 				let deps = ctx.manifest.DepsForTarget(spec)
 				let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
-				let natErrs = match spec.Format() {
+				let natErrs = match spec.arch {
 					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
+					.AArch64 => if spec.IsLinux() { CompileNativeArm64(files, curOut, spec) } else { ["native_arm64: unsupported target " + spec.ShortName() + " (currently supported: aarch64-linux)"] }
 					_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
 				}
 				if natErrs.Len() > 0 {

@@ -72,4 +72,5 @@
 - [x] Linux x86_64 Native ELF64 后端与跨平台交叉编译（`--target windows-x64|linux-x64`、System V AMD64 ABI、零 gcc/ld 内存直出动态 ELF64、`mmap`/`pthread` 并发 GC 与 M:N 调度适配、Linux 默认 `--native` 切换与真自举不动点）
 - [x] 调度器进阶：Timer 最小堆（`std.time.SleepMillis`/`SleepNanos`）、零 `sysmon` 异步 Netpoller（Windows `IOCP` + Linux `epoll` 接入 `std.net` 与读写超时）、阻塞调用 `RunQ` 移交与空闲 `Worker` 池，以及 `std.runtime`（`Yield`、`WaitSlot`、`Blocking`）
 - [x] Native WASM32 后端（`--target wasm32-wasi` 与 `--target wasm32-freestanding`，零外部工具链直出 `.wasm`、纯 Lin 运行时接入与 `call_indirect`、`BuildTarget.OS` 的 `Wasi`/`Freestanding` 支持）及无服务器浏览器 Playground（自举编译器直出 `site/lin-compiler.wasm` 与在线 `Run` 执行）
-- [ ] 其余跨平台原生交叉编译（macOS Mach-O / ARM64）与 LSP 持续增强
+- [x] Native ARM64 后端（`--target aarch64-linux`，零外部工具链 A64 指令编码 + AAPCS64 代码生成 + 静态/动态 `EM_AARCH64` ELF64 链接器，WSL2 `qemu-aarch64` 实机验收）
+- [ ] macOS Mach-O 链接器（`aarch64-macos`）与 LSP 持续增强

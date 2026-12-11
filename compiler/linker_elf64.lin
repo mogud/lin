@@ -277,3 +277,228 @@ fun EmitElfPhdr(var elf: NatBuf, pType: I64, pFlags: I64, pOffset: I64, pVaddr: 
 	elf.Emit64LE(pMemSz)
 	elf.Emit64LE(pAlign)
 }
+
+fun ReadU32LE(buf: NatBuf, off: I64) -> I64 {
+	(buf.bytes[off] as I64) | ((buf.bytes[off + 1] as I64) << 8) | ((buf.bytes[off + 2] as I64) << 16) | ((buf.bytes[off + 3] as I64) << 24)
+}
+
+/// Builds Linux AArch64 (`EM_AARCH64 = 183`) ELF64 executable bytes in memory.
+/// Emits a zero-dependency static ELF64 when no external shared libraries are referenced,
+/// or a dynamic ELF64 (`/lib/ld-linux-aarch64.so.1`, `R_AARCH64_GLOB_DAT = 1025`) when `@Extern` symbols are used.
+pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+	let isDyn = lk.usedExterns.Len() > 0
+	let pageSize = 0x1000
+	let interpStr = "/lib/ld-linux-aarch64.so.1"
+	let interpOff = 512
+	let interpLen = interpStr.Len() + 1
+
+	var dynstrOff = 0
+	var dynstrSize = 0
+	var dynsymOff = 0
+	var hashOff = 0
+	var relaOff = 0
+	var relaSize = 0
+	var dynOff = 0
+	var dynSize = 0
+	let libStrOffs: List[I64] = []
+	let gotOffs: List[I64] = []
+
+	if isDyn {
+		let libOrder: List[String] = []
+		for sym in lk.usedExterns {
+			let lib = lk.externLibs.GetOr(sym, "libc.so.6")
+			var found = false
+			for ex in libOrder {
+				if ex == lib { found = true; break }
+			}
+			if !found { libOrder.Push(lib) }
+		}
+
+		dynstrOff = lk.rdata.Len()
+		lk.rdata.Emit8(0)
+		for lib in libOrder {
+			libStrOffs.Push(lk.rdata.Len() - dynstrOff)
+			lk.rdata.EmitCStr(lib)
+		}
+		let symStrOffs: List[I64] = []
+		for sym in lk.usedExterns {
+			symStrOffs.Push(lk.rdata.Len() - dynstrOff)
+			lk.rdata.EmitCStr(sym)
+		}
+		dynstrSize = lk.rdata.Len() - dynstrOff
+
+		lk.rdata.AlignTo(8, 0)
+		dynsymOff = lk.rdata.Len()
+		lk.rdata.EmitZeros(24)
+		var si = 0
+		for si < lk.usedExterns.Len() {
+			lk.rdata.Emit32LE(symStrOffs[si])
+			lk.rdata.Emit8(0x12) // STB_GLOBAL | STT_FUNC
+			lk.rdata.Emit8(0)
+			lk.rdata.Emit16LE(0)
+			lk.rdata.Emit64LE(0)
+			lk.rdata.Emit64LE(0)
+			si += 1
+		}
+
+		lk.rdata.AlignTo(4, 0)
+		hashOff = lk.rdata.Len()
+		let nExterns = lk.usedExterns.Len()
+		let nbucket = if nExterns > 0 { nExterns } else { 1 }
+		let nchain = 1 + nExterns
+		let buckets: List[I64] = []
+		var bi = 0
+		for bi < nbucket { buckets.Push(0); bi += 1 }
+		let chains: List[I64] = []
+		var ci = 0
+		for ci < nchain { chains.Push(0); ci += 1 }
+		si = 0
+		for si < nExterns {
+			let symIdx = 1 + si
+			let b = NatElfHash(lk.usedExterns[si]) % nbucket
+			chains[symIdx] = buckets[b]
+			buckets[b] = symIdx
+			si += 1
+		}
+		lk.rdata.Emit32LE(nbucket)
+		lk.rdata.Emit32LE(nchain)
+		for bv in buckets { lk.rdata.Emit32LE(bv) }
+		for cv in chains { lk.rdata.Emit32LE(cv) }
+
+		lk.rdata.AlignTo(8, 0)
+		relaOff = lk.rdata.Len()
+		relaSize = nExterns * 24
+		lk.rdata.EmitZeros(relaSize)
+
+		lk.data.AlignTo(8, 0)
+		for sym in lk.usedExterns {
+			let gOff = lk.data.Len()
+			lk.dataAddrs.Set("__imp_" + sym, gOff)
+			gotOffs.Push(gOff)
+			lk.data.Emit64LE(0)
+		}
+		lk.data.AlignTo(8, 0)
+		dynOff = lk.data.Len()
+		let dynEntryCount = libOrder.Len() + 5 + 3 + 2
+		dynSize = dynEntryCount * 16
+		lk.data.EmitZeros(dynSize)
+	}
+
+	let textVirtSize = if lk.asm.code.Len() > 0 { lk.asm.code.Len() } else { 4 }
+	let textRva = pageSize
+	let rdataVirtSize = if lk.rdata.Len() > 0 { lk.rdata.Len() } else { 8 }
+	let rdataRva = textRva + NatAlignUp(textVirtSize, pageSize)
+	let dataVirtSize = if lk.data.Len() > 0 { lk.data.Len() } else { 8 }
+	let dataRva = rdataRva + NatAlignUp(rdataVirtSize, pageSize)
+
+	if isDyn {
+		// Patch `.rela.dyn` with R_AARCH64_GLOB_DAT (1025)
+		var si = 0
+		for si < lk.usedExterns.Len() {
+			let p = relaOff + si * 24
+			lk.rdata.Patch64LE(p + 0, ELF_IMAGE_BASE + dataRva + gotOffs[si])
+			lk.rdata.Patch64LE(p + 8, ((si + 1) << 32) | 1025)
+			lk.rdata.Patch64LE(p + 16, 0)
+			si += 1
+		}
+		var dp = dynOff
+		for libOff in libStrOffs {
+			lk.data.Patch64LE(dp, 1); lk.data.Patch64LE(dp + 8, libOff); dp += 16
+		}
+		lk.data.Patch64LE(dp, 5); lk.data.Patch64LE(dp + 8, ELF_IMAGE_BASE + rdataRva + dynstrOff); dp += 16
+		lk.data.Patch64LE(dp, 6); lk.data.Patch64LE(dp + 8, ELF_IMAGE_BASE + rdataRva + dynsymOff); dp += 16
+		lk.data.Patch64LE(dp, 10); lk.data.Patch64LE(dp + 8, dynstrSize); dp += 16
+		lk.data.Patch64LE(dp, 11); lk.data.Patch64LE(dp + 8, 24); dp += 16
+		lk.data.Patch64LE(dp, 4); lk.data.Patch64LE(dp + 8, ELF_IMAGE_BASE + rdataRva + hashOff); dp += 16
+		lk.data.Patch64LE(dp, 7); lk.data.Patch64LE(dp + 8, ELF_IMAGE_BASE + rdataRva + relaOff); dp += 16
+		lk.data.Patch64LE(dp, 8); lk.data.Patch64LE(dp + 8, relaSize); dp += 16
+		lk.data.Patch64LE(dp, 9); lk.data.Patch64LE(dp + 8, 24); dp += 16
+		lk.data.Patch64LE(dp, 21); lk.data.Patch64LE(dp + 8, 0); dp += 16
+		lk.data.Patch64LE(dp, 0); lk.data.Patch64LE(dp + 8, 0)
+	}
+
+	// Resolve all ARM64 relocations
+	for rel in lk.asm.relocs {
+		var targetRva = -1
+		if lk.fnAddrs.Has(rel.sym) {
+			targetRva = textRva + lk.fnAddrs.GetOr(rel.sym, 0)
+		} else if lk.rdataAddrs.Has(rel.sym) {
+			targetRva = rdataRva + lk.rdataAddrs.GetOr(rel.sym, 0)
+		} else if lk.dataAddrs.Has(rel.sym) {
+			targetRva = dataRva + lk.dataAddrs.GetOr(rel.sym, 0)
+		}
+		if targetRva < 0 {
+			lk.errors.Push("native_arm64: unresolved symbol " + rel.sym)
+			continue
+		}
+		let targetAddr = ELF_IMAGE_BASE + targetRva + rel.addend
+		let siteRva = (if rel.sec == 0 { textRva } else if rel.sec == 1 { rdataRva } else { dataRva }) + rel.off
+		let siteAddr = ELF_IMAGE_BASE + siteRva
+		if rel.kind == ARM64_REL_BL26 {
+			let delta = (targetAddr - siteAddr) >> 2
+			lk.asm.code.Patch32LE(rel.off, 0x94000000 | (delta & 0x03FFFFFF))
+		} else if rel.kind == ARM64_REL_ADRP_ADD {
+			let pageDelta = ((targetAddr & -4096) - (siteAddr & -4096)) >> 12
+			let immlo = pageDelta & 3
+			let immhi = (pageDelta >> 2) & 0x7FFFF
+			let origAdrp = ReadU32LE(lk.asm.code, rel.off)
+			let origAdd = ReadU32LE(lk.asm.code, rel.off + 4)
+			lk.asm.code.Patch32LE(rel.off, origAdrp | (immlo << 29) | (immhi << 5))
+			lk.asm.code.Patch32LE(rel.off + 4, origAdd | ((targetAddr & 0xFFF) << 10))
+		} else if rel.kind == ARM64_REL_ABS64 {
+			if rel.sec == 1 {
+				lk.rdata.Patch64LE(rel.off, targetAddr)
+			} else if rel.sec == 2 {
+				lk.data.Patch64LE(rel.off, targetAddr)
+			} else {
+				lk.asm.code.Patch64LE(rel.off, targetAddr)
+			}
+		}
+	}
+
+	let phnum = if isDyn { 8 } else { 5 }
+	var elf = NatBuf.New()
+	elf.Emit8(0x7F); elf.Emit8(b'E'); elf.Emit8(b'L'); elf.Emit8(b'F')
+	elf.Emit8(2); elf.Emit8(1); elf.Emit8(1); elf.Emit8(0)
+	elf.EmitZeros(8)
+	elf.Emit16LE(2)   // ET_EXEC
+	elf.Emit16LE(183) // EM_AARCH64
+	elf.Emit32LE(1)
+	let startOff = lk.fnAddrs.GetOr("_start", 0)
+	elf.Emit64LE(ELF_IMAGE_BASE + textRva + startOff)
+	elf.Emit64LE(64)
+	elf.Emit64LE(0)
+	elf.Emit32LE(0)
+	elf.Emit16LE(64)
+	elf.Emit16LE(56)
+	elf.Emit16LE(phnum)
+	elf.Emit16LE(64)
+	elf.Emit16LE(0)
+	elf.Emit16LE(0)
+
+	if isDyn {
+		EmitElfPhdr(var elf, 6, 4, 64, ELF_IMAGE_BASE + 64, 448, 448, 8)
+		EmitElfPhdr(var elf, 3, 4, interpOff, ELF_IMAGE_BASE + interpOff, interpLen, interpLen, 1)
+		EmitElfPhdr(var elf, 1, 4, 0, ELF_IMAGE_BASE, pageSize, pageSize, pageSize)
+		EmitElfPhdr(var elf, 1, 5, textRva, ELF_IMAGE_BASE + textRva, textVirtSize, textVirtSize, pageSize)
+		EmitElfPhdr(var elf, 1, 4, rdataRva, ELF_IMAGE_BASE + rdataRva, rdataVirtSize, rdataVirtSize, pageSize)
+		EmitElfPhdr(var elf, 1, 6, dataRva, ELF_IMAGE_BASE + dataRva, dataVirtSize, dataVirtSize, pageSize)
+		EmitElfPhdr(var elf, 2, 6, dataRva + dynOff, ELF_IMAGE_BASE + dataRva + dynOff, dynSize, dynSize, 8)
+		EmitElfPhdr(var elf, 0x6474E551, 6, 0, 0, 0, 0, 16)
+		elf.EmitCStr(interpStr)
+	} else {
+		EmitElfPhdr(var elf, 1, 4, 0, ELF_IMAGE_BASE, pageSize, pageSize, pageSize)
+		EmitElfPhdr(var elf, 1, 5, textRva, ELF_IMAGE_BASE + textRva, textVirtSize, textVirtSize, pageSize)
+		EmitElfPhdr(var elf, 1, 4, rdataRva, ELF_IMAGE_BASE + rdataRva, rdataVirtSize, rdataVirtSize, pageSize)
+		EmitElfPhdr(var elf, 1, 6, dataRva, ELF_IMAGE_BASE + dataRva, dataVirtSize, dataVirtSize, pageSize)
+		EmitElfPhdr(var elf, 0x6474E551, 6, 0, 0, 0, 0, 16)
+	}
+
+	elf.AlignTo(pageSize, 0)
+	for b in lk.asm.code.bytes { elf.bytes.Push(b) }
+	elf.AlignTo(pageSize, 0)
+	for b in lk.rdata.bytes { elf.bytes.Push(b) }
+	elf.AlignTo(pageSize, 0)
+	for b in lk.data.bytes { elf.bytes.Push(b) }
+	elf.bytes
+}
