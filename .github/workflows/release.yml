@@ -101,7 +101,7 @@ jobs:
           path: dist/*.zip
 
   build-linux:
-    name: Build Linux x86_64 (C17)
+    name: Build Linux x86_64 (Native ELF64)
     needs: [build-vscode]
     runs-on: ubuntu-latest
     steps:
@@ -110,7 +110,7 @@ jobs:
       - name: Install just
         uses: extractions/setup-just@v4
 
-      - name: Run just check (C17 + Bootstrap)
+      - name: Run just check (Native ELF64 + Bootstrap)
         run: just check
 
       - uses: actions/download-artifact@v8
@@ -125,7 +125,7 @@ jobs:
           STAGE_ROOT="${RUNNER_TEMP}/${PKG_NAME}"
           mkdir -p "${STAGE_ROOT}/bin" "${STAGE_ROOT}/docs" "${STAGE_ROOT}/editors"
 
-          cp .lin/bin/lin "${STAGE_ROOT}/bin/lin"
+          cp .lin/bin/lin-native-stage2 "${STAGE_ROOT}/bin/lin"
           chmod +x "${STAGE_ROOT}/bin/lin"
           cp -r std "${STAGE_ROOT}/std"
           cp -r runtime "${STAGE_ROOT}/runtime"
@@ -162,9 +162,65 @@ jobs:
           name: release-linux-x86_64
           path: dist/*.tar.gz
 
+  build-macos:
+    name: Build macOS ARM64 (Apple Silicon)
+    needs: [build-vscode]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: Build macOS compiler
+        run: just build
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-vscode-vsix
+          path: .lin/tmp/vsix
+
+      - name: Stage and smoke-test macOS ARM64 release archive
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME:-dev}"
+          PKG_NAME="lin-${TAG}-macos-aarch64"
+          STAGE_ROOT="${RUNNER_TEMP}/${PKG_NAME}"
+          mkdir -p "${STAGE_ROOT}/bin" "${STAGE_ROOT}/docs" "${STAGE_ROOT}/editors"
+
+          cp .lin/bin/lin "${STAGE_ROOT}/bin/lin"
+          chmod +x "${STAGE_ROOT}/bin/lin"
+          cp -r std "${STAGE_ROOT}/std"
+          cp -r runtime "${STAGE_ROOT}/runtime"
+          cp .lin/tmp/vsix/*.vsix "${STAGE_ROOT}/editors/"
+          cp README.md LICENSE "${STAGE_ROOT}/"
+          cp -r docs/* "${STAGE_ROOT}/docs/"
+
+          SMOKE_DIR="${RUNNER_TEMP}/lin_smoke"
+          mkdir -p "${SMOKE_DIR}"
+          cat <<'EOF' > "${SMOKE_DIR}/hello.lin"
+          pub fun Main() -> I64 {
+          	Println("release-macos-ok:" + I64ToString(42))
+          	0
+          }
+          EOF
+          "${STAGE_ROOT}/bin/lin" build --target aarch64-macos "${SMOKE_DIR}/hello.lin" -o "${SMOKE_DIR}/hello"
+          chmod +x "${SMOKE_DIR}/hello"
+          OUT="$("${SMOKE_DIR}/hello")"
+          echo "${OUT}"
+          test "${OUT}" = "release-macos-ok:42"
+
+          mkdir -p dist
+          tar -C "${RUNNER_TEMP}" -czf "dist/${PKG_NAME}.tar.gz" "${PKG_NAME}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-aarch64
+          path: dist/*.tar.gz
+
   publish:
     name: Publish GitHub Release
-    needs: [build-vscode, build-windows, build-linux]
+    needs: [build-vscode, build-windows, build-linux, build-macos]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
