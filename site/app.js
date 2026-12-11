@@ -75,7 +75,7 @@ pub fun Main() -> I64 {
     file: "ffi_pin.lin",
     cmd: "lin check ffi_pin.lin",
     out: "0 errors · @NoGC verified",
-    code: `@When(os: .Windows)
+    code: `@When(BuildTarget.OS == .Windows)
 @Extern("GetTickCount", lib: "kernel32")
 unsafe fun WinGetTickCount() -> U32
 
@@ -197,12 +197,12 @@ const I18N_EN = {
   "nav.features": "Code Showcase",
   "nav.arch": "Toolchain",
   "nav.download": "Download",
-  "hero.badge": "Self-Hosted · Windows/Linux Native &amp; WASM32",
+  "hero.badge": "Self-Hosted · Native x86_64 / ARM64 / WASM32",
   "hero.title": "Reads like a script,<br /><span class=\"jb-gradient-text\">runs as native code</span>",
   "hero.lead": "Value semantics meet tracing GC, exhaustive matching, error flows, and channel concurrency — native speed with zero borrow-checker friction.",
   "hero.ctaPlay": "▶ Try Lin in Browser",
   "hero.ctaTour": "5-Minute Tour",
-  "hero.ctaDownload": "Download 0.2.0 ↗",
+  "hero.ctaDownload": "Download 0.3.0 ↗",
   "hero.ctaVscode": "VS Code Extension ↗",
   "pg.kicker": "WASM32 PLAYGROUND · SERVERLESS",
   "pg.heading": "Compile &amp; run Lin right in your browser",
@@ -233,22 +233,40 @@ const I18N_EN = {
   "feat.b1.title": "Single-Check [T] Generics &amp; Traits",
   "feat.b2.title": "@Serialize Without Reflection",
   "feat.b3.title": "@NoGC Verification &amp; RawPtr",
-  "feat.b4.title": "@When &amp; C FFI",
-  "arch.kicker": "SELF-HOSTED CLI",
-  "arch.heading": "One binary for the entire workflow",
-  "arch.sub": "Pure Lin self-hosted compiler: native PE64 on Windows, C17 fallback on Linux.",
-  "dl.kicker": "GET STARTED · v0.2.0",
-  "dl.heading": "Download Lin 0.2.0",
-  "dl.win": "Zero gcc needed; emits native .exe directly.",
-  "dl.linux": "Builds cleanly with system gcc or clang.",
+  "feat.b4.title": "@When Multi-Target &amp; C FFI",
+  "arch.kicker": "SELF-HOSTED CLI &amp; CROSS-COMPILATION",
+  "arch.heading": "One binary, zero-dependency cross-builds",
+  "arch.sub": "Pure Lin self-hosted compiler &amp; native runtime: emit executables for 6 targets directly with no gcc, LLVM, or target SDKs.",
+  "rt.m1.title": "Pure Lin Self-Hosted",
+  "rt.m1.desc": "Built-in PE64 / ELF64 / Mach-O / WASM linkers, zero external toolchain",
+  "rt.m2.title": "Concurrent Tri-Color GC",
+  "rt.m2.desc": "Hybrid write barrier + precise stack maps + 8KB size-class spans",
+  "rt.m3.title": "M:N Coroutine Scheduler",
+  "rt.m3.desc": "Work-stealing RunQ + per-coro stacks with Channel &amp; Select",
+  "rt.m4.title": "Native IOCP / epoll",
+  "rt.m4.desc": "Integrated async netpoller &amp; timers with zero idle CPU spin",
+  "dl.kicker": "GET STARTED · v0.3.0",
+  "dl.heading": "Download Lin 0.3.0",
+  "dl.win": "Zero gcc needed; emits native PE64 .exe plus ARM64 &amp; WASM32 cross-builds.",
+  "dl.linux": "Zero external linker; native ELF64 with concurrent GC &amp; epoll coroutines.",
+  "dl.macos": "Apple Silicon build with native Mach-O 64 &amp; Ad-hoc code signing.",
   "dl.vscodeTitle": "VS Code Extension",
-  "dl.vscode": "Highlighting, formatting &amp; hover out of the box.",
+  "dl.vscode": "Highlighting, formatting &amp; built-in LSP hover/goto out of the box.",
   "cli.c1": "# Initialize a lin.toml workspace project",
   "cli.c2": "# Compile &amp; run within seconds",
   "cli.c3": "# Discover and run all @Test suites",
-  "cli.c4": "# Run @Serialize code generators",
+  "cli.c4": "# Run @Serialize codegen &amp; format canonically",
   "cli.c5": "# Format code canonically (UTF-8 / LF)",
   "cli.c6": "# Built-in LSP (diagnostics, hover, goto-def)",
+  "cli.c7": "# Cross-compile Apple Silicon Mach-O 64 + Ad-hoc signature",
+  "cli.c8": "# Cross-compile ARM64 Linux ELF64 (static / dynamic)",
+  "cli.c9": "# Emit WebAssembly modules (WASI / Freestanding)",
+  "tgt.win64": "Self-hosted fixed-point · Concurrent GC · IOCP async I/O",
+  "tgt.lin64": "Self-hosted fixed-point · Concurrent GC · epoll coroutines",
+  "tgt.linArm": "Static syscall &amp; dynamic libc modes · zero cross-toolchain",
+  "tgt.macArm": "16KB page layout · built-in pure-Lin SHA-256 Ad-hoc signing",
+  "tgt.winArm": "Machine 0xAA64 · direct kernel32.dll IAT emission",
+  "tgt.wasm": "WASI Preview1 &amp; freestanding · powers this Playground",
   "src.c1": "# Or bootstrap from source (requires any C17 compiler + just)",
   "src.c2": "# Full test suite + fixed-point bootstrap check",
   "src.c3": "# Link local VS Code extension for development"
@@ -594,8 +612,8 @@ async function pgGetCompilerBundle() {
   if (!pgCompilerBundlePromise) {
     pgCompilerBundlePromise = (async () => {
       const [wasmResp, vfsResp] = await Promise.all([
-        fetch("./lin-compiler.wasm?v=0.2.1"),
-        fetch("./vfs.json?v=0.2.1").catch(() => null)
+        fetch("./lin-compiler.wasm?v=0.3.0"),
+        fetch("./vfs.json?v=0.3.0").catch(() => null)
       ]);
       if (!wasmResp.ok) {
         throw new Error(`Failed to fetch lin-compiler.wasm (HTTP ${wasmResp.status})`);
