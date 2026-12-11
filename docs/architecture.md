@@ -36,4 +36,6 @@ Lin 编译器现已**完全自举**，当前以 **Windows x86_64 Native PE64**�
 - **分配头**：所有堆对象（`*T`、闭包环境、容器底层缓冲、`String` 数据、装箱 `dyn Trait`、`Channel[T]`、`Mutex[T]`、`Task`）带统一紧凑对象头（`next` 链表指针、`mark` 标记位、静态 `LinTypeDesc` 描述符）。
 - **精确根追踪**：采用 `_Thread_local` 轻量影子栈（`LinGcRootFrame` 帧链表）注册活跃指针根，配合多参数调用与表达式临时根自动落盘（`SpillGC`），零平台汇编依赖、严格符合标准 C17。
 - **并发协调**：全局分配锁保护堆链表（Windows `SRWLOCK` / POSIX `pthread_mutex_t`），后台 `Task` 活跃期间延迟自动 Sweep，避免多线程竞态与误回收。
-- **Native / M:N 阶段演进方向**：随原生交叉编译后端与 M:N 调度器同步升级为 **Go 式非分代、非移动并发三色标记-清除**（基于精确 Stack Map 与 Safepoint 抢占点淘汰影子栈帧链表，混合写屏障配合 Size-Class Span 位图回收；后续辅以逃逸分析栈分配与 Span 页级批扫描，不做分代写屏障与并发搬迁压缩；`pin` 保持为词法 Keep-Alive 根保活作用域）。
+- **Native / M:N 运行时（Windows x86_64 已落地，见 `runtime/native/`）**：
+  - **并发三色 GC（`native_gc.lin`）**：基于 `.rdata` 精确 RBP Stack Map 与循环 Safepoint 淘汰影子栈帧链表，Size-Class 8KB Span 分页 + 3 级 48-bit `PageMap` 位图回收，配合混合写屏障、阻塞系统调用停顿与后台并发标记线程；`pin` 保持为词法 Keep-Alive 根保活作用域（不做分代写屏障与并发搬迁压缩）。
+  - **M:N 协程调度器（`native_sched.lin`）**：采用 **`Coro`（协程执行载体）/ `Worker`（OS 线程）/ `RunQ`（本地工作窃取队列）** 模型，`Coro` 栈默认 `256KB MEM_RESERVE` + 初始 `8KB` 可读写页与 `PAGE_GUARD` VEH 按需扩页，隔离每协程 `defer`/`recover`/用户态 `@ThreadLocal`，支持 `Channel`/`select`/`Mutex`/`Task` 协程级挂起唤醒；后续规划接入异步 Netpoller（`IOCP`/`epoll`/`kqueue`）、Timer 堆、阻塞 syscall `RunQ` 移交，并按需在 `std.runtime` 抽象原子三态唤醒原语（如 `WaitSlot` / `Yield`）以支撑生态自定义非标准异步 I/O。
