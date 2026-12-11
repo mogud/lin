@@ -4575,7 +4575,7 @@ static void lin_m_IrLowerer_SynthesizeGlobalInits(lin_T_IrLowerer * v_self, bool
 static void lin_m_IrLowerer_SynthesizeTestMain(lin_T_IrLowerer * v_self, LinList * v_tests);
 static void lin_m_IrLowerer_SynthesizeBenchMain(lin_T_IrLowerer * v_self, LinList * v_benches);
 static void lin_m_IrLowerer_EnsureTypeTraceFuncs(lin_T_IrLowerer * v_self);
-static lin_T_IrProgram * lin_fn_LowerProgramToIR(LinList * v_files, bool v_testMode, bool v_benchMode, LinString v_filter, bool v_noRuntime);
+static lin_T_IrProgram * lin_fn_LowerProgramToIRForTarget(LinList * v_files, bool v_testMode, bool v_benchMode, LinString v_filter, bool v_noRuntime, LinString v_targetOS, LinString v_targetArch);
 static int64_t lin_fn_IrInstDefVReg(lin_E_IrInst v_inst);
 static bool lin_fn_IrInstIsPure(lin_E_IrInst v_inst);
 static lin_E_IrInst lin_fn_IrWithNewDef(lin_E_IrInst v_inst, int64_t v_newD);
@@ -7691,7 +7691,7 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
     LIN_GC_TRACE(4, &v_filter, lin_gc_trace_str);
     LinList * v_errs = lin_list_new_String(4);
     LIN_GC_ROOT(5, &v_errs);
-    lin_T_IrProgram * v_userIr = lin_fn_LowerProgramToIR(v_files, v_testMode, v_benchMode, v_filter, false);
+    lin_T_IrProgram * v_userIr = lin_fn_LowerProgramToIRForTarget(v_files, v_testMode, v_benchMode, v_filter, false, lin_str_lit("windows", 7), lin_str_lit("x86_64", 6));
     LIN_GC_ROOT(6, &v_userIr);
     if ((lin_list_len((v_userIr)->f_errors) > ((int64_t)0))) {
         {
@@ -7793,7 +7793,7 @@ static LinList * lin_fn_CompileNativePE64(LinList * v_files, LinList * v_rtFiles
     lin_T_IrProgram * v_rtIr = lin_alloc_IrProgram(((lin_T_IrProgram){ .f_layouts = _lin_t1, .f_layoutByType = _lin_t2, .f_globals = _lin_t3, .f_globalBySym = _lin_t4, .f_externs = _lin_t5, .f_externBySym = _lin_t6, .f_vtables = _lin_t7, .f_vtableByKey = _lin_t8, .f_funcs = _lin_t9, .f_funcByName = _lin_t10, .f_strPool = _lin_t11, .f_byteStrPool = _lin_t12, .f_testEntries = _lin_t13, .f_benchEntries = _lin_t14, .f_hasMain = false, .f_testMode = false, .f_benchMode = false, .f_errors = lin_list_new_String(4) }));
     LIN_GC_ROOT(23, &v_rtIr);
     if ((lin_list_len(v_rtFiles) > ((int64_t)0))) {
-        v_rtIr = lin_fn_LowerProgramToIR(v_rtFiles, false, false, lin_str_lit("", 0), true);
+        v_rtIr = lin_fn_LowerProgramToIRForTarget(v_rtFiles, false, false, lin_str_lit("", 0), true, lin_str_lit("windows", 7), lin_str_lit("x86_64", 6));
         if ((lin_list_len((v_rtIr)->f_errors) > ((int64_t)0))) {
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
@@ -14764,42 +14764,44 @@ static LinString lin_fn_FindPureRuntimeDir(LinString v_explicitDir) {
     return _lin_ret;
 }
 
-static lin_T_IrProgram * lin_fn_LowerProgramToIR(LinList * v_files, bool v_testMode, bool v_benchMode, LinString v_filter, bool v_noRuntime) {
+static lin_T_IrProgram * lin_fn_LowerProgramToIRForTarget(LinList * v_files, bool v_testMode, bool v_benchMode, LinString v_filter, bool v_noRuntime, LinString v_targetOS, LinString v_targetArch) {
     LinGcRootFrame *_lin_entry_frame = lin_gc_top_frame;
     (void)_lin_entry_frame;
     LIN_GC_ROOT(1, &v_files);
     LIN_GC_TRACE(2, &v_filter, lin_gc_trace_str);
-    lin_T_TypeEnv * v_env = lin_fn_BuildTypeEnv(v_files);
-    LIN_GC_ROOT(3, &v_env);
+    LIN_GC_TRACE(3, &v_targetOS, lin_gc_trace_str);
+    LIN_GC_TRACE(4, &v_targetArch, lin_gc_trace_str);
+    lin_T_TypeEnv * v_env = lin_fn_BuildTypeEnvForTarget(v_files, v_targetOS, v_targetArch);
+    LIN_GC_ROOT(5, &v_env);
     lin_m_TypeEnv_CheckAll(v_env);
     LinList * _lin_t1 = lin_list_new_P_IrTypeLayout(4);
-    LIN_GC_ROOT(4, &_lin_t1);
+    LIN_GC_ROOT(6, &_lin_t1);
     LinMap * _lin_t2 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(5, &_lin_t2);
+    LIN_GC_ROOT(7, &_lin_t2);
     LinList * _lin_t3 = lin_list_new_IrGlobal(4);
-    LIN_GC_ROOT(6, &_lin_t3);
+    LIN_GC_ROOT(8, &_lin_t3);
     LinMap * _lin_t4 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(7, &_lin_t4);
+    LIN_GC_ROOT(9, &_lin_t4);
     LinList * _lin_t5 = lin_list_new_IrExternSym(4);
-    LIN_GC_ROOT(8, &_lin_t5);
+    LIN_GC_ROOT(10, &_lin_t5);
     LinMap * _lin_t6 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(9, &_lin_t6);
+    LIN_GC_ROOT(11, &_lin_t6);
     LinList * _lin_t7 = lin_list_new_IrVtable(4);
-    LIN_GC_ROOT(10, &_lin_t7);
+    LIN_GC_ROOT(12, &_lin_t7);
     LinMap * _lin_t8 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(11, &_lin_t8);
+    LIN_GC_ROOT(13, &_lin_t8);
     LinList * _lin_t9 = lin_list_new_P_IrFunc(4);
-    LIN_GC_ROOT(12, &_lin_t9);
+    LIN_GC_ROOT(14, &_lin_t9);
     LinMap * _lin_t10 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(13, &_lin_t10);
+    LIN_GC_ROOT(15, &_lin_t10);
     LinMap * _lin_t11 = lin_map_new_Map_String_String();
-    LIN_GC_ROOT(14, &_lin_t11);
+    LIN_GC_ROOT(16, &_lin_t11);
     LinMap * _lin_t12 = lin_map_new_Map_String_String();
-    LIN_GC_ROOT(15, &_lin_t12);
+    LIN_GC_ROOT(17, &_lin_t12);
     LinList * _lin_t13 = lin_list_new_String(4);
-    LIN_GC_ROOT(16, &_lin_t13);
+    LIN_GC_ROOT(18, &_lin_t13);
     lin_T_IrProgram * v_prog = lin_alloc_IrProgram(((lin_T_IrProgram){ .f_layouts = _lin_t1, .f_layoutByType = _lin_t2, .f_globals = _lin_t3, .f_globalBySym = _lin_t4, .f_externs = _lin_t5, .f_externBySym = _lin_t6, .f_vtables = _lin_t7, .f_vtableByKey = _lin_t8, .f_funcs = _lin_t9, .f_funcByName = _lin_t10, .f_strPool = _lin_t11, .f_byteStrPool = _lin_t12, .f_testEntries = _lin_t13, .f_benchEntries = lin_list_new_String(4), .f_hasMain = lin_map_has_Map_String_P_FuncMeta((v_env)->f_funcs, lin_str_lit("Main", 4)), .f_testMode = v_testMode, .f_benchMode = v_benchMode, .f_errors = (v_env)->f_errors }));
-    LIN_GC_ROOT(17, &v_prog);
+    LIN_GC_ROOT(19, &v_prog);
     if ((lin_list_len((v_env)->f_errors) > ((int64_t)0))) {
         lin_T_IrProgram * _lin_ret = v_prog;
         lin_gc_top_frame = _lin_entry_frame;
@@ -14807,35 +14809,35 @@ static lin_T_IrProgram * lin_fn_LowerProgramToIR(LinList * v_files, bool v_testM
     }
     bool v_dceActive = (((v_noRuntime || v_testMode) || v_benchMode) || lin_map_has_Map_String_P_FuncMeta((v_env)->f_funcs, lin_str_lit("Main", 4)));
     LinList * _lin_t14 = lin_list_new_IrParam(4);
-    LIN_GC_ROOT(18, &_lin_t14);
+    LIN_GC_ROOT(20, &_lin_t14);
     lin_E_IrValKind _lin_t15 = ((lin_E_IrValKind){ .tag = 0 });
-    LIN_GC_TRACE(19, &_lin_t15, lin_trace_E_IrValKind);
+    LIN_GC_TRACE(21, &_lin_t15, lin_trace_E_IrValKind);
     LinList * _lin_t16 = lin_list_new_IrSlot(4);
-    LIN_GC_ROOT(20, &_lin_t16);
+    LIN_GC_ROOT(22, &_lin_t16);
     LinList * _lin_t17 = lin_list_new_IrVReg(4);
-    LIN_GC_ROOT(21, &_lin_t17);
+    LIN_GC_ROOT(23, &_lin_t17);
     lin_T_IrFunc * _lin_t18 = lin_alloc_IrFunc(((lin_T_IrFunc){ .f_name = lin_str_lit("", 0), .f_linName = lin_str_lit("", 0), .f_params = _lin_t14, .f_retKind = _lin_t15, .f_retType = lin_str_lit("Unit", 4), .f_retSize = ((int64_t)0), .f_slots = _lin_t16, .f_vregs = _lin_t17, .f_blocks = lin_list_new_P_IrBlock(4), .f_isNoGC = false, .f_isNoReturn = false, .f_isExport = false, .f_isEntryMain = false, .f_hasDefer = false, .f_isVarArg = false, .f_isBodyLowered = false }));
-    LIN_GC_ROOT(22, &_lin_t18);
+    LIN_GC_ROOT(24, &_lin_t18);
     LinMap * _lin_t19 = lin_map_new_Map_String_String();
-    LIN_GC_ROOT(23, &_lin_t19);
+    LIN_GC_ROOT(25, &_lin_t19);
     LinMap * _lin_t20 = lin_map_new_Map_String_String();
-    LIN_GC_ROOT(24, &_lin_t20);
+    LIN_GC_ROOT(26, &_lin_t20);
     LinMap * _lin_t21 = lin_map_new_Map_String_I64();
-    LIN_GC_ROOT(25, &_lin_t21);
+    LIN_GC_ROOT(27, &_lin_t21);
     LinMap * _lin_t22 = lin_set_new_String();
-    LIN_GC_ROOT(26, &_lin_t22);
+    LIN_GC_ROOT(28, &_lin_t22);
     LinList * _lin_t23 = lin_list_new_IrLoopCtx(4);
-    LIN_GC_ROOT(27, &_lin_t23);
+    LIN_GC_ROOT(29, &_lin_t23);
     LinMap * _lin_t24 = lin_set_new_String();
-    LIN_GC_ROOT(28, &_lin_t24);
+    LIN_GC_ROOT(30, &_lin_t24);
     LinMap * _lin_t25 = lin_set_new_String();
-    LIN_GC_ROOT(29, &_lin_t25);
+    LIN_GC_ROOT(31, &_lin_t25);
     LinMap * _lin_t26 = lin_set_new_String();
-    LIN_GC_ROOT(30, &_lin_t26);
+    LIN_GC_ROOT(32, &_lin_t26);
     LinList * _lin_t27 = lin_list_new_P_FuncMeta(4);
-    LIN_GC_ROOT(31, &_lin_t27);
+    LIN_GC_ROOT(33, &_lin_t27);
     lin_T_IrLowerer v_lr = ((lin_T_IrLowerer){ .f_prog = v_prog, .f_env = v_env, .f_noRuntime = v_noRuntime, .f_testMode = v_testMode, .f_benchMode = v_benchMode, .f_testFilter = v_filter, .f_useDce = v_dceActive, .f_curFunc = _lin_t18, .f_curBlockId = (-((int64_t)1)), .f_curSubst = _lin_t19, .f_curRetType = lin_str_lit("Unit", 4), .f_curNoGC = false, .f_locals = _lin_t20, .f_localSlots = _lin_t21, .f_varParams = _lin_t22, .f_loopStack = _lin_t23, .f_deferDepth = ((int64_t)0), .f_funcDeferMarkReg = (-((int64_t)1)), .f_hasFuncDefer = false, .f_seqCounter = ((int64_t)0), .f_synthSeq = ((int64_t)0), .f_strSeq = ((int64_t)0), .f_visitingLayouts = _lin_t24, .f_loweredFuncs = _lin_t25, .f_queuedFuncs = _lin_t26, .f_workQueue = _lin_t27, .f_funcByMangled = lin_map_new_Map_String_P_FuncMeta() });
-    LIN_GC_TRACE(32, &v_lr, lin_trace_S_IrLowerer);
+    LIN_GC_TRACE(34, &v_lr, lin_trace_S_IrLowerer);
     lin_m_IrLowerer_EnsureLayout(&(v_lr), lin_str_lit("Unit", 4));
     lin_m_IrLowerer_EnsureLayout(&(v_lr), lin_str_lit("I64", 3));
     lin_m_IrLowerer_EnsureLayout(&(v_lr), lin_str_lit("U8", 2));
@@ -14977,9 +14979,9 @@ static lin_T_IrProgram * lin_fn_LowerProgramToIR(LinList * v_files, bool v_testM
     }
     lin_m_IrLowerer_SynthesizeGlobalInits(&(v_lr), v_noRuntime);
     LinList * v_testMetas = lin_list_new_P_FuncMeta(4);
-    LIN_GC_ROOT(33, &v_testMetas);
+    LIN_GC_ROOT(35, &v_testMetas);
     LinList * v_benchMetas = lin_list_new_P_FuncMeta(4);
-    LIN_GC_ROOT(34, &v_benchMetas);
+    LIN_GC_ROOT(36, &v_benchMetas);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
         LinList * _lin_b13 = (v_env)->f_funcOrder;

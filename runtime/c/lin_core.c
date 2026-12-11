@@ -5473,7 +5473,16 @@ int64_t lin_os_run_cmd(lin_T_RtString v_cmd) {
         uint8_t * v_ccmd = lin_str_to_cstr(v_cmd);
         int64_t v_rc = ((int64_t)(system(((char *)(v_ccmd)))));
         free(((void *)(v_ccmd)));
-        _lin_b1 = v_rc;
+        if ((v_rc < ((int64_t)0))) {
+            int64_t _lin_ret = (-((int64_t)1));
+            return _lin_ret;
+        }
+        int64_t v_sig = (v_rc & ((int64_t)0x7F));
+        if ((v_sig != ((int64_t)0))) {
+            int64_t _lin_ret = (((int64_t)128) + v_sig);
+            return _lin_ret;
+        }
+        _lin_b1 = ((v_rc >> ((int64_t)8)) & ((int64_t)0xFF));
     }
     int64_t _lin_ret = _lin_b1;
     return _lin_ret;
@@ -8962,7 +8971,16 @@ int64_t lin_os_run_cmd(lin_T_RtString v_cmd) {
         uint8_t * v_ccmd = lin_str_to_cstr(v_cmd);
         int64_t v_rc = ((int64_t)(system(((char *)(v_ccmd)))));
         free(((void *)(v_ccmd)));
-        _lin_b1 = v_rc;
+        if ((v_rc < ((int64_t)0))) {
+            int64_t _lin_ret = (-((int64_t)1));
+            return _lin_ret;
+        }
+        int64_t v_sig = (v_rc & ((int64_t)0x7F));
+        if ((v_sig != ((int64_t)0))) {
+            int64_t _lin_ret = (((int64_t)128) + v_sig);
+            return _lin_ret;
+        }
+        _lin_b1 = ((v_rc >> ((int64_t)8)) & ((int64_t)0xFF));
     }
     int64_t _lin_ret = _lin_b1;
     return _lin_ret;
@@ -12453,7 +12471,16 @@ int64_t lin_os_run_cmd(lin_T_RtString v_cmd) {
         uint8_t * v_ccmd = lin_str_to_cstr(v_cmd);
         int64_t v_rc = ((int64_t)(system(((char *)(v_ccmd)))));
         free(((void *)(v_ccmd)));
-        _lin_b1 = v_rc;
+        if ((v_rc < ((int64_t)0))) {
+            int64_t _lin_ret = (-((int64_t)1));
+            return _lin_ret;
+        }
+        int64_t v_sig = (v_rc & ((int64_t)0x7F));
+        if ((v_sig != ((int64_t)0))) {
+            int64_t _lin_ret = (((int64_t)128) + v_sig);
+            return _lin_ret;
+        }
+        _lin_b1 = ((v_rc >> ((int64_t)8)) & ((int64_t)0xFF));
     }
     int64_t _lin_ret = _lin_b1;
     return _lin_ret;
@@ -15942,7 +15969,16 @@ int64_t lin_os_run_cmd(lin_T_RtString v_cmd) {
         uint8_t * v_ccmd = lin_str_to_cstr(v_cmd);
         int64_t v_rc = ((int64_t)(system(((char *)(v_ccmd)))));
         free(((void *)(v_ccmd)));
-        _lin_b1 = v_rc;
+        if ((v_rc < ((int64_t)0))) {
+            int64_t _lin_ret = (-((int64_t)1));
+            return _lin_ret;
+        }
+        int64_t v_sig = (v_rc & ((int64_t)0x7F));
+        if ((v_sig != ((int64_t)0))) {
+            int64_t _lin_ret = (((int64_t)128) + v_sig);
+            return _lin_ret;
+        }
+        _lin_b1 = ((v_rc >> ((int64_t)8)) & ((int64_t)0xFF));
     }
     int64_t _lin_ret = _lin_b1;
     return _lin_ret;

@@ -4095,7 +4095,7 @@ fun NamespaceAnonymousSymbols(prog: *IrProgram, pfx: String) {
 /// Compiles Lin AST + optional pure-Lin runtime AST directly into a standalone Windows PE64 `.exe` without calling gcc/ld.
 pub fun CompileNativePE64(files: List[FileNode], rtFilesIn: List[FileNode], outExe: String, testMode: Bool, benchMode: Bool, filter: String) -> List[String] {
 	let errs: List[String] = []
-	let userIr = LowerProgramToIR(files, testMode, benchMode, filter, false)
+	let userIr = LowerProgramToIRForTarget(files, testMode, benchMode, filter, false, "windows", "x86_64")
 	if userIr.errors.Len() > 0 {
 		for e in userIr.errors { errs.Push(e) }
 		return errs
@@ -4137,7 +4137,7 @@ pub fun CompileNativePE64(files: List[FileNode], rtFilesIn: List[FileNode], outE
 		errors: []
 	}
 	if rtFiles.Len() > 0 {
-		rtIr = LowerProgramToIR(rtFiles, false, false, "", true)
+		rtIr = LowerProgramToIRForTarget(rtFiles, false, false, "", true, "windows", "x86_64")
 		if rtIr.errors.Len() > 0 {
 			for e in rtIr.errors { errs.Push(e) }
 			return errs

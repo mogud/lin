@@ -3080,6 +3080,10 @@ fun TestNativeX64PE64MinimalExe(t: *testing.Test) {
 	t.Assert(rawExe.ByteAt(0) == b'M' && rawExe.ByteAt(1) == b'Z', "expected MZ header")
 	t.Assert(rawExe.ByteAt(0x80) == b'P' && rawExe.ByteAt(0x81) == b'E', "expected PE header")
 
+	if os.HostOS() != "windows" {
+		_ = fs.Remove(exePath)
+		return
+	}
 	let outLog = dir + "/out.log"
 	let rc = os.RunCmd(ToExecPath(exePath) + " > " + ToExecPath(outLog))
 	let output = fs.ReadText(outLog)

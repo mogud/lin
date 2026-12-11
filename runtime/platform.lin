@@ -985,6 +985,7 @@ pub fun LinOsNowNanos() -> I64 {
 	}
 }
 
+@When(os: .Windows)
 @NoGC
 @Export("lin_os_run_cmd")
 pub fun LinOsRunCmd(cmd: RtString) -> I64 {
@@ -993,6 +994,21 @@ pub fun LinOsRunCmd(cmd: RtString) -> I64 {
 		let rc = plat_system(ccmd.Cast[CChar]()) as I64
 		c_free(ccmd.Cast[CVoid]())
 		rc
+	}
+}
+
+@When(os: .Unix)
+@NoGC
+@Export("lin_os_run_cmd")
+pub fun LinOsRunCmd(cmd: RtString) -> I64 {
+	unsafe {
+		let ccmd = LinStrToCstr(cmd)
+		let rc = plat_system(ccmd.Cast[CChar]()) as I64
+		c_free(ccmd.Cast[CVoid]())
+		if rc < 0 { return -1 }
+		let sig = rc & 0x7F
+		if sig != 0 { return 128 + sig }
+		(rc >> 8) & 0xFF
 	}
 }
 

@@ -7580,7 +7580,11 @@ def IrLowerer {
 
 /// Lowers checked AST files + TypeEnv into the mid-end Typed IR program.
 pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool) -> *IrProgram {
-	let env = BuildTypeEnv(files)
+	LowerProgramToIRForTarget(files, testMode, benchMode, filter, noRuntime, "", "")
+}
+
+pub fun LowerProgramToIRForTarget(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool, targetOS: String, targetArch: String) -> *IrProgram {
+	let env = BuildTypeEnvForTarget(files, targetOS, targetArch)
 	env.CheckAll()
 	let prog = box IrProgram{
 		layouts: []
