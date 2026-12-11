@@ -1,0 +1,466 @@
+// Pure Lin Native Asynchronous Netpoller: Windows IOCP + Linux epoll (edge-triggered).
+// Integrated directly into WorkerLoop (zero sysmon polling thread, 0% idle CPU).
+
+unsafe var gNetpollActive: I64 = 0
+unsafe var gNetpollPollerParked: I64 = 0
+unsafe var gNetpollInitLock: I64 = 0
+
+// --- Windows IOCP Implementation ---
+
+@When(BuildTarget.OS == .Windows)
+@Extern("CreateIoCompletionPort", lib: "kernel32")
+unsafe fun WinCreateIoCompletionPort(fileHandle: RawPtr[CVoid], existingPort: RawPtr[CVoid], completionKey: U64, numThreads: U32) -> RawPtr[CVoid]
+
+@When(BuildTarget.OS == .Windows)
+@Extern("GetQueuedCompletionStatus", lib: "kernel32")
+unsafe fun WinGetQueuedCompletionStatus(port: RawPtr[CVoid], bytes: RawPtr[U32], key: RawPtr[U64], overlapped: RawPtr[RawPtr[CVoid]], millis: U32) -> CInt
+
+@When(BuildTarget.OS == .Windows)
+@Extern("PostQueuedCompletionStatus", lib: "kernel32")
+unsafe fun WinPostQueuedCompletionStatus(port: RawPtr[CVoid], bytes: U32, key: U64, overlapped: RawPtr[CVoid]) -> CInt
+
+@When(BuildTarget.OS == .Windows)
+@Extern("CancelIoEx", lib: "kernel32")
+unsafe fun WinCancelIoEx(handle: RawPtr[CVoid], overlapped: RawPtr[CVoid]) -> CInt
+
+@When(BuildTarget.OS == .Windows)
+@Extern("GetLastError", lib: "kernel32")
+unsafe fun WinGetLastError() -> U32
+
+@When(BuildTarget.OS == .Windows)
+@Extern("WSARecv", lib: "ws2_32")
+unsafe fun WinWSARecv(s: USize, bufs: RawPtr[CVoid], bufCount: U32, bytesRecvd: RawPtr[U32], flags: RawPtr[U32], overlapped: RawPtr[CVoid], compRoutine: RawPtr[CVoid]) -> CInt
+
+@When(BuildTarget.OS == .Windows)
+@Extern("WSASend", lib: "ws2_32")
+unsafe fun WinWSASend(s: USize, bufs: RawPtr[CVoid], bufCount: U32, bytesSent: RawPtr[U32], flags: U32, overlapped: RawPtr[CVoid], compRoutine: RawPtr[CVoid]) -> CInt
+
+@When(BuildTarget.OS == .Windows)
+@Extern("WSAGetLastError", lib: "ws2_32")
+unsafe fun WinWSAGetLastError() -> CInt
+
+@When(BuildTarget.OS == .Windows)
+@ReprC
+struct WinWsaBuf {
+	pub len: U32
+	pub pad: U32
+	pub buf: RawPtr[U8]
+}
+
+@When(BuildTarget.OS == .Windows)
+@ReprC
+struct NatIocpOp {
+	pub ovInternal: U64
+	pub ovInternalHigh: U64
+	pub ovOffset: U64
+	pub ovEvent: RawPtr[CVoid]
+	pub slot: NatWaitSlot
+	pub bytes: U32
+	pub errCode: U32
+	pub completed: I64
+}
+
+@When(BuildTarget.OS == .Windows)
+unsafe var gIocpPort: RawPtr[CVoid] = RawPtr.Null()
+
+@When(BuildTarget.OS == .Windows)
+@NoGC
+fun NatNetpollEnsureInit() -> Bool {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) != 0 { return true }
+		SchedSpinLock(&gNetpollInitLock)
+		if LinNatAtomicLoadI64(&gNetpollActive) == 0 {
+			let inv = RawPtr[CVoid].FromAddr(0xFFFFFFFFFFFFFFFF as U64)
+			let port = WinCreateIoCompletionPort(inv, RawPtr.Null(), 0 as U64, 0 as U32)
+			if !port.IsNull() {
+				gIocpPort = port
+				LinNatAtomicStoreI64(&gNetpollActive, 1)
+			}
+		}
+		let ok = LinNatAtomicLoadI64(&gNetpollActive) != 0
+		SchedSpinUnlock(&gNetpollInitLock)
+		ok
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+@NoGC
+fun NatNetpollWake() {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) != 0 && !gIocpPort.IsNull() {
+			_ = WinPostQueuedCompletionStatus(gIocpPort, 0 as U32, 0 as U64, RawPtr.Null())
+		}
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+@NoGC
+fun NatNetpollPoll(timeoutMs: I64) -> Bool {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) == 0 || gIocpPort.IsNull() { return false }
+		var wokeAny = false
+		var curTimeout = if timeoutMs < 0 { 0 as U32 } else { timeoutMs as U32 }
+		var batch: I64 = 0
+		for batch < 32 {
+			var bytes: U32 = 0 as U32
+			var key: U64 = 0 as U64
+			var ovPtr: RawPtr[CVoid] = RawPtr.Null()
+			let ok = WinGetQueuedCompletionStatus(gIocpPort, &bytes, &key, &ovPtr, curTimeout)
+			if ovPtr.IsNull() {
+				break
+			}
+			let op = ovPtr.Cast[NatIocpOp]()
+			op->bytes = bytes
+			op->errCode = if (ok as I64) != 0 { 0 as U32 } else { WinGetLastError() }
+			LinNatAtomicStoreI64(&op->completed, 1)
+			if NatWaitSlotWake(&op->slot) {
+				wokeAny = true
+			}
+			curTimeout = 0 as U32
+			batch += 1
+		}
+		wokeAny
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+@NoGC
+@Export("lin_netpoll_win_open")
+pub fun LinNetpollWinOpen(sock: I64) -> I64 {
+	if sock == -1 { return -1 }
+	unsafe {
+		if !NatNetpollEnsureInit() { return -1 }
+		let h = RawPtr[CVoid].FromAddr(sock as U64)
+		let res = WinCreateIoCompletionPort(h, gIocpPort, 1 as U64, 0 as U32)
+		if res.IsNull() { return -1 }
+		0
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+@NoGC
+fun WinWaitIocpOp(sock: I64, op: RawPtr[NatIocpOp], timeoutNs: I64) {
+	unsafe {
+		if timeoutNs > 0 {
+			var timer = NatTimerNode{
+				deadlineNs: LinOsNowNanos() + timeoutNs
+				slot: &op->slot
+				heapIdx: -1
+				cancelled: 0
+			}
+			TimerPush(&timer)
+			NatWaitSlotWait(&op->slot)
+			TimerCancel(&timer)
+			if LinNatAtomicLoadI64(&op->completed) == 0 {
+				// Timed out before IOCP completed: cancel overlapped I/O and wait for cancellation packet so stack `op` stays valid
+				NatWaitSlotReset(&op->slot)
+				if LinNatAtomicLoadI64(&op->completed) == 0 {
+					_ = WinCancelIoEx(RawPtr[CVoid].FromAddr(sock as U64), op.Cast[CVoid]())
+					NatWaitSlotWait(&op->slot)
+				}
+			}
+		} else {
+			NatWaitSlotWait(&op->slot)
+		}
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+@NoGC
+@Export("lin_netpoll_win_recv")
+pub fun LinNetpollWinRecv(sock: I64, buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
+	if sock == -1 || len <= 0 { return 0 }
+	unsafe {
+		if !NatNetpollEnsureInit() { return -1 }
+		EnsureSchedStarted()
+		var op = NatIocpOp{
+			ovInternal: 0 as U64
+			ovInternalHigh: 0 as U64
+			ovOffset: 0 as U64
+			ovEvent: RawPtr.Null()
+			slot: NatWaitSlot{ state: WAIT_SLOT_OPEN; lock: 0; coro: RawPtr.Null() }
+			bytes: 0 as U32
+			errCode: 0 as U32
+			completed: 0
+		}
+		var wbuf = WinWsaBuf{ len: len as U32; pad: 0 as U32; buf: buf }
+		var bytesRecvd: U32 = 0 as U32
+		var flags: U32 = 0 as U32
+		let rc = WinWSARecv(sock as USize, (&wbuf).Cast[CVoid](), 1 as U32, &bytesRecvd, &flags, (&op).Cast[CVoid](), RawPtr.Null())
+		if (rc as I64) != 0 {
+			let err = (WinWSAGetLastError()) as I64
+			if err != 997 { // WSA_IO_PENDING
+				return -1
+			}
+		}
+		WinWaitIocpOp(sock, &op, timeoutNs)
+		if (op.errCode as I64) != 0 {
+			return -1
+		}
+		op.bytes as I64
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+@NoGC
+@Export("lin_netpoll_win_send")
+pub fun LinNetpollWinSend(sock: I64, buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
+	if sock == -1 || len <= 0 { return 0 }
+	unsafe {
+		if !NatNetpollEnsureInit() { return -1 }
+		EnsureSchedStarted()
+		var op = NatIocpOp{
+			ovInternal: 0 as U64
+			ovInternalHigh: 0 as U64
+			ovOffset: 0 as U64
+			ovEvent: RawPtr.Null()
+			slot: NatWaitSlot{ state: WAIT_SLOT_OPEN; lock: 0; coro: RawPtr.Null() }
+			bytes: 0 as U32
+			errCode: 0 as U32
+			completed: 0
+		}
+		var wbuf = WinWsaBuf{ len: len as U32; pad: 0 as U32; buf: buf }
+		var bytesSent: U32 = 0 as U32
+		let rc = WinWSASend(sock as USize, (&wbuf).Cast[CVoid](), 1 as U32, &bytesSent, 0 as U32, (&op).Cast[CVoid](), RawPtr.Null())
+		if (rc as I64) != 0 {
+			let err = (WinWSAGetLastError()) as I64
+			if err != 997 { // WSA_IO_PENDING
+				return -1
+			}
+		}
+		WinWaitIocpOp(sock, &op, timeoutNs)
+		if (op.errCode as I64) != 0 {
+			return -1
+		}
+		op.bytes as I64
+	}
+}
+
+// --- Linux epoll Implementation ---
+
+@When(BuildTarget.OS == .Linux)
+@Extern("epoll_create1", lib: "c")
+unsafe fun LinuxEpollCreate1(flags: CInt) -> CInt
+
+@When(BuildTarget.OS == .Linux)
+@Extern("epoll_ctl", lib: "c")
+unsafe fun LinuxEpollCtl(epfd: CInt, op: CInt, fd: CInt, ev: RawPtr[U8]) -> CInt
+
+@When(BuildTarget.OS == .Linux)
+@Extern("epoll_wait", lib: "c")
+unsafe fun LinuxEpollWait(epfd: CInt, events: RawPtr[U8], maxEvents: CInt, timeoutMs: CInt) -> CInt
+
+@When(BuildTarget.OS == .Linux)
+@Extern("eventfd", lib: "c")
+unsafe fun LinuxEventFd(initVal: U32, flags: CInt) -> CInt
+
+@When(BuildTarget.OS == .Linux)
+@Extern("fcntl", lib: "c")
+unsafe fun LinuxFcntl(fd: CInt, cmd: CInt, arg: CInt) -> CInt
+
+@When(BuildTarget.OS == .Linux)
+@Extern("read", lib: "c")
+unsafe fun LinuxReadFd(fd: CInt, buf: RawPtr[CVoid], count: CSize) -> CSSize
+
+@When(BuildTarget.OS == .Linux)
+@Extern("write", lib: "c")
+unsafe fun LinuxWriteFd(fd: CInt, buf: RawPtr[CVoid], count: CSize) -> CSSize
+
+@When(BuildTarget.OS == .Linux)
+@ReprC
+struct NatEpollDesc {
+	pub fd: I64
+	pub rdSlot: NatWaitSlot
+	pub wrSlot: NatWaitSlot
+	pub closed: I64
+}
+
+@When(BuildTarget.OS == .Linux)
+unsafe var gEpollFd: CInt = -1 as CInt
+@When(BuildTarget.OS == .Linux)
+unsafe var gWakeEventFd: CInt = -1 as CInt
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun NatNetpollEnsureInit() -> Bool {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) != 0 { return true }
+		SchedSpinLock(&gNetpollInitLock)
+		if LinNatAtomicLoadI64(&gNetpollActive) == 0 {
+			// EPOLL_CLOEXEC = 0x80000
+			let ep = LinuxEpollCreate1(0x80000 as CInt)
+			if (ep as I64) >= 0 {
+				// EFD_NONBLOCK (0x800) | EFD_CLOEXEC (0x80000)
+				let efd = LinuxEventFd(0 as U32, 0x80800 as CInt)
+				if (efd as I64) >= 0 {
+					// Linux x86_64 struct epoll_event is 12 bytes packed: u32 events @ 0, u64 data @ 4
+					var ev: Array[U8, 12] = Array.Zero()
+					let evPtr = (&ev).Cast[U8]()
+					*(evPtr.Cast[U32]()) = 1 as U32 // EPOLLIN
+					*(evPtr + 4).Cast[U64]() = 0 as U64
+					_ = LinuxEpollCtl(ep, 1 as CInt, efd, evPtr)
+					gEpollFd = ep
+					gWakeEventFd = efd
+					LinNatAtomicStoreI64(&gNetpollActive, 1)
+				}
+			}
+		}
+		let ok = LinNatAtomicLoadI64(&gNetpollActive) != 0
+		SchedSpinUnlock(&gNetpollInitLock)
+		ok
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun NatNetpollWake() {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) != 0 && (gWakeEventFd as I64) >= 0 {
+			var one: U64 = 1 as U64
+			_ = LinuxWriteFd(gWakeEventFd, (&one).Cast[CVoid](), 8 as CSize)
+		}
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun NatNetpollPoll(timeoutMs: I64) -> Bool {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) == 0 || (gEpollFd as I64) < 0 { return false }
+		// 64 * 12 = 768 bytes (Linux x86_64 packed epoll_event)
+		var evBuf: Array[U8, 768] = Array.Zero()
+		let base = (&evBuf).Cast[U8]()
+		let n = (LinuxEpollWait(gEpollFd, base, 64 as CInt, timeoutMs as CInt)) as I64
+		if n <= 0 { return false }
+		var wokeAny = false
+		var i: I64 = 0
+		for i < n {
+			let ep = base + (i * 12)
+			let mask = (*(ep.Cast[U32]())) as I64
+			let data = *(ep + 4).Cast[U64]()
+			if data == (0 as U64) {
+				var drain: U64 = 0 as U64
+				_ = LinuxReadFd(gWakeEventFd, (&drain).Cast[CVoid](), 8 as CSize)
+			} else {
+				let pd = RawPtr[NatEpollDesc].FromAddr(data)
+				// EPOLLIN (0x1) | EPOLLERR (0x8) | EPOLLHUP (0x10) | EPOLLRDHUP (0x2000)
+				if (mask & 0x2019) != 0 {
+					if NatWaitSlotWake(&pd->rdSlot) { wokeAny = true }
+				}
+				// EPOLLOUT (0x4) | EPOLLERR (0x8) | EPOLLHUP (0x10)
+				if (mask & 0x1C) != 0 {
+					if NatWaitSlotWake(&pd->wrSlot) { wokeAny = true }
+				}
+			}
+			i += 1
+		}
+		wokeAny
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+@Export("lin_netpoll_unix_open")
+pub fun LinNetpollUnixOpen(fd: I64) -> RawPtr[CVoid] {
+	if fd < 0 { return unsafe RawPtr.Null() }
+	unsafe {
+		if !NatNetpollEnsureInit() { return RawPtr.Null() }
+		EnsureSchedStarted()
+		// F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 0x800 on Linux x86_64
+		let flags = LinuxFcntl(fd as CInt, 3 as CInt, 0 as CInt)
+		if (flags as I64) >= 0 {
+			_ = LinuxFcntl(fd as CInt, 4 as CInt, ((flags as I64) | 0x800) as CInt)
+		}
+		let pd = c_calloc(1 as CSize, SizeOf[NatEpollDesc]() as CSize).Cast[NatEpollDesc]()
+		if pd.IsNull() { c_abort() }
+		pd->fd = fd
+		NatWaitSlotInit(&pd->rdSlot)
+		NatWaitSlotInit(&pd->wrSlot)
+		pd->closed = 0
+		var ev: Array[U8, 12] = Array.Zero()
+		let evPtr = (&ev).Cast[U8]()
+		// EPOLLIN (1) | EPOLLOUT (4) | EPOLLRDHUP (0x2000) | EPOLLET (0x80000000)
+		*(evPtr.Cast[U32]()) = 0x80002005 as U32
+		*(evPtr + 4).Cast[U64]() = pd.Addr()
+		let rc = (LinuxEpollCtl(gEpollFd, 1 as CInt, fd as CInt, evPtr)) as I64
+		if rc != 0 {
+			c_free(pd.Cast[CVoid]())
+			return RawPtr.Null()
+		}
+		pd.Cast[CVoid]()
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+@Export("lin_netpoll_unix_arm")
+pub fun LinNetpollUnixArm(pdPtr: RawPtr[CVoid], isWrite: I64) {
+	if pdPtr.IsNull() { return }
+	unsafe {
+		let pd = pdPtr.Cast[NatEpollDesc]()
+		if isWrite != 0 {
+			NatWaitSlotReset(&pd->wrSlot)
+		} else {
+			NatWaitSlotReset(&pd->rdSlot)
+		}
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+@Export("lin_netpoll_unix_wait")
+pub fun LinNetpollUnixWait(pdPtr: RawPtr[CVoid], isWrite: I64, timeoutNs: I64) -> I64 {
+	if pdPtr.IsNull() { return -1 }
+	unsafe {
+		let pd = pdPtr.Cast[NatEpollDesc]()
+		if LinNatAtomicLoadI64(&pd->closed) != 0 { return -1 }
+		let slot = if isWrite != 0 { &pd->wrSlot } else { &pd->rdSlot }
+		if timeoutNs > 0 {
+			let dl = LinOsNowNanos() + timeoutNs
+			var timer = NatTimerNode{
+				deadlineNs: dl
+				slot: slot
+				heapIdx: -1
+				cancelled: 0
+			}
+			TimerPush(&timer)
+			NatWaitSlotWait(slot)
+			let firedByTimer = LinNatAtomicLoadI64(&timer.heapIdx) < 0 && LinOsNowNanos() >= dl
+			TimerCancel(&timer)
+			if LinNatAtomicLoadI64(&pd->closed) != 0 { return -1 }
+			if firedByTimer { return 1 }
+			return 0
+		}
+		NatWaitSlotWait(slot)
+		if LinNatAtomicLoadI64(&pd->closed) != 0 { return -1 }
+		0
+	}
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+@Export("lin_netpoll_unix_close")
+pub fun LinNetpollUnixClose(pdPtr: RawPtr[CVoid]) {
+	if pdPtr.IsNull() { return }
+	unsafe {
+		let pd = pdPtr.Cast[NatEpollDesc]()
+		LinNatAtomicStoreI64(&pd->closed, 1)
+		if (gEpollFd as I64) >= 0 && pd->fd >= 0 {
+			// EPOLL_CTL_DEL = 2
+			_ = LinuxEpollCtl(gEpollFd, 2 as CInt, pd->fd as CInt, RawPtr.Null())
+		}
+		_ = NatWaitSlotWake(&pd->rdSlot)
+		_ = NatWaitSlotWake(&pd->wrSlot)
+		c_free(pdPtr)
+	}
+}
+
+// --- Non-Linux Unix fallback stubs (macOS placeholder until kqueue) ---
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun NatNetpollWake() {}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun NatNetpollPoll(timeoutMs: I64) -> Bool { false }

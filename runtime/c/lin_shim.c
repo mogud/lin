@@ -278,3 +278,38 @@ void lin_test_summary(void) {
         fflush(stdout);
     }
 }
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sched.h>
+#include <time.h>
+#endif
+
+void lin_sched_yield(void) {
+#ifdef _WIN32
+    SwitchToThread();
+#else
+    sched_yield();
+#endif
+}
+
+void lin_sched_sleep_ns(int64_t ns) {
+    if (ns <= 0) {
+        lin_sched_yield();
+        return;
+    }
+#ifdef _WIN32
+    DWORD ms = (DWORD)((ns + 999999) / 1000000);
+    if (ms < 1) ms = 1;
+    Sleep(ms);
+#else
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ns / 1000000000LL);
+    ts.tv_nsec = (long)(ns % 1000000000LL);
+    nanosleep(&ts, NULL);
+#endif
+}
+
+void lin_sched_enter_blocking(void) {}
+void lin_sched_exit_blocking(void) {}

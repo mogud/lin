@@ -15,5 +15,6 @@ members = [
 	"json",
 	"alloc",
 	"sync",
+	"runtime",
 	"testing",
 ]

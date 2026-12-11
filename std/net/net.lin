@@ -80,6 +80,28 @@ unsafe var gWsaReady: Bool = false
 @Extern("WSAStartup", lib: "ws2_32")
 fun win_wsa_startup(ver: U16, data: RawPtr[ffi.CVoid]) -> ffi.CInt
 
+@Extern("lin_sched_enter_blocking")
+fun rt_enter_blocking()
+
+@Extern("lin_sched_exit_blocking")
+fun rt_exit_blocking()
+
+@When(BuildTarget.OS == .Windows)
+@Extern("WSASocketW", lib: "ws2_32")
+fun win_wsa_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt, info: RawPtr[ffi.CVoid], grp: U32, flags: U32) -> USize
+
+@When(BuildTarget.OS == .Windows)
+@Extern("lin_netpoll_win_open")
+fun win_netpoll_open(s: I64) -> I64
+
+@When(BuildTarget.OS == .Windows)
+@Extern("lin_netpoll_win_recv")
+fun win_netpoll_recv(s: I64, buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64
+
+@When(BuildTarget.OS == .Windows)
+@Extern("lin_netpoll_win_send")
+fun win_netpoll_send(s: I64, buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64
+
 @When(BuildTarget.OS == .Windows)
 @Extern("socket", lib: "ws2_32")
 fun win_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> USize
@@ -132,8 +154,24 @@ fun EnsureNetInit() -> Bool {
 
 @When(BuildTarget.OS == .Windows)
 fun RawTcpSocket() -> I64 {
-	let s = unsafe win_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt)
+	// WSA_FLAG_OVERLAPPED = 1
+	let s = unsafe win_wsa_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt, RawPtr[ffi.CVoid].Null(), 0 as U32, 1 as U32)
 	s as I64
+}
+
+@When(BuildTarget.OS == .Windows)
+fun RawOpenStreamPoll(h: I64) -> RawPtr[ffi.CVoid] {
+	_ = unsafe win_netpoll_open(h)
+	RawPtr[ffi.CVoid].Null()
+}
+
+@When(BuildTarget.OS == .Windows)
+fun RawOpenListenerPoll(h: I64) -> RawPtr[ffi.CVoid] {
+	RawPtr[ffi.CVoid].Null()
+}
+
+@When(BuildTarget.OS == .Windows)
+fun RawClosePoll(pd: RawPtr[ffi.CVoid]) {
 }
 
 @When(BuildTarget.OS == .Windows)
@@ -147,24 +185,28 @@ fun RawListen(h: I64, backlog: I64) -> I64 {
 }
 
 @When(BuildTarget.OS == .Windows)
-fun RawAccept(h: I64) -> I64 {
+fun RawAccept(h: I64, pd: RawPtr[ffi.CVoid]) -> I64 {
+	unsafe rt_enter_blocking()
+	defer { unsafe rt_exit_blocking() }
 	let c = unsafe win_accept(h as USize, RawPtr[ffi.CVoid].Null(), RawPtr[ffi.CInt].Null())
 	c as I64
 }
 
 @When(BuildTarget.OS == .Windows)
 fun RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
+	unsafe rt_enter_blocking()
+	defer { unsafe rt_exit_blocking() }
 	(unsafe win_connect(h as USize, addr, len as ffi.CInt)) as I64
 }
 
 @When(BuildTarget.OS == .Windows)
-fun RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
-	(unsafe win_send(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
+fun RawSend(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
+	unsafe win_netpoll_send(h, buf, len, timeoutNs)
 }
 
 @When(BuildTarget.OS == .Windows)
-fun RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
-	(unsafe win_recv(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
+fun RawRecv(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
+	unsafe win_netpoll_recv(h, buf, len, timeoutNs)
 }
 
 @When(BuildTarget.OS == .Windows)
@@ -241,23 +283,131 @@ fun RawListen(h: I64, backlog: I64) -> I64 {
 	(unsafe unix_listen(h as ffi.CInt, backlog as ffi.CInt)) as I64
 }
 
-@When(BuildTarget.IS_UNIX)
-fun RawAccept(h: I64) -> I64 {
+@When(BuildTarget.OS == .Linux)
+@Extern("__errno_location", lib: "c")
+fun linux_errno_loc() -> RawPtr[ffi.CInt]
+
+@When(BuildTarget.OS == .Linux)
+@Extern("lin_netpoll_unix_open")
+fun unix_netpoll_open(fd: I64) -> RawPtr[ffi.CVoid]
+
+@When(BuildTarget.OS == .Linux)
+@Extern("lin_netpoll_unix_arm")
+fun unix_netpoll_arm(pd: RawPtr[ffi.CVoid], isWrite: I64)
+
+@When(BuildTarget.OS == .Linux)
+@Extern("lin_netpoll_unix_wait")
+fun unix_netpoll_wait(pd: RawPtr[ffi.CVoid], isWrite: I64, timeoutNs: I64) -> I64
+
+@When(BuildTarget.OS == .Linux)
+@Extern("lin_netpoll_unix_close")
+fun unix_netpoll_close(pd: RawPtr[ffi.CVoid])
+
+@When(BuildTarget.OS == .Linux)
+fun UnixLastErrno() -> I64 {
+	unsafe { (*(linux_errno_loc())) as I64 }
+}
+
+@When(BuildTarget.OS == .Linux)
+fun RawOpenStreamPoll(h: I64) -> RawPtr[ffi.CVoid] {
+	unsafe unix_netpoll_open(h)
+}
+
+@When(BuildTarget.OS == .Linux)
+fun RawOpenListenerPoll(h: I64) -> RawPtr[ffi.CVoid] {
+	unsafe unix_netpoll_open(h)
+}
+
+@When(BuildTarget.OS == .Linux)
+fun RawClosePoll(pd: RawPtr[ffi.CVoid]) {
+	unsafe unix_netpoll_close(pd)
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun RawOpenStreamPoll(h: I64) -> RawPtr[ffi.CVoid] {
+	RawPtr[ffi.CVoid].Null()
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun RawOpenListenerPoll(h: I64) -> RawPtr[ffi.CVoid] {
+	RawPtr[ffi.CVoid].Null()
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun RawClosePoll(pd: RawPtr[ffi.CVoid]) {
+}
+
+@When(BuildTarget.OS == .Linux)
+fun RawAccept(h: I64, pd: RawPtr[ffi.CVoid]) -> I64 {
+	if pd.IsNull() {
+		unsafe rt_enter_blocking()
+		defer { unsafe rt_exit_blocking() }
+		return (unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
+	}
+	for true {
+		unsafe unix_netpoll_arm(pd, 0)
+		let c = (unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
+		if c >= 0 { return c }
+		let err = UnixLastErrno()
+		if err != 11 && err != 4 { return -1 }
+		if (unsafe unix_netpoll_wait(pd, 0, 0)) != 0 { return -1 }
+	}
+	-1
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun RawAccept(h: I64, pd: RawPtr[ffi.CVoid]) -> I64 {
+	unsafe rt_enter_blocking()
+	defer { unsafe rt_exit_blocking() }
 	(unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
 }
 
 @When(BuildTarget.IS_UNIX)
 fun RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
+	unsafe rt_enter_blocking()
+	defer { unsafe rt_exit_blocking() }
 	(unsafe unix_connect(h as ffi.CInt, addr, len as U32)) as I64
 }
 
-@When(BuildTarget.IS_UNIX)
-fun RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
+@When(BuildTarget.OS == .Linux)
+fun RawSend(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
+	if pd.IsNull() {
+		return (unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
+	}
+	for true {
+		unsafe unix_netpoll_arm(pd, 1)
+		let r = (unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
+		if r >= 0 { return r }
+		let err = UnixLastErrno()
+		if err != 11 && err != 4 { return -1 }
+		if (unsafe unix_netpoll_wait(pd, 1, timeoutNs)) != 0 { return -1 }
+	}
+	-1
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun RawSend(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
 	(unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 }
 
-@When(BuildTarget.IS_UNIX)
-fun RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
+@When(BuildTarget.OS == .Linux)
+fun RawRecv(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
+	if pd.IsNull() {
+		return (unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
+	}
+	for true {
+		unsafe unix_netpoll_arm(pd, 0)
+		let r = (unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
+		if r >= 0 { return r }
+		let err = UnixLastErrno()
+		if err != 11 && err != 4 { return -1 }
+		if (unsafe unix_netpoll_wait(pd, 0, timeoutNs)) != 0 { return -1 }
+	}
+	-1
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun RawRecv(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
 	(unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 }
 
@@ -317,6 +467,9 @@ fun ParseIPv4Host(host: String) -> ?U32 {
 
 pub struct TcpStream {
 	handle: I64
+	pollDesc: RawPtr[ffi.CVoid]
+	readTimeoutNs: I64
+	writeTimeoutNs: I64
 }
 
 def TcpStream {
@@ -337,7 +490,16 @@ def TcpStream {
 			RawClose(fd)
 			return .Err("tcp connect failed")
 		}
-		.Ok(TcpStream{ handle: fd })
+		let pd = RawOpenStreamPoll(fd)
+		.Ok(TcpStream{ handle: fd; pollDesc: pd; readTimeoutNs: 0; writeTimeoutNs: 0 })
+	}
+
+	pub fun SetReadTimeoutMs(var self, ms: I64) {
+		self.readTimeoutNs = if ms > 0 { ms * 1000000 } else { 0 }
+	}
+
+	pub fun SetWriteTimeoutMs(var self, ms: I64) {
+		self.writeTimeoutNs = if ms > 0 { ms * 1000000 } else { 0 }
 	}
 
 	pub fun Send(self, data: String) -> I64 ! String {
@@ -346,7 +508,7 @@ def TcpStream {
 		}
 		if data.Len() == 0 { return .Ok(0) }
 		let sent = pin (data) {
-			RawSend(self.handle, unsafe data.AsRawPtr(), data.Len())
+			RawSend(self.handle, self.pollDesc, unsafe data.AsRawPtr(), data.Len(), self.writeTimeoutNs)
 		}
 		if sent < 0 {
 			return .Err("tcp send failed")
@@ -358,13 +520,13 @@ def TcpStream {
 		if maxBytes <= 0 { return .Ok("") }
 		if maxBytes <= 4096 {
 			var buf = Array[U8, 4096].Zero()
-			let got = RawRecv(self.handle, unsafe buf.AsRawPtr(), maxBytes)
+			let got = RawRecv(self.handle, self.pollDesc, unsafe buf.AsRawPtr(), maxBytes, self.readTimeoutNs)
 			if got < 0 { return .Err("tcp recv failed") }
 			if got == 0 { return .Ok("") }
 			return .Ok(unsafe ffi.StringFromBytes(buf.AsRawPtr(), got))
 		}
 		let heap = unsafe RawPtr[U8].Alloc(maxBytes)
-		let got = RawRecv(self.handle, heap, maxBytes)
+		let got = RawRecv(self.handle, self.pollDesc, heap, maxBytes, self.readTimeoutNs)
 		if got < 0 {
 			unsafe heap.Free()
 			return .Err("tcp recv failed")
@@ -378,6 +540,8 @@ def TcpStream {
 def TcpStream: Close {
 	pub fun Close(var self) {
 		if self.handle != -1 {
+			RawClosePoll(self.pollDesc)
+			self.pollDesc = RawPtr[ffi.CVoid].Null()
 			RawClose(self.handle)
 			self.handle = -1
 		}
@@ -387,6 +551,7 @@ def TcpStream: Close {
 pub struct TcpListener {
 	handle: I64
 	port: I64
+	pollDesc: RawPtr[ffi.CVoid]
 }
 
 def TcpListener {
@@ -407,12 +572,13 @@ def TcpListener {
 			RawClose(fd)
 			return .Err("tcp bind failed")
 		}
-		if RawListen(fd, 16) != 0 {
+		if RawListen(fd, 128) != 0 {
 			RawClose(fd)
 			return .Err("tcp listen failed")
 		}
 		let actualPort = RawLocalPort(fd)
-		.Ok(TcpListener{ handle: fd; port: actualPort })
+		let pd = RawOpenListenerPoll(fd)
+		.Ok(TcpListener{ handle: fd; port: actualPort; pollDesc: pd })
 	}
 
 	pub fun Port(self) -> I64 {
@@ -420,17 +586,20 @@ def TcpListener {
 	}
 
 	pub fun Accept(self) -> TcpStream ! String {
-		let client = RawAccept(self.handle)
+		let client = RawAccept(self.handle, self.pollDesc)
 		if client == -1 {
 			return .Err("tcp accept failed")
 		}
-		.Ok(TcpStream{ handle: client })
+		let cpd = RawOpenStreamPoll(client)
+		.Ok(TcpStream{ handle: client; pollDesc: cpd; readTimeoutNs: 0; writeTimeoutNs: 0 })
 	}
 }
 
 def TcpListener: Close {
 	pub fun Close(var self) {
 		if self.handle != -1 {
+			RawClosePoll(self.pollDesc)
+			self.pollDesc = RawPtr[ffi.CVoid].Null()
 			RawClose(self.handle)
 			self.handle = -1
 		}

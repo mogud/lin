@@ -1,0 +1,79 @@
+// std.runtime: coroutine scheduler primitives for cooperative yielding, blocking FFI handoff, and custom async I/O bridges.
+
+import std.ffi
+
+@Extern("lin_sched_yield")
+fun raw_sched_yield()
+
+@Extern("lin_sched_enter_blocking")
+fun raw_enter_blocking()
+
+@Extern("lin_sched_exit_blocking")
+fun raw_exit_blocking()
+
+@Extern("lin_wait_slot_new")
+fun raw_wait_slot_new() -> RawPtr[ffi.CVoid]
+
+@Extern("lin_wait_slot_free")
+fun raw_wait_slot_free(p: RawPtr[ffi.CVoid])
+
+@Extern("lin_wait_slot_reset")
+fun raw_wait_slot_reset(p: RawPtr[ffi.CVoid])
+
+@Extern("lin_wait_slot_wait")
+fun raw_wait_slot_wait(p: RawPtr[ffi.CVoid])
+
+@Extern("lin_wait_slot_wake")
+fun raw_wait_slot_wake(p: RawPtr[ffi.CVoid]) -> Bool
+
+/// Cooperatively yields the current coroutine back to the scheduler run queue.
+pub fun Yield() {
+	unsafe { raw_sched_yield() }
+}
+
+/// Runs a potentially thread-blocking operation while handing off the current Worker's RunQ to keep other coroutines running.
+pub fun Blocking[T](f: () -> T) -> T {
+	unsafe { raw_enter_blocking() }
+	defer { unsafe { raw_exit_blocking() } }
+	f()
+}
+
+/// Atomic 3-state one-shot coroutine parking slot (`OPEN -> WAITING -> READY`) for bridging custom async callbacks/I/O.
+pub struct WaitSlot {
+	raw: RawPtr[ffi.CVoid]
+}
+
+def WaitSlot {
+	pub fun New() -> WaitSlot {
+		WaitSlot{ raw: unsafe raw_wait_slot_new() }
+	}
+
+	/// Parks the current coroutine until `Wake()` is called (returns immediately if `Wake()` already happened).
+	pub fun Wait(self) {
+		if !self.raw.IsNull() {
+			unsafe { raw_wait_slot_wait(self.raw) }
+		}
+	}
+
+	/// Wakes the waiting coroutine or marks the slot ready if `Wait()` has not run yet. Idempotent.
+	pub fun Wake(self) -> Bool {
+		if self.raw.IsNull() { return false }
+		unsafe { raw_wait_slot_wake(self.raw) }
+	}
+
+	/// Resets the slot back to `OPEN` for reuse after a completed `Wait()`.
+	pub fun Reset(self) {
+		if !self.raw.IsNull() {
+			unsafe { raw_wait_slot_reset(self.raw) }
+		}
+	}
+}
+
+def WaitSlot: Close {
+	pub fun Close(var self) {
+		if !self.raw.IsNull() {
+			unsafe { raw_wait_slot_free(self.raw) }
+			self.raw = RawPtr[ffi.CVoid].Null()
+		}
+	}
+}

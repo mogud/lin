@@ -1,0 +1,59 @@
+import std.testing
+import std.time
+
+@Test
+fun TestRuntimeYieldWaitSlotAndBlocking(t: *testing.Test) {
+	// 1. WaitSlot: wake-before-wait (no lost wakeup) + idempotent second Wake() + Reset()
+	var slot = WaitSlot.New()
+	defer { slot.Close() }
+	t.Assert(slot.Wake())
+	t.Assert(!slot.Wake())
+	slot.Wait()
+
+	// 2. WaitSlot: wake-after-wait across spawned coroutine
+	slot.Reset()
+	let waker = spawn {
+		time.SleepMillis(15)
+		slot.Wake()
+	}
+	slot.Wait()
+	t.Assert(waker.Join())
+
+	// 3. Cooperative Yield across multiple coroutines
+	let yTasks: List[Task[I64]] = []
+	var yi = 0
+	for yi < 16 {
+		yTasks.Push(spawn {
+			var k = 0
+			for k < 5 {
+				Yield()
+				k += 1
+			}
+			1
+		})
+		yi += 1
+	}
+	var ySum = 0
+	for tk in yTasks {
+		ySum += tk.Join()
+	}
+	t.Equal(ySum, 16)
+
+	// 4. Blocking handoff: blocking closure runs without starving sibling coroutines
+	let fastDone = spawn {
+		var s = 0
+		var i = 0
+		for i < 20 {
+			Yield()
+			s += 1
+			i += 1
+		}
+		s
+	}
+	let blkVal = Blocking(() => {
+		time.SleepMillis(20)
+		42
+	})
+	t.Equal(blkVal, 42)
+	t.Equal(fastDone.Join(), 20)
+}

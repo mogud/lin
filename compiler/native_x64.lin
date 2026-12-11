@@ -5359,6 +5359,15 @@ pub fun CompileNativeForSpec(files: List[FileNode], rtFilesIn: List[FileNode], o
 		}
 	}
 	if rtFiles.Len() > 0 {
+		let netpollSrc = fs.ReadText("runtime/native/native_netpoll.lin")
+		if netpollSrc.Len() > 0 {
+			let npr = ParseSource(netpollSrc)
+			if npr.errors.Len() > 0 {
+				for e in npr.errors { errs.Push("runtime/native/native_netpoll.lin: " + e) }
+				return errs
+			}
+			rtFiles.Push(npr.file)
+		}
 		let shimSrc = fs.ReadText("runtime/native/native_shim.lin")
 		if shimSrc.Len() > 0 {
 			let sr = ParseSource(shimSrc)

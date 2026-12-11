@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M6 进行中（Windows PE64 与 Linux ELF64 Native 后端及交叉编译已落地，均完成并发三色 GC、M:N 协程调度与真自举不动点；下一步推进 Netpoller 与 macOS Mach-O / ARM64 / WASM32）**
+当前阶段：**M6 进行中（Windows PE64 与 Linux ELF64 Native 后端、并发三色 GC、M:N 调度器、Timer 最小堆、IOCP/epoll Netpoller 与 `std.runtime` 均已落地；下一步推进 macOS Mach-O / ARM64 / WASM32）**
 
 ## M1：最小可运行闭环
 
@@ -70,5 +70,5 @@
 - [x] 多路通道选择 `select`（C17/Native 双端支持与条件变量阻塞唤醒）及 Windows 默认 `--native` 主力链路切换（C17 冻结为冷启动种子及 Unix 过渡回退）
 - [x] Go 式非分代并发三色 GC（精确 RBP Stack Map + Safepoint、Size-Class Span / 3 级 `PageMap`、混合写屏障）与基于 `Coro/Worker/RunQ` 的基础 M:N 协程调度器（Windows x86_64 / Linux x86_64，含按需扩栈与每协程状态隔离）
 - [x] Linux x86_64 Native ELF64 后端与跨平台交叉编译（`--target windows-x64|linux-x64`、System V AMD64 ABI、零 gcc/ld 内存直出动态 ELF64、`mmap`/`pthread` 并发 GC 与 M:N 调度适配、Linux 默认 `--native` 切换与真自举不动点）
-- [ ] 调度器进阶：Netpoller（`IOCP` / `epoll` / `kqueue`）、Timer 堆、阻塞 syscall `RunQ` 移交与用户态可控原子调度原语（`WaitSlot` / `Yield` 等，待后续细化设计）
+- [x] 调度器进阶：Timer 最小堆（`std.time.SleepMillis`/`SleepNanos`）、零 `sysmon` 异步 Netpoller（Windows `IOCP` + Linux `epoll` 接入 `std.net` 与读写超时）、阻塞调用 `RunQ` 移交与空闲 `Worker` 池，以及 `std.runtime`（`Yield`、`WaitSlot`、`Blocking`）
 - [ ] 其余跨平台原生交叉编译（macOS Mach-O / ARM64 / WASM32，其中 `WASM32` 亦为无服务器浏览器 Playground 提供支撑）与 LSP 持续增强

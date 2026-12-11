@@ -7,3 +7,27 @@ fun TestTimeNowAndElapsed(t: *testing.Test) {
 	let dt = ElapsedNanos(t0)
 	t.Assert(dt >= 0)
 }
+
+@Test
+fun TestConcurrentSleepTimers(t: *testing.Test) {
+	let n = 128
+	let tasks: List[Task[I64]] = []
+	let t0 = NowNanos()
+	var i = 0
+	for i < n {
+		let delayMs = 15 + (i % 4) * 5
+		tasks.Push(spawn {
+			SleepMillis(delayMs)
+			1
+		})
+		i += 1
+	}
+	var sum = 0
+	for tk in tasks {
+		sum += tk.Join()
+	}
+	let elapsedMs = ElapsedNanos(t0) / 1000000
+	t.Equal(sum, n)
+	t.Assert(elapsedMs >= 10, "elapsed should be >= 10ms")
+	t.Assert(elapsedMs < 1500, "128 concurrent sleeps should run concurrently on timer heap, not sequentially")
+}

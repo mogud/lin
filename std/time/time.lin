@@ -3,6 +3,9 @@
 @Extern("lin_os_now_nanos")
 fun raw_now_nanos() -> I64
 
+@Extern("lin_sched_sleep_ns")
+fun raw_sleep_ns(ns: I64)
+
 @NoGC
 pub fun NowNanos() -> I64 {
 	unsafe { raw_now_nanos() }
@@ -11,4 +14,18 @@ pub fun NowNanos() -> I64 {
 @NoGC
 pub fun ElapsedNanos(startNanos: I64) -> I64 {
 	NowNanos() - startNanos
+}
+
+/// Parks the current coroutine (or OS thread before scheduler init) for at least `ns` nanoseconds.
+pub fun SleepNanos(ns: I64) {
+	unsafe { raw_sleep_ns(ns) }
+}
+
+/// Parks the current coroutine for at least `ms` milliseconds.
+pub fun SleepMillis(ms: I64) {
+	if ms <= 0 {
+		SleepNanos(0)
+		return
+	}
+	SleepNanos(ms * 1000000)
 }

@@ -8645,8 +8645,36 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
     }
     if ((lin_list_len(v_rtFiles) > ((int64_t)0))) {
         LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+        LinString v_netpollSrc = lin_fn_mod_fs_ReadText(lin_str_lit("runtime/native/native_netpoll.lin", 33));
+        LIN_GC_TRACE(1, &v_netpollSrc, lin_gc_trace_str);
+        if ((lin_str_len(v_netpollSrc) > ((int64_t)0))) {
+            LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
+            lin_T_ParseResult v_npr = lin_fn_ParseSource(v_netpollSrc);
+            LIN_GC_TRACE(1, &v_npr, lin_trace_S_ParseResult);
+            if ((lin_list_len((v_npr).f_errors) > ((int64_t)0))) {
+                {
+                    LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
+                    LinList * _lin_b9 = (v_npr).f_errors;
+                    LIN_GC_ROOT(1, &_lin_b9);
+                    for (int64_t _lin_b10 = 0; _lin_b10 < _lin_b9->len; _lin_b10++) {
+                        LinString v_e = ((LinString *)_lin_b9->data)[_lin_b10];
+                        LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
+                        (void)_lin_loop_frame;
+                        LIN_GC_TRACE(1, &v_e, lin_gc_trace_str);
+                        lin_list_push_String(v_errs, lin_str_concat(lin_str_lit("runtime/native/native_netpoll.lin: ", 35), v_e));
+                        lin_gc_top_frame = _lin_loop_frame;
+                    }
+                    lin_gc_top_frame = _lin_iter_frame;
+                }
+                LinList * _lin_ret = v_errs;
+                lin_gc_top_frame = _lin_entry_frame;
+                return _lin_ret;
+            }
+            lin_list_push_FileNode(v_rtFiles, (v_npr).f_file);
+            lin_gc_top_frame = _lin_blk_frame;
+        }
         LinString v_shimSrc = lin_fn_mod_fs_ReadText(lin_str_lit("runtime/native/native_shim.lin", 30));
-        LIN_GC_TRACE(1, &v_shimSrc, lin_gc_trace_str);
+        LIN_GC_TRACE(2, &v_shimSrc, lin_gc_trace_str);
         if ((lin_str_len(v_shimSrc) > ((int64_t)0))) {
             LinGcRootFrame *_lin_blk_frame = lin_gc_top_frame;
             lin_T_ParseResult v_sr = lin_fn_ParseSource(v_shimSrc);
@@ -8654,10 +8682,10 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
             if ((lin_list_len((v_sr).f_errors) > ((int64_t)0))) {
                 {
                     LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                    LinList * _lin_b9 = (v_sr).f_errors;
-                    LIN_GC_ROOT(1, &_lin_b9);
-                    for (int64_t _lin_b10 = 0; _lin_b10 < _lin_b9->len; _lin_b10++) {
-                        LinString v_e = ((LinString *)_lin_b9->data)[_lin_b10];
+                    LinList * _lin_b11 = (v_sr).f_errors;
+                    LIN_GC_ROOT(1, &_lin_b11);
+                    for (int64_t _lin_b12 = 0; _lin_b12 < _lin_b11->len; _lin_b12++) {
+                        LinString v_e = ((LinString *)_lin_b11->data)[_lin_b12];
                         LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                         (void)_lin_loop_frame;
                         LIN_GC_TRACE(1, &v_e, lin_gc_trace_str);
@@ -8712,10 +8740,10 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
         if ((lin_list_len((v_rtIr)->f_errors) > ((int64_t)0))) {
             {
                 LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-                LinList * _lin_b11 = (v_rtIr)->f_errors;
-                LIN_GC_ROOT(1, &_lin_b11);
-                for (int64_t _lin_b12 = 0; _lin_b12 < _lin_b11->len; _lin_b12++) {
-                    LinString v_e = ((LinString *)_lin_b11->data)[_lin_b12];
+                LinList * _lin_b13 = (v_rtIr)->f_errors;
+                LIN_GC_ROOT(1, &_lin_b13);
+                for (int64_t _lin_b14 = 0; _lin_b14 < _lin_b13->len; _lin_b14++) {
+                    LinString v_e = ((LinString *)_lin_b13->data)[_lin_b14];
                     LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                     (void)_lin_loop_frame;
                     LIN_GC_TRACE(1, &v_e, lin_gc_trace_str);
@@ -8731,10 +8759,10 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
         lin_fn_NamespaceAnonymousSymbols(v_rtIr, lin_str_lit("rt_", 3));
         {
             LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-            LinList * _lin_b13 = (v_rtIr)->f_funcs;
-            LIN_GC_ROOT(1, &_lin_b13);
-            for (int64_t _lin_b14 = 0; _lin_b14 < _lin_b13->len; _lin_b14++) {
-                lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b13->data)[_lin_b14];
+            LinList * _lin_b15 = (v_rtIr)->f_funcs;
+            LIN_GC_ROOT(1, &_lin_b15);
+            for (int64_t _lin_b16 = 0; _lin_b16 < _lin_b15->len; _lin_b16++) {
+                lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b15->data)[_lin_b16];
                 LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
                 (void)_lin_loop_frame;
                 LIN_GC_ROOT(1, &v_fn);
@@ -8746,10 +8774,10 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
     }
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b15 = (v_userIr)->f_funcs;
-        LIN_GC_ROOT(1, &_lin_b15);
-        for (int64_t _lin_b16 = 0; _lin_b16 < _lin_b15->len; _lin_b16++) {
-            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b15->data)[_lin_b16];
+        LinList * _lin_b17 = (v_userIr)->f_funcs;
+        LIN_GC_ROOT(1, &_lin_b17);
+        for (int64_t _lin_b18 = 0; _lin_b18 < _lin_b17->len; _lin_b18++) {
+            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b17->data)[_lin_b18];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_ROOT(1, &v_fn);
@@ -8763,28 +8791,28 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
     bool v_entryRetNonVoid = false;
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b17 = (v_userIr)->f_funcs;
-        LIN_GC_ROOT(1, &_lin_b17);
-        for (int64_t _lin_b18 = 0; _lin_b18 < _lin_b17->len; _lin_b18++) {
-            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b17->data)[_lin_b18];
+        LinList * _lin_b19 = (v_userIr)->f_funcs;
+        LIN_GC_ROOT(1, &_lin_b19);
+        for (int64_t _lin_b20 = 0; _lin_b20 < _lin_b19->len; _lin_b20++) {
+            lin_T_IrFunc * v_fn = ((lin_T_IrFunc * *)_lin_b19->data)[_lin_b20];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_ROOT(1, &v_fn);
             if ((v_fn)->f_isEntryMain) {
                 v_entrySym = (v_fn)->f_name;
-                bool _lin_b19 = {0};
+                bool _lin_b21 = {0};
                 {
                     LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-                    lin_E_IrValKind _lin_b20 = (v_fn)->f_retKind;
-                    LIN_GC_TRACE(1, &_lin_b20, lin_trace_E_IrValKind);
-                    if ((_lin_b20).tag == 0) {
-                        _lin_b19 = false;
+                    lin_E_IrValKind _lin_b22 = (v_fn)->f_retKind;
+                    LIN_GC_TRACE(1, &_lin_b22, lin_trace_E_IrValKind);
+                    if ((_lin_b22).tag == 0) {
+                        _lin_b21 = false;
                     } else {
-                        _lin_b19 = true;
+                        _lin_b21 = true;
                     }
                     lin_gc_top_frame = _lin_match_frame;
                 }
-                v_entryRetNonVoid = _lin_b19;
+                v_entryRetNonVoid = _lin_b21;
                 lin_gc_top_frame = _lin_loop_frame;
                 break;
             }
@@ -8794,29 +8822,29 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
     }
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b21 = (v_rtIr)->f_globals;
-        LIN_GC_ROOT(1, &_lin_b21);
-        for (int64_t _lin_b22 = 0; _lin_b22 < _lin_b21->len; _lin_b22++) {
-            lin_T_IrGlobal v_g = ((lin_T_IrGlobal *)_lin_b21->data)[_lin_b22];
+        LinList * _lin_b23 = (v_rtIr)->f_globals;
+        LIN_GC_ROOT(1, &_lin_b23);
+        for (int64_t _lin_b24 = 0; _lin_b24 < _lin_b23->len; _lin_b24++) {
+            lin_T_IrGlobal v_g = ((lin_T_IrGlobal *)_lin_b23->data)[_lin_b24];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_g, lin_trace_S_IrGlobal);
             if (((v_g).f_isThreadLocal && (!(lin_map_has_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym))))) {
-                int64_t _lin_b23 = {0};
+                int64_t _lin_b25 = {0};
                 if (((v_g).f_align > ((int64_t)1))) {
-                    _lin_b23 = (v_g).f_align;
+                    _lin_b25 = (v_g).f_align;
                 } else {
-                    _lin_b23 = ((int64_t)1);
+                    _lin_b25 = ((int64_t)1);
                 }
-                int64_t v_off = lin_fn_NatAlignUp((v_lk).f_tlsTotalSize, _lin_b23);
+                int64_t v_off = lin_fn_NatAlignUp((v_lk).f_tlsTotalSize, _lin_b25);
                 lin_map_set_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym, v_off);
-                int64_t _lin_b24 = {0};
+                int64_t _lin_b26 = {0};
                 if (((v_g).f_size > ((int64_t)0))) {
-                    _lin_b24 = (v_g).f_size;
+                    _lin_b26 = (v_g).f_size;
                 } else {
-                    _lin_b24 = ((int64_t)8);
+                    _lin_b26 = ((int64_t)8);
                 }
-                (v_lk).f_tlsTotalSize = (v_off + _lin_b24);
+                (v_lk).f_tlsTotalSize = (v_off + _lin_b26);
             }
             lin_gc_top_frame = _lin_loop_frame;
         }
@@ -8825,29 +8853,29 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
     (v_lk).f_userTlsOff = (v_lk).f_tlsTotalSize;
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b25 = (v_userIr)->f_globals;
-        LIN_GC_ROOT(1, &_lin_b25);
-        for (int64_t _lin_b26 = 0; _lin_b26 < _lin_b25->len; _lin_b26++) {
-            lin_T_IrGlobal v_g = ((lin_T_IrGlobal *)_lin_b25->data)[_lin_b26];
+        LinList * _lin_b27 = (v_userIr)->f_globals;
+        LIN_GC_ROOT(1, &_lin_b27);
+        for (int64_t _lin_b28 = 0; _lin_b28 < _lin_b27->len; _lin_b28++) {
+            lin_T_IrGlobal v_g = ((lin_T_IrGlobal *)_lin_b27->data)[_lin_b28];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_g, lin_trace_S_IrGlobal);
             if (((v_g).f_isThreadLocal && (!(lin_map_has_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym))))) {
-                int64_t _lin_b27 = {0};
+                int64_t _lin_b29 = {0};
                 if (((v_g).f_align > ((int64_t)1))) {
-                    _lin_b27 = (v_g).f_align;
+                    _lin_b29 = (v_g).f_align;
                 } else {
-                    _lin_b27 = ((int64_t)1);
+                    _lin_b29 = ((int64_t)1);
                 }
-                int64_t v_off = lin_fn_NatAlignUp((v_lk).f_tlsTotalSize, _lin_b27);
+                int64_t v_off = lin_fn_NatAlignUp((v_lk).f_tlsTotalSize, _lin_b29);
                 lin_map_set_Map_String_I64((v_lk).f_tlsOffsets, (v_g).f_sym, v_off);
-                int64_t _lin_b28 = {0};
+                int64_t _lin_b30 = {0};
                 if (((v_g).f_size > ((int64_t)0))) {
-                    _lin_b28 = (v_g).f_size;
+                    _lin_b30 = (v_g).f_size;
                 } else {
-                    _lin_b28 = ((int64_t)8);
+                    _lin_b30 = ((int64_t)8);
                 }
-                (v_lk).f_tlsTotalSize = (v_off + _lin_b28);
+                (v_lk).f_tlsTotalSize = (v_off + _lin_b30);
             }
             lin_gc_top_frame = _lin_loop_frame;
         }
@@ -8860,15 +8888,15 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
         lin_m_NatLinker_EmitProgramDataAndFuncs(&(v_lk), v_rtIr);
     }
     lin_m_NatLinker_EmitProgramDataAndFuncs(&(v_lk), v_userIr);
-    LinList * _lin_b29 = {0};
+    LinList * _lin_b31 = {0};
     {
         LinGcRootFrame *_lin_match_frame = lin_gc_top_frame;
-        lin_E_BinFormat _lin_b30 = lin_m_TargetSpec_Format((v_lk).f_target);
-        LIN_GC_TRACE(34, &_lin_b30, lin_trace_E_BinFormat);
-        if ((_lin_b30).tag == 0) {
-            _lin_b29 = lin_fn_LinkPE64Exe(&(v_lk));
-        } else if ((_lin_b30).tag == 1) {
-            _lin_b29 = lin_fn_LinkELF64Exe(&(v_lk));
+        lin_E_BinFormat _lin_b32 = lin_m_TargetSpec_Format((v_lk).f_target);
+        LIN_GC_TRACE(34, &_lin_b32, lin_trace_E_BinFormat);
+        if ((_lin_b32).tag == 0) {
+            _lin_b31 = lin_fn_LinkPE64Exe(&(v_lk));
+        } else if ((_lin_b32).tag == 1) {
+            _lin_b31 = lin_fn_LinkELF64Exe(&(v_lk));
         } else {
             LinGcRootFrame *_lin_arm_frame = lin_gc_top_frame;
             LinList * _lin_t1 = (v_lk).f_errors;
@@ -8876,19 +8904,19 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
             lin_list_push_String(_lin_t1, lin_str_concat(lin_str_lit("native_x64: no native linker implemented for target ", 52), lin_m_TargetSpec_ShortName((v_lk).f_target)));
             LinList * v_empty = lin_list_new_U8(4);
             LIN_GC_ROOT(2, &v_empty);
-            _lin_b29 = v_empty;
+            _lin_b31 = v_empty;
             lin_gc_top_frame = _lin_arm_frame;
         }
         lin_gc_top_frame = _lin_match_frame;
     }
-    LinList * v_exeBytes = _lin_b29;
+    LinList * v_exeBytes = _lin_b31;
     LIN_GC_ROOT(35, &v_exeBytes);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b31 = (v_lk).f_errors;
-        LIN_GC_ROOT(1, &_lin_b31);
-        for (int64_t _lin_b32 = 0; _lin_b32 < _lin_b31->len; _lin_b32++) {
-            LinString v_le = ((LinString *)_lin_b31->data)[_lin_b32];
+        LinList * _lin_b33 = (v_lk).f_errors;
+        LIN_GC_ROOT(1, &_lin_b33);
+        for (int64_t _lin_b34 = 0; _lin_b34 < _lin_b33->len; _lin_b34++) {
+            LinString v_le = ((LinString *)_lin_b33->data)[_lin_b34];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             LIN_GC_TRACE(1, &v_le, lin_gc_trace_str);
@@ -8906,10 +8934,10 @@ static LinList * lin_fn_CompileNativeForSpec(LinList * v_files, LinList * v_rtFi
     LIN_GC_ROOT(36, &v_sb);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
-        LinList * _lin_b33 = v_exeBytes;
-        LIN_GC_ROOT(1, &_lin_b33);
-        for (int64_t _lin_b34 = 0; _lin_b34 < _lin_b33->len; _lin_b34++) {
-            uint8_t v_b = ((uint8_t *)_lin_b33->data)[_lin_b34];
+        LinList * _lin_b35 = v_exeBytes;
+        LIN_GC_ROOT(1, &_lin_b35);
+        for (int64_t _lin_b36 = 0; _lin_b36 < _lin_b35->len; _lin_b36++) {
+            uint8_t v_b = ((uint8_t *)_lin_b35->data)[_lin_b36];
             LinGcRootFrame *_lin_loop_frame = lin_gc_top_frame;
             (void)_lin_loop_frame;
             lin_sb_append_char(v_sb, v_b);
