@@ -45,21 +45,25 @@ pub struct Export {
 pub struct ThreadLocal {}
 
 pub enum TargetOS {
-	Any
 	Windows
 	Linux
 	MacOS
-	Unix
-	NotWindows
-	NotLinux
-	NotMacOS
-	NotUnix
 }
 
 pub enum TargetArch {
-	Any
 	X86_64
 	AArch64
+	Wasm32
+}
+
+@Intrinsic
+pub struct BuildTarget {}
+
+def BuildTarget {
+	pub const OS: TargetOS = .Windows
+	pub const ARCH: TargetArch = .X86_64
+	pub const IS_UNIX: Bool = false
+	pub const POINTER_WIDTH: I64 = 64
 }
 
 @Attribute(targets: [.Func, .Method, .GlobalVar])
@@ -68,10 +72,9 @@ pub struct Extern {
 	pub lib: String = ""
 }
 
-@Attribute(targets: [.Struct, .Enum, .Trait, .Def, .Func, .Method, .Const, .GlobalVar, .TypeAlias])
+@Attribute(targets: [.Struct, .Enum, .Trait, .Def, .Func, .Method, .Const, .GlobalVar, .TypeAlias], allowMultiple: true)
 pub struct When {
-	pub os: TargetOS = .Any
-	pub arch: TargetArch = .Any
+	pub cond: Bool
 }
 
 @Attribute(targets: [.Struct, .Enum])

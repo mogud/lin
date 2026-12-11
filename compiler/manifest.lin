@@ -1,5 +1,10 @@
 import std.fs
 
+pub struct TargetDepGroup {
+	pub cond: String
+	pub deps: Map[String, String]
+}
+
 pub struct Manifest {
 	pub found: Bool
 	pub hasPackage: Bool
@@ -9,6 +14,26 @@ pub struct Manifest {
 	pub entry: String
 	pub deps: Map[String, String]
 	pub members: List[String]
+	pub targets: List[String]
+	pub targetDeps: List[TargetDepGroup]
+}
+
+def Manifest {
+	/// Resolves effective dependencies for `spec`, merging `[dependencies]` with matching `[target.<cond>.dependencies]`.
+	pub fun DepsForTarget(self, spec: TargetSpec) -> Map[String, String] {
+		let merged: Map[String, String] = [:]
+		for k, v in self.deps {
+			merged.Set(k, v)
+		}
+		for grp in self.targetDeps {
+			if spec.MatchesSpec(grp.cond) {
+				for k, v in grp.deps {
+					merged.Set(k, v)
+				}
+			}
+		}
+		merged
+	}
 }
 
 pub struct EnclosingManifest {
@@ -119,9 +144,33 @@ fun ExtractArrayStrings(s: String, out: List[String]) -> Bool {
 	closed
 }
 
+fun ParseTargetDepsSectionCond(section: String) -> String {
+	if !section.StartsWith("target.") { return "" }
+	var suffixLen = 0
+	if section.EndsWith(".dependencies") {
+		suffixLen = 13
+	} else if section.EndsWith(".deps") {
+		suffixLen = 5
+	} else {
+		return ""
+	}
+	if section.Len() <= 7 + suffixLen { return "" }
+	var raw = TrimSpaces(section.Slice(7, section.Len() - suffixLen))
+	if raw.Len() >= 2 {
+		let first = raw.ByteAt(0)
+		let last = raw.ByteAt(raw.Len() - 1)
+		if (first == 34 && last == 34) || (first == 39 && last == 39) {
+			raw = raw.Slice(1, raw.Len() - 1)
+		}
+	}
+	TrimSpaces(raw)
+}
+
 pub fun ParseManifest(src: String) -> Manifest {
 	let deps: Map[String, String] = [:]
 	let members: List[String] = []
+	let targets: List[String] = []
+	let targetDeps: List[TargetDepGroup] = []
 	var name = ""
 	var version = "0.1.0"
 	var entry = ""
@@ -129,7 +178,9 @@ pub fun ParseManifest(src: String) -> Manifest {
 	var hasWorkspace = false
 	var hasEntry = false
 	var section = ""
+	var curTargetDepIdx = -1
 	var inMembersArray = false
+	var inTargetsArray = false
 
 	var pos = 0
 	for pos < src.Len() {
@@ -149,13 +200,26 @@ pub fun ParseManifest(src: String) -> Manifest {
 			}
 			continue
 		}
+		if inTargetsArray {
+			if ExtractArrayStrings(line, targets) {
+				inTargetsArray = false
+			}
+			continue
+		}
 
 		if line.ByteAt(0) == 91 && line.ByteAt(line.Len() - 1) == 93 {
 			section = TrimSpaces(line.Slice(1, line.Len() - 1))
+			curTargetDepIdx = -1
 			if section == "package" {
 				hasPackage = true
 			} else if section == "workspace" {
 				hasWorkspace = true
+			} else {
+				let cond = ParseTargetDepsSectionCond(section)
+				if cond != "" {
+					curTargetDepIdx = targetDeps.Len()
+					targetDeps.Push(TargetDepGroup{ cond: cond; deps: [:] })
+				}
 			}
 			continue
 		}
@@ -182,11 +246,20 @@ pub fun ParseManifest(src: String) -> Manifest {
 			} else if key == "entry" {
 				entry = UnquoteTomlString(val)
 				hasEntry = true
+			} else if key == "targets" {
+				if !ExtractArrayStrings(val, targets) {
+					inTargetsArray = true
+				}
 			}
 		} else if section == "dependencies" {
 			let depPath = ExtractInlinePath(val)
 			if depPath != "" {
 				deps.Set(key, depPath)
+			}
+		} else if curTargetDepIdx >= 0 {
+			let depPath = ExtractInlinePath(val)
+			if depPath != "" {
+				targetDeps[curTargetDepIdx].deps.Set(key, depPath)
 			}
 		} else if section == "workspace" {
 			hasWorkspace = true
@@ -211,6 +284,8 @@ pub fun ParseManifest(src: String) -> Manifest {
 		entry: entry
 		deps: deps
 		members: members
+		targets: targets
+		targetDeps: targetDeps
 	}
 }
 
@@ -224,6 +299,8 @@ pub fun EmptyManifest() -> Manifest {
 		entry: ""
 		deps: [:]
 		members: []
+		targets: []
+		targetDeps: []
 	}
 }
 

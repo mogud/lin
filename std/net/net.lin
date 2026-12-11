@@ -3,7 +3,7 @@
 
 import std.ffi
 
-@When(os: .NotMacOS)
+@When(BuildTarget.OS != .MacOS)
 @ReprC
 struct SockAddrIn {
 	family: U16
@@ -12,7 +12,7 @@ struct SockAddrIn {
 	zero: Array[U8, 8]
 }
 
-@When(os: .MacOS)
+@When(BuildTarget.OS == .MacOS)
 @ReprC
 struct SockAddrIn {
 	len: U8
@@ -22,7 +22,7 @@ struct SockAddrIn {
 	zero: Array[U8, 8]
 }
 
-@When(os: .NotMacOS)
+@When(BuildTarget.OS != .MacOS)
 fun MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 	SockAddrIn{
 		family: 2 as U16
@@ -32,7 +32,7 @@ fun MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 	}
 }
 
-@When(os: .MacOS)
+@When(BuildTarget.OS == .MacOS)
 fun MakeSockAddrIn(ipHost: U32, port: I64) -> SockAddrIn {
 	SockAddrIn{
 		len: 16 as U8
@@ -67,56 +67,56 @@ fun Htonl32(v: U32) -> U32 {
 
 // --- Windows WinSock2 Bindings ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @ReprC
 struct WSAData {
 	raw: Array[U64, 64]
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gWsaReady: Bool = false
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("WSAStartup", lib: "ws2_32")
 fun win_wsa_startup(ver: U16, data: RawPtr[ffi.CVoid]) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("socket", lib: "ws2_32")
 fun win_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> USize
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("bind", lib: "ws2_32")
 fun win_bind(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("listen", lib: "ws2_32")
 fun win_listen(s: USize, backlog: ffi.CInt) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("accept", lib: "ws2_32")
 fun win_accept(s: USize, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[ffi.CInt]) -> USize
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("connect", lib: "ws2_32")
 fun win_connect(s: USize, addr: RawPtr[ffi.CVoid], namelen: ffi.CInt) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("send", lib: "ws2_32")
 fun win_send(s: USize, buf: RawPtr[U8], len: ffi.CInt, flags: ffi.CInt) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("recv", lib: "ws2_32")
 fun win_recv(s: USize, buf: RawPtr[U8], len: ffi.CInt, flags: ffi.CInt) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("closesocket", lib: "ws2_32")
 fun win_closesocket(s: USize) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("getsockname", lib: "ws2_32")
 fun win_getsockname(s: USize, addr: RawPtr[ffi.CVoid], namelen: RawPtr[ffi.CInt]) -> ffi.CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun EnsureNetInit() -> Bool {
 	unsafe {
 		if gWsaReady { return true }
@@ -130,51 +130,51 @@ fun EnsureNetInit() -> Bool {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawTcpSocket() -> I64 {
 	let s = unsafe win_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt)
 	s as I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe win_bind(h as USize, addr, len as ffi.CInt)) as I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawListen(h: I64, backlog: I64) -> I64 {
 	(unsafe win_listen(h as USize, backlog as ffi.CInt)) as I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawAccept(h: I64) -> I64 {
 	let c = unsafe win_accept(h as USize, RawPtr[ffi.CVoid].Null(), RawPtr[ffi.CInt].Null())
 	c as I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe win_connect(h as USize, addr, len as ffi.CInt)) as I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe win_send(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe win_recv(h as USize, buf, len as ffi.CInt, 0 as ffi.CInt)) as I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawClose(h: I64) {
 	if h != -1 {
 		unsafe win_closesocket(h as USize)
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: ffi.CInt = SizeOf[SockAddrIn]() as ffi.CInt
@@ -185,90 +185,90 @@ fun RawLocalPort(h: I64) -> I64 {
 
 // --- POSIX (Linux / macOS) Socket Bindings ---
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("socket")
 fun unix_socket(af: ffi.CInt, typ: ffi.CInt, proto: ffi.CInt) -> ffi.CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("bind")
 fun unix_bind(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("listen")
 fun unix_listen(fd: ffi.CInt, backlog: ffi.CInt) -> ffi.CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("accept")
 fun unix_accept(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("connect")
 fun unix_connect(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], namelen: U32) -> ffi.CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("send")
 fun unix_send(fd: ffi.CInt, buf: RawPtr[U8], len: ffi.CSize, flags: ffi.CInt) -> ffi.CSSize
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("recv")
 fun unix_recv(fd: ffi.CInt, buf: RawPtr[U8], len: ffi.CSize, flags: ffi.CInt) -> ffi.CSSize
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("close")
 fun unix_close(fd: ffi.CInt) -> ffi.CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("getsockname")
 fun unix_getsockname(fd: ffi.CInt, addr: RawPtr[ffi.CVoid], addrlen: RawPtr[U32]) -> ffi.CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun EnsureNetInit() -> Bool {
 	true
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawTcpSocket() -> I64 {
 	(unsafe unix_socket(2 as ffi.CInt, 1 as ffi.CInt, 6 as ffi.CInt)) as I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawBind(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe unix_bind(h as ffi.CInt, addr, len as U32)) as I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawListen(h: I64, backlog: I64) -> I64 {
 	(unsafe unix_listen(h as ffi.CInt, backlog as ffi.CInt)) as I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawAccept(h: I64) -> I64 {
 	(unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe unix_connect(h as ffi.CInt, addr, len as U32)) as I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawSend(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawRecv(h: I64, buf: RawPtr[U8], len: I64) -> I64 {
 	(unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawClose(h: I64) {
 	if h >= 0 {
 		unsafe unix_close(h as ffi.CInt)
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 fun RawLocalPort(h: I64) -> I64 {
 	var sa = MakeSockAddrIn(0 as U32, 0)
 	var slen: U32 = SizeOf[SockAddrIn]() as U32

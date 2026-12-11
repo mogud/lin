@@ -655,36 +655,186 @@ pub fun EffectiveTargetArch() -> String {
 	os.HostArch()
 }
 
+fun TargetOSVariantName(targetOS: String) -> String {
+	if targetOS == "windows" { return "Windows" }
+	if targetOS == "macos" { return "MacOS" }
+	"Linux"
+}
+
+fun TargetArchVariantName(targetArch: String) -> String {
+	if targetArch == "aarch64" { return "AArch64" }
+	if targetArch == "wasm32" { return "Wasm32" }
+	"X86_64"
+}
+
+fun IsValidWhenEnumVariant(enumType: String, vn: String) -> Bool {
+	if enumType == "TargetOS" {
+		return vn == "Windows" || vn == "Linux" || vn == "MacOS"
+	}
+	if enumType == "TargetArch" {
+		return vn == "X86_64" || vn == "AArch64" || vn == "Wasm32"
+	}
+	false
+}
+
+fun EvalWhenEnumVal(e: *ExprNode, targetOS: String, targetArch: String) -> struct(String, String) {
+	match *e {
+		.ImplicitVariant(vn, posArgs, namedFields, isNamed) => {
+			if posArgs.Len() == 0 && namedFields.Len() == 0 && !isNamed {
+				return .("", vn)
+			}
+		}
+		.Field(base, fld) => {
+			let bname = match *base {
+				.Ident(nm) => nm
+				_ => ""
+			}
+			if bname == "BuildTarget" {
+				if fld == "OS" { return .("TargetOS", TargetOSVariantName(targetOS)) }
+				if fld == "ARCH" { return .("TargetArch", TargetArchVariantName(targetArch)) }
+			} else if bname == "TargetOS" || bname == "TargetArch" {
+				return .(bname, fld)
+			}
+		}
+		_ => {}
+	}
+	.("", "")
+}
+
+fun EvalWhenIntVal(e: *ExprNode, targetArch: String) -> ?I64 {
+	match *e {
+		.IntLit(_, v, _) => {
+			if v.Len() == 0 { return .None }
+			var acc: I64 = 0
+			var i = 0
+			for i < v.Len() {
+				let c = v.ByteAt(i)
+				if c < b'0' || c > b'9' { return .None }
+				acc = acc * 10 + ((c - b'0') as I64)
+				i += 1
+			}
+			.Some(acc)
+		}
+		.Unary(op, sub) => {
+			if op == "-" {
+				if let .Some(v) = EvalWhenIntVal(sub, targetArch) {
+					return .Some(0 - v)
+				}
+			}
+			.None
+		}
+		.Field(base, fld) => {
+			let bname = match *base {
+				.Ident(nm) => nm
+				_ => ""
+			}
+			if bname == "BuildTarget" && fld == "POINTER_WIDTH" {
+				return .Some(if targetArch == "wasm32" { 32 } else { 64 })
+			}
+			.None
+		}
+		_ => .None
+	}
+}
+
+pub fun EvalWhenCondExpr(e: *ExprNode, targetOS: String, targetArch: String) -> ?Bool {
+	match *e {
+		.BoolLit(b) => .Some(b)
+		.Field(base, fld) => {
+			let bname = match *base {
+				.Ident(nm) => nm
+				_ => ""
+			}
+			if bname == "BuildTarget" && fld == "IS_UNIX" {
+				return .Some(targetOS == "linux" || targetOS == "macos")
+			}
+			.None
+		}
+		.Unary(op, sub) => {
+			if op == "!" {
+				if let .Some(v) = EvalWhenCondExpr(sub, targetOS, targetArch) {
+					return .Some(!v)
+				}
+			}
+			.None
+		}
+		.Binary(op, l, r) => {
+			if op == "&&" {
+				if let .Some(lv) = EvalWhenCondExpr(l, targetOS, targetArch) {
+					if let .Some(rv) = EvalWhenCondExpr(r, targetOS, targetArch) {
+						return .Some(lv && rv)
+					}
+				}
+				return .None
+			}
+			if op == "||" {
+				if let .Some(lv) = EvalWhenCondExpr(l, targetOS, targetArch) {
+					if let .Some(rv) = EvalWhenCondExpr(r, targetOS, targetArch) {
+						return .Some(lv || rv)
+					}
+				}
+				return .None
+			}
+			if op == "==" || op == "!=" {
+				let le = EvalWhenEnumVal(l, targetOS, targetArch)
+				let re = EvalWhenEnumVal(r, targetOS, targetArch)
+				if le.1 != "" && re.1 != "" {
+					if le.0 != "" && re.0 != "" && le.0 != re.0 { return .None }
+					let enumT = if le.0 != "" { le.0 } else { re.0 }
+					if enumT == "" || !IsValidWhenEnumVariant(enumT, le.1) || !IsValidWhenEnumVariant(enumT, re.1) {
+						return .None
+					}
+					let eq = le.1 == re.1
+					return .Some(if op == "==" { eq } else { !eq })
+				}
+				if let .Some(lb) = EvalWhenCondExpr(l, targetOS, targetArch) {
+					if let .Some(rb) = EvalWhenCondExpr(r, targetOS, targetArch) {
+						let eq = lb == rb
+						return .Some(if op == "==" { eq } else { !eq })
+					}
+				}
+				if let .Some(li) = EvalWhenIntVal(l, targetArch) {
+					if let .Some(ri) = EvalWhenIntVal(r, targetArch) {
+						let eq = li == ri
+						return .Some(if op == "==" { eq } else { !eq })
+					}
+				}
+				return .None
+			}
+			if op == "<" || op == "<=" || op == ">" || op == ">=" {
+				if let .Some(li) = EvalWhenIntVal(l, targetArch) {
+					if let .Some(ri) = EvalWhenIntVal(r, targetArch) {
+						if op == "<" { return .Some(li < ri) }
+						if op == "<=" { return .Some(li <= ri) }
+						if op == ">" { return .Some(li > ri) }
+						return .Some(li >= ri)
+					}
+				}
+				return .None
+			}
+			.None
+		}
+		_ => .None
+	}
+}
+
 pub fun MatchesWhenAttrs(attrs: List[AttrNode], targetOS: String, targetArch: String) -> Bool {
 	for a in attrs {
 		if a.modAlias == "" && a.name == "When" {
-			var osCond = ""
-			var archCond = ""
+			var condExpr: ?*ExprNode = .None
 			var i = 0
 			for i < a.args.Len() {
 				let arg = a.args[i]
-				let vn = AttrEnumVariantName(arg.value)
-				if arg.name == "os" || (arg.name == "" && i == 0) {
-					osCond = vn
-				} else if arg.name == "arch" || (arg.name == "" && i == 1) {
-					archCond = vn
+				if arg.name == "cond" || (arg.name == "" && i == 0) {
+					condExpr = .Some(arg.value)
+					break
 				}
 				i += 1
 			}
-			if osCond != "" && osCond != "Any" {
-				let isUnix = targetOS == "linux" || targetOS == "macos"
-				if osCond == "Windows" && targetOS != "windows" { return false }
-				if osCond == "Linux" && targetOS != "linux" { return false }
-				if osCond == "MacOS" && targetOS != "macos" { return false }
-				if osCond == "Unix" && !isUnix { return false }
-				if osCond == "NotWindows" && targetOS == "windows" { return false }
-				if osCond == "NotLinux" && targetOS == "linux" { return false }
-				if osCond == "NotMacOS" && targetOS == "macos" { return false }
-				if osCond == "NotUnix" && isUnix { return false }
-			}
-			if archCond != "" && archCond != "Any" {
-				if archCond == "X86_64" && targetArch != "x86_64" { return false }
-				if archCond == "AArch64" && targetArch != "aarch64" { return false }
+			if let .Some(ce) = condExpr {
+				if let .Some(ok) = EvalWhenCondExpr(ce, targetOS, targetArch) {
+					if !ok { return false }
+				}
 			}
 		}
 	}
@@ -768,7 +918,7 @@ fun MakeBuiltinTraitMeta(name: String, methods: List[FuncDeclNode]) -> *TraitMet
 	}
 }
 
-fun RegisterBuiltinAttrs(env: *TypeEnv) {
+fun RegisterBuiltinAttrs(env: *TypeEnv, targetOS: String, targetArch: String) {
 	let attrTargetNames: List[String] = []
 	attrTargetNames.Push("All")
 	attrTargetNames.Push("Struct")
@@ -785,22 +935,72 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 	RegisterBuiltinEnum(env, "AttrTarget", attrTargetNames)
 
 	let osNames: List[String] = []
-	osNames.Push("Any")
 	osNames.Push("Windows")
 	osNames.Push("Linux")
 	osNames.Push("MacOS")
-	osNames.Push("Unix")
-	osNames.Push("NotWindows")
-	osNames.Push("NotLinux")
-	osNames.Push("NotMacOS")
-	osNames.Push("NotUnix")
 	RegisterBuiltinEnum(env, "TargetOS", osNames)
 
 	let archNames: List[String] = []
-	archNames.Push("Any")
 	archNames.Push("X86_64")
 	archNames.Push("AArch64")
+	archNames.Push("Wasm32")
 	RegisterBuiltinEnum(env, "TargetArch", archNames)
+
+	// Builtin `BuildTarget` compile-time namespace struct + associated constants (`BuildTarget.OS`, `BuildTarget.ARCH`, `BuildTarget.IS_UNIX`, `BuildTarget.POINTER_WIDTH`)
+	env.structs.Set("BuildTarget", box StructMeta{
+		name: "BuildTarget"
+		modAlias: ""
+		attrs: []
+		typeParams: []
+		fields: []
+		fieldTypes: []
+		methods: [:]
+	})
+	let effOS = if targetOS != "" { targetOS } else { EffectiveTargetOS() }
+	let effArch = if targetArch != "" { targetArch } else { EffectiveTargetArch() }
+	let isUnixVal = effOS == "linux" || effOS == "macos"
+	let ptrWidthVal: I64 = if effArch == "wasm32" { 32 } else { 64 }
+	env.defConsts.Set("BuildTarget.OS", DefConstMeta{
+		actualTarget: "BuildTarget"
+		ownerMod: ""
+		vis: VIS_PUB
+		attrs: []
+		name: "OS"
+		typ: "TargetOS"
+		value: box ExprNode.ImplicitVariant(TargetOSVariantName(effOS), [], [], false)
+		line: 0
+	})
+	env.defConsts.Set("BuildTarget.ARCH", DefConstMeta{
+		actualTarget: "BuildTarget"
+		ownerMod: ""
+		vis: VIS_PUB
+		attrs: []
+		name: "ARCH"
+		typ: "TargetArch"
+		value: box ExprNode.ImplicitVariant(TargetArchVariantName(effArch), [], [], false)
+		line: 0
+	})
+	env.defConsts.Set("BuildTarget.IS_UNIX", DefConstMeta{
+		actualTarget: "BuildTarget"
+		ownerMod: ""
+		vis: VIS_PUB
+		attrs: []
+		name: "IS_UNIX"
+		typ: "Bool"
+		value: box ExprNode.BoolLit(isUnixVal)
+		line: 0
+	})
+	let ptrWidthStr = if effArch == "wasm32" { "32" } else { "64" }
+	env.defConsts.Set("BuildTarget.POINTER_WIDTH", DefConstMeta{
+		actualTarget: "BuildTarget"
+		ownerMod: ""
+		vis: VIS_PUB
+		attrs: []
+		name: "POINTER_WIDTH"
+		typ: "I64"
+		value: box ExprNode.IntLit(ptrWidthStr, ptrWidthStr, "I64")
+		line: 0
+	})
 
 	let emptyFields: List[FieldDeclNode] = []
 	let emptyTypes: List[String] = []
@@ -905,24 +1105,14 @@ fun RegisterBuiltinAttrs(env: *TypeEnv) {
 		attrs: []
 		vis: VIS_PUB
 		isLet: false
-		name: "os"
-		typ: box TypeNode.Named("TargetOS", [])
-		hasDefault: true
-		defaultVal: box ExprNode.ImplicitVariant("Any", [], [], false)
-	})
-	whenFields.Push(FieldDeclNode{
-		attrs: []
-		vis: VIS_PUB
-		isLet: false
-		name: "arch"
-		typ: box TypeNode.Named("TargetArch", [])
-		hasDefault: true
-		defaultVal: box ExprNode.ImplicitVariant("Any", [], [], false)
+		name: "cond"
+		typ: box TypeNode.Named("Bool", [])
+		hasDefault: false
+		defaultVal: DummyExpr()
 	})
 	let whenTypes: List[String] = []
-	whenTypes.Push("TargetOS")
-	whenTypes.Push("TargetArch")
-	env.builtinAttrs.Set("When", MakeBuiltinAttrMeta("When", whenFields, whenTypes, whenTargets, false))
+	whenTypes.Push("Bool")
+	env.builtinAttrs.Set("When", MakeBuiltinAttrMeta("When", whenFields, whenTypes, whenTargets, true))
 
 	// Register built-in generic enums Option[T] and Result[T, E] matching std.prelude
 	let optTps: List[String] = []
@@ -1841,9 +2031,9 @@ pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArc
 		errors: []
 	}
 
-	RegisterBuiltinAttrs(env)
 	let hostOS = if targetOS != "" { targetOS } else { EffectiveTargetOS() }
 	let hostArch = if targetArch != "" { targetArch } else { EffectiveTargetArch() }
+	RegisterBuiltinAttrs(env, hostOS, hostArch)
 
 	var isRuntimeMode = false
 	var hasBuiltinPrelude = false
@@ -7360,9 +7550,9 @@ def TypeEnv {
 			.ByteLit(_, _) => true
 			.BoolLit(_) => true
 			.ImplicitVariant(_, posArgs, namedFields, isNamed) => posArgs.Len() == 0 && namedFields.Len() == 0 && !isNamed
-			.Field(base, _) => {
+			.Field(base, fld) => {
 				match *base {
-					.Ident(en) => self.IsFieldlessEnum(en)
+					.Ident(en) => self.IsFieldlessEnum(en) || self.defConsts.Has(en + "." + fld)
 					_ => false
 				}
 			}
@@ -7373,6 +7563,15 @@ def TypeEnv {
 						.FloatLit(_, _, _) => true
 						_ => false
 					}
+				}
+				if op == "!" {
+					return self.IsConstAttrElemExpr(sub)
+				}
+				false
+			}
+			.Binary(op, l, r) => {
+				if op == "==" || op == "!=" || op == "&&" || op == "||" || op == "<" || op == "<=" || op == ">" || op == ">=" {
+					return self.IsConstAttrElemExpr(l) && self.IsConstAttrElemExpr(r)
 				}
 				false
 			}
@@ -7542,6 +7741,8 @@ def TypeEnv {
 					}
 				} else if !self.TypesCompatible(ft, vt) {
 					self.AddError("error[SEM047]: 注解 " + attrDisplay + " 参数 \"" + fl.name + "\" 类型不匹配，期望 " + ft + "，实际为 " + vt)
+				} else if a.modAlias == "" && a.name == "When" {
+					self.CheckExpr(arg.value, emptyLocals, [], "Bool")
 				}
 			}
 			var fi = 0

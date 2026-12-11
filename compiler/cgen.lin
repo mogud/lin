@@ -4973,6 +4973,15 @@ def CEmitter {
 					return "((lin_E_" + staticBase + "){ .tag = " + I64ToString(vi) + " })"
 				}
 				if staticBase != "" && self.env.defConsts.Has(staticBase + "." + fld) {
+					if staticBase == "BuildTarget" {
+						let dc = self.env.defConsts.GetOr("BuildTarget." + fld, DummyDefConstMeta())
+						if fld == "OS" || fld == "ARCH" {
+							let vn = AttrEnumVariantName(dc.value)
+							let vi = self.env.VariantIndex(dc.typ, vn)
+							return "((lin_E_" + dc.typ + "){ .tag = " + I64ToString(if vi >= 0 { vi } else { 0 }) + " })"
+						}
+						return self.EmitExpr(dc.value, locals)
+					}
 					return "lin_dc_" + SafeCIdent(staticBase) + "_" + fld
 				}
 				let baseIdent = match *base {

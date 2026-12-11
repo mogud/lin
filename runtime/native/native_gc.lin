@@ -36,79 +36,79 @@ unsafe fun LinNatAtomicStoreI64(ptr: RawPtr[I64], val: I64)
 @Extern("lin_nat_atomic_cas_i64")
 unsafe fun LinNatAtomicCasI64(ptr: RawPtr[I64], expected: I64, desired: I64) -> Bool
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("VirtualAlloc", lib: "kernel32")
 unsafe fun NatVirtualAlloc(lpAddress: RawPtr[CVoid], dwSize: CSize, flAllocationType: U32, flProtect: U32) -> RawPtr[CVoid]
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("VirtualFree", lib: "kernel32")
 unsafe fun NatVirtualFree(lpAddress: RawPtr[CVoid], dwSize: CSize, dwFreeType: U32) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("CreateEventA", lib: "kernel32")
 unsafe fun NatCreateEventA(sec: RawPtr[CVoid], manualReset: CInt, initState: CInt, name: RawPtr[CChar]) -> RawPtr[CVoid]
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("SetEvent", lib: "kernel32")
 unsafe fun NatSetEvent(hEvent: RawPtr[CVoid]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("ResetEvent", lib: "kernel32")
 unsafe fun NatResetEvent(hEvent: RawPtr[CVoid]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetCurrentThreadId", lib: "kernel32")
 unsafe fun NatGetCurrentThreadId() -> U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("OpenThread", lib: "kernel32")
 unsafe fun NatOpenThread(access: U32, inheritHandle: CInt, tid: U32) -> RawPtr[CVoid]
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetExitCodeThread", lib: "kernel32")
 unsafe fun NatGetExitCodeThread(hThread: RawPtr[CVoid], lpExitCode: RawPtr[U32]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("SwitchToThread", lib: "kernel32")
 unsafe fun NatSwitchToThread() -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("mmap", lib: "c")
 unsafe fun UnixMmap(addr: RawPtr[CVoid], length: CSize, prot: CInt, flags: CInt, fd: CInt, offset: I64) -> RawPtr[CVoid]
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("munmap", lib: "c")
 unsafe fun UnixMunmap(addr: RawPtr[CVoid], length: CSize) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("mprotect", lib: "c")
 unsafe fun UnixMprotect(addr: RawPtr[CVoid], length: CSize, prot: CInt) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("sched_yield", lib: "c")
 unsafe fun UnixSchedYield() -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_key_create", lib: "pthread")
 unsafe fun UnixPthreadKeyCreate(key: RawPtr[U32], dtor: CFunc[(RawPtr[CVoid]) -> Unit]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_setspecific", lib: "pthread")
 unsafe fun UnixPthreadSetSpecific(key: U32, val: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_cond_timedwait", lib: "pthread")
 unsafe fun UnixPthreadCondTimedWait(c: RawPtr[CVoid], m: RawPtr[CVoid], abstime: RawPtr[I64]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_cond_destroy", lib: "pthread")
 unsafe fun UnixPthreadCondDestroy(c: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_mutex_destroy", lib: "pthread")
 unsafe fun UnixPthreadMutexDestroy(m: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @ReprC
 struct RtNatUnixEvent {
 	pub mutex: Array[U64, 6]
@@ -117,12 +117,12 @@ struct RtNatUnixEvent {
 	pub manualReset: I64
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 unsafe var gUnixThreadKeyInited: I64 = 0
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 unsafe var gUnixThreadKey: U32 = 0 as U32
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun UnixGcThreadExitDtor(rawTh: RawPtr[CVoid]) {
 	unsafe {
@@ -133,25 +133,25 @@ fun UnixGcThreadExitDtor(rawTh: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsYield() {
 	unsafe { _ = NatSwitchToThread() }
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsYield() {
 	unsafe { _ = UnixSchedYield() }
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsAllocVm(bytes: CSize) -> RawPtr[CVoid] {
 	unsafe NatVirtualAlloc(RawPtr.Null(), bytes, 0x3000 as U32, 0x04 as U32)
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsAllocVm(bytes: CSize) -> RawPtr[CVoid] {
 	unsafe {
@@ -174,7 +174,7 @@ fun NatOsAllocVm(bytes: CSize) -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsFreeVm(ptr: RawPtr[CVoid], bytes: CSize) {
 	unsafe {
@@ -183,7 +183,7 @@ fun NatOsFreeVm(ptr: RawPtr[CVoid], bytes: CSize) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsFreeVm(ptr: RawPtr[CVoid], bytes: CSize) {
 	unsafe {
@@ -193,13 +193,13 @@ fun NatOsFreeVm(ptr: RawPtr[CVoid], bytes: CSize) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsEventCreate(manualReset: Bool, initSignaled: Bool) -> RawPtr[CVoid] {
 	unsafe NatCreateEventA(RawPtr.Null(), if manualReset { 1 as CInt } else { 0 as CInt }, if initSignaled { 1 as CInt } else { 0 as CInt }, RawPtr.Null())
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsEventCreate(manualReset: Bool, initSignaled: Bool) -> RawPtr[CVoid] {
 	unsafe {
@@ -213,13 +213,13 @@ fun NatOsEventCreate(manualReset: Bool, initSignaled: Bool) -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsEventSet(ev: RawPtr[CVoid]) {
 	unsafe { _ = NatSetEvent(ev) }
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsEventSet(evRaw: RawPtr[CVoid]) {
 	unsafe {
@@ -236,13 +236,13 @@ fun NatOsEventSet(evRaw: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsEventReset(ev: RawPtr[CVoid]) {
 	unsafe { _ = NatResetEvent(ev) }
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsEventReset(evRaw: RawPtr[CVoid]) {
 	unsafe {
@@ -254,13 +254,13 @@ fun NatOsEventReset(evRaw: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsEventWaitMs(ev: RawPtr[CVoid], timeoutMs: U32) {
 	unsafe { _ = WinWaitForSingleObject(ev, timeoutMs) }
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsEventWaitMs(evRaw: RawPtr[CVoid], timeoutMs: U32) {
 	unsafe {
@@ -296,13 +296,13 @@ fun NatOsEventWaitMs(evRaw: RawPtr[CVoid], timeoutMs: U32) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsEventClose(ev: RawPtr[CVoid]) {
 	unsafe { _ = WinCloseHandle(ev) }
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsEventClose(evRaw: RawPtr[CVoid]) {
 	unsafe {
@@ -314,7 +314,7 @@ fun NatOsEventClose(evRaw: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsRegisterSelfThread(th: RawPtr[RtNatThread]) {
 	unsafe {
@@ -324,7 +324,7 @@ fun NatOsRegisterSelfThread(th: RawPtr[RtNatThread]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsRegisterSelfThread(th: RawPtr[RtNatThread]) {
 	unsafe {
@@ -342,7 +342,7 @@ fun NatOsRegisterSelfThread(th: RawPtr[RtNatThread]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsCheckThreadExited(th: RawPtr[RtNatThread]) -> Bool {
 	unsafe {
@@ -357,13 +357,13 @@ fun NatOsCheckThreadExited(th: RawPtr[RtNatThread]) -> Bool {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsCheckThreadExited(th: RawPtr[RtNatThread]) -> Bool {
 	unsafe LinNatAtomicLoadI64(&th->status) == TH_EXITED
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsCloseThreadHandle(th: RawPtr[RtNatThread]) {
 	unsafe {
@@ -374,7 +374,7 @@ fun NatOsCloseThreadHandle(th: RawPtr[RtNatThread]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsCloseThreadHandle(th: RawPtr[RtNatThread]) {
 	unsafe {
@@ -382,20 +382,20 @@ fun NatOsCloseThreadHandle(th: RawPtr[RtNatThread]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsSpawnBgGcThread() -> RawPtr[CVoid] {
 	unsafe WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(BgGcWorkerProc), RawPtr.Null(), 0 as U32, RawPtr.Null())
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun UnixBgGcProc(arg: RawPtr[CVoid]) -> RawPtr[CVoid] {
 	_ = BgGcWorkerProc(arg)
 	unsafe RawPtr.Null()
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsSpawnBgGcThread() -> RawPtr[CVoid] {
 	unsafe {
@@ -406,7 +406,7 @@ fun NatOsSpawnBgGcThread() -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsJoinAndCloseThread(h: RawPtr[CVoid], timeoutMs: U32) {
 	unsafe {
@@ -417,7 +417,7 @@ fun NatOsJoinAndCloseThread(h: RawPtr[CVoid], timeoutMs: U32) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsJoinAndCloseThread(h: RawPtr[CVoid], timeoutMs: U32) {
 	unsafe {

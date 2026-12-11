@@ -35,185 +35,185 @@ unsafe fun plat_atexit(fn: CFunc[() -> Unit]) -> CInt
 
 // --- Win32 kernel32 imports ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("InitializeSRWLock", lib: "kernel32")
 unsafe fun WinInitializeSRWLock(lock: RawPtr[CVoid])
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("AcquireSRWLockExclusive", lib: "kernel32")
 unsafe fun WinAcquireSRWLockExclusive(lock: RawPtr[CVoid])
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("ReleaseSRWLockExclusive", lib: "kernel32")
 unsafe fun WinReleaseSRWLockExclusive(lock: RawPtr[CVoid])
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("InitializeConditionVariable", lib: "kernel32")
 unsafe fun WinInitializeConditionVariable(cv: RawPtr[CVoid])
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("SleepConditionVariableSRW", lib: "kernel32")
 unsafe fun WinSleepConditionVariableSRW(cv: RawPtr[CVoid], lock: RawPtr[CVoid], millis: U32, flags: U32) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("WakeConditionVariable", lib: "kernel32")
 unsafe fun WinWakeConditionVariable(cv: RawPtr[CVoid])
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("WakeAllConditionVariable", lib: "kernel32")
 unsafe fun WinWakeAllConditionVariable(cv: RawPtr[CVoid])
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetStdHandle", lib: "kernel32")
 unsafe fun WinGetStdHandle(stdHandle: CInt) -> RawPtr[CVoid]
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetConsoleMode", lib: "kernel32")
 unsafe fun WinGetConsoleMode(h: RawPtr[CVoid], mode: RawPtr[U32]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("WriteConsoleW", lib: "kernel32")
 unsafe fun WinWriteConsoleW(h: RawPtr[CVoid], buf: RawPtr[U16], len: U32, written: RawPtr[U32], reserved: RawPtr[CVoid]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("MultiByteToWideChar", lib: "kernel32")
 unsafe fun WinMultiByteToWideChar(cp: U32, flags: U32, src: RawPtr[CChar], srcLen: CInt, dst: RawPtr[U16], dstLen: CInt) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("WriteFile", lib: "kernel32")
 unsafe fun WinWriteFile(h: RawPtr[CVoid], buf: RawPtr[CVoid], len: U32, written: RawPtr[U32], overlapped: RawPtr[CVoid]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("ReadFile", lib: "kernel32")
 unsafe fun WinReadFile(h: RawPtr[CVoid], buf: RawPtr[CVoid], len: U32, read: RawPtr[U32], overlapped: RawPtr[CVoid]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("SetConsoleCP", lib: "kernel32")
 unsafe fun WinSetConsoleCP(cp: U32) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("SetConsoleOutputCP", lib: "kernel32")
 unsafe fun WinSetConsoleOutputCP(cp: U32) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetConsoleCP", lib: "kernel32")
 unsafe fun WinGetConsoleCP() -> U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetConsoleOutputCP", lib: "kernel32")
 unsafe fun WinGetConsoleOutputCP() -> U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("QueryPerformanceCounter", lib: "kernel32")
 unsafe fun WinQueryPerformanceCounter(outCount: RawPtr[I64]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("QueryPerformanceFrequency", lib: "kernel32")
 unsafe fun WinQueryPerformanceFrequency(outFreq: RawPtr[I64]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("CreateDirectoryA", lib: "kernel32")
 unsafe fun WinCreateDirectoryA(path: RawPtr[CChar], sec: RawPtr[CVoid]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetFileAttributesA", lib: "kernel32")
 unsafe fun WinGetFileAttributesA(path: RawPtr[CChar]) -> U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("RemoveDirectoryA", lib: "kernel32")
 unsafe fun WinRemoveDirectoryA(path: RawPtr[CChar]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("FindFirstFileA", lib: "kernel32")
 unsafe fun WinFindFirstFileA(pattern: RawPtr[CChar], findData: RawPtr[U8]) -> RawPtr[CVoid]
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("FindNextFileA", lib: "kernel32")
 unsafe fun WinFindNextFileA(handle: RawPtr[CVoid], findData: RawPtr[U8]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("FindClose", lib: "kernel32")
 unsafe fun WinFindClose(handle: RawPtr[CVoid]) -> CInt
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("CreateThread", lib: "kernel32")
 unsafe fun WinCreateThread(sec: RawPtr[CVoid], stackSz: CSize, startFn: CFunc[(RawPtr[CVoid]) -> U32], arg: RawPtr[CVoid], flags: U32, tid: RawPtr[U32]) -> RawPtr[CVoid]
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("WaitForSingleObject", lib: "kernel32")
 unsafe fun WinWaitForSingleObject(handle: RawPtr[CVoid], millis: U32) -> U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("CloseHandle", lib: "kernel32")
 unsafe fun WinCloseHandle(handle: RawPtr[CVoid]) -> CInt
 
 // --- POSIX libc / pthread imports ---
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("write", lib: "c")
 unsafe fun UnixWrite(fd: CInt, buf: RawPtr[CVoid], count: CSize) -> I64
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("read", lib: "c")
 unsafe fun UnixRead(fd: CInt, buf: RawPtr[CVoid], count: CSize) -> I64
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("clock_gettime", lib: "c")
 unsafe fun UnixClockGettime(clkId: CInt, ts: RawPtr[I64]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("mkdir", lib: "c")
 unsafe fun UnixMkdir(path: RawPtr[CChar], mode: U32) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("opendir", lib: "c")
 unsafe fun UnixOpenDir(path: RawPtr[CChar]) -> RawPtr[CVoid]
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("readdir", lib: "c")
 unsafe fun UnixReadDir(dirp: RawPtr[CVoid]) -> RawPtr[CVoid]
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("closedir", lib: "c")
 unsafe fun UnixCloseDir(dirp: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_mutex_init", lib: "pthread")
 unsafe fun UnixPthreadMutexInit(m: RawPtr[CVoid], attr: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_mutex_lock", lib: "pthread")
 unsafe fun UnixPthreadMutexLock(m: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_mutex_unlock", lib: "pthread")
 unsafe fun UnixPthreadMutexUnlock(m: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_cond_init", lib: "pthread")
 unsafe fun UnixPthreadCondInit(c: RawPtr[CVoid], attr: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_cond_wait", lib: "pthread")
 unsafe fun UnixPthreadCondWait(c: RawPtr[CVoid], m: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_cond_signal", lib: "pthread")
 unsafe fun UnixPthreadCondSignal(c: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_cond_broadcast", lib: "pthread")
 unsafe fun UnixPthreadCondBroadcast(c: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_once", lib: "pthread")
 unsafe fun UnixPthreadOnce(onceCtrl: RawPtr[CVoid], initFn: CFunc[() -> Unit]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_create", lib: "pthread")
 unsafe fun UnixPthreadCreate(tid: RawPtr[RawPtr[CVoid]], attr: RawPtr[CVoid], startFn: CFunc[(RawPtr[CVoid]) -> RawPtr[CVoid]], arg: RawPtr[CVoid]) -> CInt
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("pthread_join", lib: "pthread")
 unsafe fun UnixPthreadJoin(tid: RawPtr[CVoid], retval: RawPtr[RawPtr[CVoid]]) -> CInt
 
@@ -222,19 +222,19 @@ unsafe fun UnixPthreadJoin(tid: RawPtr[CVoid], retval: RawPtr[RawPtr[CVoid]]) ->
 unsafe var gArgc: CInt = 0 as CInt
 unsafe var gArgv: RawPtr[RawPtr[CChar]] = RawPtr.Null()
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gGcSrwLock: RawPtr[CVoid] = RawPtr.Null()
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gQpfFreq: I64 = 0
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 unsafe var gUnixGcOnce: Array[U64, 4] = Array.Zero()
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 unsafe var gUnixGcMutex: Array[U64, 8] = Array.Zero()
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun UnixInitGcMutex() {
 	unsafe {
@@ -244,21 +244,21 @@ fun UnixInitGcMutex() {
 
 // --- GC locking ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_gc_lock")
 pub fun lin_plat_gc_lock() {
 	unsafe WinAcquireSRWLockExclusive((&gGcSrwLock).Cast[CVoid]())
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_gc_unlock")
 pub fun lin_plat_gc_unlock() {
 	unsafe WinReleaseSRWLockExclusive((&gGcSrwLock).Cast[CVoid]())
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_gc_lock")
 pub fun lin_plat_gc_lock() {
@@ -268,7 +268,7 @@ pub fun lin_plat_gc_lock() {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_gc_unlock")
 pub fun lin_plat_gc_unlock() {
@@ -279,7 +279,7 @@ pub fun lin_plat_gc_unlock() {
 
 // --- Stdout / Stderr / Stdin / Panic ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun WinWriteHandleRaw(stdId: CInt, data: RawPtr[CChar], len: I64, nl: Bool) {
 	unsafe {
@@ -338,7 +338,7 @@ fun WinWriteHandleRaw(stdId: CInt, data: RawPtr[CChar], len: I64, nl: Bool) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun UnixWriteFdRaw(fd: CInt, data: RawPtr[CChar], len: I64, nl: Bool) {
 	unsafe {
@@ -360,28 +360,28 @@ fun UnixWriteFdRaw(fd: CInt, data: RawPtr[CChar], len: I64, nl: Bool) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_write_stdout")
 pub fun lin_plat_write_stdout(data: RawPtr[CChar], len: I64, nl: Bool) {
 	WinWriteHandleRaw(-11 as CInt, data, len, nl)
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_write_stdout")
 pub fun lin_plat_write_stdout(data: RawPtr[CChar], len: I64, nl: Bool) {
 	UnixWriteFdRaw(1 as CInt, data, len, nl)
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_write_stderr")
 pub fun lin_plat_write_stderr(data: RawPtr[CChar], len: I64, nl: Bool) {
 	WinWriteHandleRaw(-12 as CInt, data, len, nl)
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_write_stderr")
 pub fun lin_plat_write_stderr(data: RawPtr[CChar], len: I64, nl: Bool) {
@@ -415,7 +415,7 @@ pub fun LinOsWriteStdout(s: RtString) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun PlatReadStdinByte(outByte: RawPtr[U8]) -> Bool {
 	unsafe {
@@ -426,7 +426,7 @@ fun PlatReadStdinByte(outByte: RawPtr[U8]) -> Bool {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun PlatReadStdinByte(outByte: RawPtr[U8]) -> Bool {
 	unsafe {
@@ -468,7 +468,7 @@ pub fun LinOsReadStdinLine() -> RtString {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun PlatReadStdinExact(buf: RawPtr[U8], n: I64) -> I64 {
 	unsafe {
@@ -488,7 +488,7 @@ fun PlatReadStdinExact(buf: RawPtr[U8], n: I64) -> I64 {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun PlatReadStdinExact(buf: RawPtr[U8], n: I64) -> I64 {
 	unsafe {
@@ -525,16 +525,16 @@ pub fun LinOsReadStdinBytes(n: I64) -> RtString {
 
 // --- Process args & environment ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gSavedConsoleCp: U32 = 0 as U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gSavedConsoleOutCp: U32 = 0 as U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gConsoleCpSaved: Bool = false
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun WinRestoreConsoleUtf8() {
 	unsafe {
@@ -549,7 +549,7 @@ fun WinRestoreConsoleUtf8() {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun PlatInitConsoleUtf8() {
 	unsafe {
@@ -564,7 +564,7 @@ fun PlatInitConsoleUtf8() {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun PlatInitConsoleUtf8() {}
 
@@ -728,7 +728,7 @@ pub fun LinFsClose(fp: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_os_is_dir")
 pub fun LinOsIsDir(path: RtString) -> Bool {
@@ -740,7 +740,7 @@ pub fun LinOsIsDir(path: RtString) -> Bool {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_os_is_dir")
 pub fun LinOsIsDir(path: RtString) -> Bool {
@@ -805,7 +805,7 @@ fun PlatSortRtStrings(arr: RawPtr[RtString], count: I64) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_os_list_dir")
 pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
@@ -853,7 +853,7 @@ pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_os_list_dir")
 pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
@@ -884,7 +884,7 @@ pub fun LinOsListDir(dir: RtString) -> RawPtr[RtList] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun PlatMkdirSingle(path: RawPtr[CChar]) {
 	unsafe {
@@ -892,7 +892,7 @@ fun PlatMkdirSingle(path: RawPtr[CChar]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun PlatMkdirSingle(path: RawPtr[CChar]) {
 	unsafe {
@@ -927,7 +927,7 @@ pub fun LinOsMkdirAll(dir: RtString) -> Bool {
 	LinOsIsDir(dir)
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_os_remove")
 pub fun LinOsRemove(path: RtString) -> Bool {
@@ -942,7 +942,7 @@ pub fun LinOsRemove(path: RtString) -> Bool {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_os_remove")
 pub fun LinOsRemove(path: RtString) -> Bool {
@@ -956,7 +956,7 @@ pub fun LinOsRemove(path: RtString) -> Bool {
 
 // --- Monotonic time & Subprocess command ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_os_now_nanos")
 pub fun LinOsNowNanos() -> I64 {
@@ -974,7 +974,7 @@ pub fun LinOsNowNanos() -> I64 {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_os_now_nanos")
 pub fun LinOsNowNanos() -> I64 {
@@ -985,7 +985,7 @@ pub fun LinOsNowNanos() -> I64 {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_os_run_cmd")
 pub fun LinOsRunCmd(cmd: RtString) -> I64 {
@@ -997,7 +997,7 @@ pub fun LinOsRunCmd(cmd: RtString) -> I64 {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_os_run_cmd")
 pub fun LinOsRunCmd(cmd: RtString) -> I64 {
@@ -1014,35 +1014,35 @@ pub fun LinOsRunCmd(cmd: RtString) -> I64 {
 
 // --- Host OS / Arch identification ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_os_host_os")
 pub fun LinOsHostOS() -> RtString {
 	unsafe RtStrLit(CStr("windows"), 7)
 }
 
-@When(os: .Linux)
+@When(BuildTarget.OS == .Linux)
 @NoGC
 @Export("lin_os_host_os")
 pub fun LinOsHostOS() -> RtString {
 	unsafe RtStrLit(CStr("linux"), 5)
 }
 
-@When(os: .MacOS)
+@When(BuildTarget.OS == .MacOS)
 @NoGC
 @Export("lin_os_host_os")
 pub fun LinOsHostOS() -> RtString {
 	unsafe RtStrLit(CStr("macos"), 5)
 }
 
-@When(arch: .X86_64)
+@When(BuildTarget.ARCH == .X86_64)
 @NoGC
 @Export("lin_os_host_arch")
 pub fun LinOsHostArch() -> RtString {
 	unsafe RtStrLit(CStr("x86_64"), 6)
 }
 
-@When(arch: .AArch64)
+@When(BuildTarget.ARCH == .AArch64)
 @NoGC
 @Export("lin_os_host_arch")
 pub fun LinOsHostArch() -> RtString {
@@ -1114,7 +1114,7 @@ pub fun LinBenchIter(name: RtString, bytesPerOp: I64, fn: CFunc[(RawPtr[CVoid]) 
 
 // --- Mutex / Channel / Thread platform primitives ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_mutex_create")
 pub fun lin_plat_mutex_create() -> RawPtr[CVoid] {
@@ -1127,7 +1127,7 @@ pub fun lin_plat_mutex_create() -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_mutex_lock")
 pub fun lin_plat_mutex_lock(m: RawPtr[CVoid]) {
@@ -1138,7 +1138,7 @@ pub fun lin_plat_mutex_lock(m: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_mutex_unlock")
 pub fun lin_plat_mutex_unlock(m: RawPtr[CVoid]) {
@@ -1149,7 +1149,7 @@ pub fun lin_plat_mutex_unlock(m: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @ReprC
 struct RtPlatChanSync {
 	lock: RawPtr[CVoid]
@@ -1157,7 +1157,7 @@ struct RtPlatChanSync {
 	notFull: RawPtr[CVoid]
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_create")
 pub fun lin_plat_chan_create() -> RawPtr[CVoid] {
@@ -1172,7 +1172,7 @@ pub fun lin_plat_chan_create() -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_lock")
 pub fun lin_plat_chan_lock(s: RawPtr[CVoid]) {
@@ -1182,7 +1182,7 @@ pub fun lin_plat_chan_lock(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_unlock")
 pub fun lin_plat_chan_unlock(s: RawPtr[CVoid]) {
@@ -1192,7 +1192,7 @@ pub fun lin_plat_chan_unlock(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_wait_not_empty")
 pub fun lin_plat_chan_wait_not_empty(s: RawPtr[CVoid]) {
@@ -1202,7 +1202,7 @@ pub fun lin_plat_chan_wait_not_empty(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_wait_not_full")
 pub fun lin_plat_chan_wait_not_full(s: RawPtr[CVoid]) {
@@ -1212,7 +1212,7 @@ pub fun lin_plat_chan_wait_not_full(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_signal_not_empty")
 pub fun lin_plat_chan_signal_not_empty(s: RawPtr[CVoid]) {
@@ -1222,7 +1222,7 @@ pub fun lin_plat_chan_signal_not_empty(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_signal_not_full")
 pub fun lin_plat_chan_signal_not_full(s: RawPtr[CVoid]) {
@@ -1232,7 +1232,7 @@ pub fun lin_plat_chan_signal_not_full(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_chan_broadcast_all")
 pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
@@ -1243,7 +1243,7 @@ pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_cond_create")
 pub fun lin_plat_cond_create() -> RawPtr[CVoid] {
@@ -1256,7 +1256,7 @@ pub fun lin_plat_cond_create() -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_cond_wait")
 pub fun lin_plat_cond_wait(c: RawPtr[CVoid], lock: RawPtr[CVoid]) {
@@ -1267,7 +1267,7 @@ pub fun lin_plat_cond_wait(c: RawPtr[CVoid], lock: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_cond_signal")
 pub fun lin_plat_cond_signal(c: RawPtr[CVoid]) {
@@ -1278,14 +1278,14 @@ pub fun lin_plat_cond_signal(c: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun WinThreadEntry(arg: RawPtr[CVoid]) -> U32 {
 	LinRtTaskRunAndCleanup(arg)
 	0 as U32
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_thread_spawn")
 pub fun lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid] {
@@ -1294,7 +1294,7 @@ pub fun lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 @Export("lin_plat_thread_join")
 pub fun lin_plat_thread_join(handle: RawPtr[CVoid]) {
@@ -1306,7 +1306,7 @@ pub fun lin_plat_thread_join(handle: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @ReprC
 struct RtUnixChanSync {
 	mu: Array[U64, 8]
@@ -1314,7 +1314,7 @@ struct RtUnixChanSync {
 	notFull: Array[U64, 8]
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_mutex_create")
 pub fun lin_plat_mutex_create() -> RawPtr[CVoid] {
@@ -1327,7 +1327,7 @@ pub fun lin_plat_mutex_create() -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_mutex_lock")
 pub fun lin_plat_mutex_lock(m: RawPtr[CVoid]) {
@@ -1338,7 +1338,7 @@ pub fun lin_plat_mutex_lock(m: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_mutex_unlock")
 pub fun lin_plat_mutex_unlock(m: RawPtr[CVoid]) {
@@ -1349,7 +1349,7 @@ pub fun lin_plat_mutex_unlock(m: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_create")
 pub fun lin_plat_chan_create() -> RawPtr[CVoid] {
@@ -1364,7 +1364,7 @@ pub fun lin_plat_chan_create() -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_lock")
 pub fun lin_plat_chan_lock(s: RawPtr[CVoid]) {
@@ -1374,7 +1374,7 @@ pub fun lin_plat_chan_lock(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_unlock")
 pub fun lin_plat_chan_unlock(s: RawPtr[CVoid]) {
@@ -1384,7 +1384,7 @@ pub fun lin_plat_chan_unlock(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_wait_not_empty")
 pub fun lin_plat_chan_wait_not_empty(s: RawPtr[CVoid]) {
@@ -1394,7 +1394,7 @@ pub fun lin_plat_chan_wait_not_empty(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_wait_not_full")
 pub fun lin_plat_chan_wait_not_full(s: RawPtr[CVoid]) {
@@ -1404,7 +1404,7 @@ pub fun lin_plat_chan_wait_not_full(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_signal_not_empty")
 pub fun lin_plat_chan_signal_not_empty(s: RawPtr[CVoid]) {
@@ -1414,7 +1414,7 @@ pub fun lin_plat_chan_signal_not_empty(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_signal_not_full")
 pub fun lin_plat_chan_signal_not_full(s: RawPtr[CVoid]) {
@@ -1424,7 +1424,7 @@ pub fun lin_plat_chan_signal_not_full(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_chan_broadcast_all")
 pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
@@ -1435,7 +1435,7 @@ pub fun lin_plat_chan_broadcast_all(s: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_cond_create")
 pub fun lin_plat_cond_create() -> RawPtr[CVoid] {
@@ -1448,7 +1448,7 @@ pub fun lin_plat_cond_create() -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_cond_wait")
 pub fun lin_plat_cond_wait(c: RawPtr[CVoid], lock: RawPtr[CVoid]) {
@@ -1459,7 +1459,7 @@ pub fun lin_plat_cond_wait(c: RawPtr[CVoid], lock: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_cond_signal")
 pub fun lin_plat_cond_signal(c: RawPtr[CVoid]) {
@@ -1470,14 +1470,14 @@ pub fun lin_plat_cond_signal(c: RawPtr[CVoid]) {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun UnixThreadEntry(arg: RawPtr[CVoid]) -> RawPtr[CVoid] {
 	LinRtTaskRunAndCleanup(arg)
 	unsafe RawPtr.Null()
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_thread_spawn")
 pub fun lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid] {
@@ -1491,7 +1491,7 @@ pub fun lin_plat_thread_spawn(taskPtr: RawPtr[CVoid]) -> RawPtr[CVoid] {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 @Export("lin_plat_thread_join")
 pub fun lin_plat_thread_join(handle: RawPtr[CVoid]) {

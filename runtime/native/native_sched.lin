@@ -30,19 +30,19 @@ unsafe fun LinNatUserTlsSize() -> I64
 @Extern("lin_nat_user_tls_init")
 unsafe fun LinNatUserTlsInit()
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetSystemInfo", lib: "kernel32")
 unsafe fun NatGetSystemInfo(lpSystemInfo: RawPtr[U8])
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("AddVectoredExceptionHandler", lib: "kernel32")
 unsafe fun WinAddVectoredExceptionHandler(first: U32, handler: CFunc[(RawPtr[CVoid]) -> CInt]) -> RawPtr[CVoid]
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("RemoveVectoredExceptionHandler", lib: "kernel32")
 unsafe fun WinRemoveVectoredExceptionHandler(handle: RawPtr[CVoid]) -> U32
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @Extern("sysconf", lib: "c")
 unsafe fun UnixSysconf(name: CInt) -> I64
 
@@ -195,7 +195,7 @@ unsafe var gWorker0: RtNatWorker = RtNatWorker{
 unsafe var gSchedInited: I64 = 0
 unsafe var gSchedShutdown: I64 = 0
 unsafe var gSchedInitLock: I64 = 0
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gVehHandle: RawPtr[CVoid] = RawPtr.Null()
 unsafe var gNumRunQs: I64 = 1
 
@@ -260,7 +260,7 @@ fun RegisterCoroInAll(g: RawPtr[RtNatCoro]) {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun CoroStackGuardVeh(ep: RawPtr[CVoid]) -> CInt {
 	unsafe {
@@ -288,7 +288,7 @@ fun CoroStackGuardVeh(ep: RawPtr[CVoid]) -> CInt {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun AllocCoroStackBytes() -> U64 {
 	unsafe {
@@ -306,7 +306,7 @@ fun AllocCoroStackBytes() -> U64 {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun AllocCoroStackBytes() -> U64 {
 	unsafe {
@@ -317,7 +317,7 @@ fun AllocCoroStackBytes() -> U64 {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsInstallSchedGuard() {
 	unsafe {
@@ -327,12 +327,12 @@ fun NatOsInstallSchedGuard() {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsInstallSchedGuard() {
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsRemoveSchedGuard() {
 	unsafe {
@@ -343,12 +343,12 @@ fun NatOsRemoveSchedGuard() {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsRemoveSchedGuard() {
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsCpuCount() -> I64 {
 	unsafe {
@@ -358,7 +358,7 @@ fun NatOsCpuCount() -> I64 {
 	}
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsCpuCount() -> I64 {
 	unsafe {
@@ -368,20 +368,20 @@ fun NatOsCpuCount() -> I64 {
 	}
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @NoGC
 fun NatOsSpawnSchedWorker(wm: RawPtr[RtNatWorker]) -> RawPtr[CVoid] {
 	unsafe WinCreateThread(RawPtr.Null(), 0 as CSize, CFunc.Of(WorkerThreadEntry), wm.Cast[CVoid](), 0 as U32, RawPtr.Null())
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun UnixWorkerThreadEntry(arg: RawPtr[CVoid]) -> RawPtr[CVoid] {
 	_ = WorkerThreadEntry(arg)
 	unsafe RawPtr.Null()
 }
 
-@When(os: .Unix)
+@When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsSpawnSchedWorker(wm: RawPtr[RtNatWorker]) -> RawPtr[CVoid] {
 	unsafe {

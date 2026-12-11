@@ -235,7 +235,7 @@ fun TestUnsafeAndNoGCDiagnostics(t: *testing.Test) {
 	let r15 = ParseSource(badBareGlobalVar)
 	t.Assert(r15.errors.Len() >= 1)
 
-	let badWhenEnum = "@When(os: .Window)\nfun F() {}\n"
+	let badWhenEnum = "@When(BuildTarget.OS == .Window)\nfun F() {}\n"
 	let r16 = ParseSource(badWhenEnum)
 	t.Equal(r16.errors.Len(), 0)
 	let f16: List[FileNode] = []
@@ -1596,13 +1596,13 @@ fun TestBatch1CTypeAliasInternalLabeledForConstArrayAttrTargetsDefConstAndDiscar
 			internal: I64
 		}
 
-		@When(os: .Windows)
+		@When(BuildTarget.OS == .Windows)
 		def Cfg {
 			pub const VER: I64 = 1
 			pub fun TagName(self) -> String { "w" }
 		}
 
-		@When(os: .NotWindows)
+		@When(BuildTarget.OS != .Windows)
 		def Cfg {
 			pub const VER: I64 = 2
 			pub fun TagName(self) -> String { "u" }

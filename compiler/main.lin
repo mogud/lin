@@ -9,22 +9,32 @@ fun PathSep() -> String {
 }
 
 fun ExeSuffix() -> String {
-	ExeSuffixForOS(EffectiveTargetOS())
+	HostTargetSpec().ExeSuffix()
 }
 
-fun ExeSuffixForOS(targetOS: String) -> String {
-	if targetOS == "windows" { return ".exe" }
+fun AppendParsedTargets(raw: String, out: List[TargetSpec]) -> String {
+	var pos = 0
+	for pos <= raw.Len() {
+		var end = pos
+		for end < raw.Len() && raw.ByteAt(end) != b',' {
+			end += 1
+		}
+		let item = TrimSpaces(raw.Slice(pos, end))
+		if item != "" {
+			if let .Some(tr) = ParseTargetSpec(item) {
+				var dup = false
+				for ex in out {
+					if ex.SameAs(tr) { dup = true; break }
+				}
+				if !dup { out.Push(tr) }
+			} else {
+				return item
+			}
+		}
+		if end >= raw.Len() { break }
+		pos = end + 1
+	}
 	""
-}
-
-fun ParseTargetSpec(spec: String) -> List[String] {
-	if spec == "windows" || spec == "windows-x64" || spec == "windows-x86_64" || spec == "win64" {
-		return ["windows", "x86_64"]
-	}
-	if spec == "linux" || spec == "linux-x64" || spec == "linux-x86_64" {
-		return ["linux", "x86_64"]
-	}
-	[]
 }
 
 fun CcFlags() -> String {
@@ -59,6 +69,20 @@ fun DirOfPath(p: String) -> String {
 	}
 	if lastSep < 0 { return "." }
 	p.Slice(0, lastSep)
+}
+
+fun BaseNameOf(p: String) -> String {
+	var lastSep = -1
+	var i = 0
+	for i < p.Len() {
+		let b = p.ByteAt(i)
+		if b == b'/' || b == b'\\' {
+			lastSep = i
+		}
+		i += 1
+	}
+	if lastSep < 0 { return p }
+	p.Slice(lastSep + 1, p.Len())
 }
 
 fun StripExt(p: String) -> String {
@@ -395,21 +419,23 @@ fun LoadPureRuntimeFiles(rtDirArg: String) -> List[FileNode] {
 	LoadAndParseEntry(FindPureRuntimeDir(rtDirArg), false)
 }
 
-fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, rtDirArg: String, stdDirArg: String, useNative: Bool, skipIfEmpty: Bool, targetOS: String, targetArch: String) -> I64 {
-	let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ctx.manifest.deps, true, stdDirArg)
+fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, rtDirArg: String, stdDirArg: String, useNative: Bool, skipIfEmpty: Bool, spec: TargetSpec) -> I64 {
+	let deps = ctx.manifest.DepsForTarget(spec)
+	let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, true, stdDirArg)
 	let attrName = if isBench { "Bench" } else { "Test" }
 	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
 		return 0
 	}
 	let tmpDir = TempWorkDir(ctx.entry)
-	let outExe = tmpDir + "/" + (if isBench { "lin_bench_tmp" } else { "lin_test_tmp" }) + ExeSuffixForOS(targetOS)
+	let outExe = tmpDir + "/" + (if isBench { "lin_bench_tmp" } else { "lin_test_tmp" }) + spec.ExeSuffix()
 	if useNative {
-		if targetOS != EffectiveTargetOS() {
-			Println("error: cannot run cross-compiled native tests (" + targetOS + "-" + targetArch + ") on host (" + EffectiveTargetOS() + ")")
+		let host = HostTargetSpec()
+		if !spec.SameAs(host) {
+			Println("error: cannot run cross-compiled native tests (" + spec.ShortName() + ") on host (" + host.ShortName() + ")")
 			return 1
 		}
 		let rtFiles = LoadPureRuntimeFiles(rtDirArg)
-		let natErrs = CompileNativeForTarget(files, rtFiles, outExe, !isBench, isBench, filter, targetOS, targetArch)
+		let natErrs = CompileNativeForSpec(files, rtFiles, outExe, !isBench, isBench, filter, spec)
 		if natErrs.Len() > 0 {
 			for ne in natErrs { Println(ne) }
 			return 1
@@ -841,8 +867,7 @@ pub fun Main() -> I64 {
 		var outExe = ""
 		var rtDirArg = ""
 		var stdDirArg = ""
-		var targetOS = EffectiveTargetOS()
-		var targetArch = EffectiveTargetArch()
+		let cliTargets: List[TargetSpec] = []
 		var useNative = DefaultUseNative()
 		var i = 2
 		for i < args.Len() {
@@ -856,13 +881,11 @@ pub fun Main() -> I64 {
 				stdDirArg = args[i + 1]
 				i += 2
 			} else if args[i] == "--target" && i + 1 < args.Len() {
-				let parsed = ParseTargetSpec(args[i + 1])
-				if parsed.Len() != 2 {
-					Println("lin " + cmd + ": unsupported --target " + args[i + 1] + " (expected windows-x64 or linux-x64)")
+				let bad = AppendParsedTargets(args[i + 1], cliTargets)
+				if bad != "" {
+					Println("lin " + cmd + ": unsupported --target " + bad + " (expected <arch>-<os>, e.g. x86_64-windows, x86_64-linux)")
 					return 2
 				}
-				targetOS = parsed[0]
-				targetArch = parsed[1]
 				i += 2
 			} else if args[i] == "--native" {
 				useNative = true
@@ -881,42 +904,93 @@ pub fun Main() -> I64 {
 				Println("lin " + cmd + ": 当前目录仅包含 [workspace]，请指定成员包（如 lin " + cmd + " compiler）")
 				return 2
 			}
-			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--runtime <dir>] [--std <dir>] [-o <output>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--target <arch>-<os>]... [--runtime <dir>] [--std <dir>] [-o <output>]")
 			return 2
 		}
 		let isRun = cmd == "run"
+		let hostSpec = HostTargetSpec()
+		let buildTargets: List[TargetSpec] = []
+		let explicitTargets = cliTargets.Len() > 0
+		if cliTargets.Len() > 0 {
+			for ct in cliTargets { buildTargets.Push(ct) }
+		} else if !isRun && outExe == "" && ctx.manifest.found && ctx.manifest.targets.Len() > 0 {
+			for mt in ctx.manifest.targets {
+				let bad = AppendParsedTargets(mt, buildTargets)
+				if bad != "" {
+					Println("lin.toml: unsupported target '" + bad + "' in [package].targets")
+					return 2
+				}
+			}
+		}
+		if buildTargets.Len() == 0 {
+			buildTargets.Push(hostSpec)
+		}
+		if isRun && buildTargets.Len() > 1 {
+			Println("error: lin run accepts only a single target")
+			return 2
+		}
+		if !isRun && outExe != "" && buildTargets.Len() > 1 {
+			Println("error: -o cannot be combined with multiple targets (" + I64ToString(buildTargets.Len()) + "); omit -o to write into .lin/bin/<target>/")
+			return 2
+		}
+		if useNative {
+			let rtFiles = LoadPureRuntimeFiles(rtDirArg)
+			let isolateDir = explicitTargets || buildTargets.Len() > 1
+			for spec in buildTargets {
+				if isRun && !spec.SameAs(hostSpec) {
+					Println("error: cannot run cross-compiled binary (" + spec.ShortName() + ") on host (" + hostSpec.ShortName() + "); use lin build --native --target " + spec.ShortName())
+					return 1
+				}
+				var curOut = outExe
+				if curOut == "" {
+					if isRun {
+						let tmpDir = TempWorkDir(ctx.entry)
+						curOut = tmpDir + "/lin_run_tmp" + spec.ExeSuffix()
+					} else if ctx.manifest.found && ctx.manifest.name != "" {
+						if isolateDir {
+							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + spec.ShortName() + "/" + ctx.manifest.name + spec.ExeSuffix())
+						} else {
+							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + spec.ExeSuffix())
+						}
+					} else if isolateDir {
+						curOut = ".lin/bin/" + spec.ShortName() + "/" + BaseNameOf(StripExt(ctx.entry)) + spec.ExeSuffix()
+					} else {
+						curOut = StripExt(ctx.entry) + spec.ExeSuffix()
+					}
+				}
+				let outDir = DirOfPath(curOut)
+				if outDir != "." { fs.EnsureDir(outDir) }
+				let deps = ctx.manifest.DepsForTarget(spec)
+				let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
+				let natErrs = CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+				if natErrs.Len() > 0 {
+					for ne in natErrs { Println(ne) }
+					return 1
+				}
+				if !isRun {
+					Println("built (native) " + curOut)
+				} else {
+					let runRc = os.RunCmd(ToExecPath(curOut))
+					_ = fs.Remove(curOut)
+					return runRc
+				}
+			}
+			return 0
+		}
+		let spec = buildTargets[0]
 		if outExe == "" {
 			if isRun {
 				let tmpDir = TempWorkDir(ctx.entry)
-				outExe = tmpDir + "/lin_run_tmp" + ExeSuffixForOS(targetOS)
+				outExe = tmpDir + "/lin_run_tmp" + spec.ExeSuffix()
 			} else if ctx.manifest.found && ctx.manifest.name != "" {
-				outExe = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + ExeSuffixForOS(targetOS))
+				outExe = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + spec.ExeSuffix())
 			} else {
-				outExe = StripExt(ctx.entry) + ExeSuffixForOS(targetOS)
+				outExe = StripExt(ctx.entry) + spec.ExeSuffix()
 			}
 		}
 		let outDir = DirOfPath(outExe)
 		if outDir != "." { fs.EnsureDir(outDir) }
-		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ctx.manifest.deps, false, stdDirArg)
-		if useNative {
-			if isRun && targetOS != EffectiveTargetOS() {
-				Println("error: cannot run cross-compiled binary (" + targetOS + "-" + targetArch + ") on host (" + EffectiveTargetOS() + "); use lin build --native --target " + targetOS + "-x64")
-				return 1
-			}
-			let rtFiles = LoadPureRuntimeFiles(rtDirArg)
-			let natErrs = CompileNativeForTarget(files, rtFiles, outExe, false, false, "", targetOS, targetArch)
-			if natErrs.Len() > 0 {
-				for ne in natErrs { Println(ne) }
-				return 1
-			}
-			if !isRun {
-				Println("built (native) " + outExe)
-				return 0
-			}
-			let runRc = os.RunCmd(ToExecPath(outExe))
-			_ = fs.Remove(outExe)
-			return runRc
-		}
+		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ctx.manifest.DepsForTarget(spec), false, stdDirArg)
 		let rtDir = FindRuntimeDir(rtDirArg)
 		let tmpC = TempWorkDir(ctx.entry) + "/lin_build_tmp.c"
 		let csrc = EmitCProgram(files)
@@ -943,8 +1017,7 @@ pub fun Main() -> I64 {
 		var filter = ""
 		var rtDirArg = ""
 		var stdDirArg = ""
-		var targetOS = EffectiveTargetOS()
-		var targetArch = EffectiveTargetArch()
+		var spec = HostTargetSpec()
 		var useNative = DefaultUseNative()
 		var i = 2
 		for i < args.Len() {
@@ -958,13 +1031,12 @@ pub fun Main() -> I64 {
 				stdDirArg = args[i + 1]
 				i += 2
 			} else if args[i] == "--target" && i + 1 < args.Len() {
-				let parsed = ParseTargetSpec(args[i + 1])
-				if parsed.Len() != 2 {
-					Println("lin " + cmd + ": unsupported --target " + args[i + 1] + " (expected windows-x64 or linux-x64)")
+				if let .Some(parsed) = ParseTargetSpec(args[i + 1]) {
+					spec = parsed
+				} else {
+					Println("lin " + cmd + ": unsupported --target " + args[i + 1] + " (expected <arch>-<os>, e.g. x86_64-windows, x86_64-linux)")
 					return 2
 				}
-				targetOS = parsed[0]
-				targetArch = parsed[1]
 				i += 2
 			} else if args[i] == "--native" {
 				useNative = true
@@ -983,16 +1055,16 @@ pub fun Main() -> I64 {
 			let wsTargets: List[TargetContext] = []
 			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
 			for mctx in wsTargets {
-				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, true, targetOS, targetArch)
+				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, true, spec)
 				if rc != 0 { return rc }
 			}
 			return 0
 		}
 		if ctx.entry == "" {
-			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--runtime <dir>] [--std <dir>] [-f <filter>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--target <arch>-<os>] [--runtime <dir>] [--std <dir>] [-f <filter>]")
 			return 2
 		}
-		return RunTestOrBenchTarget(ctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, false, targetOS, targetArch)
+		return RunTestOrBenchTarget(ctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, false, spec)
 	}
 	Println("lin: 未知子命令 " + cmd)
 	PrintUsage()

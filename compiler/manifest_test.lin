@@ -47,3 +47,48 @@ fun TestWorkspaceAndEnclosingPackageManifests(t: *testing.Test) {
 	let encTests = FindEnclosingPackage("tests")
 	t.Assert(encTests.manifest.found && encTests.manifest.name == "tests")
 }
+
+@Test
+fun TestTargetSpecAndConditionalManifestDeps(t: *testing.Test) {
+	let wOpt = ParseTargetSpec("x86_64-windows")
+	let lOpt = ParseTargetSpec("x86_64-linux")
+	let mOpt = ParseTargetSpec("aarch64-macos")
+	let wasmOpt = ParseTargetSpec("wasm32-wasi")
+	let badOpt = ParseTargetSpec("plan9-mips")
+	let badOrderOpt = ParseTargetSpec("windows-x64")
+	let badAbiOpt = ParseTargetSpec("x86_64-linux-musl")
+	let badIsNone = match badOpt { .None => true; _ => false }
+	let badOrderIsNone = match badOrderOpt { .None => true; _ => false }
+	let badAbiIsNone = match badAbiOpt { .None => true; _ => false }
+	t.Assert(badIsNone && badOrderIsNone && badAbiIsNone)
+	let win = match wOpt { .Some(v) => v; .None => HostTargetSpec() }
+	let lin = match lOpt { .Some(v) => v; .None => HostTargetSpec() }
+	let mac = match mOpt { .Some(v) => v; .None => HostTargetSpec() }
+	let wasm = match wasmOpt { .Some(v) => v; .None => HostTargetSpec() }
+	t.Equal(win.ShortName(), "x86_64-windows")
+	t.Equal(win.ExeSuffix(), ".exe")
+	t.Assert(win.IsWindows() && !win.IsSysV() && win.SupportsNativeX64())
+	t.Equal(lin.ShortName(), "x86_64-linux")
+	t.Equal(lin.ExeSuffix(), "")
+	t.Assert(lin.IsLinux() && lin.IsUnix() && lin.IsSysV() && lin.SupportsNativeX64())
+	t.Equal(mac.ShortName(), "aarch64-macos")
+	t.Assert(mac.IsMacOS() && mac.IsUnix() && !mac.SupportsNativeX64())
+	t.Equal(wasm.ShortName(), "wasm32-wasi")
+	t.Equal(wasm.ExeSuffix(), ".wasm")
+	t.Equal(wasm.PointerWidth(), 32)
+
+	let toml = "[package]\nname = \"app\"\ntargets = [\"x86_64-windows\", \"x86_64-linux\"]\n\n[dependencies]\ncommon = \"./common\"\n\n[target.windows.dependencies]\nwinapi = \"./winapi\"\n\n[target.'unix'.dependencies]\nposix = \"./posix\"\n\n[target.x86_64-linux.deps]\nuring = \"./uring\"\n"
+	let m = ParseManifest(toml)
+	t.Equal(m.targets.Len(), 2)
+	t.Equal(m.targets[0], "x86_64-windows")
+	t.Equal(m.targets[1], "x86_64-linux")
+
+	let winDeps = m.DepsForTarget(win)
+	t.Assert(winDeps.Has("common") && winDeps.Has("winapi") && !winDeps.Has("posix") && !winDeps.Has("uring"))
+
+	let linDeps = m.DepsForTarget(lin)
+	t.Assert(linDeps.Has("common") && !linDeps.Has("winapi") && linDeps.Has("posix") && linDeps.Has("uring"))
+
+	let macDeps = m.DepsForTarget(mac)
+	t.Assert(macDeps.Has("common") && !macDeps.Has("winapi") && macDeps.Has("posix") && !macDeps.Has("uring"))
+}

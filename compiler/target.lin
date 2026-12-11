@@ -1,0 +1,247 @@
+import std.os
+
+/// Supported target CPU / bytecode architectures inside the compiler pipeline.
+pub enum BinTargetArch {
+	X86_64
+	AArch64
+	Wasm32
+}
+
+/// Supported target operating systems / environments inside the compiler pipeline.
+pub enum BinTargetOS {
+	Windows
+	Linux
+	MacOS
+	Wasi
+	Freestanding
+}
+
+/// Binary executable / module output format for a target spec.
+pub enum BinFormat {
+	PE64
+	ELF64
+	MachO64
+	Wasm32
+}
+
+/// Strongly-typed compilation target (`<arch>-<os>`).
+pub struct TargetSpec {
+	pub arch: BinTargetArch
+	pub os: BinTargetOS
+}
+
+fun TargetAsciiLower(s: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < s.Len() {
+		let c = s.ByteAt(i)
+		if c >= b'A' && c <= b'Z' {
+			sb.AppendByte(c + 32)
+		} else {
+			sb.AppendByte(c)
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+fun SplitTargetSegments(spec: String) -> List[String] {
+	let parts: List[String] = []
+	var pos = 0
+	for pos <= spec.Len() {
+		var end = pos
+		for end < spec.Len() && spec.ByteAt(end) != b'-' {
+			end += 1
+		}
+		parts.Push(spec.Slice(pos, end))
+		if end >= spec.Len() { break }
+		pos = end + 1
+	}
+	parts
+}
+
+pub fun ParseBinTargetArch(s: String) -> ?BinTargetArch {
+	let a = TargetAsciiLower(s)
+	if a == "x86_64" { return .Some(.X86_64) }
+	if a == "aarch64" { return .Some(.AArch64) }
+	if a == "wasm32" { return .Some(.Wasm32) }
+	.None
+}
+
+pub fun ParseBinTargetOS(s: String) -> ?BinTargetOS {
+	let o = TargetAsciiLower(s)
+	if o == "windows" { return .Some(.Windows) }
+	if o == "linux" { return .Some(.Linux) }
+	if o == "macos" { return .Some(.MacOS) }
+	if o == "wasi" { return .Some(.Wasi) }
+	if o == "freestanding" { return .Some(.Freestanding) }
+	.None
+}
+
+/// Returns the current host compilation target.
+pub fun HostTargetSpec() -> TargetSpec {
+	let osKind = match ParseBinTargetOS(os.HostOS()) {
+		.Some(v) => v
+		.None => BinTargetOS.Linux
+	}
+	let archKind = match ParseBinTargetArch(os.HostArch()) {
+		.Some(v) => v
+		.None => BinTargetArch.X86_64
+	}
+	TargetSpec{ arch: archKind; os: osKind }
+}
+
+/// Parses a canonical `<arch>-<os>` target (e.g. `x86_64-windows`, `x86_64-linux`, `aarch64-macos`, `wasm32-wasi`).
+pub fun ParseTargetSpec(spec: String) -> ?TargetSpec {
+	let parts = SplitTargetSegments(spec)
+	if parts.Len() != 2 { return .None }
+	let arch = match ParseBinTargetArch(parts[0]) {
+		.Some(v) => v
+		.None => { return .None }
+	}
+	let osKind = match ParseBinTargetOS(parts[1]) {
+		.Some(v) => v
+		.None => { return .None }
+	}
+	.Some(TargetSpec{ arch: arch; os: osKind })
+}
+
+/// Builds a TargetSpec from legacy string `(os, arch)` pairs, falling back to host defaults when empty.
+pub fun TargetSpecFromStrings(osStr: String, archStr: String) -> TargetSpec {
+	let host = HostTargetSpec()
+	let osKind = if osStr == "" {
+		host.os
+	} else {
+		match ParseBinTargetOS(osStr) {
+			.Some(v) => v
+			.None => host.os
+		}
+	}
+	let archKind = if archStr == "" {
+		host.arch
+	} else {
+		match ParseBinTargetArch(archStr) {
+			.Some(v) => v
+			.None => host.arch
+		}
+	}
+	TargetSpec{ arch: archKind; os: osKind }
+}
+
+def TargetSpec {
+	pub fun OsName(self) -> String {
+		match self.os {
+			.Windows => "windows"
+			.Linux => "linux"
+			.MacOS => "macos"
+			.Wasi => "wasi"
+			.Freestanding => "freestanding"
+		}
+	}
+
+	pub fun ArchName(self) -> String {
+		match self.arch {
+			.X86_64 => "x86_64"
+			.AArch64 => "aarch64"
+			.Wasm32 => "wasm32"
+		}
+	}
+
+	pub fun ShortName(self) -> String {
+		self.ArchName() + "-" + self.OsName()
+	}
+
+	pub fun ExeSuffix(self) -> String {
+		match self.arch {
+			.Wasm32 => ".wasm"
+			_ => match self.os {
+				.Windows => ".exe"
+				_ => ""
+			}
+		}
+	}
+
+	pub fun IsWindows(self) -> Bool {
+		match self.os {
+			.Windows => true
+			_ => false
+		}
+	}
+
+	pub fun IsLinux(self) -> Bool {
+		match self.os {
+			.Linux => true
+			_ => false
+		}
+	}
+
+	pub fun IsMacOS(self) -> Bool {
+		match self.os {
+			.MacOS => true
+			_ => false
+		}
+	}
+
+	pub fun IsUnix(self) -> Bool {
+		match self.os {
+			.Linux => true
+			.MacOS => true
+			_ => false
+		}
+	}
+
+	pub fun IsSysV(self) -> Bool {
+		!self.IsWindows()
+	}
+
+	pub fun PointerWidth(self) -> I64 {
+		match self.arch {
+			.Wasm32 => 32
+			_ => 64
+		}
+	}
+
+	pub fun Format(self) -> BinFormat {
+		match self.arch {
+			.Wasm32 => BinFormat.Wasm32
+			_ => match self.os {
+				.Windows => BinFormat.PE64
+				.Linux => BinFormat.ELF64
+				.MacOS => BinFormat.MachO64
+				_ => BinFormat.ELF64
+			}
+		}
+	}
+
+	pub fun SupportsNativeX64(self) -> Bool {
+		match self.arch {
+			.X86_64 => match self.os {
+				.Windows => true
+				.Linux => true
+				_ => false
+			}
+			_ => false
+		}
+	}
+
+	pub fun SameAs(self, other: TargetSpec) -> Bool {
+		self.OsName() == other.OsName() && self.ArchName() == other.ArchName()
+	}
+
+	/// Matches a manifest target condition key such as `windows`, `unix`, `x86_64`, or canonical `<arch>-<os>`.
+	pub fun MatchesSpec(self, cond: String) -> Bool {
+		let c = TargetAsciiLower(cond)
+		if c == "" || c == "any" { return true }
+		if c == "unix" { return self.IsUnix() }
+		if let .Some(osOnly) = ParseBinTargetOS(c) {
+			return self.OsName() == TargetSpec{ arch: self.arch; os: osOnly }.OsName()
+		}
+		if let .Some(archOnly) = ParseBinTargetArch(c) {
+			return self.ArchName() == TargetSpec{ arch: archOnly; os: self.os }.ArchName()
+		}
+		if let .Some(parsed) = ParseTargetSpec(c) {
+			return self.SameAs(parsed)
+		}
+		false
+	}
+}

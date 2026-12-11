@@ -2217,7 +2217,162 @@ fun LspCollectDiagnosticsWithRoot(uri: String, text: String, docs: Map[String, S
 	diags
 }
 
+struct LspInactiveWhenRange {
+	pub startLine: I64
+	pub endLine: I64
+	pub endChar: I64
+	pub message: String
+}
+
+fun LspHasWhenAttr(attrs: List[AttrNode]) -> Bool {
+	for a in attrs {
+		if a.modAlias == "" && a.name == "When" { return true }
+	}
+	false
+}
+
+fun LspFirstAttrLine0(attrs: List[AttrNode], fallbackLine1: I64) -> I64 {
+	var best = -1
+	for a in attrs {
+		if a.line > 0 {
+			let l0 = a.line - 1
+			if best < 0 || l0 < best { best = l0 }
+		}
+	}
+	if best >= 0 { return best }
+	if fallbackLine1 > 0 { return fallbackLine1 - 1 }
+	0
+}
+
+fun LspSplitLines(text: String) -> List[String] {
+	let lines: List[String] = []
+	var pos = 0
+	for pos <= text.Len() {
+		var nl = pos
+		for nl < text.Len() && text.ByteAt(nl) != b'\n' {
+			nl += 1
+		}
+		var end = nl
+		if end > pos && text.ByteAt(end - 1) == b'\r' {
+			end -= 1
+		}
+		lines.Push(text.Slice(pos, end))
+		if nl >= text.Len() { break }
+		pos = nl + 1
+	}
+	lines
+}
+
+fun LspFindDeclEndLine0(lines: List[String], attrStartLine0: I64) -> I64 {
+	if lines.Len() == 0 { return 0 }
+	var ln = attrStartLine0
+	if ln < 0 { ln = 0 }
+	// Advance past leading @Attr(...) lines and blank lines to the declaration header
+	for ln < lines.Len() {
+		let tr = TrimSpaces(lines[ln])
+		if tr == "" || tr.StartsWith("@") || tr.StartsWith("//") {
+			ln += 1
+		} else {
+			break
+		}
+	}
+	if ln >= lines.Len() { return lines.Len() - 1 }
+	var depth = 0
+	var sawOpen = false
+	var cur = ln
+	for cur < lines.Len() {
+		let s = lines[cur]
+		var i = 0
+		var inStr = false
+		var escaped = false
+		for i < s.Len() {
+			let b = s.ByteAt(i)
+			if inStr {
+				if escaped {
+					escaped = false
+				} else if b == b'\\' {
+					escaped = true
+				} else if b == b'"' {
+					inStr = false
+				}
+			} else {
+				if b == b'/' && i + 1 < s.Len() && s.ByteAt(i + 1) == b'/' {
+					break
+				}
+				if b == b'"' {
+					inStr = true
+				} else if b == b'{' {
+					depth += 1
+					sawOpen = true
+				} else if b == b'}' && depth > 0 {
+					depth -= 1
+					if sawOpen && depth == 0 {
+						return cur
+					}
+				}
+			}
+			i += 1
+		}
+		if !sawOpen {
+			return cur
+		}
+		cur += 1
+	}
+	lines.Len() - 1
+}
+
+fun LspMaybePushInactiveWhen(attrs: List[AttrNode], fallbackLine1: I64, lines: List[String], spec: TargetSpec, out: List[LspInactiveWhenRange]) {
+	if !LspHasWhenAttr(attrs) { return }
+	if MatchesWhenAttrs(attrs, spec.OsName(), spec.ArchName()) { return }
+	let startL = LspFirstAttrLine0(attrs, fallbackLine1)
+	let endL = LspFindDeclEndLine0(lines, startL)
+	let endC = if endL >= 0 && endL < lines.Len() { lines[endL].Len() } else { 0 }
+	out.Push(LspInactiveWhenRange{
+		startLine: startL
+		endLine: endL
+		endChar: endC
+		message: "@When 条件在当前目标 (" + spec.ShortName() + ") 下未激活"
+	})
+}
+
+fun LspCollectInactiveWhenRanges(text: String) -> List[LspInactiveWhenRange] {
+	let out: List[LspInactiveWhenRange] = []
+	let parsed = ParseSource(text)
+	if parsed.errors.Len() > 0 { return out }
+	let spec = HostTargetSpec()
+	let lines = LspSplitLines(text)
+	for d in parsed.file.decls {
+		match *d {
+			.Const(attrs, _, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+			.GlobalVar(attrs, _, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+			.Struct(attrs, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+			.Enum(attrs, _, _, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+			.Trait(attrs, _, _, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+			.TypeAlias(attrs, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+			.Func(fn) => LspMaybePushInactiveWhen(fn.attrs, fn.line, lines, spec, out)
+			.Def(attrs, _, _, _, _, _, methods, consts) => {
+				if LspHasWhenAttr(attrs) && !MatchesWhenAttrs(attrs, spec.OsName(), spec.ArchName()) {
+					LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+				} else {
+					for m in methods {
+						LspMaybePushInactiveWhen(m.attrs, m.line, lines, spec, out)
+					}
+					for c in consts {
+						LspMaybePushInactiveWhen(c.attrs, c.line, lines, spec, out)
+					}
+				}
+			}
+			_ => {}
+		}
+	}
+	out
+}
+
 fun LspDiagnosticsNotification(uri: String, diags: List[String]) -> String {
+	LspDiagnosticsNotificationWithInactive(uri, diags, [])
+}
+
+fun LspDiagnosticsNotificationWithInactive(uri: String, diags: List[String], inactive: List[LspInactiveWhenRange]) -> String {
 	let sb = StringBuilder.New()
 	sb.Append("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"")
 	sb.Append(LspEscapeJson(uri))
@@ -2234,6 +2389,21 @@ fun LspDiagnosticsNotification(uri: String, diags: List[String]) -> String {
 		sb.AppendI64(line)
 		sb.Append(",\"character\":100}},\"severity\":1,\"source\":\"lin\",\"message\":\"")
 		sb.Append(LspEscapeJson(d))
+		sb.Append("\"}")
+		i += 1
+	}
+	for r in inactive {
+		if i > 0 {
+			sb.Append(",")
+		}
+		sb.Append("{\"range\":{\"start\":{\"line\":")
+		sb.AppendI64(r.startLine)
+		sb.Append(",\"character\":0},\"end\":{\"line\":")
+		sb.AppendI64(r.endLine)
+		sb.Append(",\"character\":")
+		sb.AppendI64(r.endChar)
+		sb.Append("}},\"severity\":4,\"tags\":[1],\"source\":\"lin\",\"message\":\"")
+		sb.Append(LspEscapeJson(r.message))
 		sb.Append("\"}")
 		i += 1
 	}
@@ -2328,7 +2498,8 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		if uri != "" {
 			state.docs.Set(LspDocKey(uri), text)
 			let diags = LspCollectDiagnosticsWithRoot(uri, text, state.docs, state.rootDir)
-			out.Push(LspDiagnosticsNotification(uri, diags))
+			let inactive = LspCollectInactiveWhenRanges(text)
+			out.Push(LspDiagnosticsNotificationWithInactive(uri, diags, inactive))
 		}
 		return out
 	}
@@ -2337,7 +2508,8 @@ pub fun LspHandleRequest(var state: LspState, msg: String) -> List[String] {
 		if uri != "" {
 			let text = LspReadDocOrFile(state.docs, uri, LspUriToPath(uri))
 			let diags = LspCollectDiagnosticsWithRoot(uri, text, state.docs, state.rootDir)
-			out.Push(LspDiagnosticsNotification(uri, diags))
+			let inactive = LspCollectInactiveWhenRanges(text)
+			out.Push(LspDiagnosticsNotificationWithInactive(uri, diags, inactive))
 		}
 		return out
 	}

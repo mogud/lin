@@ -534,25 +534,32 @@ fun TestFixedArrayRawPtrOfAndSizeOfAlignOf(t: *testing.Test) {
 
 unsafe var gCounter: I64 = 10
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 const PLATFORM_TAG = "windows"
 
-@When(os: .NotWindows)
+@When(BuildTarget.OS != .Windows)
 const PLATFORM_TAG = "non-windows"
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetCurrentProcessId", lib: "kernel32")
 fun win_get_pid() -> U32
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 fun PlatformPidPositive() -> Bool {
 	unsafe win_get_pid() as I64 > 0
 }
 
-@When(os: .NotWindows)
+@When(BuildTarget.OS != .Windows)
 fun PlatformPidPositive() -> Bool {
 	true
 }
+
+@When((BuildTarget.OS == .Linux || BuildTarget.OS == .MacOS) && BuildTarget.ARCH == .X86_64)
+const COMPOUND_WHEN_TAG = "unix-x64"
+
+@When(!BuildTarget.IS_UNIX)
+@When(BuildTarget.POINTER_WIDTH == 64)
+const COMPOUND_WHEN_TAG = "non-unix-64"
 
 @Test
 fun TestUnsafeGlobalVarWhenAndExternLib(t: *testing.Test) {
@@ -561,6 +568,9 @@ fun TestUnsafeGlobalVarWhenAndExternLib(t: *testing.Test) {
 		t.Equal(gCounter, 15)
 	}
 	t.Assert(PLATFORM_TAG == "windows" || PLATFORM_TAG == "non-windows")
+	t.Assert(COMPOUND_WHEN_TAG == "unix-x64" || COMPOUND_WHEN_TAG == "non-unix-64")
+	t.Assert(BuildTarget.POINTER_WIDTH == 64)
+	t.Assert(BuildTarget.OS == .Windows || BuildTarget.IS_UNIX)
 	t.Assert(PlatformPidPositive())
 }
 
@@ -1862,12 +1872,12 @@ struct Batch1CPlatform {
 	pub dummy: I64
 }
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 def Batch1CPlatform {
 	pub fun Kind(self) -> String { "windows" }
 }
 
-@When(os: .NotWindows)
+@When(BuildTarget.OS != .Windows)
 def Batch1CPlatform {
 	pub fun Kind(self) -> String { "non-windows" }
 }

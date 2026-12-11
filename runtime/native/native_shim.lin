@@ -7,7 +7,7 @@ unsafe fun lin_nat_setjmp(buf: RawPtr[CVoid]) -> CInt
 @Extern("lin_nat_longjmp")
 unsafe fun lin_nat_longjmp(buf: RawPtr[CVoid], val: CInt)
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Extern("GetCommandLineA", lib: "kernel32")
 unsafe fun nat_GetCommandLineA() -> RawPtr[CChar]
 
@@ -452,12 +452,12 @@ pub fun NatTestSummary() {
 
 // --- Native Windows CommandLine Tokenizer -> lin_set_args(argc, argv) ---
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gNatArgBuf: Array[U8, 8192] = Array.Zero()
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 unsafe var gNatArgvPtrs: Array[RawPtr[CChar], 128] = Array.Zero()
 
-@When(os: .Windows)
+@When(BuildTarget.OS == .Windows)
 @Export("lin_nat_init_args")
 pub fun NatInitArgs() {
 	unsafe {
