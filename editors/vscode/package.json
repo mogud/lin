@@ -4,6 +4,11 @@
   "description": "Syntax highlighting, formatting, and toolchain integration for the Lin programming language.",
   "version": "0.1.0",
   "publisher": "lin-lang",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mogud/lin.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -15,6 +20,14 @@
     "onLanguage:lin"
   ],
   "main": "./extension.js",
+  "files": [
+    "extension.js",
+    "language-configuration.json",
+    "package.json",
+    "README.md",
+    "LICENSE",
+    "syntaxes/**"
+  ],
   "contributes": {
     "languages": [
       {

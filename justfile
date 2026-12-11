@@ -148,3 +148,12 @@ uninstall-vscode ext_dir="":
 [unix]
 uninstall-vscode ext_dir="":
     base="{{ext_dir}}"; [ -z "$base" ] && base="$HOME/.vscode/extensions"; dst="$base/lin-lang"; if [ -L "$dst" ] || [ -e "$dst" ]; then rm -rf "$dst"; echo "Removed $dst"; else echo "Not installed: $dst"; fi
+
+# 将 editors/vscode 打包为可安装的 .vsix 扩展包（默认输出到 .lin/bin/）
+[windows]
+package-vscode version="" out_dir=".lin/bin":
+    $ErrorActionPreference = 'Stop'; New-Item -ItemType Directory -Force -Path .lin\tmp, '{{out_dir}}' | Out-Null; $stage = Join-Path (Resolve-Path .lin\tmp).Path 'vsix_stage'; if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }; New-Item -ItemType Directory -Force -Path $stage | Out-Null; Copy-Item 'editors\vscode\*' $stage -Recurse -Force; Copy-Item 'LICENSE' (Join-Path $stage 'LICENSE') -Force; $verArg = '{{version}}'; $outAbs = (Resolve-Path '{{out_dir}}').Path; $pkgVer = node -e "const fs=require('fs'),p=require('path');const f=p.join(process.argv[1],'package.json');const d=JSON.parse(fs.readFileSync(f,'utf8'));const v=process.argv[2];if(v){const m=v.match(/^\d+\.\d+\.\d+/);if(m)d.version=m[0];fs.writeFileSync(f,JSON.stringify(d,null,2)+'\n');}console.log(v||d.version);" "$stage" "$verArg"; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $outFile = Join-Path $outAbs ("lin-$pkgVer-vscode.vsix"); Push-Location $stage; try { npx --yes @vscode/vsce package --out $outFile; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } } finally { Pop-Location; Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }; Write-Output "Packaged VS Code extension: $outFile"
+
+[unix]
+package-vscode version="" out_dir=".lin/bin":
+    set -e; mkdir -p .lin/tmp "{{out_dir}}"; stage="$(pwd)/.lin/tmp/vsix_stage"; rm -rf "$stage"; mkdir -p "$stage"; cp -r editors/vscode/. "$stage/"; cp LICENSE "$stage/LICENSE"; out_abs="$(cd "{{out_dir}}" && pwd)"; pkg_ver="$(node -e 'const fs=require("fs"),p=require("path");const f=p.join(process.argv[1],"package.json");const d=JSON.parse(fs.readFileSync(f,"utf8"));const v=process.argv[2];if(v){const m=v.match(/^[0-9]+\.[0-9]+\.[0-9]+/);if(m)d.version=m[0];fs.writeFileSync(f,JSON.stringify(d,null,2)+"\n");}console.log(v||d.version);' "$stage" "{{version}}")"; out_file="${out_abs}/lin-${pkg_ver}-vscode.vsix"; (cd "$stage" && npx --yes @vscode/vsce package --out "$out_file"); rm -rf "$stage"; echo "Packaged VS Code extension: $out_file"
