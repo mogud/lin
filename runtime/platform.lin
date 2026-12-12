@@ -986,13 +986,24 @@ pub fun LinOsNowNanos() -> I64 {
 	}
 }
 
-@When(BuildTarget.IS_UNIX)
+@When(BuildTarget.OS == .Linux)
 @NoGC
 @Export("lin_os_now_nanos")
 pub fun LinOsNowNanos() -> I64 {
 	unsafe {
 		var ts: Array[I64, 2] = Array.Zero()
 		_ = UnixClockGettime(1 as CInt, ts.AsRawPtr())
+		ts[0] * 1000000000 + ts[1]
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+@Export("lin_os_now_nanos")
+pub fun LinOsNowNanos() -> I64 {
+	unsafe {
+		var ts: Array[I64, 2] = Array.Zero()
+		_ = UnixClockGettime(6 as CInt, ts.AsRawPtr())
 		ts[0] * 1000000000 + ts[1]
 	}
 }

@@ -439,6 +439,18 @@ fun AllocOrPopCoro() -> RawPtr[RtNatCoro] {
 	}
 }
 
+@When(BuildTarget.ARCH == .AArch64)
+@NoGC
+fun CoroInitSpOffset() -> U64 {
+	16 as U64
+}
+
+@When(BuildTarget.ARCH != .AArch64)
+@NoGC
+fun CoroInitSpOffset() -> U64 {
+	8 as U64
+}
+
 @NoGC
 fun InitCoroStackCtx(g: RawPtr[RtNatCoro]) {
 	unsafe {
@@ -448,7 +460,7 @@ fun InitCoroStackCtx(g: RawPtr[RtNatCoro]) {
 			i += 1
 		}
 		let top = g->stackBase + g->stackSize
-		let entryRsp = top - (8 as U64)
+		let entryRsp = top - CoroInitSpOffset()
 		*(RawPtr[U64].FromAddr(entryRsp)) = 0 as U64
 		g->ctx[8] = entryRsp
 		g->ctx[9] = LinNatCoroTrampAddr()
@@ -1402,7 +1414,7 @@ fun EnsureSchedStarted() {
 		if w0Stk.IsNull() { c_abort() }
 		w0->schedStackBase = w0Stk.Addr()
 		let w0Top = w0->schedStackBase + CORO_STACK_SIZE
-		let w0Sp = w0Top - (8 as U64)
+		let w0Sp = w0Top - CoroInitSpOffset()
 		*(RawPtr[U64].FromAddr(w0Sp)) = 0 as U64
 		w0->schedCtx[8] = w0Sp
 		w0->schedCtx[9] = LinNatCoroTrampAddr()

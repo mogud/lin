@@ -5469,7 +5469,7 @@ int64_t lin_os_now_nanos(void) {
     int64_t _lin_b1 = {0};
     {
         lin_Arr_I64_2 v_ts = ((lin_Arr_I64_2){0});
-        clock_gettime(((int)(((int64_t)1))), ((int64_t *)((v_ts).data)));
+        clock_gettime(((int)(((int64_t)6))), ((int64_t *)((v_ts).data)));
         _lin_b1 = ((((v_ts).data[((int64_t)0)]) * ((int64_t)1000000000)) + ((v_ts).data[((int64_t)1)]));
     }
     int64_t _lin_ret = _lin_b1;
@@ -8977,7 +8977,7 @@ int64_t lin_os_now_nanos(void) {
     int64_t _lin_b1 = {0};
     {
         lin_Arr_I64_2 v_ts = ((lin_Arr_I64_2){0});
-        clock_gettime(((int)(((int64_t)1))), ((int64_t *)((v_ts).data)));
+        clock_gettime(((int)(((int64_t)6))), ((int64_t *)((v_ts).data)));
         _lin_b1 = ((((v_ts).data[((int64_t)0)]) * ((int64_t)1000000000)) + ((v_ts).data[((int64_t)1)]));
     }
     int64_t _lin_ret = _lin_b1;
