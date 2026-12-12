@@ -420,7 +420,7 @@ fun LoadPureRuntimeFiles(rtDirArg: String) -> List[FileNode] {
 }
 
 fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, rtDirArg: String, stdDirArg: String, useNative: Bool, skipIfEmpty: Bool, spec: TargetSpec) -> I64 {
-	let deps = ctx.manifest.DepsForTarget(spec)
+	let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
 	let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, true, stdDirArg)
 	let attrName = if isBench { "Bench" } else { "Test" }
 	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
@@ -518,7 +518,7 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 	let encRoot = FindEnclosingPackage(encStart)
 	let rootManifest = if encRoot.manifest.found { encRoot.manifest } else { LoadManifest(projectDir) }
 	let effectivePkgDir = if encRoot.manifest.found { encRoot.pkgDir } else { projectDir }
-	let effectiveDeps = if deps.Len() > 0 { deps } else { rootManifest.deps }
+	let effectiveDeps = if deps.Len() > 0 { deps } else { ResolveManifestDeps(effectivePkgDir, rootManifest, HostTargetSpec()) }
 	let rootPkg = if rootManifest.found && rootManifest.name != "" { rootManifest.name } else { "_root_" }
 	let out: List[FileNode] = []
 	let seenAliases: Set[String] = []
@@ -652,6 +652,7 @@ fun PrintUsage() {
 	Println("")
 	Println("命令:")
 	Println("  init     初始化新项目 (lin init [name])")
+	Println("  fetch    拉取并锁定 Git 依赖生成 lin.lock ([dir])")
 	Println("  check    类型检查 Lin 源码 ([file.lin | dir])")
 	Println("  build    编译 Lin 程序 ([file.lin | dir] [--native | --cgen] [--target <t>] [-o <out>])")
 	Println("  run      编译并运行 Lin 程序 ([file.lin | dir] [--native | --cgen] [-o <out>])")
@@ -702,6 +703,41 @@ pub fun Main() -> I64 {
 			return 1
 		}
 		Println("initialized Lin project " + pkgName + " in " + dir)
+		return 0
+	}
+	if cmd == "fetch" {
+		var rawTarget = ""
+		var spec = HostTargetSpec()
+		var i = 2
+		for i < args.Len() {
+			if args[i] == "--target" && i + 1 < args.Len() {
+				if let .Some(parsed) = ParseTargetSpec(args[i + 1]) {
+					spec = parsed
+				} else {
+					Println("lin fetch: unsupported --target " + args[i + 1])
+					return 2
+				}
+				i += 2
+			} else {
+				rawTarget = args[i]
+				i += 1
+			}
+		}
+		let ctx = ResolveTargetContext(rawTarget)
+		if !ctx.manifest.found {
+			Println("lin fetch: 未找到 lin.toml")
+			return 1
+		}
+		if ctx.manifest.members.Len() > 0 {
+			let wsTargets: List[TargetContext] = []
+			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
+			for mctx in wsTargets {
+				_ = ResolveManifestDeps(mctx.projectDir, mctx.manifest, spec)
+			}
+			return 0
+		}
+		let resolved = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
+		Println("fetched " + I64ToString(resolved.Len()) + " dependencies")
 		return 0
 	}
 	if cmd == "fmt" {
@@ -802,7 +838,8 @@ pub fun Main() -> I64 {
 			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
 			for mctx in wsTargets {
 				let includeTests = ResolveInputFiles(mctx.entry, false).Len() == 0
-				let files = LoadAndParseEntryWithStd(mctx.entry, mctx.projectDir, mctx.manifest.deps, includeTests, stdDirArg)
+				let mDeps = ResolveManifestDeps(mctx.projectDir, mctx.manifest, HostTargetSpec())
+				let files = LoadAndParseEntryWithStd(mctx.entry, mctx.projectDir, mDeps, includeTests, stdDirArg)
 				let env = BuildTypeEnv(files)
 				env.CheckAll()
 				if env.errors.Len() > 0 {
@@ -817,7 +854,8 @@ pub fun Main() -> I64 {
 			return 2
 		}
 		let includeTests = ResolveInputFiles(ctx.entry, false).Len() == 0
-		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ctx.manifest.deps, includeTests, stdDirArg)
+		let cDeps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, HostTargetSpec())
+		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, cDeps, includeTests, stdDirArg)
 		let env = BuildTypeEnv(files)
 		env.CheckAll()
 		if env.errors.Len() > 0 {
@@ -856,7 +894,8 @@ pub fun Main() -> I64 {
 			Println("用法: lin emit-c [file.lin | dir] [--std <dir>] [--no-runtime] [--all-platforms] -o <out.c>")
 			return 2
 		}
-		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ctx.manifest.deps, false, stdDirArg)
+		let ecDeps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, HostTargetSpec())
+		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ecDeps, false, stdDirArg)
 		let csrc = if allPlatforms { EmitMultiPlatformRuntimeC(files) } else if noRuntime { EmitCProgramNoRuntime(files) } else { EmitCProgram(files) }
 		let outDir = DirOfPath(outC)
 		if outDir != "." { fs.EnsureDir(outDir) }
@@ -964,7 +1003,7 @@ pub fun Main() -> I64 {
 				}
 				let outDir = DirOfPath(curOut)
 				if outDir != "." { fs.EnsureDir(outDir) }
-				let deps = ctx.manifest.DepsForTarget(spec)
+				let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
 				let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
 				let natErrs = match spec.arch {
 					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
@@ -998,7 +1037,8 @@ pub fun Main() -> I64 {
 		}
 		let outDir = DirOfPath(outExe)
 		if outDir != "." { fs.EnsureDir(outDir) }
-		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ctx.manifest.DepsForTarget(spec), false, stdDirArg)
+		let cDeps2 = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
+		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, cDeps2, false, stdDirArg)
 		let rtDir = FindRuntimeDir(rtDirArg)
 		let tmpC = TempWorkDir(ctx.entry) + "/lin_build_tmp.c"
 		let csrc = EmitCProgram(files)

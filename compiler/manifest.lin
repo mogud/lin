@@ -1,8 +1,59 @@
 import std.fs
+import std.os
+
+pub struct DepSpec {
+	pub name: String
+	pub path: String
+	pub git: String
+	pub tag: String
+	pub branch: String
+	pub rev: String
+	pub subdir: String
+}
+
+def DepSpec {
+	pub fun IsGit(self) -> Bool {
+		self.git != ""
+	}
+
+	pub fun RequestedRef(self) -> String {
+		if self.rev != "" { return "rev:" + self.rev }
+		if self.tag != "" { return "tag:" + self.tag }
+		if self.branch != "" { return "branch:" + self.branch }
+		"default"
+	}
+
+	pub fun CheckoutRef(self) -> String {
+		if self.rev != "" { return self.rev }
+		if self.tag != "" { return self.tag }
+		if self.branch != "" { return self.branch }
+		""
+	}
+
+	pub fun LocalRelPath(self) -> String {
+		if self.path != "" { return self.path }
+		if self.git != "" {
+			if self.subdir != "" {
+				return ".lin/deps/" + self.name + "/" + self.subdir
+			}
+			return ".lin/deps/" + self.name
+		}
+		""
+	}
+}
+
+pub struct LockEntry {
+	pub name: String
+	pub git: String
+	pub requested: String
+	pub rev: String
+	pub subdir: String
+}
 
 pub struct TargetDepGroup {
 	pub cond: String
 	pub deps: Map[String, String]
+	pub depSpecs: Map[String, DepSpec]
 }
 
 pub struct Manifest {
@@ -13,6 +64,7 @@ pub struct Manifest {
 	pub version: String
 	pub entry: String
 	pub deps: Map[String, String]
+	pub depSpecs: Map[String, DepSpec]
 	pub members: List[String]
 	pub targets: List[String]
 	pub targetDeps: List[TargetDepGroup]
@@ -28,6 +80,22 @@ def Manifest {
 		for grp in self.targetDeps {
 			if spec.MatchesSpec(grp.cond) {
 				for k, v in grp.deps {
+					merged.Set(k, v)
+				}
+			}
+		}
+		merged
+	}
+
+	/// Resolves full `DepSpec` entries (path + git) for `spec`.
+	pub fun DepSpecsForTarget(self, spec: TargetSpec) -> Map[String, DepSpec] {
+		let merged: Map[String, DepSpec] = [:]
+		for k, v in self.depSpecs {
+			merged.Set(k, v)
+		}
+		for grp in self.targetDeps {
+			if spec.MatchesSpec(grp.cond) {
+				for k, v in grp.depSpecs {
 					merged.Set(k, v)
 				}
 			}
@@ -92,28 +160,74 @@ fun UnquoteTomlString(raw: String) -> String {
 	s
 }
 
-fun ExtractInlinePath(raw: String) -> String {
+fun ParseDepSpec(name: String, raw: String) -> DepSpec {
 	let s = TrimSpaces(raw)
+	var depPath = ""
+	var depGit = ""
+	var depTag = ""
+	var depBranch = ""
+	var depRev = ""
+	var depSubdir = ""
 	if s.Len() >= 2 && s.ByteAt(0) == 123 && s.ByteAt(s.Len() - 1) == 125 {
 		let inner = TrimSpaces(s.Slice(1, s.Len() - 1))
-		var eq = -1
-		var i = 0
-		for i < inner.Len() {
-			if inner.ByteAt(i) == 61 {
-				eq = i
-				break
+		var pos = 0
+		for pos < inner.Len() {
+			var end = pos
+			var inStr = false
+			for end < inner.Len() {
+				let b = inner.ByteAt(end)
+				if b == 34 {
+					inStr = !inStr
+				} else if b == 44 && !inStr {
+					break
+				}
+				end += 1
 			}
-			i += 1
-		}
-		if eq > 0 {
-			let k = TrimSpaces(inner.Slice(0, eq))
-			if k == "path" {
-				return UnquoteTomlString(inner.Slice(eq + 1, inner.Len()))
+			let pair = TrimSpaces(inner.Slice(pos, end))
+			var eq = -1
+			var i = 0
+			for i < pair.Len() {
+				if pair.ByteAt(i) == 61 {
+					eq = i
+					break
+				}
+				i += 1
 			}
+			if eq > 0 {
+				let k = TrimSpaces(pair.Slice(0, eq))
+				let v = UnquoteTomlString(pair.Slice(eq + 1, pair.Len()))
+				if k == "path" {
+					depPath = v
+				} else if k == "git" {
+					depGit = v
+				} else if k == "tag" {
+					depTag = v
+				} else if k == "branch" {
+					depBranch = v
+				} else if k == "rev" {
+					depRev = v
+				} else if k == "subdir" {
+					depSubdir = v
+				}
+			}
+			pos = end + 1
 		}
-		return ""
+	} else {
+		depPath = UnquoteTomlString(s)
 	}
-	UnquoteTomlString(s)
+	DepSpec{
+		name: name
+		path: depPath
+		git: depGit
+		tag: depTag
+		branch: depBranch
+		rev: depRev
+		subdir: depSubdir
+	}
+}
+
+fun ExtractInlinePath(raw: String) -> String {
+	ParseDepSpec("", raw).path
 }
 
 fun ExtractArrayStrings(s: String, out: List[String]) -> Bool {
@@ -168,6 +282,7 @@ fun ParseTargetDepsSectionCond(section: String) -> String {
 
 pub fun ParseManifest(src: String) -> Manifest {
 	let deps: Map[String, String] = [:]
+	let depSpecs: Map[String, DepSpec] = [:]
 	let members: List[String] = []
 	let targets: List[String] = []
 	let targetDeps: List[TargetDepGroup] = []
@@ -218,7 +333,7 @@ pub fun ParseManifest(src: String) -> Manifest {
 				let cond = ParseTargetDepsSectionCond(section)
 				if cond != "" {
 					curTargetDepIdx = targetDeps.Len()
-					targetDeps.Push(TargetDepGroup{ cond: cond; deps: [:] })
+					targetDeps.Push(TargetDepGroup{ cond: cond; deps: [:]; depSpecs: [:] })
 				}
 			}
 			continue
@@ -252,14 +367,20 @@ pub fun ParseManifest(src: String) -> Manifest {
 				}
 			}
 		} else if section == "dependencies" {
-			let depPath = ExtractInlinePath(val)
-			if depPath != "" {
-				deps.Set(key, depPath)
+			let ds = ParseDepSpec(key, val)
+			if ds.path != "" || ds.git != "" {
+				depSpecs.Set(key, ds)
+				if ds.path != "" {
+					deps.Set(key, ds.path)
+				}
 			}
 		} else if curTargetDepIdx >= 0 {
-			let depPath = ExtractInlinePath(val)
-			if depPath != "" {
-				targetDeps[curTargetDepIdx].deps.Set(key, depPath)
+			let ds = ParseDepSpec(key, val)
+			if ds.path != "" || ds.git != "" {
+				targetDeps[curTargetDepIdx].depSpecs.Set(key, ds)
+				if ds.path != "" {
+					targetDeps[curTargetDepIdx].deps.Set(key, ds.path)
+				}
 			}
 		} else if section == "workspace" {
 			hasWorkspace = true
@@ -283,6 +404,7 @@ pub fun ParseManifest(src: String) -> Manifest {
 		version: version
 		entry: entry
 		deps: deps
+		depSpecs: depSpecs
 		members: members
 		targets: targets
 		targetDeps: targetDeps
@@ -298,6 +420,7 @@ pub fun EmptyManifest() -> Manifest {
 		version: ""
 		entry: ""
 		deps: [:]
+		depSpecs: [:]
 		members: []
 		targets: []
 		targetDeps: []
@@ -376,4 +499,207 @@ pub fun InitProject(dir: String, pkgName: String) -> Bool {
 	if !fs.WriteText(rootPrefix + "src/main_test.lin", testLin) { return false }
 
 	true
+}
+
+pub fun ParseLockfile(src: String) -> Map[String, LockEntry] {
+	let out: Map[String, LockEntry] = [:]
+	var inPkg = false
+	var curName = ""
+	var curGit = ""
+	var curReq = ""
+	var curRev = ""
+	var curSubdir = ""
+	var pos = 0
+	for pos < src.Len() {
+		var nl = pos
+		for nl < src.Len() && src.ByteAt(nl) != 10 {
+			nl += 1
+		}
+		let rawLine = src.Slice(pos, nl)
+		pos = nl + 1
+		let line = TrimSpaces(StripComment(rawLine))
+		if line.Len() == 0 { continue }
+		if line == "[[package]]" {
+			if inPkg && curName != "" {
+				out.Set(curName, LockEntry{ name: curName; git: curGit; requested: curReq; rev: curRev; subdir: curSubdir })
+			}
+			inPkg = true
+			curName = ""
+			curGit = ""
+			curReq = ""
+			curRev = ""
+			curSubdir = ""
+			continue
+		}
+		if !inPkg { continue }
+		var eq = -1
+		var i = 0
+		for i < line.Len() {
+			if line.ByteAt(i) == 61 {
+				eq = i
+				break
+			}
+			i += 1
+		}
+		if eq <= 0 { continue }
+		let k = TrimSpaces(line.Slice(0, eq))
+		let v = UnquoteTomlString(line.Slice(eq + 1, line.Len()))
+		if k == "name" {
+			curName = v
+		} else if k == "git" {
+			curGit = v
+		} else if k == "requested" {
+			curReq = v
+		} else if k == "rev" {
+			curRev = v
+		} else if k == "subdir" {
+			curSubdir = v
+		}
+	}
+	if inPkg && curName != "" {
+		out.Set(curName, LockEntry{ name: curName; git: curGit; requested: curReq; rev: curRev; subdir: curSubdir })
+	}
+	out
+}
+
+pub fun FormatLockfile(entries: Map[String, LockEntry]) -> String {
+	let names: List[String] = []
+	for k, _ in entries {
+		names.Push(k)
+	}
+	// Insertion sort for deterministic lockfile ordering
+	var i = 1
+	for i < names.Len() {
+		let cur = names[i]
+		var j = i - 1
+		for j >= 0 && names[j] > cur {
+			names[j + 1] = names[j]
+			j -= 1
+		}
+		names[j + 1] = cur
+		i += 1
+	}
+	let sb = StringBuilder.New()
+	sb.Append("# Generated by lin — do not edit manually\nversion = 1\n")
+	for name in names {
+		let e = entries.GetOr(name, LockEntry{ name: ""; git: ""; requested: ""; rev: ""; subdir: "" })
+		if e.name == "" { continue }
+		sb.Append("\n[[package]]\n")
+		sb.Append("name = \"" + e.name + "\"\n")
+		sb.Append("git = \"" + e.git + "\"\n")
+		sb.Append("requested = \"" + e.requested + "\"\n")
+		sb.Append("rev = \"" + e.rev + "\"\n")
+		if e.subdir != "" {
+			sb.Append("subdir = \"" + e.subdir + "\"\n")
+		}
+	}
+	sb.Build()
+}
+
+pub fun LoadLockfile(projectDir: String) -> Map[String, LockEntry] {
+	let path = if projectDir == "." || projectDir == "" { "lin.lock" } else { projectDir + "/lin.lock" }
+	let src = fs.ReadText(path)
+	if src.Len() == 0 { return [:] }
+	ParseLockfile(src)
+}
+
+pub fun SaveLockfile(projectDir: String, entries: Map[String, LockEntry]) -> Bool {
+	let path = if projectDir == "." || projectDir == "" { "lin.lock" } else { projectDir + "/lin.lock" }
+	fs.WriteText(path, FormatLockfile(entries))
+}
+
+fun ManifestJoinPath(base: String, rel: String) -> String {
+	if base == "" || base == "." { return rel }
+	if rel == "" || rel == "." { return base }
+	base + "/" + rel
+}
+
+/// Ensures a Git dependency is checked out under `<projectDir>/.lin/deps/<name>` and pinned in `lock`.
+/// Returns the relative path (from `projectDir`) to the dependency directory, or `""` on error.
+pub fun ResolveGitDep(projectDir: String, dep: DepSpec, lock: Map[String, LockEntry], var lockDirty: Bool) -> String {
+	let relRepo = ".lin/deps/" + dep.name
+	let repoDir = ManifestJoinPath(projectDir, relRepo)
+	let revMarker = repoDir + "/.lin_rev"
+	let req = dep.RequestedRef()
+	var lockedRev = ""
+	if lock.Has(dep.name) {
+		let le = lock.GetOr(dep.name, LockEntry{ name: ""; git: ""; requested: ""; rev: ""; subdir: "" })
+		if le.git == dep.git && le.requested == req && le.rev != "" {
+			lockedRev = le.rev
+		}
+	}
+	// Fast path: warm cache matches pinned commit in lin.lock
+	if lockedRev != "" && fs.IsDirectory(repoDir + "/.git") {
+		let cachedRev = TrimSpaces(fs.ReadText(revMarker))
+		if cachedRev == lockedRev {
+			return dep.LocalRelPath()
+		}
+	}
+	let cacheRoot = ManifestJoinPath(projectDir, ".lin/deps")
+	_ = fs.EnsureDir(cacheRoot)
+	if !fs.IsDirectory(repoDir + "/.git") {
+		let cloneRc = os.RunCmd("git clone --quiet \"" + dep.git + "\" \"" + repoDir + "\"")
+		if cloneRc != 0 {
+			Println("PKG002: 无法克隆 Git 依赖 " + dep.name + " (" + dep.git + ")")
+			return ""
+		}
+	} else {
+		_ = os.RunCmd("git -C \"" + repoDir + "\" fetch --quiet --tags --prune")
+	}
+	let targetRef = if lockedRev != "" { lockedRev } else { dep.CheckoutRef() }
+	if targetRef != "" {
+		let coRc = os.RunCmd("git -C \"" + repoDir + "\" checkout --quiet \"" + targetRef + "\"")
+		if coRc != 0 {
+			Println("PKG003: 无法检出 Git 依赖 " + dep.name + " 的版本 " + targetRef)
+			return ""
+		}
+	}
+	let revRc = os.RunCmd("git -C \"" + repoDir + "\" rev-parse HEAD > \"" + revMarker + "\"")
+	if revRc != 0 {
+		Println("PKG004: 无法读取 Git 依赖 " + dep.name + " 的提交哈希")
+		return ""
+	}
+	let resolvedRev = TrimSpaces(fs.ReadText(revMarker))
+	if resolvedRev != "" && resolvedRev != lockedRev {
+		lock.Set(dep.name, LockEntry{
+			name: dep.name
+			git: dep.git
+			requested: req
+			rev: resolvedRev
+			subdir: dep.subdir
+		})
+		lockDirty = true
+	}
+	dep.LocalRelPath()
+}
+
+/// Resolves all dependencies (path + git) for `spec`, writing `lin.lock` when Git dependencies are newly pinned.
+pub fun ResolveManifestDeps(projectDir: String, manifest: Manifest, spec: TargetSpec) -> Map[String, String] {
+	let specs = manifest.DepSpecsForTarget(spec)
+	let resolved: Map[String, String] = [:]
+	var hasGit = false
+	for k, ds in specs {
+		if ds.IsGit() {
+			hasGit = true
+		} else if ds.path != "" {
+			resolved.Set(k, ds.path)
+		}
+	}
+	if !hasGit {
+		return resolved
+	}
+	let lock = LoadLockfile(projectDir)
+	var lockDirty = false
+	for k, ds in specs {
+		if ds.IsGit() {
+			let rel = ResolveGitDep(projectDir, ds, lock, var lockDirty)
+			if rel != "" {
+				resolved.Set(k, rel)
+			}
+		}
+	}
+	if lockDirty {
+		_ = SaveLockfile(projectDir, lock)
+	}
+	resolved
 }

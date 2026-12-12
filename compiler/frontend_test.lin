@@ -3343,7 +3343,7 @@ fun TestNativeArm64PE64MinimalExe(t: *testing.Test) {
 
 @Test
 fun TestStdAndRuntimeOverrideResolution(t: *testing.Test) {
-	t.Assert(DefaultUseNative() == (os.HostOS() == "windows" || (os.HostOS() == "linux" && os.HostArch() == "x86_64")), "DefaultUseNative should match host OS")
+	t.Assert(DefaultUseNative() == (os.HostOS() == "windows" || os.HostOS() == "linux" || (os.HostOS() == "macos" && os.HostArch() == "aarch64")), "DefaultUseNative should match host OS")
 	t.Assert(FindRuntimeDir("runtime") == "runtime/c", "expected runtime -> runtime/c")
 	t.Assert(FindRuntimeDir("runtime/c") == "runtime/c", "expected runtime/c -> runtime/c")
 	t.Assert(FindPureRuntimeDir("runtime") == "runtime", "expected runtime -> runtime")
@@ -3482,6 +3482,169 @@ fun TestSelectFrontendAndIr(t: *testing.Test) {
 	}
 	t.Assert(hasSem060, "expected SEM060 on empty / multi-default select")
 	t.Assert(hasSem010, "expected SEM010 on invalid guard / chan / arm type mismatch")
+}
+
+@Test
+fun TestLspReferencesRenameAndCompletionPolish(t: *testing.Test) {
+	let dir = t.TempDir()
+	let libDir = dir + "/math"
+	let srcDir = dir + "/src"
+	_ = fs.EnsureDir(libDir)
+	_ = fs.EnsureDir(srcDir)
+
+	let mathPath = libDir + "/math.lin"
+	let mathSrc = "pub fun AddPair(a: I64, b: I64) -> I64 {\n\ta + b\n}\n"
+	_ = fs.WriteText(mathPath, mathSrc)
+
+	let mainPath = srcDir + "/main.lin"
+	let mainSrc = "import math\n\nstruct Box { pub val: I64 }\n\nfun Compute(val: I64, b: Box) -> String {\n\t// val in comment should be ignored\n\tlet sum = math.AddPair(val, b.val)\n\t\"res=\${val}:\${sum}\"\n}\n\nfun Other() -> I64 {\n\tlet val = 99\n\tval\n}\n"
+	_ = fs.WriteText(mainPath, mainSrc)
+
+	let rootUri = LspPathToUri(dir)
+	let mathUri = LspPathToUri(mathPath)
+	let mainUri = LspPathToUri(mainPath)
+
+	var state = NewLspState()
+	let initResp = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"rootUri\":\"" + LspEscapeJson(rootUri) + "\"}}")
+	t.Equal(initResp.Len(), 1)
+	t.Assert(initResp[0].Contains("\"referencesProvider\":true"), "expected referencesProvider capability")
+	t.Assert(initResp[0].Contains("\"renameProvider\":{\"prepareProvider\":true}"), "expected renameProvider capability")
+
+	_ = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\",\"text\":\"" + LspEscapeJson(mainSrc) + "\"}}}")
+
+	// 1. Cross-file Find References on `AddPair` (line 6, char 18 in main.lin)
+	let refsResp = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/references\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\"},\"position\":{\"line\":6,\"character\":18},\"context\":{\"includeDeclaration\":true}}}")
+	t.Equal(refsResp.Len(), 1)
+	t.Assert(refsResp[0].Contains("math.lin"), "expected reference in math.lin: " + refsResp[0])
+	t.Assert(refsResp[0].Contains("main.lin"), "expected reference in main.lin: " + refsResp[0])
+
+	// Exclude declaration: should keep main.lin usage and omit math.lin declaration
+	let refsNoDecl = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/references\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\"},\"position\":{\"line\":6,\"character\":18},\"context\":{\"includeDeclaration\":false}}}")
+	t.Equal(refsNoDecl.Len(), 1)
+	t.Assert(!refsNoDecl[0].Contains("math.lin"), "expected declaration excluded: " + refsNoDecl[0])
+	t.Assert(refsNoDecl[0].Contains("main.lin"), "expected callsite kept: " + refsNoDecl[0])
+
+	// 2. prepareRename on `AddPair` vs keyword `fun`
+	let prepOk = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/prepareRename\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\"},\"position\":{\"line\":6,\"character\":18}}}")
+	t.Assert(prepOk[0].Contains("\"placeholder\":\"AddPair\""), "expected AddPair placeholder: " + prepOk[0])
+	let prepKw = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/prepareRename\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\"},\"position\":{\"line\":4,\"character\":1}}}")
+	t.Assert(prepKw[0].Contains("\"result\":null"), "expected null prepareRename on keyword: " + prepKw[0])
+
+	// 3. Cross-file Rename `AddPair` -> `SumPair`
+	let renCross = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\"},\"position\":{\"line\":6,\"character\":18},\"newName\":\"SumPair\"}}")
+	t.Assert(renCross[0].Contains("math.lin") && renCross[0].Contains("main.lin") && renCross[0].Contains("\"newText\":\"SumPair\""), "expected cross-file rename WorkspaceEdit: " + renCross[0])
+
+	// 4. Local variable Rename `val` -> `num` in Compute (line 4, char 13):
+	//    Must include param (line 4), arg (line 6), interpolation ${val} (line 7),
+	//    and MUST NOT include comment (line 5), field b.val (line 6 char 31), or Other's val (lines 11-12).
+	let renLocal = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\"},\"position\":{\"line\":4,\"character\":13},\"newName\":\"num\"}}")
+	t.Assert(renLocal[0].Contains("\"line\":4"), "expected param line 4: " + renLocal[0])
+	t.Assert(renLocal[0].Contains("\"line\":6,\"character\":24"), "expected local arg line 6: " + renLocal[0])
+	t.Assert(renLocal[0].Contains("\"line\":7"), "expected interpolation line 7: " + renLocal[0])
+	t.Assert(!renLocal[0].Contains("\"line\":5"), "must not rename comment line 5: " + renLocal[0])
+	t.Assert(!renLocal[0].Contains("\"character\":31"), "must not rename b.val field: " + renLocal[0])
+	t.Assert(!renLocal[0].Contains("\"line\":11") && !renLocal[0].Contains("\"line\":12"), "must not rename Other's local val: " + renLocal[0])
+
+	// 5. Completion polish: BuildTarget.OS/ARCH and module alias
+	let btSrc = "fun Check() {\n\tlet x = BuildTarget.\n}\n"
+	let btUri = LspPathToUri(srcDir + "/bt.lin")
+	let compBt = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(btUri) + "\"},\"position\":{\"line\":1,\"character\":21}}}")
+	_ = compBt
+	_ = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(btUri) + "\",\"text\":\"" + LspEscapeJson(btSrc) + "\"}}}")
+	let compBt2 = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(btUri) + "\"},\"position\":{\"line\":1,\"character\":21}}}")
+	t.Assert(compBt2[0].Contains("\"label\":\"OS\"") && compBt2[0].Contains("\"label\":\"ARCH\""), "expected BuildTarget completions: " + compBt2[0])
+
+	let compMod = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" + LspEscapeJson(mainUri) + "\"},\"position\":{\"line\":6,\"character\":1}}}")
+	t.Assert(compMod[0].Contains("\"label\":\"math\",\"kind\":9"), "expected imported module alias completion: " + compMod[0])
+
+	_ = fs.Remove(mathPath)
+	_ = fs.Remove(mainPath)
+}
+
+@Test
+fun TestManifestGitDepsAndLockfile(t: *testing.Test) {
+	// 1. Parse git dependencies + target-scoped git dependencies
+	let m = ParseManifest("""
+		[package]
+		name = "demo"
+		version = "0.1.0"
+
+		[dependencies]
+		local_lib = { path = "../local" }
+		greeter = { git = "https://example.com/greeter.git", tag = "v0.2.0", subdir = "pkg" }
+		helper = { git = "https://example.com/helper.git", branch = "main" }
+
+		[target.linux.dependencies]
+		epoll_ext = { git = "https://example.com/epoll.git", rev = "deadbeef" }
+		""")
+	t.Assert(m.found && m.hasPackage)
+	t.Equal(m.deps.GetOr("local_lib", ""), "../local")
+	let gSpec = m.depSpecs.GetOr("greeter", DepSpec{ name: ""; path: ""; git: ""; tag: ""; branch: ""; rev: ""; subdir: "" })
+	t.Assert(gSpec.IsGit())
+	t.Equal(gSpec.git, "https://example.com/greeter.git")
+	t.Equal(gSpec.tag, "v0.2.0")
+	t.Equal(gSpec.subdir, "pkg")
+	t.Equal(gSpec.RequestedRef(), "tag:v0.2.0")
+	t.Equal(gSpec.LocalRelPath(), ".lin/deps/greeter/pkg")
+
+	let linuxSpec = match ParseTargetSpec("x86_64-linux") { .Some(v) => v; .None => HostTargetSpec() }
+	let linuxDeps = m.DepSpecsForTarget(linuxSpec)
+	t.Assert(linuxDeps.Has("epoll_ext"))
+	t.Equal(linuxDeps.GetOr("epoll_ext", DepSpec{ name: ""; path: ""; git: ""; tag: ""; branch: ""; rev: ""; subdir: "" }).RequestedRef(), "rev:deadbeef")
+
+	// 2. Lockfile round-trip & deterministic sorting
+	let lockIn: Map[String, LockEntry] = [:]
+	lockIn.Set("zeta", LockEntry{ name: "zeta"; git: "https://example.com/z.git"; requested: "branch:main"; rev: "1111111111111111111111111111111111111111"; subdir: "" })
+	lockIn.Set("alpha", LockEntry{ name: "alpha"; git: "https://example.com/a.git"; requested: "tag:v1.0.0"; rev: "2222222222222222222222222222222222222222"; subdir: "sub" })
+	let formatted = FormatLockfile(lockIn)
+	t.Assert(formatted.Contains("version = 1"))
+	let parsedLock = ParseLockfile(formatted)
+	t.Equal(parsedLock.Len(), 2)
+	t.Equal(parsedLock.GetOr("alpha", LockEntry{ name: ""; git: ""; requested: ""; rev: ""; subdir: "" }).rev, "2222222222222222222222222222222222222222")
+	t.Equal(parsedLock.GetOr("alpha", LockEntry{ name: ""; git: ""; requested: ""; rev: ""; subdir: "" }).subdir, "sub")
+	t.Equal(FormatLockfile(parsedLock), formatted)
+
+	// 3. Offline E2E Git dependency fetch + lin.lock generation using a local git repo
+	let dir = t.TempDir()
+	let repoDir = dir + "/greeter_repo"
+	let appDir = dir + "/app"
+	_ = fs.EnsureDir(repoDir + "/src")
+	_ = fs.EnsureDir(appDir + "/src")
+	_ = fs.WriteText(repoDir + "/lin.toml", "[package]\nname = \"greeter\"\nversion = \"0.1.0\"\nentry = \"src\"\n")
+	_ = fs.WriteText(repoDir + "/src/greeter.lin", "pub fun Hello() -> String { \"from-git\" }\n")
+
+	let g1 = os.RunCmd("git -C \"" + repoDir + "\" init --quiet")
+	if g1 != 0 {
+		// Skip E2E git checkout only if git is unavailable in environment
+		return
+	}
+	_ = os.RunCmd("git -C \"" + repoDir + "\" config user.email \"test@lin.dev\"")
+	_ = os.RunCmd("git -C \"" + repoDir + "\" config user.name \"Lin Test\"")
+	_ = os.RunCmd("git -C \"" + repoDir + "\" add .")
+	let g2 = os.RunCmd("git -C \"" + repoDir + "\" commit --quiet -m \"init\"")
+	t.Equal(g2, 0, "git commit should succeed")
+	let g3 = os.RunCmd("git -C \"" + repoDir + "\" tag v0.1.0")
+	t.Equal(g3, 0, "git tag should succeed")
+
+	_ = fs.WriteText(appDir + "/lin.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nentry = \"src\"\n\n[dependencies]\ngreeter = { git = \"" + repoDir + "\", tag = \"v0.1.0\" }\n")
+	_ = fs.WriteText(appDir + "/src/main.lin", "import greeter\npub fun Main() -> I64 {\n\tlet s = greeter.Hello()\n\ts.Len()\n}\n")
+
+	let files = LoadAndParseEntryWithStd(appDir + "/src/main.lin", appDir, [:], false, "")
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	t.Equal(env.errors.Len(), 0, "app with git dependency should typecheck cleanly")
+
+	let lockText = fs.ReadText(appDir + "/lin.lock")
+	t.Assert(lockText.Contains("name = \"greeter\""), "expected lin.lock to record greeter")
+	t.Assert(lockText.Contains("requested = \"tag:v0.1.0\""), "expected lin.lock to record requested tag")
+	let lockEntries = ParseLockfile(lockText)
+	t.Assert(lockEntries.GetOr("greeter", LockEntry{ name: ""; git: ""; requested: ""; rev: ""; subdir: "" }).rev.Len() >= 40, "expected full 40-char commit hash in lin.lock")
+
+	// Second resolution should hit warm cache and remain clean
+	let files2 = LoadAndParseEntryWithStd(appDir + "/src/main.lin", appDir, [:], false, "")
+	let env2 = BuildTypeEnv(files2)
+	env2.CheckAll()
+	t.Equal(env2.errors.Len(), 0, "warm-cache git dependency should typecheck cleanly")
 }
 
 @Bench
