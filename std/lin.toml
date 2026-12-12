@@ -17,4 +17,7 @@ members = [
 	"sync",
 	"runtime",
 	"testing",
+	"rand",
+	"encoding",
+	"hash",
 ]

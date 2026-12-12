@@ -34,7 +34,7 @@ fun TestParseManifestWorkspace(t: *testing.Test) {
 fun TestWorkspaceAndEnclosingPackageManifests(t: *testing.Test) {
 	let rootM = LoadManifest(".")
 	t.Assert(rootM.found && !rootM.hasPackage && rootM.hasWorkspace)
-	t.Equal(rootM.members.Len(), 4)
+	t.Equal(rootM.members.Len(), 5)
 
 	let encStd = FindEnclosingPackage("std/strings")
 	t.Assert(encStd.manifest.found && encStd.manifest.hasPackage)

@@ -1,0 +1,146 @@
+/// std.hash: pure Lin CRC32, FNV-1a 64, and SHA-256 hashing.
+
+pub fun Fnv1a64(data: String) -> U64 {
+	var h: U64 = 14695981039346656037 as U64
+	var i: I64 = 0
+	for i < data.Len() {
+		h = (h ^ (data.ByteAt(i) as U64)) * (1099511628211 as U64)
+		i += 1
+	}
+	h
+}
+
+pub fun Crc32(data: String) -> U32 {
+	var crc: U32 = 0xFFFFFFFF as U32
+	var i: I64 = 0
+	for i < data.Len() {
+		crc = crc ^ (data.ByteAt(i) as U32)
+		var b: I64 = 0
+		for b < 8 {
+			if (crc & (1 as U32)) != (0 as U32) {
+				crc = (crc >> 1) ^ (0xEDB88320 as U32)
+			} else {
+				crc = crc >> 1
+			}
+			b += 1
+		}
+		i += 1
+	}
+	crc ^ (0xFFFFFFFF as U32)
+}
+
+fun ShaRotr32(x: U32, n: U32) -> U32 {
+	(x >> n) | (x << ((32 as U32) - n))
+}
+
+pub fun Sha256Bytes(data: String) -> List[U8] {
+	let k: List[U32] = [
+		0x428a2f98 as U32, 0x71374491 as U32, 0xb5c0fbcf as U32, 0xe9b5dba5 as U32,
+		0x3956c25b as U32, 0x59f111f1 as U32, 0x923f82a4 as U32, 0xab1c5ed5 as U32,
+		0xd807aa98 as U32, 0x12835b01 as U32, 0x243185be as U32, 0x550c7dc3 as U32,
+		0x72be5d74 as U32, 0x80deb1fe as U32, 0x9bdc06a7 as U32, 0xc19bf174 as U32,
+		0xe49b69c1 as U32, 0xefbe4786 as U32, 0x0fc19dc6 as U32, 0x240ca1cc as U32,
+		0x2de92c6f as U32, 0x4a7484aa as U32, 0x5cb0a9dc as U32, 0x76f988da as U32,
+		0x983e5152 as U32, 0xa831c66d as U32, 0xb00327c8 as U32, 0xbf597fc7 as U32,
+		0xc6e00bf3 as U32, 0xd5a79147 as U32, 0x06ca6351 as U32, 0x14292967 as U32,
+		0x27b70a85 as U32, 0x2e1b2138 as U32, 0x4d2c6dfc as U32, 0x53380d13 as U32,
+		0x650a7354 as U32, 0x766a0abb as U32, 0x81c2c92e as U32, 0x92722c85 as U32,
+		0xa2bfe8a1 as U32, 0xa81a664b as U32, 0xc24b8b70 as U32, 0xc76c51a3 as U32,
+		0xd192e819 as U32, 0xd6990624 as U32, 0xf40e3585 as U32, 0x106aa070 as U32,
+		0x19a4c116 as U32, 0x1e376c08 as U32, 0x2748774c as U32, 0x34b0bcb5 as U32,
+		0x391c0cb3 as U32, 0x4ed8aa4a as U32, 0x5b9cca4f as U32, 0x682e6ff3 as U32,
+		0x748f82ee as U32, 0x78a5636f as U32, 0x84c87814 as U32, 0x8cc70208 as U32,
+		0x90befffa as U32, 0xa4506ceb as U32, 0xbef9a3f7 as U32, 0xc67178f2 as U32,
+	]
+	var h0: U32 = 0x6a09e667 as U32
+	var h1: U32 = 0xbb67ae85 as U32
+	var h2: U32 = 0x3c6ef372 as U32
+	var h3: U32 = 0xa54ff53a as U32
+	var h4: U32 = 0x510e527f as U32
+	var h5: U32 = 0x9b05688c as U32
+	var h6: U32 = 0x1f83d9ab as U32
+	var h7: U32 = 0x5be0cd19 as U32
+
+	let msg: List[U8] = []
+	var i: I64 = 0
+	for i < data.Len() {
+		msg.Push(data.ByteAt(i))
+		i += 1
+	}
+	let bitLen = (data.Len() as U64) * (8 as U64)
+	msg.Push(0x80 as U8)
+	for (msg.Len() % 64) != 56 {
+		msg.Push(0 as U8)
+	}
+	var sh: I64 = 56
+	for sh >= 0 {
+		msg.Push(((bitLen >> (sh as U64)) & (255 as U64)) as U8)
+		sh -= 8
+	}
+
+	let w: List[U32] = []
+	var wi: I64 = 0
+	for wi < 64 {
+		w.Push(0 as U32)
+		wi += 1
+	}
+
+	var off: I64 = 0
+	for off < msg.Len() {
+		var j: I64 = 0
+		for j < 16 {
+			let b0 = msg[off + j * 4] as U32
+			let b1 = msg[off + j * 4 + 1] as U32
+			let b2 = msg[off + j * 4 + 2] as U32
+			let b3 = msg[off + j * 4 + 3] as U32
+			w.Set(j, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
+			j += 1
+		}
+		j = 16
+		for j < 64 {
+			let s0 = ShaRotr32(w[j - 15], 7 as U32) ^ ShaRotr32(w[j - 15], 18 as U32) ^ (w[j - 15] >> 3)
+			let s1 = ShaRotr32(w[j - 2], 17 as U32) ^ ShaRotr32(w[j - 2], 19 as U32) ^ (w[j - 2] >> 10)
+			w.Set(j, w[j - 16] + s0 + w[j - 7] + s1)
+			j += 1
+		}
+		var a = h0; var b = h1; var c = h2; var d = h3
+		var e = h4; var f = h5; var g = h6; var hh = h7
+		j = 0
+		for j < 64 {
+			let S1 = ShaRotr32(e, 6 as U32) ^ ShaRotr32(e, 11 as U32) ^ ShaRotr32(e, 25 as U32)
+			let ch = (e & f) ^ ((e ^ (0xFFFFFFFF as U32)) & g)
+			let temp1 = hh + S1 + ch + k[j] + w[j]
+			let S0 = ShaRotr32(a, 2 as U32) ^ ShaRotr32(a, 13 as U32) ^ ShaRotr32(a, 22 as U32)
+			let maj = (a & b) ^ (a & c) ^ (b & c)
+			let temp2 = S0 + maj
+			hh = g; g = f; f = e; e = d + temp1
+			d = c; c = b; b = a; a = temp1 + temp2
+			j += 1
+		}
+		h0 = h0 + a; h1 = h1 + b; h2 = h2 + c; h3 = h3 + d
+		h4 = h4 + e; h5 = h5 + f; h6 = h6 + g; h7 = h7 + hh
+		off += 64
+	}
+
+	let out: List[U8] = []
+	let hs = [h0, h1, h2, h3, h4, h5, h6, h7]
+	for hv in hs {
+		out.Push(((hv >> 24) & (255 as U32)) as U8)
+		out.Push(((hv >> 16) & (255 as U32)) as U8)
+		out.Push(((hv >> 8) & (255 as U32)) as U8)
+		out.Push((hv & (255 as U32)) as U8)
+	}
+	out
+}
+
+pub fun Sha256Hex(data: String) -> String {
+	let hex = "0123456789abcdef"
+	let bytes = Sha256Bytes(data)
+	let sb = StringBuilder.New()
+	for b in bytes {
+		let v = b as I64
+		sb.AppendByte(hex.ByteAt((v >> 4) & 15))
+		sb.AppendByte(hex.ByteAt(v & 15))
+	}
+	sb.Build()
+}

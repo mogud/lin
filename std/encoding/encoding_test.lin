@@ -1,0 +1,22 @@
+@file:When(BuildTarget.IS_TEST)
+import std.testing
+
+@Test
+fun TestHexAndBase64(t: *testing.Test) {
+	t.Equal(HexEncode("hello"), "68656c6c6f")
+	let hd = match HexDecode("68656c6c6f") { .Ok(v) => v; .Err(_) => "" }
+	t.Equal(hd, "hello")
+	let badHex = match HexDecode("zz") { .Err(_) => true; .Ok(_) => false }
+	t.Assert(badHex)
+
+	t.Equal(Base64Encode("Man"), "TWFu")
+	t.Equal(Base64Encode("Ma"), "TWE=")
+	t.Equal(Base64Encode("M"), "TQ==")
+	t.Equal(Base64Encode("hello world"), "aGVsbG8gd29ybGQ=")
+	let bd = match Base64Decode("aGVsbG8gd29ybGQ=") { .Ok(v) => v; .Err(_) => "" }
+	t.Equal(bd, "hello world")
+
+	let uenc = Base64UrlEncode("a+b/c?d=1")
+	let udec = match Base64UrlDecode(uenc) { .Ok(v) => v; .Err(_) => "" }
+	t.Equal(udec, "a+b/c?d=1")
+}

@@ -1,0 +1,9 @@
+[package]
+name = "core"
+version = "0.1.0"
+entry = "."
+
+[workspace]
+members = [
+	"math",
+]

@@ -1,0 +1,80 @@
+/// std.rand: fast deterministic PRNG (SplitMix64 + Xoshiro256**) with time-seeded convenience.
+import std.time
+
+pub struct Rng {
+	s0: U64
+	s1: U64
+	s2: U64
+	s3: U64
+}
+
+@NoGC
+fun SplitMix64Next(var state: U64) -> U64 {
+	state = state + (0x9E3779B97F4A7C15 as U64)
+	var z = state
+	z = (z ^ (z >> 30)) * (0xBF58476D1CE4E5B9 as U64)
+	z = (z ^ (z >> 27)) * (0x94D049BB133111EB as U64)
+	z ^ (z >> 31)
+}
+
+@NoGC
+fun Rotl64(x: U64, k: U64) -> U64 {
+	(x << k) | (x >> ((64 as U64) - k))
+}
+
+def Rng {
+	/// Creates a deterministic RNG from a 64-bit seed (`@NoGC` compatible).
+	@NoGC
+	pub fun Seed(seed: U64) -> Rng {
+		var st = seed
+		let a = SplitMix64Next(var st)
+		let b = SplitMix64Next(var st)
+		let c = SplitMix64Next(var st)
+		let d = SplitMix64Next(var st)
+		Rng{ s0: a; s1: b; s2: c; s3: d }
+	}
+
+	/// Creates an RNG seeded from the monotonic clock.
+	pub fun New() -> Rng {
+		let ns = time.NowNanos() as U64
+		Rng.Seed(ns ^ (0xD1B54A32D192ED03 as U64))
+	}
+
+	@NoGC
+	pub fun NextU64(var self) -> U64 {
+		let res = Rotl64(self.s1 * (5 as U64), 7 as U64) * (9 as U64)
+		let t = self.s1 << 17
+		self.s2 = self.s2 ^ self.s0
+		self.s3 = self.s3 ^ self.s1
+		self.s1 = self.s1 ^ self.s2
+		self.s0 = self.s0 ^ self.s3
+		self.s2 = self.s2 ^ t
+		self.s3 = Rotl64(self.s3, 45 as U64)
+		res
+	}
+
+	@NoGC
+	pub fun NextI64(var self) -> I64 {
+		self.NextU64() as I64
+	}
+
+	/// Returns a uniform integer in `[min, max)`.
+	@NoGC
+	pub fun Range(var self, min: I64, max: I64) -> I64 {
+		if max <= min { return min }
+		let span = (max - min) as U64
+		min + ((self.NextU64() % span) as I64)
+	}
+
+	/// Returns a uniform float in `[0.0, 1.0)`.
+	@NoGC
+	pub fun NextF64(var self) -> F64 {
+		let bits = (self.NextU64() >> 11) as F64
+		bits * (1.0 / 9007199254740992.0)
+	}
+
+	@NoGC
+	pub fun NextBool(var self) -> Bool {
+		(self.NextU64() & (1 as U64)) != (0 as U64)
+	}
+}

@@ -1,0 +1,123 @@
+/// std.encoding: Hex and Base64 (standard + URL-safe) encoders & decoders.
+
+pub fun HexEncode(data: String) -> String {
+	let hex = "0123456789abcdef"
+	let sb = StringBuilder.New()
+	var i: I64 = 0
+	for i < data.Len() {
+		let b = data.ByteAt(i) as I64
+		let hi = (b >> 4) & 15
+		let lo = b & 15
+		sb.AppendByte(hex.ByteAt(hi))
+		sb.AppendByte(hex.ByteAt(lo))
+		i += 1
+	}
+	sb.Build()
+}
+
+fun HexVal(b: U8) -> I64 {
+	if b >= b'0' && b <= b'9' { return (b - b'0') as I64 }
+	if b >= b'a' && b <= b'f' { return (b - b'a') as I64 + 10 }
+	if b >= b'A' && b <= b'F' { return (b - b'A') as I64 + 10 }
+	-1
+}
+
+pub fun HexDecode(s: String) -> String ! String {
+	if (s.Len() % 2) != 0 {
+		return .Err("hex: odd input length")
+	}
+	let sb = StringBuilder.New()
+	var i: I64 = 0
+	for i < s.Len() {
+		let hi = HexVal(s.ByteAt(i))
+		let lo = HexVal(s.ByteAt(i + 1))
+		if hi < 0 || lo < 0 {
+			return .Err("hex: invalid hex digit")
+		}
+		sb.AppendByte(((hi << 4) | lo) as U8)
+		i += 2
+	}
+	.Ok(sb.Build())
+}
+
+fun Base64EncodeWithAlphabet(data: String, alpha: String, pad: Bool) -> String {
+	let sb = StringBuilder.New()
+	let n = data.Len()
+	var i: I64 = 0
+	for i < n {
+		let b0 = data.ByteAt(i) as I64
+		let has1 = i + 1 < n
+		let has2 = i + 2 < n
+		let b1 = if has1 { data.ByteAt(i + 1) as I64 } else { 0 }
+		let b2 = if has2 { data.ByteAt(i + 2) as I64 } else { 0 }
+		let trip = (b0 << 16) | (b1 << 8) | b2
+		sb.AppendByte(alpha.ByteAt((trip >> 18) & 63))
+		sb.AppendByte(alpha.ByteAt((trip >> 12) & 63))
+		if has1 {
+			sb.AppendByte(alpha.ByteAt((trip >> 6) & 63))
+		} else if pad {
+			sb.AppendByte(b'=')
+		}
+		if has2 {
+			sb.AppendByte(alpha.ByteAt(trip & 63))
+		} else if pad {
+			sb.AppendByte(b'=')
+		}
+		i += 3
+	}
+	sb.Build()
+}
+
+pub fun Base64Encode(data: String) -> String {
+	Base64EncodeWithAlphabet(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", true)
+}
+
+pub fun Base64UrlEncode(data: String) -> String {
+	Base64EncodeWithAlphabet(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", false)
+}
+
+fun Base64CharVal(b: U8, urlSafe: Bool) -> I64 {
+	if b >= b'A' && b <= b'Z' { return (b - b'A') as I64 }
+	if b >= b'a' && b <= b'z' { return (b - b'a') as I64 + 26 }
+	if b >= b'0' && b <= b'9' { return (b - b'0') as I64 + 52 }
+	if !urlSafe && b == b'+' { return 62 }
+	if !urlSafe && b == b'/' { return 63 }
+	if urlSafe && b == b'-' { return 62 }
+	if urlSafe && b == b'_' { return 63 }
+	-1
+}
+
+fun Base64DecodeImpl(s: String, urlSafe: Bool) -> String ! String {
+	let sb = StringBuilder.New()
+	var buf: I64 = 0
+	var bits: I64 = 0
+	var i: I64 = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b == b'=' { break }
+		if b == b' ' || b == b'\n' || b == b'\r' || b == b'\t' {
+			i += 1
+			continue
+		}
+		let v = Base64CharVal(b, urlSafe)
+		if v < 0 {
+			return .Err("base64: invalid character")
+		}
+		buf = (buf << 6) | v
+		bits += 6
+		if bits >= 8 {
+			bits -= 8
+			sb.AppendByte(((buf >> bits) & 255) as U8)
+		}
+		i += 1
+	}
+	.Ok(sb.Build())
+}
+
+pub fun Base64Decode(s: String) -> String ! String {
+	Base64DecodeImpl(s, false)
+}
+
+pub fun Base64UrlDecode(s: String) -> String ! String {
+	Base64DecodeImpl(s, true)
+}

@@ -1,6 +1,7 @@
 [workspace]
 members = [
 	"compiler",
+	"core",
 	"std",
 	"runtime",
 	"tests",
