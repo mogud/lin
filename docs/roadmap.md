@@ -88,7 +88,7 @@
 - [ ] `unsafe` 底层体验优化（`unsafe` 内支持 `as` 裸指针/地址互转、指针 `+=`/`-=`、`VolatileRead`/`VolatileWrite` 及 `@file:NoGC` 整文件生效）
 - [ ] 三端 DWARF 调试信息生成与 VS Code 调试集成（阶段 1：PE64 / ELF64 / Mach-O 64 直出无重定位 DWARF `.debug_line` / `.debug_info` / `.debug_abbrev` / `.debug_str` 与符号表，支持 `gdb`/`lldb`/CodeLLDB 源码行断点与栈回溯；阶段 2：局部变量、参数位置与结构体类型 DIE）
 - [ ] 运行时性能与并发诊断工具链（`LIN_GCTRACE=1` GC 停顿日志、类 `pprof` CPU/Heap 火焰图采样、协程转储 `DumpTasks`、Debug 溢出/空指针检查，以及两阶段 `--race` 数据竞争检测）
-- [ ] 编译器子包拆分（将 `compiler/` 拆分为前端、语义/IR、各平台 Native 后端、LSP 与 CLI 驱动等独立子包，缩小单次改动的重编范围）
+- [ ] 编译器子包拆分与惯用 Lin 风格重构（将 `compiler/` 按依赖拆分为 `diag`/前端/语义/IR/各平台 Native 后端/LSP/CLI 等独立子包，随拆分渐进消除早期自举遗留的 `Dummy*` 哨兵值与平行数组，改用 `?T`/`T ! E`/结构化类型，缩小单次改动重编范围）
 - [ ] 包级增量编译缓存（按源码与依赖哈希缓存包级前端/IR/目标产物，未改动子包直接复用，避免全量重编）
 - [ ] 编译器前后端编译提速（前端并行解析与类型检查、后端代码生成并行化与热点路径分配优化，进一步压低 x86_64/ARM64 编译耗时）
 
