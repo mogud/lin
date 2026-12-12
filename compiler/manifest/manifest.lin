@@ -1,5 +1,6 @@
 import std.fs
 import std.os
+import target
 
 pub struct DepSpec {
 	pub name: String
@@ -72,7 +73,7 @@ pub struct Manifest {
 
 def Manifest {
 	/// Resolves effective dependencies for `spec`, merging `[dependencies]` with matching `[target.<cond>.dependencies]`.
-	pub fun DepsForTarget(self, spec: TargetSpec) -> Map[String, String] {
+	pub fun DepsForTarget(self, spec: target.TargetSpec) -> Map[String, String] {
 		let merged: Map[String, String] = [:]
 		for k, v in self.deps {
 			merged.Set(k, v)
@@ -88,7 +89,7 @@ def Manifest {
 	}
 
 	/// Resolves full `DepSpec` entries (path + git) for `spec`.
-	pub fun DepSpecsForTarget(self, spec: TargetSpec) -> Map[String, DepSpec] {
+	pub fun DepSpecsForTarget(self, spec: target.TargetSpec) -> Map[String, DepSpec] {
 		let merged: Map[String, DepSpec] = [:]
 		for k, v in self.depSpecs {
 			merged.Set(k, v)
@@ -115,7 +116,7 @@ pub struct TargetContext {
 	pub manifest: Manifest
 }
 
-fun TrimSpaces(s: String) -> String {
+pub fun TrimSpaces(s: String) -> String {
 	var start = 0
 	for start < s.Len() {
 		let b = s.ByteAt(start)
@@ -674,7 +675,7 @@ pub fun ResolveGitDep(projectDir: String, dep: DepSpec, lock: Map[String, LockEn
 }
 
 /// Resolves all dependencies (path + git) for `spec`, writing `lin.lock` when Git dependencies are newly pinned.
-pub fun ResolveManifestDeps(projectDir: String, manifest: Manifest, spec: TargetSpec) -> Map[String, String] {
+pub fun ResolveManifestDeps(projectDir: String, manifest: Manifest, spec: target.TargetSpec) -> Map[String, String] {
 	let specs = manifest.DepSpecsForTarget(spec)
 	let resolved: Map[String, String] = [:]
 	var hasGit = false

@@ -1,5 +1,7 @@
 import std.os
 import std.fs
+import target { BinTargetArch; BinTargetOS; BinFormat; TargetSpec; ParseBinTargetArch; ParseBinTargetOS; HostTargetSpec; ParseTargetSpec; TargetSpecFromStrings }
+import manifest { DepSpec; LockEntry; TargetDepGroup; Manifest; EnclosingManifest; TargetContext; ParseManifest; EmptyManifest; LoadManifest; FindEnclosingPackage; InitProject; ParseLockfile; FormatLockfile; LoadLockfile; SaveLockfile; ResolveGitDep; ResolveManifestDeps; TrimSpaces }
 
 const LIN_VERSION: String = "0.1.0-selfhosted"
 
@@ -656,7 +658,7 @@ fun RunWorkspaceTestsParallel(wsJobs: List[TestJobSpec], rtDirArg: String, stdDi
 		sb.Append(QuoteShellArg(entry))
 		sb.Append(" --target ")
 		sb.Append(spec.ShortName())
-		sb.Append(" -j 1 --skip-empty")
+		sb.Append(" -j 1 --skip-empty --single-package")
 		if noCache { sb.Append(" --no-cache") }
 		if verbose { sb.Append(" -v") }
 		if filter != "" {
@@ -2103,6 +2105,7 @@ pub fun Main() -> I64 {
 		var jobs: I64 = 4
 		var noCache = false
 		var skipEmpty = false
+		var singlePackage = false
 		var verbose = false
 		var listOnly = false
 		var failFast = false
@@ -2153,6 +2156,9 @@ pub fun Main() -> I64 {
 			} else if args[i] == "--skip-empty" {
 				skipEmpty = true
 				i += 1
+			} else if args[i] == "--single-package" {
+				singlePackage = true
+				i += 1
 			} else if args[i] == "--runtime" && i + 1 < args.Len() {
 				rtDirArg = args[i + 1]
 				i += 2
@@ -2174,7 +2180,11 @@ pub fun Main() -> I64 {
 				i += 1
 			}
 		}
-		let jobSpecs = ExpandTestJobSpecs(rawTargets, filter)
+		let jobSpecs: List[TestJobSpec] = if singlePackage && rawTargets.Len() == 1 {
+			[TestJobSpec{ ctx: ResolveTargetContext(rawTargets[0]); filter: filter }]
+		} else {
+			ExpandTestJobSpecs(rawTargets, filter)
+		}
 		if jobSpecs.Len() == 0 {
 			Println("用法: lin " + cmd + " [path | mod.Test | dir/...] [--target <arch>-<os>] [--runtime <dir>] [--std <dir>] [-f <filter>] [-v] [-j <n>] [--list] [--fail-fast] [--no-cache]")
 			return 2

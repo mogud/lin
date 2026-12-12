@@ -1,4 +1,6 @@
 import std.fs
+import dwarf { DwarfFuncRec; DwarfSections; BuildDwarfSections }
+import target { BinTargetArch; BinTargetOS; BinFormat; TargetSpec; HostTargetSpec }
 
 // Pure Lin Native ARM64 (AArch64 / A64) Backend for `aarch64-linux` ELF64.
 // Zero external assembler/linker: encodes 32-bit A64 machine code directly and links standalone ELF64 binaries.
@@ -490,7 +492,7 @@ pub struct Arm64Linker {
 	pub isShared: Bool = false
 	pub sharedName: String = ""
 	pub exportSyms: List[String] = []
-	pub debugFuncs: List[NatDebugFuncRec] = []
+	pub debugFuncs: List[DwarfFuncRec] = []
 	pub errors: List[String]
 }
 
@@ -2612,7 +2614,7 @@ def Arm64Linker {
 			self.stackFuncs[funcIdx] = sf
 		}
 		let dbgName = if fn.linName != "" { fn.linName } else { fn.name }
-		self.debugFuncs.Push(NatDebugFuncRec{
+		self.debugFuncs.Push(DwarfFuncRec{
 			startOff: startOff
 			endOff: self.asm.Pos()
 			line: fn.sourceLine

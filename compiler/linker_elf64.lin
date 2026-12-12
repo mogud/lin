@@ -1,3 +1,5 @@
+import dwarf { DwarfSections; BuildDwarfSections }
+
 /// Builds Linux x86_64 ELF64 dynamic executable bytes in memory: .text, .rdata (.dynstr/.dynsym/.hash/.rela.dyn), .data (.got/.dynamic).
 pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
 	lk.EmitBlockingWrappers()

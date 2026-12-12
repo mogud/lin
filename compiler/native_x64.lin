@@ -1,5 +1,7 @@
 import std.os
 import std.fs
+import dwarf { DwarfFuncRec; DwarfSections; BuildDwarfSections }
+import target { BinTargetArch; BinTargetOS; BinFormat; TargetSpec; HostTargetSpec }
 
 fun NatMarkExecutableIfUnixHost(outExe: String) {
 	if os.HostOS() != "windows" {
@@ -976,14 +978,6 @@ struct NatStackFuncRec {
 	pub saveRegsPacked: I64
 	pub ptrOffs: List[I64]
 	pub traceSym: String
-}
-
-struct NatDebugFuncRec {
-	pub startOff: I64
-	pub endOff: I64
-	pub line: I64
-	pub name: String
-	pub file: String
 }
 
 struct NatStackAggItem {
@@ -2058,7 +2052,7 @@ struct NatLinker {
 	pub isShared: Bool = false
 	pub sharedName: String = ""
 	pub exportSyms: List[String] = []
-	pub debugFuncs: List[NatDebugFuncRec] = []
+	pub debugFuncs: List[DwarfFuncRec] = []
 }
 
 fun NatPackSaveRegs(saveRegs: List[I64]) -> I64 {
@@ -4066,7 +4060,7 @@ def NatLinker {
 		}
 		self.stackFuncs[funcIdx].endOff = self.asm.code.Len()
 		let dbgName = if fn.linName != "" { fn.linName } else { fn.name }
-		self.debugFuncs.Push(NatDebugFuncRec{
+		self.debugFuncs.Push(DwarfFuncRec{
 			startOff: self.stackFuncs[funcIdx].startOff
 			endOff: self.stackFuncs[funcIdx].endOff
 			line: fn.sourceLine

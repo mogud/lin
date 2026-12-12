@@ -1,5 +1,7 @@
 import std.os
 import std.fs
+import target { TargetSpec; HostTargetSpec }
+import manifest { Manifest; TargetContext; EnclosingManifest; FindEnclosingPackage; ResolveManifestDeps; TrimSpaces }
 
 struct LspSymbolMatch {
 	found: Bool

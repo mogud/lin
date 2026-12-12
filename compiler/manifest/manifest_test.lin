@@ -1,6 +1,7 @@
 @file:When(BuildTarget.IS_TEST)
 
 import std.testing
+import target { TargetSpec; ParseTargetSpec; HostTargetSpec }
 
 @Test
 fun TestParseManifestPackageAndDeps(t: *testing.Test) {
@@ -52,21 +53,13 @@ fun TestWorkspaceAndEnclosingPackageManifests(t: *testing.Test) {
 
 @Test
 fun TestTargetSpecAndConditionalManifestDeps(t: *testing.Test) {
-	let wOpt = ParseTargetSpec("x86_64-windows")
-	let lOpt = ParseTargetSpec("x86_64-linux")
-	let mOpt = ParseTargetSpec("aarch64-macos")
-	let wasmOpt = ParseTargetSpec("wasm32-wasi")
-	let badOpt = ParseTargetSpec("plan9-mips")
-	let badOrderOpt = ParseTargetSpec("windows-x64")
-	let badAbiOpt = ParseTargetSpec("x86_64-linux-musl")
-	let badIsNone = match badOpt { .None => true; _ => false }
-	let badOrderIsNone = match badOrderOpt { .None => true; _ => false }
-	let badAbiIsNone = match badAbiOpt { .None => true; _ => false }
-	t.Assert(badIsNone && badOrderIsNone && badAbiIsNone)
-	let win = match wOpt { .Some(v) => v; .None => HostTargetSpec() }
-	let lin = match lOpt { .Some(v) => v; .None => HostTargetSpec() }
-	let mac = match mOpt { .Some(v) => v; .None => HostTargetSpec() }
-	let wasm = match wasmOpt { .Some(v) => v; .None => HostTargetSpec() }
+	let win = ParseTargetSpec("x86_64-windows") ?? HostTargetSpec()
+	let lin = ParseTargetSpec("x86_64-linux") ?? HostTargetSpec()
+	let mac = ParseTargetSpec("aarch64-macos") ?? HostTargetSpec()
+	let wasm = ParseTargetSpec("wasm32-wasi") ?? HostTargetSpec()
+	t.Assert(ParseTargetSpec("plan9-mips") == .None)
+	t.Assert(ParseTargetSpec("windows-x64") == .None)
+	t.Assert(ParseTargetSpec("x86_64-linux-musl") == .None)
 	t.Equal(win.ShortName(), "x86_64-windows")
 	t.Equal(win.ExeSuffix(), ".exe")
 	t.Assert(win.IsWindows() && !win.IsSysV() && win.SupportsNativeX64())

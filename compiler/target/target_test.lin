@@ -1,0 +1,29 @@
+@file:When(BuildTarget.IS_TEST)
+import std.testing
+
+@Test
+fun TestTargetSpecParsingAndProperties(t: *testing.Test) {
+	t.Assert(ParseTargetSpec("plan9-mips") == .None)
+	t.Assert(ParseTargetSpec("windows-x64") == .None)
+	t.Assert(ParseTargetSpec("x86_64-linux-musl") == .None)
+
+	let win = ParseTargetSpec("x86_64-windows") ?? HostTargetSpec()
+	let lin = ParseTargetSpec("x86_64-linux") ?? HostTargetSpec()
+	let mac = ParseTargetSpec("aarch64-macos") ?? HostTargetSpec()
+	let wasm = ParseTargetSpec("wasm32-wasi") ?? HostTargetSpec()
+
+	t.Equal(win.ShortName(), "x86_64-windows")
+	t.Equal(win.ExeSuffix(), ".exe")
+	t.Assert(win.IsWindows() && !win.IsSysV() && win.SupportsNativeX64())
+
+	t.Equal(lin.ShortName(), "x86_64-linux")
+	t.Equal(lin.ExeSuffix(), "")
+	t.Assert(lin.IsLinux() && lin.IsUnix() && lin.IsSysV() && lin.SupportsNativeX64())
+
+	t.Equal(mac.ShortName(), "aarch64-macos")
+	t.Assert(mac.IsMacOS() && mac.IsUnix() && !mac.SupportsNativeX64())
+
+	t.Equal(wasm.ShortName(), "wasm32-wasi")
+	t.Equal(wasm.ExeSuffix(), ".wasm")
+	t.Equal(wasm.PointerWidth(), 32)
+}

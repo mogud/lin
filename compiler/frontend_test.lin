@@ -2,6 +2,8 @@
 
 import std.testing
 import std.fs
+import target { BinTargetArch; BinTargetOS; BinFormat; TargetSpec; HostTargetSpec; ParseTargetSpec; TargetSpecFromStrings }
+import manifest { DepSpec; LockEntry; Manifest; ParseManifest; LoadManifest; ParseLockfile; FormatLockfile; ResolveManifestDeps }
 
 @Test
 fun TestLexerBasicTokens(t: *testing.Test) {

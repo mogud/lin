@@ -1,3 +1,5 @@
+import dwarf { DwarfSections; BuildDwarfSections }
+
 /// Builds Windows PE32+ executable bytes in memory: .text, .rdata (w/ IAT & Imports), .data, .reloc.
 pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 	lk.EmitBlockingWrappers()

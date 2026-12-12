@@ -1,5 +1,6 @@
 import std.fs
 import std.os
+import target { BinTargetArch; BinTargetOS; BinFormat; TargetSpec; HostTargetSpec }
 
 // Pure Lin Native WebAssembly 32-bit (WASM32) Backend.
 // Supports both `wasm32-wasi` (WASI Preview 1 `_start`, `fd_write`, `proc_exit`, `clock_time_get`)

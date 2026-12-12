@@ -3,5 +3,15 @@ name = "compiler"
 version = "0.1.0"
 entry = "."
 
+[workspace]
+members = [
+	"dwarf",
+	"target",
+	"manifest",
+]
+
 [dependencies]
 std = { path = "../std" }
+dwarf = { path = "dwarf" }
+target = { path = "target" }
+manifest = { path = "manifest" }

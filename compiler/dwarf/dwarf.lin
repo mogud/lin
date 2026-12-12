@@ -1,0 +1,265 @@
+// Pure Lin DWARF v4 debug info encoder (relocation-free, shared by PE64 / ELF64 / Mach-O 64).
+
+pub struct DwarfFuncRec {
+	pub startOff: I64
+	pub endOff: I64
+	pub line: I64
+	pub name: String
+	pub file: String
+}
+
+pub struct DwarfSections {
+	pub debugAbbrev: List[U8]
+	pub debugInfo: List[U8]
+	pub debugLine: List[U8]
+	pub debugStr: List[U8]
+	pub hasData: Bool
+}
+
+fun EmitU8(var buf: List[U8], v: I64) {
+	buf.Push((v & 0xFF) as U8)
+}
+
+fun EmitU16LE(var buf: List[U8], v: I64) {
+	buf.Push((v & 0xFF) as U8)
+	buf.Push(((v >> 8) & 0xFF) as U8)
+}
+
+fun EmitU32LE(var buf: List[U8], v: I64) {
+	buf.Push((v & 0xFF) as U8)
+	buf.Push(((v >> 8) & 0xFF) as U8)
+	buf.Push(((v >> 16) & 0xFF) as U8)
+	buf.Push(((v >> 24) & 0xFF) as U8)
+}
+
+fun EmitU64LE(var buf: List[U8], v: I64) {
+	EmitU32LE(var buf, v)
+	EmitU32LE(var buf, (v >> 32) & 0xFFFFFFFF)
+}
+
+fun PatchU32LE(var buf: List[U8], off: I64, v: I64) {
+	buf.Set(off, (v & 0xFF) as U8)
+	buf.Set(off + 1, ((v >> 8) & 0xFF) as U8)
+	buf.Set(off + 2, ((v >> 16) & 0xFF) as U8)
+	buf.Set(off + 3, ((v >> 24) & 0xFF) as U8)
+}
+
+fun EmitCStr(var buf: List[U8], s: String) {
+	var i: I64 = 0
+	for i < s.Len() {
+		buf.Push(s.ByteAt(i))
+		i += 1
+	}
+	buf.Push(0 as U8)
+}
+
+fun EmitULEB128(var buf: List[U8], valIn: I64) {
+	var v = valIn
+	for true {
+		var byte = v & 0x7F
+		v = v >> 7
+		if v != 0 {
+			byte = byte | 0x80
+		}
+		buf.Push(byte as U8)
+		if v == 0 { break }
+	}
+}
+
+fun EmitSLEB128(var buf: List[U8], valIn: I64) {
+	var v = valIn
+	for true {
+		var byte = v & 0x7F
+		v = v >> 7
+		let signBit = (byte & 0x40) != 0
+		let done = (v == 0 && !signBit) || (v == -1 && signBit)
+		if !done {
+			byte = byte | 0x80
+		}
+		buf.Push(byte as U8)
+		if done { break }
+	}
+}
+
+fun InternStr(var strBuf: List[U8], strMap: Map[String, I64], s: String) -> I64 {
+	if strMap.Has(s) {
+		return strMap.GetOr(s, 0)
+	}
+	let off = strBuf.Len()
+	EmitCStr(var strBuf, s)
+	strMap.Set(s, off)
+	off
+}
+
+fun NormalizePath(p: String) -> String {
+	if p.Len() == 0 { return "<unknown>" }
+	let sb = StringBuilder.New()
+	var i: I64 = 0
+	for i < p.Len() {
+		let b = p.ByteAt(i)
+		if b == b'\\' {
+			sb.Append("/")
+		} else {
+			sb.AppendByte(b)
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+pub fun BuildDwarfSections(debugFuncs: List[DwarfFuncRec], textBaseVA: I64) -> DwarfSections {
+	var abbrev: List[U8] = []
+	var info: List[U8] = []
+	var line: List[U8] = []
+	var strBuf: List[U8] = []
+	if debugFuncs.Len() == 0 {
+		return DwarfSections{ debugAbbrev: abbrev; debugInfo: info; debugLine: line; debugStr: strBuf; hasData: false }
+	}
+
+	let validIdxs: List[I64] = []
+	var minOff: I64 = -1
+	var maxOff: I64 = 0
+	var fi: I64 = 0
+	for fi < debugFuncs.Len() {
+		let df = debugFuncs[fi]
+		if df.endOff > df.startOff && df.name.Len() > 0 {
+			validIdxs.Push(fi)
+			if minOff < 0 || df.startOff < minOff { minOff = df.startOff }
+			if df.endOff > maxOff { maxOff = df.endOff }
+		}
+		fi += 1
+	}
+	if validIdxs.Len() == 0 || minOff < 0 || maxOff <= minOff {
+		return DwarfSections{ debugAbbrev: abbrev; debugInfo: info; debugLine: line; debugStr: strBuf; hasData: false }
+	}
+
+	let fileList: List[String] = []
+	let fileMap: Map[String, I64] = [:]
+	for idx in validIdxs {
+		let fpath = NormalizePath(debugFuncs[idx].file)
+		if !fileMap.Has(fpath) {
+			fileList.Push(fpath)
+			fileMap.Set(fpath, fileList.Len())
+		}
+	}
+	let primaryFile = if fileList.Len() > 0 { fileList[0] } else { "main.lin" }
+
+	let strMap: Map[String, I64] = [:]
+	_ = InternStr(var strBuf, strMap, "")
+	let prodStrOff = InternStr(var strBuf, strMap, "lin native compiler")
+	let cuNameOff = InternStr(var strBuf, strMap, primaryFile)
+	let compDirOff = InternStr(var strBuf, strMap, ".")
+
+	// .debug_abbrev
+	EmitULEB128(var abbrev, 1)
+	EmitULEB128(var abbrev, 0x11)
+	EmitU8(var abbrev, 1)
+	EmitULEB128(var abbrev, 0x25); EmitULEB128(var abbrev, 0x0e)
+	EmitULEB128(var abbrev, 0x13); EmitULEB128(var abbrev, 0x05)
+	EmitULEB128(var abbrev, 0x03); EmitULEB128(var abbrev, 0x0e)
+	EmitULEB128(var abbrev, 0x1b); EmitULEB128(var abbrev, 0x0e)
+	EmitULEB128(var abbrev, 0x11); EmitULEB128(var abbrev, 0x01)
+	EmitULEB128(var abbrev, 0x12); EmitULEB128(var abbrev, 0x06)
+	EmitULEB128(var abbrev, 0x10); EmitULEB128(var abbrev, 0x17)
+	EmitU8(var abbrev, 0); EmitU8(var abbrev, 0)
+
+	EmitULEB128(var abbrev, 2)
+	EmitULEB128(var abbrev, 0x2e)
+	EmitU8(var abbrev, 0)
+	EmitULEB128(var abbrev, 0x03); EmitULEB128(var abbrev, 0x0e)
+	EmitULEB128(var abbrev, 0x3a); EmitULEB128(var abbrev, 0x06)
+	EmitULEB128(var abbrev, 0x3b); EmitULEB128(var abbrev, 0x06)
+	EmitULEB128(var abbrev, 0x11); EmitULEB128(var abbrev, 0x01)
+	EmitULEB128(var abbrev, 0x12); EmitULEB128(var abbrev, 0x06)
+	EmitU8(var abbrev, 0); EmitU8(var abbrev, 0)
+	EmitU8(var abbrev, 0)
+
+	// .debug_info
+	let infoLenOff = info.Len()
+	EmitU32LE(var info, 0)
+	EmitU16LE(var info, 4)
+	EmitU32LE(var info, 0)
+	EmitU8(var info, 8)
+
+	EmitULEB128(var info, 1)
+	EmitU32LE(var info, prodStrOff)
+	EmitU16LE(var info, 0x000c)
+	EmitU32LE(var info, cuNameOff)
+	EmitU32LE(var info, compDirOff)
+	EmitU64LE(var info, textBaseVA + minOff)
+	EmitU32LE(var info, maxOff - minOff)
+	EmitU32LE(var info, 0)
+
+	for idx in validIdxs {
+		let df = debugFuncs[idx]
+		let fpath = NormalizePath(df.file)
+		let fIdx = fileMap.GetOr(fpath, 1)
+		let fLine = if df.line > 0 { df.line } else { 1 }
+		let fnNameOff = InternStr(var strBuf, strMap, df.name)
+		EmitULEB128(var info, 2)
+		EmitU32LE(var info, fnNameOff)
+		EmitU32LE(var info, fIdx)
+		EmitU32LE(var info, fLine)
+		EmitU64LE(var info, textBaseVA + df.startOff)
+		EmitU32LE(var info, df.endOff - df.startOff)
+	}
+	EmitU8(var info, 0)
+	PatchU32LE(var info, infoLenOff, info.Len() - 4)
+
+	// .debug_line (DWARF v4)
+	let lineLenOff = line.Len()
+	EmitU32LE(var line, 0)
+	EmitU16LE(var line, 4)
+	let hdrLenOff = line.Len()
+	EmitU32LE(var line, 0)
+	let hdrStart = line.Len()
+	EmitU8(var line, 1)
+	EmitU8(var line, 1)
+	EmitU8(var line, 1)
+	EmitU8(var line, 251)
+	EmitU8(var line, 14)
+	EmitU8(var line, 13)
+	let stdLens = [0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1]
+	for sl in stdLens { EmitU8(var line, sl) }
+	EmitU8(var line, 0)
+	for fpath in fileList {
+		EmitCStr(var line, fpath)
+		EmitULEB128(var line, 0)
+		EmitULEB128(var line, 0)
+		EmitULEB128(var line, 0)
+	}
+	EmitU8(var line, 0)
+	PatchU32LE(var line, hdrLenOff, line.Len() - hdrStart)
+
+	for idx in validIdxs {
+		let df = debugFuncs[idx]
+		let fpath = NormalizePath(df.file)
+		let fIdx = fileMap.GetOr(fpath, 1)
+		let fLine = if df.line > 0 { df.line } else { 1 }
+		EmitU8(var line, 4)
+		EmitULEB128(var line, fIdx)
+		EmitU8(var line, 0)
+		EmitULEB128(var line, 9)
+		EmitU8(var line, 2)
+		EmitU64LE(var line, textBaseVA + df.startOff)
+		EmitU8(var line, 3)
+		EmitSLEB128(var line, fLine - 1)
+		EmitU8(var line, 1)
+		EmitU8(var line, 0)
+		EmitULEB128(var line, 9)
+		EmitU8(var line, 2)
+		EmitU64LE(var line, textBaseVA + df.endOff)
+		EmitU8(var line, 0)
+		EmitULEB128(var line, 1)
+		EmitU8(var line, 1)
+	}
+	PatchU32LE(var line, lineLenOff, line.Len() - 4)
+
+	DwarfSections{
+		debugAbbrev: abbrev
+		debugInfo: info
+		debugLine: line
+		debugStr: strBuf
+		hasData: true
+	}
+}
