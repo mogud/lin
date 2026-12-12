@@ -84,7 +84,9 @@
 - [x] 官方 Release 二进制自举切换与彻底移除 C17 后端（零外部工具链冷启动 + SHA-256 校验）
 - [x] 现代 `lin test` 体验（多包并行调度 `-j`、内容寻址测试结果缓存 `(cached)`、点号模块/用例过滤、`--list`/`--fail-fast` 与单包 `-v` 实时流式输出）
 - [x] 现代 `lin bench` 体验（预热 + 多轮统计采样 `Median`/`+/-`/`Mean`、GC 原生 `B/op` 与 `allocs/op`、`b.Run` 子基准、逐条实时流式对齐表 / Markdown / JSON 输出及 `--save`/`--compare` 基线对比）
-- [ ] 编译器报错源码片段与高亮诊断（结合行号/列号展示出错源码上下文与 `^~~~` 标记）
+- [ ] 编译器报错源码片段、高亮诊断与 Warning 体系（结合行号/列号展示出错上下文与 `^~~~` 标记，支持未使用变量/未使用 `import`/不可达代码警告及 `--deny-warnings`）
+- [ ] `lin doc` 文档生成工具（基于前端 AST 与语义模型将 `///`/`//!` 注释渲染为离线 HTML / Markdown API 文档）
+- [ ] 高频应用标准库补齐（`core.math` 0-GC 数学库、`std.rand` 确定性 PRNG 与 CSPRNG、`std.encoding`/`std.hash` Hex/Base64/CRC32/SHA-256、轻量 `std.http`）
 - [ ] `unsafe` 底层体验优化（`unsafe` 内支持 `as` 裸指针/地址互转、指针 `+=`/`-=`、`VolatileRead`/`VolatileWrite` 及 `@file:NoGC` 整文件生效）
 - [ ] 三端 DWARF 调试信息生成与 VS Code 调试集成（阶段 1：PE64 / ELF64 / Mach-O 64 直出无重定位 DWARF `.debug_line` / `.debug_info` / `.debug_abbrev` / `.debug_str` 与符号表，支持 `gdb`/`lldb`/CodeLLDB 源码行断点与栈回溯；阶段 2：局部变量、参数位置与结构体类型 DIE）
 - [ ] 运行时性能与并发诊断工具链（`LIN_GCTRACE=1` GC 停顿日志、类 `pprof` CPU/Heap 火焰图采样、协程转储 `DumpTasks`、Debug 溢出/空指针检查，以及两阶段 `--race` 数据竞争检测）
@@ -92,9 +94,11 @@
 - [ ] 包级增量编译缓存（按源码与依赖哈希缓存包级前端/IR/目标产物，未改动子包直接复用，避免全量重编）
 - [ ] 编译器前后端编译提速（前端并行解析与类型检查、后端代码生成并行化与热点路径分配优化，进一步压低 x86_64/ARM64 编译耗时）
 
-## M8：无运行时嵌入式与热更新能力（规划中）
+## M8：无运行时嵌入式、多端拓展与生态（规划中）
 
-目标：在不破坏默认构建极简二进制与零额外代价的前提下，拓展底层嵌入式与客户端动态热更新场景。
+目标：在不破坏默认构建极简二进制与零额外代价的前提下，拓展底层嵌入式、移动端原生库、包生态与客户端动态热更新场景。
 
 - [ ] 无运行时 / 无 GC 的类 C 与单片机环境（已确定方向，细节见 `docs/spec.md` §7：Package 级 `lin.toml` `nogc = true` + 构建级 `runtime = "none"` Freestanding、`core`（0-GC/零 OS）+ `std` 两层库划分、裸机 `panic` 接管，并评估 ARM Cortex-M / RISC-V 32 位目标与链接脚本支持）
+- [ ] 移动端原生目标延伸（复用现有 ARM64 ELF64 + `--shared` 适配 `aarch64-android` Bionic 与 `aarch64-ohos` OpenHarmony musl `.so` 动态库输出）
+- [ ] 极简静态包索引与工程模板（Cargo Sparse Index 风格纯静态 HTTP 包索引协议、`lin init --bin|--lib|--nogc` 模板）
 - [ ] 可选 `--hot-update` 混合热更新模式（待讨论，IR 稳定后立项：默认构建零开销；开启后业务模块默认 AOT 满速运行，下发新版字节码时按模块切入解释器执行）
