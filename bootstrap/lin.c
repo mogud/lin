@@ -41403,6 +41403,18 @@ static void lin_m_Arm64Linker_EmitFullRuntimeStubs(lin_T_Arm64Linker * v_self, L
         lin_m_Arm64Asm_Ret(&((v_self)->f_asm));
     }
     lin_m_Arm64Linker_EmitDivZeroPanicStubs(v_self);
+    if ((!(lin_map_has_Map_String_P_IrFunc((v_self)->f_allFuncs, lin_str_lit("lin_recover_run", 15))))) {
+        lin_map_set_Map_String_I64((v_self)->f_fnAddrs, lin_str_lit("lin_recover_run", 15), lin_m_Arm64Asm_Pos((v_self)->f_asm));
+        lin_set_add_String((v_self)->f_definedSyms, lin_str_lit("lin_recover_run", 15));
+        lin_m_Arm64Asm_PushPair(&((v_self)->f_asm), lin_c_ARM64_FP, lin_c_ARM64_LR);
+        lin_m_Arm64Asm_MovFromSp(&((v_self)->f_asm), lin_c_ARM64_FP);
+        lin_m_Arm64Asm_MovReg(&((v_self)->f_asm), lin_c_ARM64_X16, lin_c_ARM64_X0);
+        lin_m_Arm64Asm_MovReg(&((v_self)->f_asm), lin_c_ARM64_X0, lin_c_ARM64_X1);
+        lin_m_Arm64Asm_Blr(&((v_self)->f_asm), lin_c_ARM64_X16);
+        lin_m_Arm64Asm_MovImm64(&((v_self)->f_asm), lin_c_ARM64_X0, ((int64_t)1));
+        lin_m_Arm64Asm_PopPair(&((v_self)->f_asm), lin_c_ARM64_FP, lin_c_ARM64_LR);
+        lin_m_Arm64Asm_Ret(&((v_self)->f_asm));
+    }
     LinList * v_noopSyms = lin_list_from_String((LinString[]){ lin_str_lit("lin_plat_test_active", 20), lin_str_lit("lin_plat_try_recover_unwind", 27), lin_str_lit("lin_plat_recover_longjmp", 24), lin_str_lit("lin_test_fail", 13), lin_str_lit("lin_nat_safepoint_poll", 22), lin_str_lit("lin_gc_wb", 9), lin_str_lit("lin_gc_wb_struct", 16), lin_str_lit("lin_gc_wb_str", 13), lin_str_lit("lin_gc_wb_map", 13), lin_str_lit("lin_gc_wb_chan", 14), lin_str_lit("lin_nat_gc_enter_blocking", 25), lin_str_lit("lin_nat_gc_exit_blocking", 24), lin_str_lit("lin_nat_coro_entry", 18), lin_str_lit("lin_nat_gc_walk_coros", 21), lin_str_lit("lin_nat_sched_shutdown", 22) }, 15);
     LIN_GC_ROOT(3, &v_noopSyms);
     {
