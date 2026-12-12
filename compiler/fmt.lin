@@ -546,16 +546,35 @@ def LinFormatter {
 	}
 
 	fun FormatFile(var self, f: FileNode, hints: List[FmtDeclHint]) -> String {
+		let declList = if f.fmtDecls.Len() > 0 { f.fmtDecls } else { f.decls }
+		let useHints = f.fmtDecls.Len() == 0
+		if f.fileAttrs.Len() > 0 {
+			for fa in f.fileAttrs {
+				if fa.line > 0 {
+					self.EmitCommentsBefore(fa.line)
+					self.MaybeBlankBefore(fa.line)
+				}
+				let rendered = self.FormatAttr(fa)
+				let fileAttrStr = if rendered.StartsWith("@") { "@file:" + rendered.Slice(1, rendered.Len()) } else { "@file:" + rendered }
+				self.LineAt(fileAttrStr, fa.line)
+				if fa.line > 0 {
+					self.lastSrcLine = fa.line
+				}
+			}
+			if declList.Len() > 0 {
+				self.Line("")
+			}
+		}
 		var i = 0
 		var prevGroup = 0
-		for i < f.decls.Len() {
-			let hasHint = i < hints.Len()
+		for i < declList.Len() {
+			let hasHint = useHints && i < hints.Len()
 			let startLine = if hasHint { hints[i].startLine } else { 0 }
 			let openLine = if hasHint { hints[i].openLine } else { 0 }
 			let endLine = if hasHint { hints[i].endLine } else { 0 }
 			self.curDeclItemLines = if hasHint { hints[i].itemLines } else { [] }
 			self.curDeclItemIdx = 0
-			let curGroup = self.DeclGroupKind(f.decls[i])
+			let curGroup = self.DeclGroupKind(declList[i])
 			let isSameCompactGroup = curGroup > 0 && curGroup == prevGroup
 			if i > 0 {
 				if !isSameCompactGroup || startLine > 0 && self.HasBlankLineBetween(self.lastSrcLine, startLine) {
@@ -566,7 +585,7 @@ def LinFormatter {
 				self.EmitCommentsBefore(startLine)
 				self.MaybeBlankBefore(startLine)
 			}
-			self.FormatDeclWithLines(f.decls[i], startLine, openLine, endLine)
+			self.FormatDeclWithLines(declList[i], startLine, openLine, endLine)
 			if endLine > self.lastSrcLine {
 				self.lastSrcLine = endLine
 			}
@@ -989,6 +1008,44 @@ def LinFormatter {
 				self.LineAt("}", endLine)
 			}
 			.Func(fn) => self.FormatFuncWithEnd(fn, endLine)
+			.AttrGroup(attrs, children) => {
+				var ai = 0
+				for ai + 1 < attrs.Len() {
+					let a = attrs[ai]
+					if a.line > 0 {
+						self.EmitCommentsBefore(a.line)
+						self.MaybeBlankBefore(a.line)
+					}
+					self.LineAt(self.FormatAttr(a), a.line)
+					if a.line > 0 { self.lastSrcLine = a.line }
+					ai += 1
+				}
+				if attrs.Len() > 0 {
+					let lastA = attrs[attrs.Len() - 1]
+					if lastA.line > 0 {
+						self.EmitCommentsBefore(lastA.line)
+						self.MaybeBlankBefore(lastA.line)
+					}
+					self.LineAt(self.FormatAttr(lastA) + " {", lastA.line)
+					if lastA.line > 0 { self.lastSrcLine = lastA.line }
+				} else {
+					self.Line("{")
+				}
+				self.indent += 1
+				var ci = 0
+				var prevG = 0
+				for ci < children.Len() {
+					let cg = self.DeclGroupKind(children[ci])
+					if ci > 0 && !(cg > 0 && cg == prevG) {
+						self.Line("")
+					}
+					self.FormatDecl(children[ci])
+					prevG = cg
+					ci += 1
+				}
+				self.indent -= 1
+				self.Line("}")
+			}
 		}
 	}
 

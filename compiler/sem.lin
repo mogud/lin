@@ -103,6 +103,7 @@ pub struct FuncMeta {
 	pub typeSubst: Map[String, String]
 	pub substKeys: List[String]
 	pub substVals: List[String]
+	pub sourceFile: String = ""
 }
 
 pub struct ConstMeta {
@@ -2401,6 +2402,7 @@ pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArc
 						} else {
 							let mangledSym = if HasExportAttr(fn.attrs) { ExportSymbolName(fn.attrs, fn.name) } else { "lin_fn_mod_" + f.modAlias + "_" + fn.name }
 							let fm = env.MakeFuncMetaSubst("", fn, [:], mangledSym)
+						fm.sourceFile = f.sourcePath
 							fm.modAlias = f.modAlias
 							env.moduleFuncs.Set(qkey, fm)
 							env.funcOrder.Push(fm)
@@ -2424,6 +2426,7 @@ pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArc
 					} else {
 						let mangledSym = if HasExportAttr(fn.attrs) { ExportSymbolName(fn.attrs, fn.name) } else { "" }
 						let fm = env.MakeFuncMetaSubst("", fn, [:], mangledSym)
+						fm.sourceFile = f.sourcePath
 						env.funcs.Set(fn.name, fm)
 						env.funcOrder.Push(fm)
 					}
@@ -2591,6 +2594,7 @@ pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArc
 						} else {
 							for m in methods {
 								let fm = env.MakeFuncMetaSubst(actualTarget, m, [:], "")
+								fm.sourceFile = f.sourcePath
 								fm.modAlias = f.modAlias
 								if env.structs.Has(actualTarget) {
 									let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
@@ -2626,6 +2630,7 @@ pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArc
 						} else if targetOwner == ownerMod {
 							for m in methods {
 								let fm = env.MakeFuncMetaSubst(actualTarget, m, [:], "")
+								fm.sourceFile = f.sourcePath
 								fm.modAlias = f.modAlias
 								if env.structs.Has(actualTarget) {
 									let sm = env.structs.GetOr(actualTarget, DummyStructMeta())
@@ -2645,6 +2650,7 @@ pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArc
 								let pfx = if ownerMod == "_root_" { "lin_ext_" } else { "lin_ext_mod_" + ownerMod + "_" }
 								let mangled = pfx + SafeCIdent(actualTarget) + "_" + m.name
 								let fm = env.MakeFuncMetaSubst(actualTarget, m, [:], mangled)
+								fm.sourceFile = f.sourcePath
 								fm.modAlias = f.modAlias
 								let ekey = actualTarget + "." + m.name
 								if !env.extMethods.Has(ekey) {

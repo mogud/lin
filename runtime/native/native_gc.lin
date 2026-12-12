@@ -21,6 +21,78 @@ unsafe fun LinNatStackSites() -> RawPtr[RtNatStackSite]
 @Extern("lin_nat_stack_site_count")
 unsafe fun LinNatStackSiteCount() -> I64
 
+@ReprC
+struct RtNatDebugFunc {
+	pub startOff: U32
+	pub endOff: U32
+	pub line: U32
+	pub nameRel: U32
+	pub fileRel: U32
+	pub pad: U32
+}
+
+@NoGC
+@Export("lin_nat_dump_backtrace")
+pub fun LinNatDumpBacktrace(startRbp: U64, funcs: RawPtr[RtNatDebugFunc], cnt: I64) {
+	unsafe {
+		if cnt <= 0 || funcs.IsNull() { return }
+		let textBase = LinNatTextBase()
+		let textEnd = LinNatTextEnd()
+		let rdataBase = LinNatRdataBase()
+		let hdr = CStr("stack trace:\n")
+		lin_plat_write_stderr(hdr, 13, false)
+		var rbp = startRbp
+		var depth: I64 = 0
+		for depth < 32 && rbp != (0 as U64) && (rbp & (7 as U64)) == (0 as U64) {
+			let prevRbp = *(RawPtr[U64].FromAddr(rbp as USize))
+			let retPc = *(RawPtr[U64].FromAddr((rbp + (8 as U64)) as USize))
+			if retPc >= textBase && retPc < textEnd {
+				let pcOff = (retPc - textBase) as U32
+				let lookupOff = if pcOff > (0 as U32) { pcOff - (1 as U32) } else { pcOff }
+				var lo: I64 = 0
+				var hi: I64 = cnt - 1
+				var hit: I64 = -1
+				for lo <= hi {
+					let mid = lo + (hi - lo) / 2
+					let df = funcs + mid
+					if lookupOff < df->startOff {
+						hi = mid - 1
+					} else if lookupOff >= df->endOff {
+						lo = mid + 1
+					} else {
+						hit = mid
+						break
+					}
+				}
+				if hit >= 0 {
+					let df = funcs + hit
+					let nmPtr = if df->nameRel != (0 as U32) { RawPtr[CChar].FromAddr((rdataBase + (df->nameRel as U64)) as USize) } else { CStr("<unknown>") }
+					let flPtr = if df->fileRel != (0 as U32) { RawPtr[CChar].FromAddr((rdataBase + (df->fileRel as U64)) as USize) } else { CStr("") }
+					var lineBuf: Array[CChar, 384] = Array.Zero()
+					let p = lineBuf.AsRawPtr()
+					var nWritten: CInt = 0 as CInt
+					if df->fileRel != (0 as U32) && df->line > (0 as U32) {
+						nWritten = c_snprintf(p, 384 as CSize, CStr("  at %s (%s:%u)\n"), nmPtr, flPtr, df->line)
+					} else if df->line > (0 as U32) {
+						nWritten = c_snprintf(p, 384 as CSize, CStr("  at %s (line %u)\n"), nmPtr, df->line)
+					} else {
+						nWritten = c_snprintf(p, 384 as CSize, CStr("  at %s\n"), nmPtr)
+					}
+					if nWritten > (0 as CInt) {
+						let wlen = if (nWritten as I64) < 384 { nWritten as I64 } else { 383 }
+						lin_plat_write_stderr(p, wlen, false)
+					}
+				}
+			}
+			if prevRbp == (0 as U64) || prevRbp <= rbp || (prevRbp - rbp) > (0x1000000 as U64) {
+				break
+			}
+			rbp = prevRbp
+			depth += 1
+		}
+	}
+}
+
 @Extern("lin_nat_gc_capture_and_collect")
 unsafe fun LinNatGcCaptureAndCollect(cb: CFunc[(RawPtr[U64], U64, U64) -> Unit])
 

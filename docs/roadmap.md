@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M6 收官 / 0.4.0 P2 推进中（IR 常量折叠/叶子内联与 ARM64 线性扫描寄存器分配已落地；下一步继续推进 P2 剩余项：共享库 `.dll`/`.so`/`.dylib` 输出与源码行号/堆栈调试符号）**
+当前阶段：**M6 与 0.4.0 P0–P2 全部收官（ARM64 满血 Native 运行时 + macOS `kqueue` + ARM64 真自举、LSP 跨文件引用/重命名/补全与 Git 依赖 `lin.lock`、文件级 `@file:Attr` 与顶层 `@Attr { ... }`、IR 常量折叠/叶子内联与 ARM64 线性扫描寄存器分配、`--shared` 三端共享库 `.dll`/`.so`/`.dylib` 输出、源码行号表与可读 `panic` 堆栈回溯均已落地）**
 
 ## M1：最小可运行闭环
 
@@ -75,4 +75,4 @@
 - [x] Native ARM64 全平台满血运行时与真自举（`--target aarch64-linux` ELF64、`--target aarch64-macos` 16KB 页对齐 Mach-O 64 + `LC_DYLD_INFO_ONLY` + Ad-hoc SHA-256 签名、`--target aarch64-windows` PE64；完整接入并发三色 GC 栈图、ARM64 `ctx_switch`/原子操作/TLS、vreg 栈槽复用、macOS `kqueue` 异步 Netpoller，以及 ARM64 真自举不动点）
 - [x] LSP 增强（跨文件跳转/引用/重命名/补全、`@When` 灰显）与包管理远端 Git 依赖及 `lin.lock` 锁定
 - [x] 各平台 Native 性能优化（IR 常量折叠/代数化简/强度削减/叶子函数内联/不可达块裁剪，x86_64 与 ARM64 线性扫描寄存器分配）
-- [ ] 系统集成与可观测性（PIC/PIE 与共享库 `.dll`/`.so`/`.dylib` 输出、源码行号与堆栈/调试符号）
+- [x] 系统集成与可观测性（`--shared` 输出 `.dll`/`.so`/`.dylib` 共享库与 `@Export` 导出表、PC-to-Line 源码行号表与可读 `panic` 堆栈回溯、文件级 `@file:Attr` 与顶层 `@Attr { ... }` 统一属性分发）

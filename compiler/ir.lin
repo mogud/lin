@@ -284,6 +284,8 @@ pub struct IrFunc {
 	pub hasDefer: Bool
 	pub isVarArg: Bool
 	pub isBodyLowered: Bool
+	pub sourceFile: String = ""
+	pub sourceLine: I64 = 0
 }
 
 pub struct IrProgram {
@@ -7150,6 +7152,8 @@ def IrLowerer {
 			hasDefer: HasDeferInExpr(fm.decl.body)
 			isVarArg: fm.decl.isCVarArgs
 			isBodyLowered: true
+			sourceFile: fm.sourceFile
+			sourceLine: fm.decl.line
 		}
 		if HasExportAttr(fm.decl.attrs) {
 			f.name = ExportSymbolName(fm.decl.attrs, fm.mangled)

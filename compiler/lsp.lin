@@ -2292,7 +2292,7 @@ fun LspFindDeclEndLine0(lines: List[String], attrStartLine0: I64) -> I64 {
 	// Advance past leading @Attr(...) lines and blank lines to the declaration header
 	for ln < lines.Len() {
 		let tr = TrimSpaces(lines[ln])
-		if tr == "" || tr.StartsWith("@") || tr.StartsWith("//") {
+		if tr == "" || (tr.StartsWith("@") && !tr.EndsWith("{")) || tr.StartsWith("//") {
 			ln += 1
 		} else {
 			break
@@ -2357,13 +2357,8 @@ fun LspMaybePushInactiveWhen(attrs: List[AttrNode], fallbackLine1: I64, lines: L
 	})
 }
 
-fun LspCollectInactiveWhenRanges(text: String) -> List[LspInactiveWhenRange] {
-	let out: List[LspInactiveWhenRange] = []
-	let parsed = ParseSource(text)
-	if parsed.errors.Len() > 0 { return out }
-	let spec = HostTargetSpec()
-	let lines = LspSplitLines(text)
-	for d in parsed.file.decls {
+fun LspCollectInactiveWhenFromDecls(decls: List[*DeclNode], lines: List[String], spec: TargetSpec, out: List[LspInactiveWhenRange]) {
+	for d in decls {
 		match *d {
 			.Const(attrs, _, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
 			.GlobalVar(attrs, _, _, _, _, _) => LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
@@ -2384,9 +2379,38 @@ fun LspCollectInactiveWhenRanges(text: String) -> List[LspInactiveWhenRange] {
 					}
 				}
 			}
+			.AttrGroup(attrs, children) => {
+				if LspHasWhenAttr(attrs) && !MatchesWhenAttrs(attrs, spec.OsName(), spec.ArchName()) {
+					LspMaybePushInactiveWhen(attrs, 0, lines, spec, out)
+				} else {
+					LspCollectInactiveWhenFromDecls(children, lines, spec, out)
+				}
+			}
 			_ => {}
 		}
 	}
+}
+
+fun LspCollectInactiveWhenRanges(text: String) -> List[LspInactiveWhenRange] {
+	let out: List[LspInactiveWhenRange] = []
+	let parsed = ParseSource(text)
+	if parsed.errors.Len() > 0 { return out }
+	let spec = HostTargetSpec()
+	let lines = LspSplitLines(text)
+	if LspHasWhenAttr(parsed.file.fileAttrs) && !MatchesWhenAttrs(parsed.file.fileAttrs, spec.OsName(), spec.ArchName()) {
+		let startL = LspFirstAttrLine0(parsed.file.fileAttrs, 1)
+		let endL = if lines.Len() > 0 { lines.Len() - 1 } else { 0 }
+		let endC = if endL >= 0 && endL < lines.Len() { lines[endL].Len() } else { 0 }
+		out.Push(LspInactiveWhenRange{
+			startLine: startL
+			endLine: endL
+			endChar: endC
+			message: "@file:When 条件在当前目标 (" + spec.ShortName() + ") 下未激活"
+		})
+		return out
+	}
+	let scanDecls = if parsed.file.fmtDecls.Len() > 0 { parsed.file.fmtDecls } else { parsed.file.decls }
+	LspCollectInactiveWhenFromDecls(scanDecls, lines, spec, out)
 	out
 }
 

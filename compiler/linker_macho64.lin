@@ -281,22 +281,52 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 		bindBuf.AlignTo(8, 0)
 	}
 
+	// Emit symbol table + string table in __LINKEDIT when building a dylib (`lk.isShared`)
+	var symtabBuf = NatBuf.New()
+	var strtabBuf = NatBuf.New()
+	let expMachSyms: List[String] = []
+	if lk.isShared {
+		strtabBuf.Emit8(0)
+		for ex in lk.exportSyms {
+			if lk.fnAddrs.Has(ex) {
+				expMachSyms.Push(ex)
+			}
+		}
+	}
+
 	let hasDyldInfo = rebaseBuf.Len() > 0 || bindBuf.Len() > 0
 	let linkeditOff = dataSegOff + dataSegSize
 	let rebaseFileOff = if rebaseBuf.Len() > 0 { linkeditOff } else { 0 }
 	let bindFileOff = if bindBuf.Len() > 0 { linkeditOff + rebaseBuf.Len() } else { 0 }
-	let sigFileOff = NatAlignUp(linkeditOff + rebaseBuf.Len() + bindBuf.Len(), 16)
+	let symtabFileOff = NatAlignUp(linkeditOff + rebaseBuf.Len() + bindBuf.Len(), 8)
+	let nExpMach = expMachSyms.Len()
+	let symtabBytes = nExpMach * 16 // nlist_64 is 16 bytes
+	let strtabFileOff = symtabFileOff + symtabBytes
+	let textVmBase = if lk.isShared { 0 } else { MACHO_TEXT_VMADDR }
+	let textBaseAddr = textVmBase + textSecOff
+	let rdataBaseAddr = textVmBase + rdataSecOff
+	let dataBaseAddr = textVmBase + dataSegOff
+	let linkeditVmAddr = textVmBase + linkeditOff
+	if lk.isShared && nExpMach > 0 {
+		for ex in expMachSyms {
+			let strOff = strtabBuf.Len()
+			strtabBuf.EmitCStr("_" + ex)
+			let fnOff = lk.fnAddrs.GetOr(ex, 0)
+			symtabBuf.Emit32LE(strOff)      // n_strx
+			symtabBuf.Emit8(0x0F)           // N_EXT | N_SECT
+			symtabBuf.Emit8(1)              // n_sect = 1 (__text)
+			symtabBuf.Emit16LE(0)           // n_desc
+			symtabBuf.Emit64LE(textBaseAddr + fnOff) // n_value
+		}
+		strtabBuf.AlignTo(8, 0)
+	}
+	let sigFileOff = NatAlignUp(strtabFileOff + strtabBuf.Len(), 16)
 	let codeLimit = sigFileOff
 	let sigIdent = if ident != "" { ident } else { "lin_app" }
 	let nCodeSlots = (codeLimit + MACHO_CS_PAGE_SIZE - 1) / MACHO_CS_PAGE_SIZE
 	let sigSize = 20 + 88 + (sigIdent.Len() + 1) + nCodeSlots * 32
 	let linkeditFileSize = (sigFileOff - linkeditOff) + sigSize
 	let linkeditVmSize = NatAlignUp(linkeditFileSize, MACHO_PAGE_SIZE)
-
-	let textBaseAddr = MACHO_TEXT_VMADDR + textSecOff
-	let rdataBaseAddr = MACHO_TEXT_VMADDR + rdataSecOff
-	let dataBaseAddr = MACHO_TEXT_VMADDR + dataSegOff
-	let linkeditVmAddr = MACHO_TEXT_VMADDR + linkeditOff
 
 	// Resolve all ARM64 relocations against Mach-O virtual addresses
 	for rel in lk.asm.relocs {
@@ -340,12 +370,14 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	var lcs = NatBuf.New()
 	var ncmds = 0
 
-	// 1. __PAGEZERO
-	EmitMachOSegment64(var lcs, "__PAGEZERO", 72, 0, MACHO_TEXT_VMADDR, 0, 0, 0, 0, 0)
-	ncmds += 1
+	// 1. __PAGEZERO (executables only)
+	if !lk.isShared {
+		EmitMachOSegment64(var lcs, "__PAGEZERO", 72, 0, MACHO_TEXT_VMADDR, 0, 0, 0, 0, 0)
+		ncmds += 1
+	}
 
 	// 2. __TEXT (__text + __const)
-	EmitMachOSegment64(var lcs, "__TEXT", 72 + 160, MACHO_TEXT_VMADDR, textSegSize, 0, textSegSize, 5, 5, 2)
+	EmitMachOSegment64(var lcs, "__TEXT", 72 + 160, textVmBase, textSegSize, 0, textSegSize, 5, 5, 2)
 	EmitMachOSection64(var lcs, "__text", "__TEXT", textBaseAddr, textSecSize, textSecOff, 2, 0x80000400)
 	EmitMachOSection64(var lcs, "__const", "__TEXT", rdataBaseAddr, rdataSecSize, rdataSecOff, 4, 0)
 	ncmds += 1
@@ -376,15 +408,30 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 		ncmds += 1
 	}
 
-	// 5. LC_LOAD_DYLINKER ("/usr/lib/dyld")
-	let dyldStr = "/usr/lib/dyld"
-	let dyldCmdSize = NatAlignUp(12 + dyldStr.Len() + 1, 8)
-	lcs.Emit32LE(0x0E) // LC_LOAD_DYLINKER
-	lcs.Emit32LE(dyldCmdSize)
-	lcs.Emit32LE(12)   // name offset
-	lcs.EmitCStr(dyldStr)
-	lcs.AlignTo(8, 0)
-	ncmds += 1
+	if lk.isShared {
+		// LC_ID_DYLIB ("@rpath/<sharedName>")
+		let idName = "@rpath/" + (if lk.sharedName != "" { lk.sharedName } else { "liblin.dylib" })
+		let idCmdSize = NatAlignUp(24 + idName.Len() + 1, 8)
+		lcs.Emit32LE(0x0D) // LC_ID_DYLIB
+		lcs.Emit32LE(idCmdSize)
+		lcs.Emit32LE(24)   // name offset
+		lcs.Emit32LE(2)    // timestamp
+		lcs.Emit32LE(0x00010000) // current_version 1.0.0
+		lcs.Emit32LE(0x00010000) // compatibility_version 1.0.0
+		lcs.EmitCStr(idName)
+		lcs.AlignTo(8, 0)
+		ncmds += 1
+	} else {
+		// 5. LC_LOAD_DYLINKER ("/usr/lib/dyld")
+		let dyldStr = "/usr/lib/dyld"
+		let dyldCmdSize = NatAlignUp(12 + dyldStr.Len() + 1, 8)
+		lcs.Emit32LE(0x0E) // LC_LOAD_DYLINKER
+		lcs.Emit32LE(dyldCmdSize)
+		lcs.Emit32LE(12)   // name offset
+		lcs.EmitCStr(dyldStr)
+		lcs.AlignTo(8, 0)
+		ncmds += 1
+	}
 
 	// 6. LC_LOAD_DYLIB ("/usr/lib/libSystem.B.dylib")
 	let sysLibStr = "/usr/lib/libSystem.B.dylib"
@@ -408,24 +455,41 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	lcs.Emit32LE(0)          // ntools
 	ncmds += 1
 
-	// 8. LC_MAIN (entryoff relative to __TEXT file offset 0)
-	let startOff = lk.fnAddrs.GetOr("_start", 0)
-	lcs.Emit32LE(0x80000028) // LC_MAIN
-	lcs.Emit32LE(24)
-	lcs.Emit64LE(textSecOff + startOff)
-	lcs.Emit64LE(0)          // stacksize (default)
-	ncmds += 1
+	if !lk.isShared {
+		// 8. LC_MAIN (entryoff relative to __TEXT file offset 0)
+		let startOff = lk.fnAddrs.GetOr("_start", 0)
+		lcs.Emit32LE(0x80000028) // LC_MAIN
+		lcs.Emit32LE(24)
+		lcs.Emit64LE(textSecOff + startOff)
+		lcs.Emit64LE(0)          // stacksize (default)
+		ncmds += 1
+	}
 
-	// 9. LC_SYMTAB (empty)
+	// 9. LC_SYMTAB
 	lcs.Emit32LE(0x02)
 	lcs.Emit32LE(24)
-	lcs.EmitZeros(16)
+	if lk.isShared && nExpMach > 0 {
+		lcs.Emit32LE(symtabFileOff)
+		lcs.Emit32LE(nExpMach)
+		lcs.Emit32LE(strtabFileOff)
+		lcs.Emit32LE(strtabBuf.Len())
+	} else {
+		lcs.EmitZeros(16)
+	}
 	ncmds += 1
 
-	// 10. LC_DYSYMTAB (empty)
+	// 10. LC_DYSYMTAB
 	lcs.Emit32LE(0x0B)
 	lcs.Emit32LE(80)
-	lcs.EmitZeros(72)
+	if lk.isShared && nExpMach > 0 {
+		lcs.Emit32LE(0) // ilocalsym
+		lcs.Emit32LE(0) // nlocalsym
+		lcs.Emit32LE(0) // iextdefsym
+		lcs.Emit32LE(nExpMach) // nextdefsym
+		lcs.EmitZeros(56)
+	} else {
+		lcs.EmitZeros(72)
+	}
 	ncmds += 1
 
 	// 11. LC_CODE_SIGNATURE
@@ -441,10 +505,10 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	macho.Emit32LE(0xFEEDFACF) // MH_MAGIC_64
 	macho.Emit32LE(0x0100000C) // CPU_TYPE_ARM64
 	macho.Emit32LE(0)          // CPU_SUBTYPE_ARM64_ALL
-	macho.Emit32LE(2)          // MH_EXECUTE
+	macho.Emit32LE(if lk.isShared { 6 } else { 2 }) // MH_DYLIB or MH_EXECUTE
 	macho.Emit32LE(ncmds)
 	macho.Emit32LE(lcs.Len())
-	macho.Emit32LE(0x00200085) // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE
+	macho.Emit32LE(if lk.isShared { 0x00000085 } else { 0x00200085 })
 	macho.Emit32LE(0)          // reserved
 
 	for b in lcs.bytes { macho.bytes.Push(b) }
@@ -457,6 +521,11 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	for macho.Len() < linkeditOff { macho.Emit8(0) }
 	for b in rebaseBuf.bytes { macho.bytes.Push(b) }
 	for b in bindBuf.bytes { macho.bytes.Push(b) }
+	if lk.isShared && nExpMach > 0 {
+		for macho.Len() < symtabFileOff { macho.Emit8(0) }
+		for b in symtabBuf.bytes { macho.bytes.Push(b) }
+		for b in strtabBuf.bytes { macho.bytes.Push(b) }
+	}
 	for macho.Len() < sigFileOff { macho.Emit8(0) }
 
 	// Compute & append ad-hoc SHA-256 code signature in __LINKEDIT

@@ -3708,6 +3708,243 @@ fun TestIrOptConstFoldInlineAndUnreachable(t: *testing.Test) {
 	t.Assert(!hasCondBr, "expected constant 10 > 3 CondBr to be folded to Br")
 }
 
+@Test
+fun TestFileAttrsAndTopLevelAttrGroups(t: *testing.Test) {
+	// 1. Top-level @Attr { ... } (nested + @When + @NoGC + custom @Attribute)
+	let src = """
+		@When(BuildTarget.OS == .Windows || BuildTarget.IS_UNIX) {
+			@NoGC {
+				fun FastAdd(a: I64, b: I64) -> I64 {
+					a + b
+				}
+			}
+
+			const ACTIVE_VAL: I64 = 7
+		}
+
+		@When(BuildTarget.ARCH == .Wasm32) {
+			const ONLY_WASM: I64 = 99
+			fun WasmOnly() -> I64 {
+				ONLY_WASM
+			}
+		}
+
+		pub fun Main() -> I64 {
+			FastAdd(ACTIVE_VAL, 35)
+		}
+		"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files: List[FileNode] = [pr.file]
+	let env = BuildTypeEnv(files)
+	env.CheckAll()
+	t.Equal(env.errors.Len(), 0, "top-level @Attr { ... } should typecheck cleanly")
+
+	// Formatter preserves @Attr { ... } idempotently
+	let fmted = FormatSource(src)
+	t.Assert(fmted.Contains("@When(BuildTarget.OS == .Windows || BuildTarget.IS_UNIX) {"), "expected preserved @When group: " + fmted)
+	t.Assert(fmted.Contains("@NoGC {"), "expected preserved nested @NoGC group: " + fmted)
+	t.Equal(FormatSource(fmted), fmted, "@Attr group formatting should be idempotent")
+
+	// LSP dims inactive @When(...) { ... } block
+	var state = NewLspState()
+	let uri = "file://attr_group_test.lin"
+	let openResp = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" + uri + "\",\"text\":\"" + LspEscapeJson(src) + "\"}}}")
+	t.Equal(openResp.Len(), 1)
+	t.Assert(openResp[0].Contains("\"severity\":4") && openResp[0].Contains("\"tags\":[1]"), "expected inactive @When group dimming: " + openResp[0])
+
+	// 2. File-level @file:When(...) & @file:NoGC
+	let fileAttrSrc = """
+		@file:When(BuildTarget.ARCH == .Wasm32)
+		@file:NoGC
+
+		fun OnlyOnWasm(x: I64) -> I64 {
+			x + 1
+		}
+		"""
+	let fpr = ParseSource(fileAttrSrc)
+	t.Equal(fpr.errors.Len(), 0)
+	t.Equal(fpr.file.fileAttrs.Len(), 2)
+	let fFmt = FormatSource(fileAttrSrc)
+	t.Assert(fFmt.Contains("@file:When(BuildTarget.ARCH == .Wasm32)") && fFmt.Contains("@file:NoGC"), "expected preserved @file: attrs: " + fFmt)
+	t.Equal(FormatSource(fFmt), fFmt, "@file: attr formatting should be idempotent")
+
+	let fOpen = LspHandleRequest(var state, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file://file_attr_test.lin\",\"text\":\"" + LspEscapeJson(fileAttrSrc) + "\"}}}")
+	t.Assert(fOpen[0].Contains("@file:When") && fOpen[0].Contains("\"tags\":[1]"), "expected whole-file @file:When dimming: " + fOpen[0])
+
+	// 3. Uniform @NoGC enforcement through @file:NoGC
+	let badNoGc = """
+		@file:NoGC
+
+		fun BadAlloc() -> List[I64] {
+			[1, 2, 3]
+		}
+		"""
+	let bpr = ParseSource(badNoGc)
+	t.Equal(bpr.errors.Len(), 0)
+	let benv = BuildTypeEnv([bpr.file])
+	benv.CheckAll()
+	var hasSem041 = false
+	for err in benv.errors {
+		if err.Contains("SEM041") { hasSem041 = true }
+	}
+	t.Assert(hasSem041, "expected @file:NoGC to uniformly enforce SEM041")
+}
+
+@When(BuildTarget.OS == .Windows)
+@Extern("LoadLibraryA", lib: "kernel32")
+unsafe fun TestWinLoadLibraryA(path: RawPtr[CChar]) -> RawPtr[CVoid]
+
+@When(BuildTarget.OS == .Windows)
+@Extern("GetProcAddress", lib: "kernel32")
+unsafe fun TestWinGetProcAddress(hMod: RawPtr[CVoid], name: RawPtr[CChar]) -> RawPtr[CVoid]
+
+@When(BuildTarget.OS == .Windows)
+@Extern("FreeLibrary", lib: "kernel32")
+unsafe fun TestWinFreeLibrary(hMod: RawPtr[CVoid]) -> I32
+
+@When(BuildTarget.OS == .Windows)
+@Extern("GetLastError", lib: "kernel32")
+unsafe fun TestWinGetLastError() -> U32
+
+@When(BuildTarget.OS == .Windows)
+@Extern("GetFullPathNameA", lib: "kernel32")
+unsafe fun TestWinGetFullPathNameA(lpFileName: RawPtr[CChar], nBufferLength: U32, lpBuffer: RawPtr[CChar], lpFilePart: RawPtr[CVoid]) -> U32
+
+@When(BuildTarget.OS == .Windows)
+fun VerifyWinDllLoad(t: *testing.Test, dllPath: String) {
+	unsafe {
+		let winPath = ToExecPath(dllPath)
+		var inBuf: Array[U8, 512] = Array.Zero()
+		var i = 0
+		for i < winPath.Len() && i < 511 {
+			inBuf[i] = winPath.ByteAt(i)
+			i += 1
+		}
+		var fullBuf: Array[CChar, 512] = Array.Zero()
+		let n = TestWinGetFullPathNameA(inBuf.AsRawPtr().Cast[CChar](), 512 as U32, fullBuf.AsRawPtr(), RawPtr.Null())
+		t.Assert(n > (0 as U32), "GetFullPathNameA should succeed")
+		let hMod = TestWinLoadLibraryA(fullBuf.AsRawPtr())
+		if hMod.IsNull() {
+			let ec = TestWinGetLastError() as I64
+			t.Fail("LoadLibraryA(" + winPath + ") failed with Win32 error " + I64ToString(ec))
+			return
+		}
+		var addNm: Array[U8, 16] = Array.Zero()
+		let addS = "LinAdd"
+		i = 0
+		for i < addS.Len() { addNm[i] = addS.ByteAt(i); i += 1 }
+		var mulNm: Array[U8, 16] = Array.Zero()
+		let mulS = "LinMul"
+		i = 0
+		for i < mulS.Len() { mulNm[i] = mulS.ByteAt(i); i += 1 }
+		let pAdd = TestWinGetProcAddress(hMod, addNm.AsRawPtr().Cast[CChar]())
+		let pMul = TestWinGetProcAddress(hMod, mulNm.AsRawPtr().Cast[CChar]())
+		t.Assert(!pAdd.IsNull() && !pMul.IsNull(), "GetProcAddress should find LinAdd and LinMul")
+		_ = TestWinFreeLibrary(hMod)
+	}
+}
+
+@When(BuildTarget.OS != .Windows)
+fun VerifyWinDllLoad(t: *testing.Test, dllPath: String) {
+	_ = t
+	_ = dllPath
+}
+
+@Test
+fun TestNativeSharedLibrariesAllPlatforms(t: *testing.Test) {
+	let src = """
+		@Export("LinAdd")
+		pub fun LinAdd(a: I64, b: I64) -> I64 {
+			a + b
+		}
+
+		@Export("LinMul")
+		pub fun LinMul(a: I64, b: I64) -> I64 {
+			a * b
+		}
+		"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files: List[FileNode] = [pr.file]
+	let rtFiles = LoadPureRuntimeFiles("")
+	let dir = t.TempDir()
+
+	// 1. Windows x86_64 PE64 DLL
+	let dllPath = dir + "/linmath.dll"
+	let winSpec = match ParseTargetSpec("x86_64-windows") { .Some(v) => v; .None => HostTargetSpec() }
+	let winErrs = CompileNativeSharedForSpec(files, rtFiles, dllPath, winSpec)
+	if winErrs.Len() > 0 { t.Fail("PE64 DLL err: " + winErrs[0]); return }
+	let dllBytes = fs.ReadText(dllPath)
+	t.Assert(dllBytes.Len() > 512, "PE64 DLL too small")
+	t.Assert(dllBytes.ByteAt(0) == b'M' && dllBytes.ByteAt(1) == b'Z', "expected MZ header")
+	// COFF Characteristics at 0x80 + 22: 0x2022 (IMAGE_FILE_DLL)
+	t.Assert((dllBytes.ByteAt(0x80 + 23) as I64 & 0x20) != 0, "expected IMAGE_FILE_DLL characteristic")
+	t.Assert(dllBytes.Contains("LinAdd") && dllBytes.Contains("LinMul") && dllBytes.Contains("linmath.dll"), "expected PE Export Directory symbols")
+
+	// Live LoadLibraryA + GetProcAddress verification on Windows host
+	VerifyWinDllLoad(t, dllPath)
+	_ = fs.Remove(dllPath)
+
+	// 2. Linux x86_64 ELF64 Shared Object (.so)
+	let soPath = dir + "/liblinmath.so"
+	let linSpec = match ParseTargetSpec("x86_64-linux") { .Some(v) => v; .None => HostTargetSpec() }
+	let linErrs = CompileNativeSharedForSpec(files, rtFiles, soPath, linSpec)
+	if linErrs.Len() > 0 { t.Fail("ELF64 .so err: " + linErrs[0]); return }
+	let soBytes = fs.ReadText(soPath)
+	t.Assert(soBytes.Len() > 512, "ELF64 .so too small")
+	t.Assert(soBytes.ByteAt(0) == 0x7F && soBytes.ByteAt(1) == b'E' && soBytes.ByteAt(2) == b'L' && soBytes.ByteAt(3) == b'F', "expected ELF magic")
+	t.Assert(soBytes.ByteAt(16) == 3 && soBytes.ByteAt(17) == 0, "expected ET_DYN (3)")
+	t.Assert(soBytes.Contains("LinAdd") && soBytes.Contains("LinMul"), "expected ELF .dynsym exports")
+	_ = fs.Remove(soPath)
+
+	// 3. macOS ARM64 Mach-O 64 Dylib (.dylib)
+	let dylibPath = dir + "/liblinmath.dylib"
+	let macSpec = match ParseTargetSpec("aarch64-macos") { .Some(v) => v; .None => HostTargetSpec() }
+	let macErrs = CompileNativeArm64Shared(files, rtFiles, dylibPath, macSpec)
+	if macErrs.Len() > 0 { t.Fail("Mach-O .dylib err: " + macErrs[0]); return }
+	let dylibBytes = fs.ReadText(dylibPath)
+	t.Assert(dylibBytes.Len() > 512, "Mach-O .dylib too small")
+	t.Assert(dylibBytes.ByteAt(0) == 0xCF && dylibBytes.ByteAt(1) == 0xFA && dylibBytes.ByteAt(2) == 0xED && dylibBytes.ByteAt(3) == 0xFE, "expected MH_MAGIC_64")
+	// filetype at offset 12 = MH_DYLIB (6)
+	t.Assert(dylibBytes.ByteAt(12) == 6 && dylibBytes.ByteAt(13) == 0, "expected MH_DYLIB (6)")
+	t.Assert(dylibBytes.Contains("@rpath/liblinmath.dylib"), "expected LC_ID_DYLIB install name")
+	t.Assert(dylibBytes.Contains("_LinAdd") && dylibBytes.Contains("_LinMul"), "expected Mach-O LC_SYMTAB exports")
+	_ = fs.Remove(dylibPath)
+}
+
+@Test
+fun TestNativePanicStackTraceWithSourceLine(t: *testing.Test) {
+	if !DefaultUseNative() { return }
+	let dir = t.TempDir()
+	let srcPath = dir + "/boom.lin"
+	let src = "fun Inner(n: I64) -> I64 {\n\tif n > 0 {\n\t\tpanic(\"boom-trace\")\n\t}\n\t0\n}\n\nfun Outer(n: I64) -> I64 {\n\tInner(n + 1)\n}\n\npub fun Main() -> I64 {\n\tOuter(1)\n}\n"
+	_ = fs.WriteText(srcPath, src)
+
+	let spec = HostTargetSpec()
+	let exePath = dir + "/boom" + spec.ExeSuffix()
+	let rtFiles = LoadPureRuntimeFiles("")
+	let userFiles = LoadAndParseEntryWithStd(srcPath, dir, [:], false, "")
+	let errs = match spec.arch {
+		.AArch64 => CompileNativeArm64Full(userFiles, rtFiles, exePath, false, false, "", spec)
+		_ => CompileNativeForSpec(userFiles, rtFiles, exePath, false, false, "", spec)
+	}
+	t.Equal(errs.Len(), 0, "boom.lin should compile cleanly")
+
+	let errLog = dir + "/boom_err.log"
+	let rc = os.RunCmd(ToExecPath(exePath) + " 2> " + ToExecPath(errLog))
+	let errOut = fs.ReadText(errLog)
+	_ = fs.Remove(exePath)
+	_ = fs.Remove(errLog)
+	_ = fs.Remove(srcPath)
+	t.Assert(rc != 0, "panicking program should exit non-zero")
+	t.Assert(errOut.Contains("panic: boom-trace"), "expected panic message: " + errOut)
+	t.Assert(errOut.Contains("stack trace:"), "expected stack trace header: " + errOut)
+	t.Assert(errOut.Contains("at Inner (") && errOut.Contains("boom.lin:1"), "expected Inner frame with boom.lin:1: " + errOut)
+	t.Assert(errOut.Contains("at Outer (") && errOut.Contains("boom.lin:8"), "expected Outer frame with boom.lin:8: " + errOut)
+	t.Assert(errOut.Contains("at Main (") && errOut.Contains("boom.lin:12"), "expected Main frame with boom.lin:12: " + errOut)
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"

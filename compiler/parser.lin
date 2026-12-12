@@ -162,60 +162,170 @@ def Parser {
 		self.SkipSeps()
 	}
 
+	fun IsFileAttrStart(self) -> Bool {
+		self.IsPunct("@") && self.PeekN(1).kind == TOK_IDENT && self.PeekN(1).text == "file" && self.PeekN(2).kind == TOK_PUNCT && self.PeekN(2).text == ":"
+	}
+
 	fun ParseFile(var self) -> FileNode {
+		let fileAttrs: List[AttrNode] = []
 		let decls: List[*DeclNode] = []
+		let fmtDecls: List[*DeclNode] = []
+		var hasGroupOrFileAttr = false
 		var seenNonImport = false
 		self.SkipSeps()
+		// Parse leading file-level attributes `@file:Attr(...)` (allowed before imports)
+		for self.IsFileAttrStart() {
+			let attrLine = self.Peek().line
+			_ = self.Next() // @
+			_ = self.Next() // file
+			_ = self.Next() // :
+			fileAttrs.Push(self.ParseSingleAttr(attrLine))
+			hasGroupOrFileAttr = true
+			self.SkipSeps()
+		}
 		for !self.AtEOF() && self.errors.Len() < 5 {
 			let before = self.pos
+			// Also allow `@file:Attr(...)` right after imports before first non-import decl
+			if !seenNonImport && self.IsFileAttrStart() {
+				let attrLine = self.Peek().line
+				_ = self.Next() // @
+				_ = self.Next() // file
+				_ = self.Next() // :
+				fileAttrs.Push(self.ParseSingleAttr(attrLine))
+				hasGroupOrFileAttr = true
+				self.SkipSeps()
+				continue
+			}
 			let isImport = self.IsKw("import")
 			if isImport && seenNonImport {
 				self.Error("import 声明必须位于文件顶部")
 			}
-			let d = self.ParseDecl()
-			if !isImport {
+			if isImport {
+				let impD = self.ParseImport()
+				decls.Push(impD)
+				fmtDecls.Push(impD)
+			} else {
 				seenNonImport = true
+				let fmtItem = self.ParseTopItem(fileAttrs, decls, var hasGroupOrFileAttr)
+				fmtDecls.Push(fmtItem)
 			}
-			decls.Push(d)
 			self.SkipSeps()
 			if self.pos == before {
 				_ = self.Next()
 			}
 		}
-		FileNode{ modAlias: ""; decls: decls; fileDoc: ""; docs: []; pkgName: "" }
+		let finalFmt: List[*DeclNode] = if hasGroupOrFileAttr { fmtDecls } else { [] }
+		FileNode{
+			modAlias: ""
+			decls: decls
+			fileDoc: ""
+			docs: []
+			pkgName: ""
+			fileAttrs: fileAttrs
+			fmtDecls: finalFmt
+		}
+	}
+
+	fun ConcatAttrs(self, a: List[AttrNode], b: List[AttrNode]) -> List[AttrNode] {
+		if a.Len() == 0 { return b }
+		if b.Len() == 0 { return a }
+		let out: List[AttrNode] = []
+		for x in a { out.Push(x) }
+		for y in b { out.Push(y) }
+		out
+	}
+
+	fun ParseTopItem(var self, inheritedAttrs: List[AttrNode], flatDecls: List[*DeclNode], var hasGroup: Bool) -> *DeclNode {
+		let localAttrs = self.ParseAttrs()
+		let effAttrs = self.ConcatAttrs(inheritedAttrs, localAttrs)
+		if localAttrs.Len() > 0 && self.MatchPunct("{") {
+			hasGroup = true
+			let groupFmtChildren: List[*DeclNode] = []
+			self.SkipSeps()
+			for !self.IsPunct("}") && !self.AtEOF() && self.errors.Len() < 5 {
+				let before = self.pos
+				let childFmt = self.ParseTopItem(effAttrs, flatDecls, var hasGroup)
+				groupFmtChildren.Push(childFmt)
+				self.SkipSeps()
+				if self.pos == before {
+					_ = self.Next()
+				}
+			}
+			self.ExpectPunct("}", "expected '}'")
+			return box DeclNode.AttrGroup(localAttrs, groupFmtChildren)
+		}
+		let d = self.ParseDeclWithAttrs(effAttrs)
+		flatDecls.Push(d)
+		if inheritedAttrs.Len() > 0 {
+			return self.StripLeadingAttrs(d, inheritedAttrs.Len())
+		}
+		d
+	}
+
+	fun StripLeadingAttrs(self, d: *DeclNode, dropN: I64) -> *DeclNode {
+		if dropN <= 0 { return d }
+		match *d {
+			.Const(attrs, vis, name, hasT, typ, val) => box DeclNode.Const(self.SliceAttrsFrom(attrs, dropN), vis, name, hasT, typ, val)
+			.GlobalVar(attrs, vis, name, hasT, typ, val) => box DeclNode.GlobalVar(self.SliceAttrsFrom(attrs, dropN), vis, name, hasT, typ, val)
+			.Struct(attrs, vis, name, tps, fields) => box DeclNode.Struct(self.SliceAttrsFrom(attrs, dropN), vis, name, tps, fields)
+			.Enum(attrs, vis, name, tps, hasBase, baseT, variants) => box DeclNode.Enum(self.SliceAttrsFrom(attrs, dropN), vis, name, tps, hasBase, baseT, variants)
+			.Trait(attrs, vis, name, tps, supers, wb, methods) => box DeclNode.Trait(self.SliceAttrsFrom(attrs, dropN), vis, name, tps, supers, wb, methods)
+			.Def(attrs, tps, wb, traits, target, targs, methods, consts) => box DeclNode.Def(self.SliceAttrsFrom(attrs, dropN), tps, wb, traits, target, targs, methods, consts)
+			.TypeAlias(attrs, vis, name, tps, target) => box DeclNode.TypeAlias(self.SliceAttrsFrom(attrs, dropN), vis, name, tps, target)
+			.Func(fn) => {
+				var nf = fn
+				nf.attrs = self.SliceAttrsFrom(fn.attrs, dropN)
+				box DeclNode.Func(nf)
+			}
+			_ => d
+		}
+	}
+
+	fun SliceAttrsFrom(self, attrs: List[AttrNode], dropN: I64) -> List[AttrNode] {
+		let out: List[AttrNode] = []
+		var i = dropN
+		for i < attrs.Len() {
+			out.Push(attrs[i])
+			i += 1
+		}
+		out
+	}
+
+	fun ParseSingleAttr(var self, attrLine: I64) -> AttrNode {
+		var modAlias = ""
+		var name = self.ExpectIdent("expected attr name")
+		if self.MatchOp(".") {
+			modAlias = name
+			name = self.ExpectIdent("expected attr name")
+		}
+		let args: List[AttrArgNode] = []
+		if self.MatchPunct("(") {
+			self.SkipSeps()
+			for !self.IsPunct(")") && !self.AtEOF() {
+				var argName = ""
+				if self.Peek().kind == TOK_IDENT && self.PeekN(1).kind == TOK_PUNCT && self.PeekN(1).text == ":" {
+					argName = self.Next().text
+					_ = self.Next() // :
+				}
+				let ae = self.ParseExpr(0)
+				args.Push(AttrArgNode{ name: argName; value: ae })
+				self.SkipSeps()
+				if !self.MatchPunct(",") {
+					break
+				}
+				self.SkipSeps()
+			}
+			self.ExpectPunct(")", "expected ')'")
+		}
+		AttrNode{ modAlias: modAlias; name: name; line: attrLine; args: args }
 	}
 
 	fun ParseAttrs(var self) -> List[AttrNode] {
 		let attrs: List[AttrNode] = []
-		for self.IsPunct("@") {
+		for self.IsPunct("@") && !self.IsFileAttrStart() {
 			let attrLine = self.Peek().line
 			_ = self.Next()
-			var modAlias = ""
-			var name = self.ExpectIdent("expected attr name")
-			if self.MatchOp(".") {
-				modAlias = name
-				name = self.ExpectIdent("expected attr name")
-			}
-			let args: List[AttrArgNode] = []
-			if self.MatchPunct("(") {
-				self.SkipSeps()
-				for !self.IsPunct(")") && !self.AtEOF() {
-					var argName = ""
-					if self.Peek().kind == TOK_IDENT && self.PeekN(1).kind == TOK_PUNCT && self.PeekN(1).text == ":" {
-						argName = self.Next().text
-						_ = self.Next() // :
-					}
-					let ae = self.ParseExpr(0)
-					args.Push(AttrArgNode{ name: argName; value: ae })
-					self.SkipSeps()
-					if !self.MatchPunct(",") {
-						break
-					}
-					self.SkipSeps()
-				}
-				self.ExpectPunct(")", "expected ')'")
-			}
-			attrs.Push(AttrNode{ modAlias: modAlias; name: name; line: attrLine; args: args })
+			attrs.Push(self.ParseSingleAttr(attrLine))
 			self.SkipSeps()
 		}
 		attrs
@@ -231,6 +341,10 @@ def Parser {
 
 	fun ParseDecl(var self) -> *DeclNode {
 		let attrs = self.ParseAttrs()
+		self.ParseDeclWithAttrs(attrs)
+	}
+
+	fun ParseDeclWithAttrs(var self, attrs: List[AttrNode]) -> *DeclNode {
 		var vis = VIS_PRIVATE
 		if self.IsKw("pub") {
 			self.pos += 1

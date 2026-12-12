@@ -161,6 +161,17 @@ def TargetSpec {
 		}
 	}
 
+	pub fun SharedSuffix(self) -> String {
+		match self.arch {
+			.Wasm32 => ".wasm"
+			_ => match self.os {
+				.Windows => ".dll"
+				.MacOS => ".dylib"
+				_ => ".so"
+			}
+		}
+	}
+
 	pub fun IsWindows(self) -> Bool {
 		match self.os {
 			.Windows => true

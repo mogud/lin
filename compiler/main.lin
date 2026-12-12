@@ -537,6 +537,7 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 		}
 		var rf = res.file
 		rf.pkgName = rootPkg
+		rf.sourcePath = path
 		out.Push(rf)
 	}
 	var fi = 0
@@ -636,7 +637,7 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 								}
 								os.Exit(1)
 							}
-							out.Push(FileNode{ modAlias: alias; decls: depRes.file.decls; fileDoc: depRes.file.fileDoc; docs: depRes.file.docs; pkgName: depPkg })
+							out.Push(FileNode{ modAlias: alias; decls: depRes.file.decls; fileDoc: depRes.file.fileDoc; docs: depRes.file.docs; pkgName: depPkg; sourcePath: depPath })
 						}
 					}
 				}
@@ -654,7 +655,7 @@ fun PrintUsage() {
 	Println("  init     初始化新项目 (lin init [name])")
 	Println("  fetch    拉取并锁定 Git 依赖生成 lin.lock ([dir])")
 	Println("  check    类型检查 Lin 源码 ([file.lin | dir])")
-	Println("  build    编译 Lin 程序 ([file.lin | dir] [--native | --cgen] [--target <t>] [-o <out>])")
+	Println("  build    编译 Lin 程序 ([file.lin | dir] [--native | --cgen] [--shared] [--target <t>] [-o <out>])")
 	Println("  run      编译并运行 Lin 程序 ([file.lin | dir] [--native | --cgen] [-o <out>])")
 	Println("  test     运行 Lin 测试 ([file.lin | dir] [--native | --cgen] [--target <t>] [-f <filter>])")
 	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [--native | --cgen] [-f <filter>])")
@@ -912,6 +913,7 @@ pub fun Main() -> I64 {
 		var stdDirArg = ""
 		let cliTargets: List[TargetSpec] = []
 		var useNative = DefaultUseNative()
+		var isShared = false
 		var i = 2
 		for i < args.Len() {
 			if args[i] == "-o" && i + 1 < args.Len() {
@@ -930,6 +932,9 @@ pub fun Main() -> I64 {
 					return 2
 				}
 				i += 2
+			} else if args[i] == "--shared" {
+				isShared = true
+				i += 1
 			} else if args[i] == "--native" {
 				useNative = true
 				i += 1
@@ -984,31 +989,40 @@ pub fun Main() -> I64 {
 					Println("error: cannot run cross-compiled binary (" + spec.ShortName() + ") on host (" + hostSpec.ShortName() + "); use lin build --native --target " + spec.ShortName())
 					return 1
 				}
+				let outExt = if isShared { spec.SharedSuffix() } else { spec.ExeSuffix() }
 				var curOut = outExe
 				if curOut == "" {
 					if isRun {
 						let tmpDir = TempWorkDir(ctx.entry)
-						curOut = tmpDir + "/lin_run_tmp" + spec.ExeSuffix()
+						curOut = tmpDir + "/lin_run_tmp" + outExt
 					} else if ctx.manifest.found && ctx.manifest.name != "" {
 						if isolateDir {
-							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + spec.ShortName() + "/" + ctx.manifest.name + spec.ExeSuffix())
+							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + spec.ShortName() + "/" + ctx.manifest.name + outExt)
 						} else {
-							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + spec.ExeSuffix())
+							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + outExt)
 						}
 					} else if isolateDir {
-						curOut = ".lin/bin/" + spec.ShortName() + "/" + BaseNameOf(StripExt(ctx.entry)) + spec.ExeSuffix()
+						curOut = ".lin/bin/" + spec.ShortName() + "/" + BaseNameOf(StripExt(ctx.entry)) + outExt
 					} else {
-						curOut = StripExt(ctx.entry) + spec.ExeSuffix()
+						curOut = StripExt(ctx.entry) + outExt
 					}
 				}
 				let outDir = DirOfPath(curOut)
 				if outDir != "." { fs.EnsureDir(outDir) }
 				let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
 				let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
-				let natErrs = match spec.arch {
-					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
-					.AArch64 => CompileNativeArm64Full(files, rtFiles, curOut, false, false, "", spec)
-					_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+				let natErrs = if isShared {
+					match spec.arch {
+						.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
+						.AArch64 => CompileNativeArm64Shared(files, rtFiles, curOut, spec)
+						_ => CompileNativeSharedForSpec(files, rtFiles, curOut, spec)
+					}
+				} else {
+					match spec.arch {
+						.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
+						.AArch64 => CompileNativeArm64Full(files, rtFiles, curOut, false, false, "", spec)
+						_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+					}
 				}
 				if natErrs.Len() > 0 {
 					for ne in natErrs { Println(ne) }

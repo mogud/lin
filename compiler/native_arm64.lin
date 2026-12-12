@@ -487,6 +487,10 @@ pub struct Arm64Linker {
 	pub curVRegRegs: List[I64]
 	pub curSaveRegs: List[I64]
 	pub curSaveOffs: List[I64]
+	pub isShared: Bool = false
+	pub sharedName: String = ""
+	pub exportSyms: List[String] = []
+	pub debugFuncs: List[NatDebugFuncRec] = []
 	pub errors: List[String]
 }
 
@@ -1523,6 +1527,17 @@ def Arm64Linker {
 		self.asm.Ldr64(ARM64_X0, ARM64_X9)
 		self.asm.Ret()
 
+		self.fnAddrs.Set("lin_nat_debug_funcs", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_debug_funcs")
+		self.asm.AdrpAddSym(ARM64_X0, "__lin_debug_funcs", 0)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_debug_func_count", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_debug_func_count")
+		self.asm.AdrpAddSym(ARM64_X9, "__lin_debug_func_count", 0)
+		self.asm.Ldr64(ARM64_X0, ARM64_X9)
+		self.asm.Ret()
+
 		// lin_nat_gc_capture_and_collect(cb: X0): passes (&regs[0], callerFp, callerLr)
 		self.fnAddrs.Set("lin_nat_gc_capture_and_collect", self.asm.Pos())
 		self.definedSyms.Add("lin_nat_gc_capture_and_collect")
@@ -1931,6 +1946,59 @@ def Arm64Linker {
 		self.rdata.Emit64LE(nFuncs)
 		self.rdataAddrs.Set("__lin_stack_site_count", self.rdata.Len())
 		self.rdata.Emit64LE(nSites)
+
+		let nDbg = self.debugFuncs.Len()
+		let dOrder: List[I64] = []
+		let dKeys: List[I64] = []
+		var di = 0
+		for di < nDbg {
+			dOrder.Push(di)
+			dKeys.Push(self.debugFuncs[di].startOff)
+			di += 1
+		}
+		NatSortIndicesByKey(dOrder, dKeys)
+		let dbgStrOffs: Map[String, I64] = [:]
+		let dNameRels: List[I64] = []
+		let dFileRels: List[I64] = []
+		di = 0
+		for di < nDbg {
+			let df = self.debugFuncs[dOrder[di]]
+			if df.name != "" {
+				if !dbgStrOffs.Has(df.name) {
+					dbgStrOffs.Set(df.name, self.rdata.Len())
+					self.rdata.EmitCStr(df.name)
+				}
+				dNameRels.Push(dbgStrOffs.GetOr(df.name, 0))
+			} else {
+				dNameRels.Push(0)
+			}
+			if df.file != "" {
+				if !dbgStrOffs.Has(df.file) {
+					dbgStrOffs.Set(df.file, self.rdata.Len())
+					self.rdata.EmitCStr(df.file)
+				}
+				dFileRels.Push(dbgStrOffs.GetOr(df.file, 0))
+			} else {
+				dFileRels.Push(0)
+			}
+			di += 1
+		}
+		self.rdata.AlignTo(8, 0)
+		self.rdataAddrs.Set("__lin_debug_funcs", self.rdata.Len())
+		di = 0
+		for di < nDbg {
+			let df = self.debugFuncs[dOrder[di]]
+			self.rdata.Emit32LE(df.startOff)
+			self.rdata.Emit32LE(df.endOff)
+			self.rdata.Emit32LE(df.line)
+			self.rdata.Emit32LE(dNameRels[di])
+			self.rdata.Emit32LE(dFileRels[di])
+			self.rdata.Emit32LE(0)
+			di += 1
+		}
+		self.rdata.AlignTo(8, 0)
+		self.rdataAddrs.Set("__lin_debug_func_count", self.rdata.Len())
+		self.rdata.Emit64LE(nDbg)
 	}
 
 	fun RecordArm64CallSite(var self, fn: *IrFunc, funcIdx: I64, fnAggs: List[NatStackAggItem]) {
@@ -2405,6 +2473,14 @@ def Arm64Linker {
 			sf.endOff = self.asm.Pos()
 			self.stackFuncs[funcIdx] = sf
 		}
+		let dbgName = if fn.linName != "" { fn.linName } else { fn.name }
+		self.debugFuncs.Push(NatDebugFuncRec{
+			startOff: startOff
+			endOff: self.asm.Pos()
+			line: fn.sourceLine
+			name: dbgName
+			file: fn.sourceFile
+		})
 	}
 
 	fun LoadVReg(var self, fn: *IrFunc, v: I64, dstReg: I64, vregOffs: List[I64]) {
@@ -2712,6 +2788,13 @@ def Arm64Linker {
 				}
 				let mapped = if self.fullRuntime { fnSym } else { Arm64MapRuntimeSym(fnSym) }
 				self.EmitCall(fn, d, mapped, -1, false, args, rk, vregOffs, discardOff, funcIdx, gcAggs)
+				if fnSym == "lin_plat_write_panic" && self.allFuncs.Has("lin_nat_dump_backtrace") {
+					self.asm.MovReg(ARM64_X0, ARM64_FP)
+					self.asm.AdrpAddSym(ARM64_X1, "__lin_debug_funcs", 0)
+					self.asm.AdrpAddSym(ARM64_X9, "__lin_debug_func_count", 0)
+					self.asm.Ldr64(ARM64_X2, ARM64_X9)
+					self.asm.BlSym("lin_nat_dump_backtrace")
+				}
 			}
 			.CallExtern(d, sym, lib, args, _, rk, _, _) => {
 				let isLocal = self.definedSyms.Has(sym) || self.allFuncs.Has(sym)
@@ -3235,6 +3318,14 @@ def Arm64Linker {
 
 /// Compiles Lin AST directly into a standalone AArch64 executable with optional full pure-Lin runtime.
 pub fun CompileNativeArm64Full(files: List[FileNode], rtFilesIn: List[FileNode], outExe: String, testMode: Bool, benchMode: Bool, filter: String, spec: TargetSpec) -> List[String] {
+	CompileNativeArm64Impl(files, rtFilesIn, outExe, testMode, benchMode, filter, spec, false)
+}
+
+pub fun CompileNativeArm64Shared(files: List[FileNode], rtFilesIn: List[FileNode], outLib: String, spec: TargetSpec) -> List[String] {
+	CompileNativeArm64Impl(files, rtFilesIn, outLib, false, false, "", spec, true)
+}
+
+fun CompileNativeArm64Impl(files: List[FileNode], rtFilesIn: List[FileNode], outExe: String, testMode: Bool, benchMode: Bool, filter: String, spec: TargetSpec, isShared: Bool) -> List[String] {
 	let tOS = spec.OsName()
 	let tArch = spec.ArchName()
 	let errs: List[String] = []
@@ -3245,6 +3336,15 @@ pub fun CompileNativeArm64Full(files: List[FileNode], rtFilesIn: List[FileNode],
 	}
 
 	var lk = Arm64Linker.NewForSpec(spec)
+	lk.isShared = isShared
+	lk.sharedName = BaseNameOf(outExe)
+	if isShared {
+		for fn in userIr.funcs {
+			if fn.isExport {
+				lk.exportSyms.Push(fn.name)
+			}
+		}
+	}
 	if rtFilesIn.Len() == 0 {
 		// Minimal standalone mode (no runtime/*.lin): used by fast minimal-exe unit tests
 		for g in userIr.globals {

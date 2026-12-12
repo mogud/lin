@@ -65,6 +65,62 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 	}
 	let iatEndOff = lk.rdata.Len()
 
+	// Emit PE Export Directory inside .rdata when building a DLL (`lk.isShared`)
+	var expDirOff = -1
+	var expDirEndOff = -1
+	var expFuncsOff = 0
+	var expNamesOff = 0
+	var expDllNameOff = 0
+	let expSymNameOffs: List[I64] = []
+	let sortedExports: List[String] = []
+	if lk.isShared {
+		for ex in lk.exportSyms {
+			if lk.fnAddrs.Has(ex) {
+				sortedExports.Push(ex)
+			}
+		}
+		// Sort exports lexicographically (required by Windows GetProcAddress binary search)
+		var ei = 1
+		for ei < sortedExports.Len() {
+			let cur = sortedExports[ei]
+			var ej = ei - 1
+			for ej >= 0 && sortedExports[ej] > cur {
+				sortedExports[ej + 1] = sortedExports[ej]
+				ej -= 1
+			}
+			sortedExports[ej + 1] = cur
+			ei += 1
+		}
+		let nExp = sortedExports.Len()
+		lk.rdata.AlignTo(4, 0)
+		expDirOff = lk.rdata.Len()
+		lk.rdata.EmitZeros(40) // IMAGE_EXPORT_DIRECTORY
+		expFuncsOff = lk.rdata.Len()
+		lk.rdata.EmitZeros(nExp * 4)
+		expNamesOff = lk.rdata.Len()
+		lk.rdata.EmitZeros(nExp * 4)
+		let expOrdsOff = lk.rdata.Len()
+		var oi = 0
+		for oi < nExp {
+			lk.rdata.Emit16LE(oi)
+			oi += 1
+		}
+		expDllNameOff = lk.rdata.Len()
+		let dllNm = if lk.sharedName != "" { lk.sharedName } else { "lin.dll" }
+		lk.rdata.EmitCStr(dllNm)
+		for ex in sortedExports {
+			expSymNameOffs.Push(lk.rdata.Len())
+			lk.rdata.EmitCStr(ex)
+		}
+		expDirEndOff = lk.rdata.Len()
+		// Patch non-RVA fields in IMAGE_EXPORT_DIRECTORY
+		lk.rdata.Patch32LE(expDirOff + 16, 1) // Base = 1
+		lk.rdata.Patch32LE(expDirOff + 20, nExp) // NumberOfFunctions
+		lk.rdata.Patch32LE(expDirOff + 24, nExp) // NumberOfNames
+		// Temporarily store expOrdsOff in AddressOfNameOrdinals slot until rdataRva is known
+		lk.rdata.Patch32LE(expDirOff + 36, expOrdsOff)
+	}
+
 	// Ensure non-empty .data section
 	if lk.data.Len() == 0 {
 		lk.data.Emit64LE(0)
@@ -106,6 +162,22 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 			si += 1
 		}
 		di += 1
+	}
+
+	// Patch PE Export Directory RVAs now that textRva and rdataRva are known
+	if lk.isShared && expDirOff >= 0 {
+		let expOrdsOffVal = (lk.rdata.bytes[expDirOff + 36] as I64) | ((lk.rdata.bytes[expDirOff + 37] as I64) << 8) | ((lk.rdata.bytes[expDirOff + 38] as I64) << 16) | ((lk.rdata.bytes[expDirOff + 39] as I64) << 24)
+		lk.rdata.Patch32LE(expDirOff + 12, rdataRva + expDllNameOff)
+		lk.rdata.Patch32LE(expDirOff + 28, rdataRva + expFuncsOff)
+		lk.rdata.Patch32LE(expDirOff + 32, rdataRva + expNamesOff)
+		lk.rdata.Patch32LE(expDirOff + 36, rdataRva + expOrdsOffVal)
+		var ei = 0
+		for ei < sortedExports.Len() {
+			let fnRva = textRva + lk.fnAddrs.GetOr(sortedExports[ei], 0)
+			lk.rdata.Patch32LE(expFuncsOff + ei * 4, fnRva)
+			lk.rdata.Patch32LE(expNamesOff + ei * 4, rdataRva + expSymNameOffs[ei])
+			ei += 1
+		}
 	}
 
 	// Resolve all Rel32 and Abs64 relocations and collect base relocations for .reloc
@@ -207,7 +279,7 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 	pe.Emit32LE(0)
 	pe.Emit32LE(0)
 	pe.Emit16LE(240)    // SizeOfOptionalHeader
-	pe.Emit16LE(0x0022) // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
+	pe.Emit16LE(if lk.isShared { 0x2022 } else { 0x0022 }) // [DLL |] EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
 
 	// IMAGE_OPTIONAL_HEADER64
 	pe.Emit16LE(0x020B) // PE32+
@@ -216,7 +288,11 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 	pe.Emit32LE(textRawSize)
 	pe.Emit32LE(rdataRawSize + dataRawSize + relocRawSize)
 	pe.Emit32LE(0)
-	let startOff = lk.fnAddrs.GetOr("_start", 0)
+	let startOff = if lk.isShared && lk.fnAddrs.Has("_dllmain") {
+		lk.fnAddrs.GetOr("_dllmain", 0)
+	} else {
+		lk.fnAddrs.GetOr("_start", 0)
+	}
 	pe.Emit32LE(textRva + startOff) // AddressOfEntryPoint
 	pe.Emit32LE(textRva)            // BaseOfCode
 	pe.Emit64LE(IMAGE_BASE)
@@ -244,7 +320,10 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 	// 16 Data Directories
 	var dirIdx = 0
 	for dirIdx < 16 {
-		if dirIdx == 1 && nDlls > 0 {
+		if dirIdx == 0 && lk.isShared && expDirOff >= 0 {
+			pe.Emit32LE(rdataRva + expDirOff)
+			pe.Emit32LE(expDirEndOff - expDirOff)
+		} else if dirIdx == 1 && nDlls > 0 {
 			pe.Emit32LE(rdataRva + idtOff)
 			pe.Emit32LE(idtEndOff - idtOff)
 		} else if dirIdx == 5 {
@@ -361,6 +440,58 @@ pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 	}
 	let iatEndOff = lk.rdata.Len()
 
+	var expDirOff = -1
+	var expDirEndOff = -1
+	var expFuncsOff = 0
+	var expNamesOff = 0
+	var expDllNameOff = 0
+	let expSymNameOffs: List[I64] = []
+	let sortedExports: List[String] = []
+	if lk.isShared {
+		for ex in lk.exportSyms {
+			if lk.fnAddrs.Has(ex) {
+				sortedExports.Push(ex)
+			}
+		}
+		var ei = 1
+		for ei < sortedExports.Len() {
+			let cur = sortedExports[ei]
+			var ej = ei - 1
+			for ej >= 0 && sortedExports[ej] > cur {
+				sortedExports[ej + 1] = sortedExports[ej]
+				ej -= 1
+			}
+			sortedExports[ej + 1] = cur
+			ei += 1
+		}
+		let nExp = sortedExports.Len()
+		lk.rdata.AlignTo(4, 0)
+		expDirOff = lk.rdata.Len()
+		lk.rdata.EmitZeros(40)
+		expFuncsOff = lk.rdata.Len()
+		lk.rdata.EmitZeros(nExp * 4)
+		expNamesOff = lk.rdata.Len()
+		lk.rdata.EmitZeros(nExp * 4)
+		let expOrdsOff = lk.rdata.Len()
+		var oi = 0
+		for oi < nExp {
+			lk.rdata.Emit16LE(oi)
+			oi += 1
+		}
+		expDllNameOff = lk.rdata.Len()
+		let dllNm = if lk.sharedName != "" { lk.sharedName } else { "lin.dll" }
+		lk.rdata.EmitCStr(dllNm)
+		for ex in sortedExports {
+			expSymNameOffs.Push(lk.rdata.Len())
+			lk.rdata.EmitCStr(ex)
+		}
+		expDirEndOff = lk.rdata.Len()
+		lk.rdata.Patch32LE(expDirOff + 16, 1)
+		lk.rdata.Patch32LE(expDirOff + 20, nExp)
+		lk.rdata.Patch32LE(expDirOff + 24, nExp)
+		lk.rdata.Patch32LE(expDirOff + 36, expOrdsOff)
+	}
+
 	if lk.data.Len() == 0 {
 		lk.data.Emit64LE(0)
 	}
@@ -400,6 +531,22 @@ pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 			si += 1
 		}
 		di += 1
+	}
+
+	// Patch PE Export Directory RVAs now that textRva and rdataRva are known
+	if lk.isShared && expDirOff >= 0 {
+		let expOrdsOffVal = (lk.rdata.bytes[expDirOff + 36] as I64) | ((lk.rdata.bytes[expDirOff + 37] as I64) << 8) | ((lk.rdata.bytes[expDirOff + 38] as I64) << 16) | ((lk.rdata.bytes[expDirOff + 39] as I64) << 24)
+		lk.rdata.Patch32LE(expDirOff + 12, rdataRva + expDllNameOff)
+		lk.rdata.Patch32LE(expDirOff + 28, rdataRva + expFuncsOff)
+		lk.rdata.Patch32LE(expDirOff + 32, rdataRva + expNamesOff)
+		lk.rdata.Patch32LE(expDirOff + 36, rdataRva + expOrdsOffVal)
+		var ei = 0
+		for ei < sortedExports.Len() {
+			let fnRva = textRva + lk.fnAddrs.GetOr(sortedExports[ei], 0)
+			lk.rdata.Patch32LE(expFuncsOff + ei * 4, fnRva)
+			lk.rdata.Patch32LE(expNamesOff + ei * 4, rdataRva + expSymNameOffs[ei])
+			ei += 1
+		}
 	}
 
 	// Resolve all ARM64 relocations
@@ -531,7 +678,10 @@ pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 
 	var dirIdx = 0
 	for dirIdx < 16 {
-		if dirIdx == 1 && nDlls > 0 {
+		if dirIdx == 0 && lk.isShared && expDirOff >= 0 {
+			pe.Emit32LE(rdataRva + expDirOff)
+			pe.Emit32LE(expDirEndOff - expDirOff)
+		} else if dirIdx == 1 && nDlls > 0 {
 			pe.Emit32LE(rdataRva + idtOff)
 			pe.Emit32LE(idtEndOff - idtOff)
 		} else if dirIdx == 5 {
