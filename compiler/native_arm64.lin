@@ -600,6 +600,126 @@ def Arm64Linker {
 	}
 
 	/// Emits `_start` and Linux/macOS/Windows AArch64 core runtime helpers.
+	fun EmitAddOff(var self, reg: I64, off: I64) {
+		if off == 0 { return }
+		if off > 0 && off <= 4095 {
+			self.asm.AddImm(reg, reg, off)
+			return
+		}
+		self.asm.MovImm64(ARM64_X15, off)
+		self.asm.AddReg(reg, reg, ARM64_X15)
+	}
+
+	fun EmitInlineCopyRegs(var self, dstReg: I64, srcReg: I64, sz: I64) {
+		if sz <= 0 { return }
+		if sz <= 64 {
+			var off = 0
+			for off + 8 <= sz {
+				self.asm.Ldr64Off(ARM64_X14, srcReg, off)
+				self.asm.Str64Off(ARM64_X14, dstReg, off)
+				off += 8
+			}
+			for off < sz {
+				self.asm.AddImm(ARM64_X15, srcReg, off)
+				self.asm.Ldrb(ARM64_X14, ARM64_X15)
+				self.asm.AddImm(ARM64_X15, dstReg, off)
+				self.asm.Strb(ARM64_X14, ARM64_X15)
+				off += 1
+			}
+			return
+		}
+		if dstReg != ARM64_X0 { self.asm.MovReg(ARM64_X0, dstReg) }
+		if srcReg != ARM64_X1 { self.asm.MovReg(ARM64_X1, srcReg) }
+		self.asm.MovImm64(ARM64_X2, sz)
+		self.asm.BlSym("__arm64_memcpy")
+	}
+
+	fun EmitInlineZeroRegs(var self, dstReg: I64, sz: I64) {
+		if sz <= 0 { return }
+		if sz <= 64 {
+			self.asm.MovImm64(ARM64_X14, 0)
+			var off = 0
+			for off + 8 <= sz {
+				self.asm.Str64Off(ARM64_X14, dstReg, off)
+				off += 8
+			}
+			for off < sz {
+				self.asm.AddImm(ARM64_X15, dstReg, off)
+				self.asm.Strb(ARM64_X14, ARM64_X15)
+				off += 1
+			}
+			return
+		}
+		if dstReg != ARM64_X0 { self.asm.MovReg(ARM64_X0, dstReg) }
+		self.asm.MovImm64(ARM64_X1, 0)
+		self.asm.MovImm64(ARM64_X2, sz)
+		self.asm.BlSym("__arm64_memset")
+	}
+
+	fun EmitArm64MemcpyAndMemset(var self) {
+		// __arm64_memcpy(dst: X0, src: X1, len: X2) -> X0 (8-byte word loop + byte tail)
+		self.fnAddrs.Set("__arm64_memcpy", self.asm.Pos())
+		self.definedSyms.Add("__arm64_memcpy")
+		self.asm.MovReg(ARM64_X9, ARM64_X0) // save orig dst
+		self.asm.MovImm64(ARM64_X10, 0)     // i = 0
+		self.asm.SubImm(ARM64_X13, ARM64_X2, 8) // limit8 = len - 8
+		let cp8Loop = self.asm.Pos()
+		self.asm.CmpReg(ARM64_X10, ARM64_X13)
+		let cp8Done = self.asm.BCondPlaceholder(ARM64_COND_GT)
+		self.asm.AddReg(ARM64_X11, ARM64_X1, ARM64_X10)
+		self.asm.Ldr64(ARM64_X12, ARM64_X11)
+		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
+		self.asm.Str64(ARM64_X12, ARM64_X11)
+		self.asm.AddImm(ARM64_X10, ARM64_X10, 8)
+		let cp8Back = self.asm.BRelPlaceholder()
+		self.asm.PatchBRel(cp8Back, cp8Loop)
+		self.asm.PatchBCond(cp8Done, ARM64_COND_GT, self.asm.Pos())
+		let cpLoop = self.asm.Pos()
+		self.asm.CmpReg(ARM64_X10, ARM64_X2)
+		let cpDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
+		self.asm.AddReg(ARM64_X11, ARM64_X1, ARM64_X10)
+		self.asm.Ldrb(ARM64_X12, ARM64_X11)
+		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
+		self.asm.Strb(ARM64_X12, ARM64_X11)
+		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
+		let cpBack = self.asm.BRelPlaceholder()
+		self.asm.PatchBRel(cpBack, cpLoop)
+		self.asm.PatchBCond(cpDone, ARM64_COND_GE, self.asm.Pos())
+		self.asm.MovReg(ARM64_X0, ARM64_X9)
+		self.asm.Ret()
+
+		// __arm64_memset(dst: X0, val: X1, len: X2) -> X0 (8-byte word loop + byte tail)
+		self.fnAddrs.Set("__arm64_memset", self.asm.Pos())
+		self.definedSyms.Add("__arm64_memset")
+		self.asm.MovReg(ARM64_X9, ARM64_X0)
+		self.asm.MovImm64(ARM64_X14, 255)
+		self.asm.AndReg(ARM64_X12, ARM64_X1, ARM64_X14)
+		self.asm.MovImm64(ARM64_X14, 0x0101010101010101)
+		self.asm.MulReg(ARM64_X12, ARM64_X12, ARM64_X14) // broadcast byte to 8 bytes
+		self.asm.MovImm64(ARM64_X10, 0)
+		self.asm.SubImm(ARM64_X13, ARM64_X2, 8)
+		let ms8Loop = self.asm.Pos()
+		self.asm.CmpReg(ARM64_X10, ARM64_X13)
+		let ms8Done = self.asm.BCondPlaceholder(ARM64_COND_GT)
+		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
+		self.asm.Str64(ARM64_X12, ARM64_X11)
+		self.asm.AddImm(ARM64_X10, ARM64_X10, 8)
+		let ms8Back = self.asm.BRelPlaceholder()
+		self.asm.PatchBRel(ms8Back, ms8Loop)
+		self.asm.PatchBCond(ms8Done, ARM64_COND_GT, self.asm.Pos())
+		let msLoop = self.asm.Pos()
+		self.asm.CmpReg(ARM64_X10, ARM64_X2)
+		let msDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
+		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
+		self.asm.Strb(ARM64_X1, ARM64_X11)
+		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
+		let msBack = self.asm.BRelPlaceholder()
+		self.asm.PatchBRel(msBack, msLoop)
+		self.asm.PatchBCond(msDone, ARM64_COND_GE, self.asm.Pos())
+		self.asm.MovReg(ARM64_X0, ARM64_X9)
+		self.asm.Ret()
+	}
+
 	pub fun EmitCoreRuntime(var self, entrySym: String, entryRetNonVoid: Bool, spec: TargetSpec) {
 		let isMacOS = spec.IsMacOS()
 		let isWin = spec.IsWindows()
@@ -659,41 +779,8 @@ def Arm64Linker {
 			self.asm.Brk(0)
 		}
 
-		// 2. __arm64_memcpy(dst: X0, src: X1, len: X2) -> X0
-		self.fnAddrs.Set("__arm64_memcpy", self.asm.Pos())
-		self.definedSyms.Add("__arm64_memcpy")
-		self.asm.MovReg(ARM64_X9, ARM64_X0) // save orig dst
-		self.asm.MovImm64(ARM64_X10, 0)     // i = 0
-		let cpLoop = self.asm.Pos()
-		self.asm.CmpReg(ARM64_X10, ARM64_X2)
-		let cpDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
-		self.asm.AddReg(ARM64_X11, ARM64_X1, ARM64_X10)
-		self.asm.Ldrb(ARM64_X12, ARM64_X11)
-		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
-		self.asm.Strb(ARM64_X12, ARM64_X11)
-		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
-		let cpBack = self.asm.BRelPlaceholder()
-		self.asm.PatchBRel(cpBack, cpLoop)
-		self.asm.PatchBCond(cpDone, ARM64_COND_GE, self.asm.Pos())
-		self.asm.MovReg(ARM64_X0, ARM64_X9)
-		self.asm.Ret()
-
-		// 3. __arm64_memset(dst: X0, val: X1, len: X2) -> X0
-		self.fnAddrs.Set("__arm64_memset", self.asm.Pos())
-		self.definedSyms.Add("__arm64_memset")
-		self.asm.MovReg(ARM64_X9, ARM64_X0)
-		self.asm.MovImm64(ARM64_X10, 0)
-		let msLoop = self.asm.Pos()
-		self.asm.CmpReg(ARM64_X10, ARM64_X2)
-		let msDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
-		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
-		self.asm.Strb(ARM64_X1, ARM64_X11)
-		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
-		let msBack = self.asm.BRelPlaceholder()
-		self.asm.PatchBRel(msBack, msLoop)
-		self.asm.PatchBCond(msDone, ARM64_COND_GE, self.asm.Pos())
-		self.asm.MovReg(ARM64_X0, ARM64_X9)
-		self.asm.Ret()
+		// 2-3. __arm64_memcpy & __arm64_memset (8-byte word loop + byte tail)
+		self.EmitArm64MemcpyAndMemset()
 
 		// 4. __arm64_alloc(sz: X0) -> X0 (8-byte aligned bump allocator backed by Linux SYS_mmap 222)
 		self.fnAddrs.Set("__arm64_alloc", self.asm.Pos())
@@ -1198,41 +1285,8 @@ def Arm64Linker {
 			self.RegisterExtern("calloc", cLib)
 		}
 
-		// __arm64_memcpy(dst: X0, src: X1, len: X2) -> X0
-		self.fnAddrs.Set("__arm64_memcpy", self.asm.Pos())
-		self.definedSyms.Add("__arm64_memcpy")
-		self.asm.MovReg(ARM64_X9, ARM64_X0)
-		self.asm.MovImm64(ARM64_X10, 0)
-		let cpLoop = self.asm.Pos()
-		self.asm.CmpReg(ARM64_X10, ARM64_X2)
-		let cpDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
-		self.asm.AddReg(ARM64_X11, ARM64_X1, ARM64_X10)
-		self.asm.Ldrb(ARM64_X12, ARM64_X11)
-		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
-		self.asm.Strb(ARM64_X12, ARM64_X11)
-		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
-		let cpBack = self.asm.BRelPlaceholder()
-		self.asm.PatchBRel(cpBack, cpLoop)
-		self.asm.PatchBCond(cpDone, ARM64_COND_GE, self.asm.Pos())
-		self.asm.MovReg(ARM64_X0, ARM64_X9)
-		self.asm.Ret()
-
-		// __arm64_memset(dst: X0, val: X1, len: X2) -> X0
-		self.fnAddrs.Set("__arm64_memset", self.asm.Pos())
-		self.definedSyms.Add("__arm64_memset")
-		self.asm.MovReg(ARM64_X9, ARM64_X0)
-		self.asm.MovImm64(ARM64_X10, 0)
-		let msLoop = self.asm.Pos()
-		self.asm.CmpReg(ARM64_X10, ARM64_X2)
-		let msDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
-		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
-		self.asm.Strb(ARM64_X1, ARM64_X11)
-		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
-		let msBack = self.asm.BRelPlaceholder()
-		self.asm.PatchBRel(msBack, msLoop)
-		self.asm.PatchBCond(msDone, ARM64_COND_GE, self.asm.Pos())
-		self.asm.MovReg(ARM64_X0, ARM64_X9)
-		self.asm.Ret()
+		// __arm64_memcpy & __arm64_memset (8-byte word loop + byte tail)
+		self.EmitArm64MemcpyAndMemset()
 
 		// Entrypoint _start (+ __lin_crt_main on Linux)
 		if isLinux {
@@ -2468,23 +2522,51 @@ def Arm64Linker {
 			}
 			if prm.slotId >= 0 && prm.slotId < slotOffs.Len() {
 				if isAgg {
-					// Aggregate passed by pointer in srcReg -> inline byte-copy using X10..X15 so X0..X7 remain intact
-					self.asm.MovReg(ARM64_X10, srcReg)
-					self.asm.MovImm64(ARM64_X11, 0)
+					// Aggregate passed by pointer in srcReg -> inline 8-byte copy using X10..X15 so X0..X7 remain intact
 					let cpSz = if prm.size > 0 { prm.size } else { 8 }
-					self.asm.MovImm64(ARM64_X12, cpSz)
+					self.asm.MovReg(ARM64_X10, srcReg)
 					self.asm.LeaFp(ARM64_X13, slotOffs[prm.slotId])
-					let pLoop = self.asm.Pos()
-					self.asm.CmpReg(ARM64_X11, ARM64_X12)
-					let pDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
-					self.asm.AddReg(ARM64_X14, ARM64_X10, ARM64_X11)
-					self.asm.Ldrb(ARM64_X15, ARM64_X14)
-					self.asm.AddReg(ARM64_X14, ARM64_X13, ARM64_X11)
-					self.asm.Strb(ARM64_X15, ARM64_X14)
-					self.asm.AddImm(ARM64_X11, ARM64_X11, 1)
-					let pBack = self.asm.BRelPlaceholder()
-					self.asm.PatchBRel(pBack, pLoop)
-					self.asm.PatchBCond(pDone, ARM64_COND_GE, self.asm.Pos())
+					if cpSz <= 64 {
+						var off = 0
+						for off + 8 <= cpSz {
+							self.asm.Ldr64Off(ARM64_X14, ARM64_X10, off)
+							self.asm.Str64Off(ARM64_X14, ARM64_X13, off)
+							off += 8
+						}
+						for off < cpSz {
+							self.asm.AddImm(ARM64_X14, ARM64_X10, off)
+							self.asm.Ldrb(ARM64_X15, ARM64_X14)
+							self.asm.AddImm(ARM64_X14, ARM64_X13, off)
+							self.asm.Strb(ARM64_X15, ARM64_X14)
+							off += 1
+						}
+					} else {
+						self.asm.MovImm64(ARM64_X11, 0)
+						self.asm.MovImm64(ARM64_X12, cpSz - 8)
+						let pLoop8 = self.asm.Pos()
+						self.asm.CmpReg(ARM64_X11, ARM64_X12)
+						let pDone8 = self.asm.BCondPlaceholder(ARM64_COND_GT)
+						self.asm.AddReg(ARM64_X14, ARM64_X10, ARM64_X11)
+						self.asm.Ldr64(ARM64_X15, ARM64_X14)
+						self.asm.AddReg(ARM64_X14, ARM64_X13, ARM64_X11)
+						self.asm.Str64(ARM64_X15, ARM64_X14)
+						self.asm.AddImm(ARM64_X11, ARM64_X11, 8)
+						let pBack8 = self.asm.BRelPlaceholder()
+						self.asm.PatchBRel(pBack8, pLoop8)
+						self.asm.PatchBCond(pDone8, ARM64_COND_GT, self.asm.Pos())
+						self.asm.MovImm64(ARM64_X12, cpSz)
+						let pLoop = self.asm.Pos()
+						self.asm.CmpReg(ARM64_X11, ARM64_X12)
+						let pDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
+						self.asm.AddReg(ARM64_X14, ARM64_X10, ARM64_X11)
+						self.asm.Ldrb(ARM64_X15, ARM64_X14)
+						self.asm.AddReg(ARM64_X14, ARM64_X13, ARM64_X11)
+						self.asm.Strb(ARM64_X15, ARM64_X14)
+						self.asm.AddImm(ARM64_X11, ARM64_X11, 1)
+						let pBack = self.asm.BRelPlaceholder()
+						self.asm.PatchBRel(pBack, pLoop)
+						self.asm.PatchBCond(pDone, ARM64_COND_GE, self.asm.Pos())
+					}
 				} else {
 					self.asm.LeaFp(ARM64_X16, slotOffs[prm.slotId])
 					self.asm.StoreScalarAt(srcReg, ARM64_X16, if prm.isVar { IrValKind.RawPtr } else { prm.kind })
@@ -2638,10 +2720,7 @@ def Arm64Linker {
 			}
 			.FieldAddr(d, b, off) => {
 				self.LoadVReg(fn, b, ARM64_X9, vregOffs)
-				if off != 0 {
-					self.asm.MovImm64(ARM64_X10, off)
-					self.asm.AddReg(ARM64_X9, ARM64_X9, ARM64_X10)
-				}
+				self.EmitAddOff(ARM64_X9, off)
 				self.StoreVReg(fn, d, ARM64_X9, vregOffs)
 			}
 			.IndexAddr(d, b, ix, stride) => {
@@ -2664,16 +2743,13 @@ def Arm64Linker {
 				if sz > 0 {
 					self.LoadVReg(fn, d, ARM64_X0, vregOffs)
 					self.LoadVReg(fn, s, ARM64_X1, vregOffs)
-					self.asm.MovImm64(ARM64_X2, sz)
-					self.asm.BlSym("__arm64_memcpy")
+					self.EmitInlineCopyRegs(ARM64_X0, ARM64_X1, sz)
 				}
 			}
 			.ZeroMem(d, sz) => {
 				if sz > 0 {
 					self.LoadVReg(fn, d, ARM64_X0, vregOffs)
-					self.asm.MovImm64(ARM64_X1, 0)
-					self.asm.MovImm64(ARM64_X2, sz)
-					self.asm.BlSym("__arm64_memset")
+					self.EmitInlineZeroRegs(ARM64_X0, sz)
 				}
 			}
 			.Move(d, s, k, sz) => {
@@ -2681,8 +2757,7 @@ def Arm64Linker {
 					if Arm64IsAgg(k) {
 						self.LoadVReg(fn, d, ARM64_X0, vregOffs)
 						self.LoadVReg(fn, s, ARM64_X1, vregOffs)
-						self.asm.MovImm64(ARM64_X2, if sz > 0 { sz } else { 8 })
-						self.asm.BlSym("__arm64_memcpy")
+						self.EmitInlineCopyRegs(ARM64_X0, ARM64_X1, if sz > 0 { sz } else { 8 })
 					} else {
 						self.LoadVReg(fn, s, ARM64_X9, vregOffs)
 						self.StoreVReg(fn, d, ARM64_X9, vregOffs)
@@ -3106,19 +3181,12 @@ def Arm64Linker {
 		if Arm64IsAgg(k) {
 			self.LoadVReg(fn, d, ARM64_X0, vregOffs)
 			self.LoadVReg(fn, a, ARM64_X1, vregOffs)
-			if off != 0 {
-				self.asm.MovImm64(ARM64_X10, off)
-				self.asm.AddReg(ARM64_X1, ARM64_X1, ARM64_X10)
-			}
-			self.asm.MovImm64(ARM64_X2, if sz > 0 { sz } else { 8 })
-			self.asm.BlSym("__arm64_memcpy")
+			self.EmitAddOff(ARM64_X1, off)
+			self.EmitInlineCopyRegs(ARM64_X0, ARM64_X1, if sz > 0 { sz } else { 8 })
 			return
 		}
 		self.LoadVReg(fn, a, ARM64_X9, vregOffs)
-		if off != 0 {
-			self.asm.MovImm64(ARM64_X10, off)
-			self.asm.AddReg(ARM64_X9, ARM64_X9, ARM64_X10)
-		}
+		self.EmitAddOff(ARM64_X9, off)
 		self.asm.LoadScalarAt(ARM64_X9, ARM64_X9, k)
 		self.StoreVReg(fn, d, ARM64_X9, vregOffs)
 	}
@@ -3175,20 +3243,13 @@ def Arm64Linker {
 		}
 		if Arm64IsAgg(k) {
 			self.LoadVReg(fn, a, ARM64_X0, vregOffs)
-			if off != 0 {
-				self.asm.MovImm64(ARM64_X10, off)
-				self.asm.AddReg(ARM64_X0, ARM64_X0, ARM64_X10)
-			}
+			self.EmitAddOff(ARM64_X0, off)
 			self.LoadVReg(fn, s, ARM64_X1, vregOffs)
-			self.asm.MovImm64(ARM64_X2, if sz > 0 { sz } else { 8 })
-			self.asm.BlSym("__arm64_memcpy")
+			self.EmitInlineCopyRegs(ARM64_X0, ARM64_X1, if sz > 0 { sz } else { 8 })
 			return
 		}
 		self.LoadVReg(fn, a, ARM64_X9, vregOffs)
-		if off != 0 {
-			self.asm.MovImm64(ARM64_X10, off)
-			self.asm.AddReg(ARM64_X9, ARM64_X9, ARM64_X10)
-		}
+		self.EmitAddOff(ARM64_X9, off)
 		self.LoadVReg(fn, s, ARM64_X10, vregOffs)
 		self.asm.StoreScalarAt(ARM64_X10, ARM64_X9, k)
 	}
@@ -3379,8 +3440,7 @@ def Arm64Linker {
 					self.asm.LeaFp(ARM64_X16, -8)
 					self.asm.Ldr64(ARM64_X0, ARM64_X16) // sret dst
 					self.LoadVReg(fn, v, ARM64_X1, vregOffs)
-					self.asm.MovImm64(ARM64_X2, if fn.retSize > 0 { fn.retSize } else { 8 })
-					self.asm.BlSym("__arm64_memcpy")
+					self.EmitInlineCopyRegs(ARM64_X0, ARM64_X1, if fn.retSize > 0 { fn.retSize } else { 8 })
 				} else if !isSret && hasVal {
 					match fn.retKind {
 						.Void => {}
