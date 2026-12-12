@@ -558,6 +558,9 @@ unsafe var gGcLiveBytes: CSize = 0
 unsafe var gGcLiveCount: CSize = 0
 unsafe var gGcTotalAllocBytes: I64 = 0
 unsafe var gGcTotalAllocCount: I64 = 0
+unsafe var gGcTraceInit: I64 = 0
+unsafe var gGcTraceEnabled: I64 = 0
+unsafe var gGcCycleSeq: I64 = 0
 unsafe var gGcThreshold: CSize = 512 * 1024
 unsafe var gActiveThreads: CInt = 0
 
@@ -1439,8 +1442,28 @@ pub fun LinNatGcExitBlocking() {
 }
 
 @NoGC
+fun GcTraceEnabled() -> Bool {
+	unsafe {
+		if gGcTraceInit == 0 {
+			gGcTraceInit = 1
+			let ev = plat_getenv(CStr("LIN_GCTRACE"))
+			if !ev.IsNull() {
+				let c0 = *(ev + 0) as I64
+				if c0 != 0 && c0 != 48 {
+					gGcTraceEnabled = 1
+				}
+			}
+		}
+		gGcTraceEnabled != 0
+	}
+}
+
+@NoGC
 fun SweepAllSpansLocked() {
 	unsafe {
+		let traceOn = GcTraceEnabled()
+		let beforeBytes = gGcLiveBytes as I64
+		let tSweep0 = if traceOn { LinOsNowNanos() } else { 0 }
 		var prev: RawPtr[RtGcSpan] = RawPtr.Null()
 		var cur = gAllSpans
 		var keptBytes: I64 = 0
@@ -1511,6 +1534,18 @@ fun SweepAllSpansLocked() {
 			nextThreshold = 512 * 1024
 		}
 		gGcThreshold = nextThreshold as CSize
+		if traceOn {
+			let sweepMs = ((LinOsNowNanos() - tSweep0) as F64) / 1000000.0
+			gGcCycleSeq += 1
+			let buf = c_calloc(192 as CSize, 1 as CSize).Cast[CChar]()
+			if !buf.IsNull() {
+				let n = c_snprintf(buf, 192 as CSize, CStr("gc #%lld: sweep %.2fms, live %lldKB -> %lldKB (%lld objs), next %lldKB\n"), gGcCycleSeq as CLongLong, sweepMs, (beforeBytes / 1024) as CLongLong, (keptBytes / 1024) as CLongLong, keptCount as CLongLong, (nextThreshold / 1024) as CLongLong)
+				if n > 0 as CInt {
+					lin_plat_write_stderr(buf, n as I64, false)
+				}
+				c_free(buf.Cast[CVoid]())
+			}
+		}
 	}
 }
 

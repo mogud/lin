@@ -1471,6 +1471,84 @@ fun RunBenchWorkspace(jobSpecs: List[TestJobSpec], rtDirArg: String, stdDirArg: 
 	0
 }
 
+fun GetSourceLineFromText(src: String, targetLine: I64) -> String {
+	if targetLine <= 0 || src.Len() == 0 { return "" }
+	var curLine: I64 = 1
+	var start: I64 = 0
+	var i: I64 = 0
+	for i <= src.Len() {
+		if i == src.Len() || src.ByteAt(i) == b'\n' {
+			if curLine == targetLine {
+				var end = i
+				if end > start && src.ByteAt(end - 1) == b'\r' { end -= 1 }
+				return src.Slice(start, end)
+			}
+			curLine += 1
+			start = i + 1
+		}
+		i += 1
+	}
+	""
+}
+
+fun PrintRichDiag(msg: String, files: List[FileNode]) {
+	Println(msg)
+	// Parse optional "<file>: line <N>: ..." or "line <N>: ..."
+	var filePath = ""
+	var lineNum: I64 = 0
+	var markerPos: I64 = -1
+	var i: I64 = 0
+	for i + 6 <= msg.Len() {
+		if msg.Slice(i, i + 6) == ": line" && i + 7 < msg.Len() && msg.ByteAt(i + 6) == b' ' {
+			markerPos = i
+			break
+		}
+		i += 1
+	}
+	if markerPos > 0 {
+		filePath = msg.Slice(0, markerPos)
+		lineNum = ParseBenchI64Field(msg.Slice(markerPos + 7, msg.Len()))
+	} else if msg.StartsWith("line ") {
+		lineNum = ParseBenchI64Field(msg.Slice(5, msg.Len()))
+		if files.Len() > 0 { filePath = files[0].sourcePath }
+	}
+	if lineNum <= 0 || filePath == "" { return }
+	let src = fs.ReadText(filePath)
+	if src.Len() == 0 { return }
+	let codeLine = GetSourceLineFromText(src, lineNum)
+	if codeLine.Len() == 0 { return }
+	// Expand leading tabs to 4 spaces for clean caret alignment
+	let expanded = StringBuilder.New()
+	var firstNonWs: I64 = -1
+	var lastNonWs: I64 = -1
+	var col: I64 = 0
+	var ci: I64 = 0
+	for ci < codeLine.Len() {
+		let b = codeLine.ByteAt(ci)
+		if b == b'\t' {
+			expanded.Append("    ")
+			col += 4
+		} else {
+			expanded.AppendByte(b)
+			if b != b' ' {
+				if firstNonWs < 0 { firstNonWs = col }
+				lastNonWs = col
+			}
+			col += 1
+		}
+		ci += 1
+	}
+	let dispLine = expanded.Build()
+	let lnStr = I64ToString(lineNum)
+	let gutterW = if lnStr.Len() > 4 { lnStr.Len() } else { 4 }
+	Println(" " + BenchPadLeft(lnStr, gutterW) + " | " + dispLine)
+	if firstNonWs >= 0 && lastNonWs >= firstNonWs {
+		let span = lastNonWs - firstNonWs + 1
+		let ul = if span > 1 { "^" + BenchRepeatStr("~", span - 1) } else { "^" }
+		Println(" " + BenchRepeatStr(" ", gutterW) + " | " + BenchRepeatStr(" ", firstNonWs) + ul)
+	}
+}
+
 fun LoadAndParseEntry(entry: String, includeTests: Bool) -> List[FileNode] {
 	let emptyDeps: Map[String, String] = [:]
 	LoadAndParseEntryWithStd(entry, ".", emptyDeps, includeTests, "")
@@ -1835,11 +1913,15 @@ pub fun Main() -> I64 {
 	if cmd == "check" {
 		var rawTarget = ""
 		var stdDirArg = ""
+		var denyWarnings = false
 		var i = 2
 		for i < args.Len() {
 			if args[i] == "--std" && i + 1 < args.Len() {
 				stdDirArg = args[i + 1]
 				i += 2
+			} else if args[i] == "--deny-warnings" {
+				denyWarnings = true
+				i += 1
 			} else {
 				rawTarget = args[i]
 				i += 1
@@ -1849,21 +1931,27 @@ pub fun Main() -> I64 {
 		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
 			let wsTargets: List[TargetContext] = []
 			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
+			var warnCount: I64 = 0
 			for mctx in wsTargets {
 				let includeTests = ResolveInputFiles(mctx.entry, false).Len() == 0
 				let mDeps = ResolveManifestDeps(mctx.projectDir, mctx.manifest, HostTargetSpec())
 				let files = LoadAndParseEntryWithStd(mctx.entry, mctx.projectDir, mDeps, includeTests, stdDirArg)
 				let env = BuildTypeEnv(files)
 				env.CheckAll()
+				for w in env.warnings {
+					PrintRichDiag(w, files)
+					warnCount += 1
+				}
 				if env.errors.Len() > 0 {
-					for e in env.errors { Println(e) }
+					for e in env.errors { PrintRichDiag(e, files) }
 					return 1
 				}
 			}
+			if denyWarnings && warnCount > 0 { return 1 }
 			return 0
 		}
 		if ctx.entry == "" {
-			Println("用法: lin check [file.lin | dir] [--std <dir>]（或在含 lin.toml 的目录下直接运行）")
+			Println("用法: lin check [file.lin | dir] [--std <dir>] [--deny-warnings]（或在含 lin.toml 的目录下直接运行）")
 			return 2
 		}
 		let includeTests = ResolveInputFiles(ctx.entry, false).Len() == 0
@@ -1871,10 +1959,12 @@ pub fun Main() -> I64 {
 		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, cDeps, includeTests, stdDirArg)
 		let env = BuildTypeEnv(files)
 		env.CheckAll()
+		for w in env.warnings { PrintRichDiag(w, files) }
 		if env.errors.Len() > 0 {
-			for e in env.errors { Println(e) }
+			for e in env.errors { PrintRichDiag(e, files) }
 			return 1
 		}
+		if denyWarnings && env.warnings.Len() > 0 { return 1 }
 		return 0
 	}
 	if cmd == "build" || cmd == "run" {
@@ -1990,7 +2080,7 @@ pub fun Main() -> I64 {
 				}
 			}
 			if natErrs.Len() > 0 {
-				for ne in natErrs { Println(ne) }
+				for ne in natErrs { PrintRichDiag(ne, files) }
 				return 1
 			}
 			if !isRun {

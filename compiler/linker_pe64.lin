@@ -262,7 +262,39 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 	let relocRawSize = NatAlignUp(relocVirtSize, fileAlign)
 	let relocRva = dataRva + NatAlignUp(dataVirtSize, secAlign)
 	let relocFileOff = dataFileOff + dataRawSize
-	let sizeOfImage = relocRva + NatAlignUp(relocVirtSize, secAlign)
+
+	let dwarf = BuildDwarfSections(lk.debugFuncs, IMAGE_BASE + textRva)
+	let hasDwarf = dwarf.hasData
+	var numSections = 4
+	var sizeOfImage = relocRva + NatAlignUp(relocVirtSize, secAlign)
+	var dAbbrevRva = 0; var dAbbrevOff = 0; var dAbbrevRaw = 0
+	var dInfoRva = 0; var dInfoOff = 0; var dInfoRaw = 0
+	var dLineRva = 0; var dLineOff = 0; var dLineRaw = 0
+	var dStrRva = 0; var dStrOff = 0; var dStrRaw = 0
+	var ptrToSymTab = 0
+	if hasDwarf {
+		numSections = 8
+		dAbbrevRva = sizeOfImage
+		dAbbrevOff = relocFileOff + relocRawSize
+		dAbbrevRaw = NatAlignUp(dwarf.debugAbbrev.Len(), fileAlign)
+		sizeOfImage = dAbbrevRva + NatAlignUp(dwarf.debugAbbrev.Len(), secAlign)
+
+		dInfoRva = sizeOfImage
+		dInfoOff = dAbbrevOff + dAbbrevRaw
+		dInfoRaw = NatAlignUp(dwarf.debugInfo.Len(), fileAlign)
+		sizeOfImage = dInfoRva + NatAlignUp(dwarf.debugInfo.Len(), secAlign)
+
+		dLineRva = sizeOfImage
+		dLineOff = dInfoOff + dInfoRaw
+		dLineRaw = NatAlignUp(dwarf.debugLine.Len(), fileAlign)
+		sizeOfImage = dLineRva + NatAlignUp(dwarf.debugLine.Len(), secAlign)
+
+		dStrRva = sizeOfImage
+		dStrOff = dLineOff + dLineRaw
+		dStrRaw = NatAlignUp(dwarf.debugStr.Len(), fileAlign)
+		sizeOfImage = dStrRva + NatAlignUp(dwarf.debugStr.Len(), secAlign)
+		ptrToSymTab = dStrOff + dStrRaw
+	}
 
 	var pe = NatBuf.New()
 	// DOS Header (`MZ`)
@@ -273,12 +305,12 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 
 	// PE Signature (`PE\0\0`) + IMAGE_FILE_HEADER
 	pe.Emit32LE(0x00004550)
-	pe.Emit16LE(0x8664) // AMD64
-	pe.Emit16LE(4)      // 4 sections
-	pe.Emit32LE(0)      // TimeDateStamp (deterministic 0)
-	pe.Emit32LE(0)
-	pe.Emit32LE(0)
-	pe.Emit16LE(240)    // SizeOfOptionalHeader
+	pe.Emit16LE(0x8664)       // AMD64
+	pe.Emit16LE(numSections)  // 4 or 8 sections
+	pe.Emit32LE(0)            // TimeDateStamp (deterministic 0)
+	pe.Emit32LE(ptrToSymTab)  // PointerToSymbolTable (for COFF string table of >8-byte DWARF section names)
+	pe.Emit32LE(0)            // NumberOfSymbols
+	pe.Emit16LE(240)          // SizeOfOptionalHeader
 	pe.Emit16LE(if lk.isShared { 0x2022 } else { 0x0022 }) // [DLL |] EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE
 
 	// IMAGE_OPTIONAL_HEADER64
@@ -339,11 +371,17 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 		dirIdx += 1
 	}
 
-	// Section Headers (4 * 40 bytes)
+	// Section Headers (4 or 8 * 40 bytes)
 	EmitPESectionHdr(var pe, ".text", textVirtSize, textRva, textRawSize, textFileOff, 0x60000020)
 	EmitPESectionHdr(var pe, ".rdata", rdataVirtSize, rdataRva, rdataRawSize, rdataFileOff, 0x40000040)
 	EmitPESectionHdr(var pe, ".data", dataVirtSize, dataRva, dataRawSize, dataFileOff, 0xC0000040)
 	EmitPESectionHdr(var pe, ".reloc", relocVirtSize, relocRva, relocRawSize, relocFileOff, 0x42000040)
+	if hasDwarf {
+		EmitPESectionHdr(var pe, "/4", dwarf.debugAbbrev.Len(), dAbbrevRva, dAbbrevRaw, dAbbrevOff, 0x42000040)
+		EmitPESectionHdr(var pe, "/18", dwarf.debugInfo.Len(), dInfoRva, dInfoRaw, dInfoOff, 0x42000040)
+		EmitPESectionHdr(var pe, "/30", dwarf.debugLine.Len(), dLineRva, dLineRaw, dLineOff, 0x42000040)
+		EmitPESectionHdr(var pe, "/42", dwarf.debugStr.Len(), dStrRva, dStrRaw, dStrOff, 0x42000040)
+	}
 
 	pe.AlignTo(fileAlign, 0)
 	for b in lk.asm.code.bytes { pe.bytes.Push(b) }
@@ -354,6 +392,21 @@ pub fun LinkPE64Exe(var lk: NatLinker) -> List[U8] {
 	pe.AlignTo(fileAlign, 0)
 	for b in relocBuf.bytes { pe.bytes.Push(b) }
 	pe.AlignTo(fileAlign, 0)
+	if hasDwarf {
+		for b in dwarf.debugAbbrev { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		for b in dwarf.debugInfo { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		for b in dwarf.debugLine { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		for b in dwarf.debugStr { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		pe.Emit32LE(53)
+		pe.EmitCStr(".debug_abbrev")
+		pe.EmitCStr(".debug_info")
+		pe.EmitCStr(".debug_line")
+		pe.EmitCStr(".debug_str")
+	}
 	pe.bytes
 }
 
@@ -631,7 +684,39 @@ pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 	let relocRawSize = NatAlignUp(relocVirtSize, fileAlign)
 	let relocRva = dataRva + NatAlignUp(dataVirtSize, secAlign)
 	let relocFileOff = dataFileOff + dataRawSize
-	let sizeOfImage = relocRva + NatAlignUp(relocVirtSize, secAlign)
+
+	let dwarf = BuildDwarfSections(lk.debugFuncs, IMAGE_BASE + textRva)
+	let hasDwarf = dwarf.hasData
+	var numSections = 4
+	var sizeOfImage = relocRva + NatAlignUp(relocVirtSize, secAlign)
+	var dAbbrevRva = 0; var dAbbrevOff = 0; var dAbbrevRaw = 0
+	var dInfoRva = 0; var dInfoOff = 0; var dInfoRaw = 0
+	var dLineRva = 0; var dLineOff = 0; var dLineRaw = 0
+	var dStrRva = 0; var dStrOff = 0; var dStrRaw = 0
+	var ptrToSymTab = 0
+	if hasDwarf {
+		numSections = 8
+		dAbbrevRva = sizeOfImage
+		dAbbrevOff = relocFileOff + relocRawSize
+		dAbbrevRaw = NatAlignUp(dwarf.debugAbbrev.Len(), fileAlign)
+		sizeOfImage = dAbbrevRva + NatAlignUp(dwarf.debugAbbrev.Len(), secAlign)
+
+		dInfoRva = sizeOfImage
+		dInfoOff = dAbbrevOff + dAbbrevRaw
+		dInfoRaw = NatAlignUp(dwarf.debugInfo.Len(), fileAlign)
+		sizeOfImage = dInfoRva + NatAlignUp(dwarf.debugInfo.Len(), secAlign)
+
+		dLineRva = sizeOfImage
+		dLineOff = dInfoOff + dInfoRaw
+		dLineRaw = NatAlignUp(dwarf.debugLine.Len(), fileAlign)
+		sizeOfImage = dLineRva + NatAlignUp(dwarf.debugLine.Len(), secAlign)
+
+		dStrRva = sizeOfImage
+		dStrOff = dLineOff + dLineRaw
+		dStrRaw = NatAlignUp(dwarf.debugStr.Len(), fileAlign)
+		sizeOfImage = dStrRva + NatAlignUp(dwarf.debugStr.Len(), secAlign)
+		ptrToSymTab = dStrOff + dStrRaw
+	}
 
 	var pe = NatBuf.New()
 	pe.Emit16LE(0x5A4D)
@@ -641,9 +726,9 @@ pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 
 	pe.Emit32LE(0x00004550)
 	pe.Emit16LE(0xAA64) // IMAGE_FILE_MACHINE_ARM64
-	pe.Emit16LE(4)
+	pe.Emit16LE(numSections)
 	pe.Emit32LE(0)
-	pe.Emit32LE(0)
+	pe.Emit32LE(ptrToSymTab)
 	pe.Emit32LE(0)
 	pe.Emit16LE(240)
 	pe.Emit16LE(0x0022)
@@ -701,6 +786,12 @@ pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 	EmitPESectionHdr(var pe, ".rdata", rdataVirtSize, rdataRva, rdataRawSize, rdataFileOff, 0x40000040)
 	EmitPESectionHdr(var pe, ".data", dataVirtSize, dataRva, dataRawSize, dataFileOff, 0xC0000040)
 	EmitPESectionHdr(var pe, ".reloc", relocVirtSize, relocRva, relocRawSize, relocFileOff, 0x42000040)
+	if hasDwarf {
+		EmitPESectionHdr(var pe, "/4", dwarf.debugAbbrev.Len(), dAbbrevRva, dAbbrevRaw, dAbbrevOff, 0x42000040)
+		EmitPESectionHdr(var pe, "/18", dwarf.debugInfo.Len(), dInfoRva, dInfoRaw, dInfoOff, 0x42000040)
+		EmitPESectionHdr(var pe, "/30", dwarf.debugLine.Len(), dLineRva, dLineRaw, dLineOff, 0x42000040)
+		EmitPESectionHdr(var pe, "/42", dwarf.debugStr.Len(), dStrRva, dStrRaw, dStrOff, 0x42000040)
+	}
 
 	pe.AlignTo(fileAlign, 0)
 	for b in lk.asm.code.bytes { pe.bytes.Push(b) }
@@ -711,5 +802,20 @@ pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 	pe.AlignTo(fileAlign, 0)
 	for b in relocBuf.bytes { pe.bytes.Push(b) }
 	pe.AlignTo(fileAlign, 0)
+	if hasDwarf {
+		for b in dwarf.debugAbbrev { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		for b in dwarf.debugInfo { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		for b in dwarf.debugLine { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		for b in dwarf.debugStr { pe.bytes.Push(b) }
+		pe.AlignTo(fileAlign, 0)
+		pe.Emit32LE(53)
+		pe.EmitCStr(".debug_abbrev")
+		pe.EmitCStr(".debug_info")
+		pe.EmitCStr(".debug_line")
+		pe.EmitCStr(".debug_str")
+	}
 	pe.bytes
 }

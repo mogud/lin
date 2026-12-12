@@ -316,6 +316,10 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
 	for b in lk.rdata.bytes { elf.bytes.Push(b) }
 	elf.AlignTo(pageSize, 0)
 	for b in lk.data.bytes { elf.bytes.Push(b) }
+	let dwarf = BuildDwarfSections(lk.debugFuncs, imgBase + textRva)
+	if dwarf.hasData {
+		AppendElfDwarfSections(var elf, dwarf, textFileOff, imgBase + textRva, textVirtSize)
+	}
 	elf.bytes
 }
 
@@ -343,6 +347,59 @@ fun EmitElfPhdr(var elf: NatBuf, pType: I64, pFlags: I64, pOffset: I64, pVaddr: 
 	elf.Emit64LE(pFileSz)
 	elf.Emit64LE(pMemSz)
 	elf.Emit64LE(pAlign)
+}
+
+fun EmitElfShdr(var elf: NatBuf, shName: I64, shType: I64, shFlags: I64, shAddr: I64, shOff: I64, shSize: I64, shAlign: I64) {
+	elf.Emit32LE(shName)
+	elf.Emit32LE(shType)
+	elf.Emit64LE(shFlags)
+	elf.Emit64LE(shAddr)
+	elf.Emit64LE(shOff)
+	elf.Emit64LE(shSize)
+	elf.Emit32LE(0)
+	elf.Emit32LE(0)
+	elf.Emit64LE(shAlign)
+	elf.Emit64LE(0)
+}
+
+fun AppendElfDwarfSections(var elf: NatBuf, dwarf: DwarfSections, textFileOff: I64, textBaseVA: I64, textVirtSize: I64) {
+	elf.AlignTo(8, 0)
+	let abbrevOff = elf.Len()
+	for b in dwarf.debugAbbrev { elf.bytes.Push(b) }
+	let infoOff = elf.Len()
+	for b in dwarf.debugInfo { elf.bytes.Push(b) }
+	let lineOff = elf.Len()
+	for b in dwarf.debugLine { elf.bytes.Push(b) }
+	let strOff = elf.Len()
+	for b in dwarf.debugStr { elf.bytes.Push(b) }
+
+	// .shstrtab
+	let shstrOff = elf.Len()
+	elf.Emit8(0)
+	let nmText = elf.Len() - shstrOff; elf.EmitCStr(".text")
+	let nmAbbrev = elf.Len() - shstrOff; elf.EmitCStr(".debug_abbrev")
+	let nmInfo = elf.Len() - shstrOff; elf.EmitCStr(".debug_info")
+	let nmLine = elf.Len() - shstrOff; elf.EmitCStr(".debug_line")
+	let nmStr = elf.Len() - shstrOff; elf.EmitCStr(".debug_str")
+	let nmShstr = elf.Len() - shstrOff; elf.EmitCStr(".shstrtab")
+	let shstrSize = elf.Len() - shstrOff
+
+	elf.AlignTo(8, 0)
+	let shoff = elf.Len()
+	EmitElfShdr(var elf, 0, 0, 0, 0, 0, 0, 0) // SHT_NULL
+	EmitElfShdr(var elf, nmText, 1, 6, textBaseVA, textFileOff, textVirtSize, 16)
+	EmitElfShdr(var elf, nmAbbrev, 1, 0, 0, abbrevOff, dwarf.debugAbbrev.Len(), 1)
+	EmitElfShdr(var elf, nmInfo, 1, 0, 0, infoOff, dwarf.debugInfo.Len(), 1)
+	EmitElfShdr(var elf, nmLine, 1, 0, 0, lineOff, dwarf.debugLine.Len(), 1)
+	EmitElfShdr(var elf, nmStr, 1, 0, 0, strOff, dwarf.debugStr.Len(), 1)
+	EmitElfShdr(var elf, nmShstr, 3, 0, 0, shstrOff, shstrSize, 1)
+
+	// Patch ELF64 header: e_shoff (40), e_shnum (60), e_shstrndx (62)
+	elf.Patch64LE(40, shoff)
+	elf.bytes.Set(60, 7 as U8)
+	elf.bytes.Set(61, 0 as U8)
+	elf.bytes.Set(62, 6 as U8)
+	elf.bytes.Set(63, 0 as U8)
 }
 
 fun ReadU32LE(buf: NatBuf, off: I64) -> I64 {
@@ -570,5 +627,9 @@ pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
 	for b in lk.rdata.bytes { elf.bytes.Push(b) }
 	elf.AlignTo(pageSize, 0)
 	for b in lk.data.bytes { elf.bytes.Push(b) }
+	let dwarf = BuildDwarfSections(lk.debugFuncs, ELF_IMAGE_BASE + textRva)
+	if dwarf.hasData {
+		AppendElfDwarfSections(var elf, dwarf, textRva, ELF_IMAGE_BASE + textRva, textVirtSize)
+	}
 	elf.bytes
 }

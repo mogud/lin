@@ -179,6 +179,7 @@ pub struct TypeEnv {
 	pub hasSelectiveCStr: Bool
 	pub curModAlias: String
 	pub curLine: I64
+	pub curFile: String = ""
 	pub inUnsafe: Bool
 	pub inPin: Bool
 	pub inNoGC: Bool
@@ -193,6 +194,7 @@ pub struct TypeEnv {
 	pub activeVarParams: Set[String]
 	pub stackSliceLocals: Set[String]
 	pub errors: List[String]
+	pub warnings: List[String] = []
 }
 
 pub fun DummyStructMeta() -> *StructMeta {
@@ -7393,10 +7395,22 @@ def TypeEnv {
 	}
 
 	fun AddError(self, msg: String) {
-		if self.curLine > 0 {
+		if self.curFile != "" && self.curLine > 0 {
+			self.errors.Push(self.curFile + ": line " + I64ToString(self.curLine) + ": " + msg)
+		} else if self.curLine > 0 {
 			self.errors.Push("line " + I64ToString(self.curLine) + ": " + msg)
 		} else {
 			self.errors.Push(msg)
+		}
+	}
+
+	fun AddWarning(self, msg: String) {
+		if self.curFile != "" && self.curLine > 0 {
+			self.warnings.Push(self.curFile + ": line " + I64ToString(self.curLine) + ": " + msg)
+		} else if self.curLine > 0 {
+			self.warnings.Push("line " + I64ToString(self.curLine) + ": " + msg)
+		} else {
+			self.warnings.Push(msg)
 		}
 	}
 
@@ -7997,6 +8011,7 @@ def TypeEnv {
 			self.CheckNoBadArrayLen(fm.retType, "函数 " + fm.name + " 返回值")
 			if !fm.decl.hasBody || fm.typeSubst.Len() > 0 { continue }
 			self.curModAlias = fm.modAlias
+			self.curFile = fm.sourceFile
 			self.curLine = fm.decl.line
 			self.inUnsafe = false
 			self.inPin = false
@@ -8202,10 +8217,30 @@ def TypeEnv {
 	fun CheckBlock(var self, blk: *ExprNode, locals: Map[String, String], mutLocals: Set[String], curRet: String, checkTailRet: Bool) {
 		match *blk {
 			.Block(stmts, hasTail, tail) => {
+				var blkDiverged = false
+				var warnedUnreach = false
 				for st in stmts {
 					self.CheckStmt(st, locals, mutLocals, curRet)
+					if blkDiverged && !warnedUnreach && self.curModAlias == "" {
+						self.AddWarning("warning[WARN001]: 不可达代码（前一条语句已提前返回或跳转）")
+						warnedUnreach = true
+					}
+					if !blkDiverged {
+						let stDiv = match *st {
+							.Return(_, _) => true
+							.Break(_) => true
+							.Continue(_) => true
+							.Expr(e) => self.ExprDiverges(e)
+							_ => false
+						}
+						if stDiv { blkDiverged = true }
+					}
 				}
 				if hasTail {
+					if blkDiverged && !warnedUnreach && self.curModAlias == "" {
+						self.AddWarning("warning[WARN001]: 不可达代码（前一条语句已提前返回或跳转）")
+						warnedUnreach = true
+					}
 					if checkTailRet && curRet != "Unit" {
 						if self.ExprDiverges(tail) {
 							self.CheckExpr(tail, locals, mutLocals, curRet)
@@ -8724,10 +8759,30 @@ def TypeEnv {
 				self.CheckSelectExpr(arms, locals, mutLocals, curRet, expected)
 			}
 			.Block(stmts, hasTail, tail) => {
+				var blkDiverged = false
+				var warnedUnreach = false
 				for st in stmts {
 					self.CheckStmt(st, locals, mutLocals, curRet)
+					if blkDiverged && !warnedUnreach && self.curModAlias == "" {
+						self.AddWarning("warning[WARN001]: 不可达代码（前一条语句已提前返回或跳转）")
+						warnedUnreach = true
+					}
+					if !blkDiverged {
+						let stDiv = match *st {
+							.Return(_, _) => true
+							.Break(_) => true
+							.Continue(_) => true
+							.Expr(e) => self.ExprDiverges(e)
+							_ => false
+						}
+						if stDiv { blkDiverged = true }
+					}
 				}
 				if hasTail {
+					if blkDiverged && !warnedUnreach && self.curModAlias == "" {
+						self.AddWarning("warning[WARN001]: 不可达代码（前一条语句已提前返回或跳转）")
+						warnedUnreach = true
+					}
 					if expected != "" && !self.ExprDiverges(tail) {
 						let prevSA = self.sliceLitAllowed
 						self.sliceLitAllowed = false
