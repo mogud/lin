@@ -1,5 +1,56 @@
 import std.os
 
+fun HasDeferInStmt(s: *StmtNode) -> Bool {
+	match *s {
+		.Defer(_) => true
+		.Destruct(_, val) => HasDeferInExpr(val)
+		.Expr(e) => HasDeferInExpr(e)
+		_ => false
+	}
+}
+
+fun HasDeferInExpr(e: *ExprNode) -> Bool {
+	match *e {
+		.Block(stmts, hasTail, tail) => {
+			for st in stmts {
+				if HasDeferInStmt(st) { return true }
+			}
+			hasTail && HasDeferInExpr(tail)
+		}
+		.If(_, tb, he, eb) => HasDeferInExpr(tb) || he && HasDeferInExpr(eb)
+		.IfLet(_, _, tb, he, eb) => HasDeferInExpr(tb) || he && HasDeferInExpr(eb)
+		.For(_, _, _, _, _, _, _, body) => HasDeferInExpr(body)
+		.ForLet(_, _, _, body) => HasDeferInExpr(body)
+		.Match(_, arms) => {
+			for arm in arms {
+				if HasDeferInExpr(arm.body) { return true }
+			}
+			false
+		}
+		.Select(arms) => {
+			for arm in arms {
+				if arm.hasGuard && HasDeferInExpr(arm.guard) { return true }
+				if arm.kind != 0 && HasDeferInExpr(arm.chan) { return true }
+				if arm.hasVal && HasDeferInExpr(arm.val) { return true }
+				if HasDeferInExpr(arm.body) { return true }
+			}
+			false
+		}
+		.Unsafe(blk) => HasDeferInExpr(blk)
+		.Pin(_, blk) => HasDeferInExpr(blk)
+		.VarArg(sub) => HasDeferInExpr(sub)
+		.Spread(sub) => HasDeferInExpr(sub)
+		.OptField(sub, _) => HasDeferInExpr(sub)
+		.ArrowField(sub, _) => HasDeferInExpr(sub)
+		.OptIndex(sub, idx) => HasDeferInExpr(sub) || HasDeferInExpr(idx)
+		.OptSlice(sub, hs, s, he, en, _) => HasDeferInExpr(sub) || (hs && HasDeferInExpr(s)) || (he && HasDeferInExpr(en))
+		.NullCoalesce(l, r) => HasDeferInExpr(l) || HasDeferInExpr(r)
+		.Try(sub) => HasDeferInExpr(sub)
+		.Return(hv, val) => hv && HasDeferInExpr(val)
+		_ => false
+	}
+}
+
 /// Core value classifications in the mid-end Typed IR.
 pub enum IrValKind {
 	Void

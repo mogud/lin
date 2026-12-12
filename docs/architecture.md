@@ -1,6 +1,6 @@
 # Lin 编译器架构
 
-Lin 编译器现已**完全自举**，当前以 **Windows x86_64 / ARM64 Native PE64**、**Linux x86_64 / ARM64 Native ELF64**、**macOS ARM64 Native Mach-O 64** 与 **WASM32 Native**（无外部工具链、零 gcc / 外部 linker / `codesign`，支持 `--target x86_64-windows|aarch64-windows|x86_64-linux|aarch64-linux|aarch64-macos|wasm32-wasi|wasm32-freestanding` 全主流平台 `<arch>-<os>` 交叉编译）为原生主力后端；**C17 后端**（`--cgen` / `bootstrap/lin.c`）仅作冷启动自举种子与过渡回退。
+Lin 编译器现已**完全自举**并彻底移除 C17 后端，全平台统一采用零外部工具链（零 gcc / 外部 linker / `codesign`）的原生后端：**Windows x86_64 / ARM64 Native PE64**、**Linux x86_64 / ARM64 Native ELF64**、**macOS ARM64 Native Mach-O 64** 与 **WASM32 Native**（支持 `--target x86_64-windows|aarch64-windows|x86_64-linux|aarch64-linux|aarch64-macos|wasm32-wasi|wasm32-freestanding` 全主流平台 `<arch>-<os>` 交叉编译）。冷启动自举采用上一版官方 Release 原生二进制（经 SHA-256 校验，支持 `LIN_STAGE0` 离线覆盖）。
 
 ## 编译管线
 
@@ -17,17 +17,15 @@ Lin 编译器现已**完全自举**，当前以 **Windows x86_64 / ARM64 Native 
   3. Sem & Check     (compiler/sem.lin)
      │  符号收集、类型推导、泛型单态化、Trait/dyn Trait 解析与语义诊断（CheckAll）
      ▼
-  4. Backend         (a) Native IR & Codegen + Dedicated Linkers (compiler/ir.lin, compiler/native_x64.lin, compiler/native_arm64.lin, compiler/linker_pe64.lin, compiler/linker_elf64.lin, compiler/linker_macho64.lin, compiler/native_wasm32.lin) -> 内存直出 PE64 .exe / ELF64 / Mach-O 64 / WASM32 .wasm + 纯 Lin runtime/（原生默认）
-                     (b) C17 Codegen (compiler/cgen.lin, 已冻结) -> 系统 C17 编译器 + runtime/c/（--cgen / macOS 等回退）
+  4. Backend         Native IR & Codegen + Dedicated Linkers (compiler/ir.lin, compiler/native_x64.lin, compiler/native_arm64.lin, compiler/linker_pe64.lin, compiler/linker_elf64.lin, compiler/linker_macho64.lin, compiler/native_wasm32.lin) -> 内存直出 PE64 .exe/.dll / ELF64/.so / Mach-O 64/.dylib / WASM32 .wasm + 纯 Lin runtime/
 ```
 
 ## 目录与模块职责
 
 | 路径 | 职责 |
 | --- | --- |
-| `compiler/` | 纯 Lin 自举编译器源码（`token`、`lexer`、`ast`、`parser`、`sem`、`ir`、`cgen`、`target`、`native_x64`、`native_arm64`、`linker_pe64`、`linker_elf64`、`linker_macho64`、`native_wasm32`、`wasm_playground`、`gen`、`fmt`、`lsp`、`manifest`、`main`） |
-| `runtime/` | 纯 Lin 核心运行时（`runtime/*.lin` + `runtime/native/*.lin`；另同步生成 `runtime/c/lin_core.c` 与薄 C17 Shim `lin_shim.c`/`lin_runtime.h`） |
-| `bootstrap/lin.c` | 受版本控制的自举引导种子（仅在编译器自身使用新语法或里程碑时用 `just update-seed` 刷新） |
+| `compiler/` | 纯 Lin 自举编译器源码（`token`、`lexer`、`ast`、`parser`、`sem`、`ir`、`target`、`native_x64`、`native_arm64`、`linker_pe64`、`linker_elf64`、`linker_macho64`、`native_wasm32`、`wasm_playground`、`gen`、`fmt`、`lsp`、`manifest`、`main`） |
+| `runtime/` | 纯 Lin 核心运行时（`runtime/*.lin` + `runtime/native/*.lin` + `runtime/wasm/*.lin`） |
 | `std/` | 纯 Lin 标准库模块（目录即模块：`std/path/`、`std/fs/`、`std/json/`、`std/testing/`） |
 | `tests/` | 端到端核心语言回归测试套件（由 `lin test tests` 驱动） |
 

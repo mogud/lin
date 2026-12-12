@@ -9,19 +9,18 @@ Lin 是一门**编译快、心智简洁、已完成自举的应用级语言**。
 - 禁止将泛型做成通用 CTFE indexer；禁止引入 `Type` 一等值、HKT、DT 或全功能 CTFE 解释器。
 - 禁止引入 `class` 类继承与 `in`/`out` 协变逆变（泛型默认 100% Invariant）。
 - 禁止引入 `own`/`co`/`share`/`weak` 多轨所有权、`from` 借用来源证明、静态/动态独占访问保护、原址部分析构、手动 Allocator Lease 或 RAII `Drop`。
-- 当前主力后端为 **Windows x86_64 Native PE64**（零 gcc / 外部 linker）；C17（`cgen.lin` / `runtime/c/` / `bootstrap/lin.c`）已冻结为冷启动引导种子与 Unix 过渡回退（`--cgen`），后续并发 GC / M:N 调度特性不再同步给 C17，不同时维护多套内部 schema 版本。
+- 编译器已完全自举并彻底移除 C17 后端：所有目标平台统一走零外部工具链的纯 Native 后端（PE64 / ELF64 / Mach-O 64 / WASM32），冷启动自举通过官方 Release 二进制（`.lin/bootstrap/<ver>/`，支持 `LIN_STAGE0` 离线覆盖）完成，不同时维护多套内部 schema 版本。
 
 ## 日常命令
 
 统一使用根目录 [justfile](justfile) 作为开发入口：
 
 ```bash
-just check        # Windows 运行 Native 全套测试 + PE64 真自举不动点校验（日常唯一必跑门禁；Unix 跑冻结 C17）
-just check-c      # 按需运行已冻结的 C17 测试（--cgen）+ stage1.c == stage2.c 对照校验
-just build        # 从 bootstrap/lin.c 种子构建 .lin/bin/lin.exe（Windows 直接走 --native）
-just test         # 运行 compiler、std/* 与 tests 全量测试（Windows 默认 Native）
-just bootstrap-native # 校验 lin-native-stage1.exe == lin-native-stage2.exe 二进制不动点
-just update-seed  # 仅在编译器自身使用新语法或冷启动种子里程碑时刷新 bootstrap/lin.c
+just check        # 运行 Native 全套测试 + 真自举不动点校验（日常唯一必跑门禁）
+just stage0       # 获取并校验官方 Release stage0 原生编译器（缓存于 .lin/bootstrap/，支持 LIN_STAGE0）
+just build        # 使用 stage0 原生编译器构建 .lin/bin/lin（零 gcc / 外部 linker）
+just test         # 运行 compiler、std/* 与 tests 全量测试
+just bootstrap    # 校验 lin-native-stage1 == lin-native-stage2 二进制不动点
 ```
 
 ## 文档纪律

@@ -595,6 +595,13 @@ pub fun HasExternAttr(attrs: List[AttrNode]) -> Bool {
 	false
 }
 
+pub fun HasAttrName(attrs: List[AttrNode], name: String) -> Bool {
+	for a in attrs {
+		if a.modAlias == "" && a.name == name { return true }
+	}
+	false
+}
+
 pub fun HasExportAttr(attrs: List[AttrNode]) -> Bool {
 	HasAttrName(attrs, "Export")
 }

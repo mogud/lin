@@ -37,11 +37,6 @@ fun AppendParsedTargets(raw: String, out: List[TargetSpec]) -> String {
 	""
 }
 
-fun CcFlags() -> String {
-	if os.Env("OS") == "Windows_NT" { return "-std=c17 -O1" }
-	"-std=c17 -O1 -pthread"
-}
-
 fun ToExecPath(p: String) -> String {
 	if os.Env("OS") != "Windows_NT" { return p }
 	let sb = StringBuilder.New()
@@ -120,54 +115,9 @@ fun DefaultImportAlias(impPath: String) -> String {
 	impPath.Slice(lastDot + 1, impPath.Len())
 }
 
-fun CheckCRuntimeCandidate(cand: String) -> String {
-	if cand == "" { return "" }
-	if fs.ReadText(cand + "/lin_runtime.h").Len() > 0 { return cand }
-	if fs.ReadText(cand + "/c/lin_runtime.h").Len() > 0 { return cand + "/c" }
-	""
-}
-
 fun CheckPureRuntimeCandidate(cand: String) -> String {
 	if cand == "" { return "" }
 	if fs.ReadText(cand + "/types.lin").Len() > 0 { return cand }
-	let parent = DirOfPath(cand)
-	if fs.ReadText(cand + "/lin_runtime.h").Len() > 0 && parent != cand && fs.ReadText(parent + "/types.lin").Len() > 0 {
-		return parent
-	}
-	""
-}
-
-pub fun FindRuntimeDir(explicitDir: String) -> String {
-	if explicitDir != "" {
-		let hit = CheckCRuntimeCandidate(explicitDir)
-		if hit != "" { return hit }
-		Println("error: invalid C17 runtime directory: " + explicitDir)
-		os.Exit(1)
-	}
-	let envDir = os.Env("LIN_RUNTIME_DIR")
-	if envDir != "" {
-		let hit = CheckCRuntimeCandidate(envDir)
-		if hit != "" { return hit }
-	}
-	let hitLocal = CheckCRuntimeCandidate("runtime")
-	if hitLocal != "" { return hitLocal }
-	let linHome = os.Env("LIN_HOME")
-	if linHome != "" {
-		let hitHome = CheckCRuntimeCandidate(linHome + "/runtime")
-		if hitHome != "" { return hitHome }
-	}
-	let args = os.Args()
-	if args.Len() > 0 {
-		let exeDir = DirOfPath(args[0])
-		let h1 = CheckCRuntimeCandidate(exeDir + "/runtime")
-		if h1 != "" { return h1 }
-		let h2 = CheckCRuntimeCandidate(exeDir + "/../runtime")
-		if h2 != "" { return h2 }
-		let h3 = CheckCRuntimeCandidate(exeDir + "/../../runtime")
-		if h3 != "" { return h3 }
-	}
-	Println("error: cannot locate C17 runtime directory (set LIN_RUNTIME_DIR or pass --runtime <dir>)")
-	os.Exit(1)
 	""
 }
 
@@ -216,66 +166,6 @@ pub fun FindStdRootDir(explicitStdDir: String) -> String {
 	let envStd = os.Env("LIN_STD_DIR")
 	if envStd != "" && fs.IsDirectory(envStd) { return envStd }
 	""
-}
-
-fun Fnv1a64Hex(s: String) -> String {
-	var h: U64 = 14695981039346656037
-	var i = 0
-	for i < s.Len() {
-		h = h ^ (s.ByteAt(i) as U64)
-		h = h * 1099511628211
-		i += 1
-	}
-	let hex = "0123456789abcdef"
-	let sb = StringBuilder.New()
-	var sh = 60
-	for sh >= 0 {
-		let nib = ((h >> (sh as U64)) & 15) as I64
-		sb.Append(hex.Slice(nib, nib + 1))
-		sh -= 4
-	}
-	sb.Build()
-}
-
-fun CachedRuntimeObj(rtDir: String, srcName: String, tag: String, headerText: String, optFlags: String, keyPrefix: String) -> String {
-	let srcPath = rtDir + "/" + srcName
-	let srcText = fs.ReadText(srcPath)
-	if srcText.Len() == 0 { return srcPath }
-	let cacheDir = ".lin/cache"
-	if !fs.EnsureDir(cacheDir) { return srcPath }
-	let key = Fnv1a64Hex(keyPrefix + "\n" + headerText + "\n" + srcText)
-	let objName = "rt_" + tag + "_" + key + ".o"
-	let objPath = cacheDir + "/" + objName
-	for ent in fs.ListEntries(cacheDir) {
-		if ent == objName {
-			return objPath
-		}
-	}
-	let ccObjCmd = "gcc " + optFlags + " -c " + srcPath + " -I " + rtDir + " -o " + objPath
-	if os.RunCmd(ccObjCmd) == 0 {
-		return objPath
-	}
-	srcPath
-}
-
-fun RuntimeSourcesArg(rtDir: String, optFlags: String) -> String {
-	var hasCore = false
-	var hasShim = false
-	var hasLegacy = false
-	for ent in fs.ListEntries(rtDir) {
-		if ent == "lin_core.c" { hasCore = true }
-		if ent == "lin_shim.c" { hasShim = true }
-		if ent == "lin_runtime.c" { hasLegacy = true }
-	}
-	let headerText = fs.ReadText(rtDir + "/lin_runtime.h")
-	let keyPrefix = os.HostOS() + "_" + os.HostArch() + "_" + optFlags
-	let shimName = if hasShim || !hasLegacy { "lin_shim.c" } else { "lin_runtime.c" }
-	let shimArg = CachedRuntimeObj(rtDir, shimName, "shim", headerText, optFlags, keyPrefix)
-	if hasCore {
-		let coreArg = CachedRuntimeObj(rtDir, "lin_core.c", "core", headerText, optFlags, keyPrefix)
-		return coreArg + " " + shimArg
-	}
-	shimArg
 }
 
 fun ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
@@ -389,35 +279,11 @@ fun TempWorkDir(entry: String) -> String {
 	tmpDir
 }
 
-fun CollectExternLinkFlags(files: List[FileNode]) -> String {
-	let hostOS = EffectiveTargetOS()
-	let hostArch = EffectiveTargetArch()
-	let seen: Set[String] = []
-	let sb = StringBuilder.New()
-	for f in files {
-		for d in f.decls {
-			match *d {
-				.Func(fn) => {
-					if MatchesWhenAttrs(fn.attrs, hostOS, hostArch) {
-						let lib = ExternLibName(fn.attrs)
-						if lib != "" && !seen.Has(lib) {
-							seen.Add(lib)
-							sb.Append(" -l" + lib)
-						}
-					}
-				}
-				_ => {}
-			}
-		}
-	}
-	sb.Build()
-}
-
 fun LoadPureRuntimeFiles(rtDirArg: String) -> List[FileNode] {
 	LoadAndParseEntry(FindPureRuntimeDir(rtDirArg), false)
 }
 
-fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, rtDirArg: String, stdDirArg: String, useNative: Bool, skipIfEmpty: Bool, spec: TargetSpec) -> I64 {
+fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDirArg: String, stdDirArg: String, skipIfEmpty: Bool, spec: TargetSpec) -> I64 {
 	let prevMode = EffectiveBuildMode()
 	SetEffectiveBuildMode(if isBench { "bench" } else { "test" })
 	defer { SetEffectiveBuildMode(prevMode) }
@@ -427,42 +293,22 @@ fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDi
 	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
 		return 0
 	}
-	let tmpDir = TempWorkDir(ctx.entry)
-	let outExe = tmpDir + "/" + (if isBench { "lin_bench_tmp" } else { "lin_test_tmp" }) + spec.ExeSuffix()
-	if useNative {
-		let host = HostTargetSpec()
-		if !spec.SameAs(host) {
-			Println("error: cannot run cross-compiled native tests (" + spec.ShortName() + ") on host (" + host.ShortName() + ")")
-			return 1
-		}
-		let rtFiles = LoadPureRuntimeFiles(rtDirArg)
-		let natErrs = match spec.arch {
-			.AArch64 => CompileNativeArm64Full(files, rtFiles, outExe, !isBench, isBench, filter, spec)
-			_ => CompileNativeForSpec(files, rtFiles, outExe, !isBench, isBench, filter, spec)
-		}
-		if natErrs.Len() > 0 {
-			for ne in natErrs { Println(ne) }
-			return 1
-		}
-		let runRc = os.RunCmd(ToExecPath(outExe))
-		_ = fs.Remove(outExe)
-		return runRc
-	}
-	let tmpC = outExe + ".c"
-	let csrc = if isBench { EmitCBenchProgram(files, filter) } else { EmitCTestProgram(files, filter) }
-	if !fs.WriteText(tmpC, csrc) {
-		Println("error: failed to write " + tmpC)
+	let host = HostTargetSpec()
+	if !spec.SameAs(host) {
+		Println("error: cannot run cross-compiled native tests (" + spec.ShortName() + ") on host (" + host.ShortName() + ")")
 		return 1
 	}
-	let optFlags = if isBench {
-		if os.Env("OS") == "Windows_NT" { "-std=c17 -O2" } else { "-std=c17 -O2 -pthread" }
-	} else {
-		CcFlags()
+	let tmpDir = TempWorkDir(ctx.entry)
+	let outExe = tmpDir + "/" + (if isBench { "lin_bench_tmp" } else { "lin_test_tmp" }) + spec.ExeSuffix()
+	let rtFiles = LoadPureRuntimeFiles(rtDirArg)
+	let natErrs = match spec.arch {
+		.AArch64 => CompileNativeArm64Full(files, rtFiles, outExe, !isBench, isBench, filter, spec)
+		_ => CompileNativeForSpec(files, rtFiles, outExe, !isBench, isBench, filter, spec)
 	}
-	let ccCmd = "gcc " + optFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir, optFlags) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
-	let rc = os.RunCmd(ccCmd)
-	_ = fs.Remove(tmpC)
-	if rc != 0 { return rc }
+	if natErrs.Len() > 0 {
+		for ne in natErrs { Println(ne) }
+		return 1
+	}
 	let runRc = os.RunCmd(ToExecPath(outExe))
 	_ = fs.Remove(outExe)
 	runRc
@@ -669,19 +515,14 @@ fun PrintUsage() {
 	Println("  init     初始化新项目 (lin init [name])")
 	Println("  fetch    拉取并锁定 Git 依赖生成 lin.lock ([dir])")
 	Println("  check    类型检查 Lin 源码 ([file.lin | dir])")
-	Println("  build    编译 Lin 程序 ([file.lin | dir] [--native | --cgen] [--shared] [--target <t>] [-o <out>])")
-	Println("  run      编译并运行 Lin 程序 ([file.lin | dir] [--native | --cgen] [-o <out>])")
-	Println("  test     运行 Lin 测试 ([file.lin | dir] [--native | --cgen] [--target <t>] [-f <filter>])")
-	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [--native | --cgen] [-f <filter>])")
+	Println("  build    编译 Lin 程序 ([file.lin | dir] [--shared] [--target <t>] [-o <out>])")
+	Println("  run      编译并运行 Lin 程序 ([file.lin | dir] [-o <out>])")
+	Println("  test     运行 Lin 测试 ([file.lin | dir] [--target <t>] [-f <filter>])")
+	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [-f <filter>])")
 	Println("  fmt      格式化 Lin 源码 ([-w] <file.lin>)")
 	Println("  gen      运行 Source Generator (<file.lin | dir> [-o <out.gen.lin>])")
-	Println("  emit-c   生成 C17 源码 ([file.lin | dir] -o <out.c>)")
 	Println("  lsp      启动 Language Server (stdio JSON-RPC)")
 	Println("  version  显示版本信息")
-}
-
-fun DefaultUseNative() -> Bool {
-	os.HostOS() == "windows" || os.HostOS() == "linux" || (os.HostOS() == "macos" && os.HostArch() == "aarch64")
 }
 
 @When(BuildTarget.ARCH != .Wasm32)
@@ -879,54 +720,12 @@ pub fun Main() -> I64 {
 		}
 		return 0
 	}
-	if cmd == "emit-c" {
-		var target = ""
-		var outC = ""
-		var stdDirArg = ""
-		var noRuntime = false
-		var allPlatforms = false
-		var i = 2
-		for i < args.Len() {
-			if args[i] == "-o" && i + 1 < args.Len() {
-				outC = args[i + 1]
-				i += 2
-			} else if args[i] == "--std" && i + 1 < args.Len() {
-				stdDirArg = args[i + 1]
-				i += 2
-			} else if args[i] == "--no-runtime" {
-				noRuntime = true
-				i += 1
-			} else if args[i] == "--all-platforms" {
-				allPlatforms = true
-				i += 1
-			} else {
-				target = args[i]
-				i += 1
-			}
-		}
-		let ctx = ResolveTargetContext(target)
-		if ctx.entry == "" || outC == "" {
-			Println("用法: lin emit-c [file.lin | dir] [--std <dir>] [--no-runtime] [--all-platforms] -o <out.c>")
-			return 2
-		}
-		let ecDeps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, HostTargetSpec())
-		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, ecDeps, false, stdDirArg)
-		let csrc = if allPlatforms { EmitMultiPlatformRuntimeC(files) } else if noRuntime { EmitCProgramNoRuntime(files) } else { EmitCProgram(files) }
-		let outDir = DirOfPath(outC)
-		if outDir != "." { fs.EnsureDir(outDir) }
-		if !fs.WriteText(outC, csrc) {
-			Println("error: failed to write " + outC)
-			return 1
-		}
-		return 0
-	}
 	if cmd == "build" || cmd == "run" {
 		var target = ""
 		var outExe = ""
 		var rtDirArg = ""
 		var stdDirArg = ""
 		let cliTargets: List[TargetSpec] = []
-		var useNative = DefaultUseNative()
 		var isShared = false
 		var i = 2
 		for i < args.Len() {
@@ -950,10 +749,6 @@ pub fun Main() -> I64 {
 				isShared = true
 				i += 1
 			} else if args[i] == "--native" {
-				useNative = true
-				i += 1
-			} else if args[i] == "--cgen" || args[i] == "--c" {
-				useNative = false
 				i += 1
 			} else {
 				target = args[i]
@@ -966,7 +761,7 @@ pub fun Main() -> I64 {
 				Println("lin " + cmd + ": 当前目录仅包含 [workspace]，请指定成员包（如 lin " + cmd + " compiler）")
 				return 2
 			}
-			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--target <arch>-<os>]... [--runtime <dir>] [--std <dir>] [-o <output>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--shared] [--target <arch>-<os>]... [--runtime <dir>] [--std <dir>] [-o <output>]")
 			return 2
 		}
 		let isRun = cmd == "run"
@@ -995,97 +790,61 @@ pub fun Main() -> I64 {
 			Println("error: -o cannot be combined with multiple targets (" + I64ToString(buildTargets.Len()) + "); omit -o to write into .lin/bin/<target>/")
 			return 2
 		}
-		if useNative {
-			let rtFiles = LoadPureRuntimeFiles(rtDirArg)
-			let isolateDir = explicitTargets || buildTargets.Len() > 1
-			for spec in buildTargets {
-				if isRun && !spec.SameAs(hostSpec) {
-					Println("error: cannot run cross-compiled binary (" + spec.ShortName() + ") on host (" + hostSpec.ShortName() + "); use lin build --native --target " + spec.ShortName())
-					return 1
-				}
-				let outExt = if isShared { spec.SharedSuffix() } else { spec.ExeSuffix() }
-				var curOut = outExe
-				if curOut == "" {
-					if isRun {
-						let tmpDir = TempWorkDir(ctx.entry)
-						curOut = tmpDir + "/lin_run_tmp" + outExt
-					} else if ctx.manifest.found && ctx.manifest.name != "" {
-						if isolateDir {
-							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + spec.ShortName() + "/" + ctx.manifest.name + outExt)
-						} else {
-							curOut = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + outExt)
-						}
-					} else if isolateDir {
-						curOut = ".lin/bin/" + spec.ShortName() + "/" + BaseNameOf(StripExt(ctx.entry)) + outExt
+		let rtFiles = LoadPureRuntimeFiles(rtDirArg)
+		let isolateDir = explicitTargets || buildTargets.Len() > 1
+		for spec in buildTargets {
+			if isRun && !spec.SameAs(hostSpec) {
+				Println("error: cannot run cross-compiled binary (" + spec.ShortName() + ") on host (" + hostSpec.ShortName() + "); use lin build --target " + spec.ShortName())
+				return 1
+			}
+			let outExt = if isShared { spec.SharedSuffix() } else { spec.ExeSuffix() }
+			var curOut = outExe
+			if curOut == "" {
+				if isRun {
+					let tmpDir = TempWorkDir(ctx.entry)
+					curOut = tmpDir + "/lin_run_tmp" + outExt
+				} else if ctx.manifest.found && ctx.manifest.name != "" {
+					if isolateDir {
+						curOut = JoinRel(ctx.projectDir, ".lin/bin/" + spec.ShortName() + "/" + ctx.manifest.name + outExt)
 					} else {
-						curOut = StripExt(ctx.entry) + outExt
+						curOut = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + outExt)
 					}
-				}
-				let outDir = DirOfPath(curOut)
-				if outDir != "." { fs.EnsureDir(outDir) }
-				let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
-				let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
-				let natErrs = if isShared {
-					match spec.arch {
-						.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
-						.AArch64 => CompileNativeArm64Shared(files, rtFiles, curOut, spec)
-						_ => CompileNativeSharedForSpec(files, rtFiles, curOut, spec)
-					}
+				} else if isolateDir {
+					curOut = ".lin/bin/" + spec.ShortName() + "/" + BaseNameOf(StripExt(ctx.entry)) + outExt
 				} else {
-					match spec.arch {
-						.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
-						.AArch64 => CompileNativeArm64Full(files, rtFiles, curOut, false, false, "", spec)
-						_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
-					}
-				}
-				if natErrs.Len() > 0 {
-					for ne in natErrs { Println(ne) }
-					return 1
-				}
-				if !isRun {
-					Println("built (native) " + curOut)
-				} else {
-					let runRc = os.RunCmd(ToExecPath(curOut))
-					_ = fs.Remove(curOut)
-					return runRc
+					curOut = StripExt(ctx.entry) + outExt
 				}
 			}
-			return 0
-		}
-		let spec = buildTargets[0]
-		if outExe == "" {
-			if isRun {
-				let tmpDir = TempWorkDir(ctx.entry)
-				outExe = tmpDir + "/lin_run_tmp" + spec.ExeSuffix()
-			} else if ctx.manifest.found && ctx.manifest.name != "" {
-				outExe = JoinRel(ctx.projectDir, ".lin/bin/" + ctx.manifest.name + spec.ExeSuffix())
+			let outDir = DirOfPath(curOut)
+			if outDir != "." { fs.EnsureDir(outDir) }
+			let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
+			let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
+			let natErrs = if isShared {
+				match spec.arch {
+					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
+					.AArch64 => CompileNativeArm64Shared(files, rtFiles, curOut, spec)
+					_ => CompileNativeSharedForSpec(files, rtFiles, curOut, spec)
+				}
 			} else {
-				outExe = StripExt(ctx.entry) + spec.ExeSuffix()
+				match spec.arch {
+					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
+					.AArch64 => CompileNativeArm64Full(files, rtFiles, curOut, false, false, "", spec)
+					_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+				}
+			}
+			if natErrs.Len() > 0 {
+				for ne in natErrs { Println(ne) }
+				return 1
+			}
+			if !isRun {
+				Println("built (native) " + curOut)
+			} else {
+				let runRc = os.RunCmd(ToExecPath(curOut))
+				_ = fs.Remove(curOut)
+				return runRc
 			}
 		}
-		let outDir = DirOfPath(outExe)
-		if outDir != "." { fs.EnsureDir(outDir) }
-		let cDeps2 = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
-		let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, cDeps2, false, stdDirArg)
-		let rtDir = FindRuntimeDir(rtDirArg)
-		let tmpC = TempWorkDir(ctx.entry) + "/lin_build_tmp.c"
-		let csrc = EmitCProgram(files)
-		if !fs.WriteText(tmpC, csrc) {
-			Println("error: failed to write " + tmpC)
-			return 1
-		}
-		let ccFlags = CcFlags()
-		let ccCmd = "gcc " + ccFlags + " " + tmpC + " " + RuntimeSourcesArg(rtDir, ccFlags) + " -I " + rtDir + " -o " + outExe + CollectExternLinkFlags(files)
-		let rc = os.RunCmd(ccCmd)
-		_ = fs.Remove(tmpC)
-		if rc != 0 { return rc }
-		if !isRun {
-			Println("built " + outExe)
-			return 0
-		}
-		let runRc = os.RunCmd(ToExecPath(outExe))
-		_ = fs.Remove(outExe)
-		return runRc
+		return 0
 	}
 	if cmd == "test" || cmd == "bench" {
 		let isBench = cmd == "bench"
@@ -1094,7 +853,6 @@ pub fun Main() -> I64 {
 		var rtDirArg = ""
 		var stdDirArg = ""
 		var spec = HostTargetSpec()
-		var useNative = DefaultUseNative()
 		var i = 2
 		for i < args.Len() {
 			if (args[i] == "-f" || args[i] == "--filter") && i + 1 < args.Len() {
@@ -1115,10 +873,6 @@ pub fun Main() -> I64 {
 				}
 				i += 2
 			} else if args[i] == "--native" {
-				useNative = true
-				i += 1
-			} else if args[i] == "--cgen" || args[i] == "--c" {
-				useNative = false
 				i += 1
 			} else {
 				target = args[i]
@@ -1126,21 +880,20 @@ pub fun Main() -> I64 {
 			}
 		}
 		let ctx = ResolveTargetContext(target)
-		let rtDir = if useNative { "" } else { FindRuntimeDir(rtDirArg) }
 		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
 			let wsTargets: List[TargetContext] = []
 			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
 			for mctx in wsTargets {
-				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, true, spec)
+				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDirArg, stdDirArg, true, spec)
 				if rc != 0 { return rc }
 			}
 			return 0
 		}
 		if ctx.entry == "" {
-			Println("用法: lin " + cmd + " [file.lin | dir] [--native | --cgen] [--target <arch>-<os>] [--runtime <dir>] [--std <dir>] [-f <filter>]")
+			Println("用法: lin " + cmd + " [file.lin | dir] [--target <arch>-<os>] [--runtime <dir>] [--std <dir>] [-f <filter>]")
 			return 2
 		}
-		return RunTestOrBenchTarget(ctx, isBench, filter, rtDir, rtDirArg, stdDirArg, useNative, false, spec)
+		return RunTestOrBenchTarget(ctx, isBench, filter, rtDirArg, stdDirArg, false, spec)
 	}
 	Println("lin: 未知子命令 " + cmd)
 	PrintUsage()
