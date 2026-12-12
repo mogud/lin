@@ -8449,11 +8449,16 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 		}
 	}
 
+	_ = IrFoldConstantsAndSimplify(fn)
+
+	let nV2 = fn.vregs.Len()
+	for uses.Len() < nV2 { uses.Push(0) }
+
 	// Dead pure instruction elimination (skip rebuilding blocks with no dead insts)
 	var pass = 0
 	for pass < 2 {
 		vi = 0
-		for vi < nV { uses[vi] = 0; vi += 1 }
+		for vi < nV2 { uses[vi] = 0; vi += 1 }
 		for blk in fn.blocks {
 			for inst in blk.insts { IrMarkInstReads(uses, inst) }
 			IrMarkTermReads(uses, blk.term)
@@ -8463,7 +8468,7 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 			var hasDead = false
 			for inst in blk.insts {
 				let d = IrInstDefVReg(inst)
-				if d >= 0 && d < nV && uses[d] == 0 && IrInstIsPure(inst) {
+				if d >= 0 && d < nV2 && uses[d] == 0 && IrInstIsPure(inst) {
 					hasDead = true
 					break
 				}
@@ -8472,7 +8477,7 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 			let kept: List[IrInst] = []
 			for inst in blk.insts {
 				let d = IrInstDefVReg(inst)
-				if d >= 0 && d < nV && uses[d] == 0 && IrInstIsPure(inst) {
+				if d >= 0 && d < nV2 && uses[d] == 0 && IrInstIsPure(inst) {
 					removed += 1
 					continue
 				}
@@ -8485,11 +8490,552 @@ fun OptimizeIrFunc(fn: *IrFunc) {
 	}
 }
 
+fun IrPow2Shift(v: I64) -> I64 {
+	if v <= 1 { return -1 }
+	if (v & (v - 1)) != 0 { return -1 }
+	var sh = 0
+	var cur = v
+	for cur > 1 {
+		cur = cur >> 1
+		sh += 1
+	}
+	sh
+}
+
+fun IrFoldConstantsAndSimplify(fn: *IrFunc) -> Bool {
+	let nV = fn.vregs.Len()
+	if nV == 0 { return false }
+	let defCnt: List[I64] = []
+	let constIntHas: List[Bool] = []
+	let constIntVal: List[I64] = []
+	let constBoolHas: List[Bool] = []
+	let constBoolVal: List[Bool] = []
+	var vi = 0
+	for vi < nV {
+		defCnt.Push(0)
+		constIntHas.Push(false)
+		constIntVal.Push(0)
+		constBoolHas.Push(false)
+		constBoolVal.Push(false)
+		vi += 1
+	}
+	for blk in fn.blocks {
+		for inst in blk.insts {
+			let d = IrInstDefVReg(inst)
+			if d >= 0 && d < nV { defCnt[d] = defCnt[d] + 1 }
+		}
+	}
+	var changed = false
+	for blk in fn.blocks {
+		let newInsts: List[IrInst] = []
+		for inst in blk.insts {
+			var cur = inst
+			match cur {
+				.ConstInt(d, v, _) => {
+					if d >= 0 && d < nV && defCnt[d] == 1 {
+						constIntHas[d] = true
+						constIntVal[d] = v
+					}
+				}
+				.ConstBool(d, b) => {
+					if d >= 0 && d < nV && defCnt[d] == 1 {
+						constBoolHas[d] = true
+						constBoolVal[d] = b
+					}
+				}
+				.UnaryOp(d, op, s, k) => {
+					if op == "!" && s >= 0 && s < nV && constBoolHas[s] {
+						let rv = !constBoolVal[s]
+						cur = IrInst.ConstBool(d, rv)
+						if d >= 0 && d < nV && defCnt[d] == 1 {
+							constBoolHas[d] = true
+							constBoolVal[d] = rv
+						}
+						changed = true
+					} else if s >= 0 && s < nV && constIntHas[s] && IrKindCode(k) == 4 {
+						if op == "-" {
+							let rv = 0 - constIntVal[s]
+							cur = IrInst.ConstInt(d, rv, k)
+							if d >= 0 && d < nV && defCnt[d] == 1 {
+								constIntHas[d] = true
+								constIntVal[d] = rv
+							}
+							changed = true
+						} else if op == "~" {
+							let rv = ~constIntVal[s]
+							cur = IrInst.ConstInt(d, rv, k)
+							if d >= 0 && d < nV && defCnt[d] == 1 {
+								constIntHas[d] = true
+								constIntVal[d] = rv
+							}
+							changed = true
+						}
+					}
+				}
+				.BinOp(d, op, l, r, k) => {
+					if !IrKindIsFloat(k) && !IrKindIsPtr(k) && l >= 0 && l < nV && r >= 0 && r < nV {
+						let lh = constIntHas[l]
+						let rh = constIntHas[r]
+						let lv = constIntVal[l]
+						let rv = constIntVal[r]
+						let kc = IrKindCode(k)
+						let sz = IrKindScalarSize(k)
+						if lh && rh && kc == 4 {
+							var folded = false
+							var res: I64 = 0
+							if op == "+" {
+								res = lv + rv
+								folded = true
+							} else if op == "-" {
+								res = lv - rv
+								folded = true
+							} else if op == "*" {
+								res = lv * rv
+								folded = true
+							} else if op == "&" {
+								res = lv & rv
+								folded = true
+							} else if op == "|" {
+								res = lv | rv
+								folded = true
+							} else if op == "^" {
+								res = lv ^ rv
+								folded = true
+							} else if op == "<<" && rv >= 0 && rv < 64 {
+								res = lv << rv
+								folded = true
+							} else if op == ">>" && rv >= 0 && rv < 64 {
+								res = lv >> rv
+								folded = true
+							} else if op == "/" && rv != 0 && !(lv == -9223372036854775807 - 1 && rv == -1) {
+								res = lv / rv
+								folded = true
+							} else if op == "%" && rv != 0 && !(lv == -9223372036854775807 - 1 && rv == -1) {
+								res = lv % rv
+								folded = true
+							}
+							if folded {
+								cur = IrInst.ConstInt(d, res, k)
+								if d >= 0 && d < nV && defCnt[d] == 1 {
+									constIntHas[d] = true
+									constIntVal[d] = res
+								}
+								changed = true
+							}
+						} else if (op == "+" || op == "|" || op == "^") && rh && rv == 0 {
+							cur = IrInst.Move(d, l, k, sz)
+							changed = true
+						} else if (op == "+" || op == "|" || op == "^") && lh && lv == 0 {
+							cur = IrInst.Move(d, r, k, sz)
+							changed = true
+						} else if (op == "-" || op == "<<" || op == ">>") && rh && rv == 0 {
+							cur = IrInst.Move(d, l, k, sz)
+							changed = true
+						} else if op == "*" && rh && rv == 1 {
+							cur = IrInst.Move(d, l, k, sz)
+							changed = true
+						} else if op == "*" && lh && lv == 1 {
+							cur = IrInst.Move(d, r, k, sz)
+							changed = true
+						} else if op == "/" && rh && rv == 1 {
+							cur = IrInst.Move(d, l, k, sz)
+							changed = true
+						} else if (op == "*" || op == "&") && ((rh && rv == 0) || (lh && lv == 0)) {
+							cur = IrInst.ConstInt(d, 0, k)
+							if d >= 0 && d < nV && defCnt[d] == 1 {
+								constIntHas[d] = true
+								constIntVal[d] = 0
+							}
+							changed = true
+						} else if (op == "-" || op == "^") && l == r {
+							cur = IrInst.ConstInt(d, 0, k)
+							if d >= 0 && d < nV && defCnt[d] == 1 {
+								constIntHas[d] = true
+								constIntVal[d] = 0
+							}
+							changed = true
+						} else if (op == "&" || op == "|") && l == r {
+							cur = IrInst.Move(d, l, k, sz)
+							changed = true
+						} else if op == "*" && (kc == 4 || kc == 8) && rh {
+							let sh = IrPow2Shift(rv)
+							if sh > 0 && sh < 63 {
+								let shV = fn.vregs.Len()
+								fn.vregs.Push(IrVReg{ id: shV; kind: k; linType: "I64"; size: 8 })
+								newInsts.Push(IrInst.ConstInt(shV, sh, k))
+								cur = IrInst.BinOp(d, "<<", l, shV, k)
+								changed = true
+							}
+						} else if op == "*" && (kc == 4 || kc == 8) && lh {
+							let sh = IrPow2Shift(lv)
+							if sh > 0 && sh < 63 {
+								let shV = fn.vregs.Len()
+								fn.vregs.Push(IrVReg{ id: shV; kind: k; linType: "I64"; size: 8 })
+								newInsts.Push(IrInst.ConstInt(shV, sh, k))
+								cur = IrInst.BinOp(d, "<<", r, shV, k)
+								changed = true
+							}
+						}
+					}
+				}
+				.Cmp(d, op, l, r, k) => {
+					if l >= 0 && l < nV && r >= 0 && r < nV {
+						if IrKindCode(k) == 4 && constIntHas[l] && constIntHas[r] {
+							let lv = constIntVal[l]
+							let rv = constIntVal[r]
+							var folded = false
+							var res = false
+							if op == "==" {
+								res = lv == rv
+								folded = true
+							} else if op == "!=" {
+								res = lv != rv
+								folded = true
+							} else if op == "<" {
+								res = lv < rv
+								folded = true
+							} else if op == "<=" {
+								res = lv <= rv
+								folded = true
+							} else if op == ">" {
+								res = lv > rv
+								folded = true
+							} else if op == ">=" {
+								res = lv >= rv
+								folded = true
+							}
+							if folded {
+								cur = IrInst.ConstBool(d, res)
+								if d >= 0 && d < nV && defCnt[d] == 1 {
+									constBoolHas[d] = true
+									constBoolVal[d] = res
+								}
+								changed = true
+							}
+						} else if IrKindCode(k) == 11 && constBoolHas[l] && constBoolHas[r] {
+							let lb = constBoolVal[l]
+							let rb = constBoolVal[r]
+							if op == "==" || op == "!=" {
+								let res = if op == "==" { lb == rb } else { lb != rb }
+								cur = IrInst.ConstBool(d, res)
+								if d >= 0 && d < nV && defCnt[d] == 1 {
+									constBoolHas[d] = true
+									constBoolVal[d] = res
+								}
+								changed = true
+							}
+						}
+					}
+				}
+				_ => {}
+			}
+			newInsts.Push(cur)
+		}
+		blk.insts = newInsts
+		match blk.term {
+			.CondBr(c, tb, eb) => {
+				if c >= 0 && c < nV && constBoolHas[c] {
+					blk.term = IrTerm.Br(if constBoolVal[c] { tb } else { eb })
+					changed = true
+				}
+			}
+			_ => {}
+		}
+	}
+
+	// Prune unreachable blocks (clearing their insts while keeping block indices intact)
+	let nBlks = fn.blocks.Len()
+	if nBlks > 1 {
+		let reach: List[Bool] = []
+		var bi = 0
+		for bi < nBlks { reach.Push(false); bi += 1 }
+		let q: List[I64] = []
+		reach[0] = true
+		q.Push(0)
+		var qi = 0
+		for qi < q.Len() {
+			let curB = q[qi]
+			qi += 1
+			match fn.blocks[curB].term {
+				.Br(t) => {
+					if t >= 0 && t < nBlks && !reach[t] { reach[t] = true; q.Push(t) }
+				}
+				.CondBr(_, tb, eb) => {
+					if tb >= 0 && tb < nBlks && !reach[tb] { reach[tb] = true; q.Push(tb) }
+					if eb >= 0 && eb < nBlks && !reach[eb] { reach[eb] = true; q.Push(eb) }
+				}
+				.Switch(_, _, cbs, db) => {
+					for cb in cbs {
+						if cb >= 0 && cb < nBlks && !reach[cb] { reach[cb] = true; q.Push(cb) }
+					}
+					if db >= 0 && db < nBlks && !reach[db] { reach[db] = true; q.Push(db) }
+				}
+				_ => {}
+			}
+		}
+		bi = 1
+		for bi < nBlks {
+			if !reach[bi] && fn.blocks[bi].insts.Len() > 0 {
+				fn.blocks[bi].insts = []
+				fn.blocks[bi].term = IrTerm.Unreachable
+				changed = true
+			}
+			bi += 1
+		}
+	}
+	changed
+}
+
+fun IrMapInlineVReg(vMap: List[I64], v: I64) -> I64 {
+	if v < 0 || v >= vMap.Len() { return v }
+	let m = vMap[v]
+	if m >= 0 { m } else { v }
+}
+
+fun IrRemapLeafInst(inst: IrInst, vMap: List[I64]) -> IrInst {
+	match inst {
+		.ConstInt(d, v, k) => IrInst.ConstInt(IrMapInlineVReg(vMap, d), v, k)
+		.ConstFloat(d, v, k) => IrInst.ConstFloat(IrMapInlineVReg(vMap, d), v, k)
+		.ConstBool(d, b) => IrInst.ConstBool(IrMapInlineVReg(vMap, d), b)
+		.ConstNull(d, k) => IrInst.ConstNull(IrMapInlineVReg(vMap, d), k)
+		.GlobalAddr(d, sym) => IrInst.GlobalAddr(IrMapInlineVReg(vMap, d), sym)
+		.FuncAddr(d, sym) => IrInst.FuncAddr(IrMapInlineVReg(vMap, d), sym)
+		.Load(d, a, off, k, sz) => IrInst.Load(IrMapInlineVReg(vMap, d), IrMapInlineVReg(vMap, a), off, k, sz)
+		.GcLoad(d, a, off, k, sz) => IrInst.GcLoad(IrMapInlineVReg(vMap, d), IrMapInlineVReg(vMap, a), off, k, sz)
+		.RawLoad(d, a, off, k, sz) => IrInst.RawLoad(IrMapInlineVReg(vMap, d), IrMapInlineVReg(vMap, a), off, k, sz)
+		.Store(a, off, s, k, sz) => IrInst.Store(IrMapInlineVReg(vMap, a), off, IrMapInlineVReg(vMap, s), k, sz)
+		.GcStore(a, off, s, k, sz) => IrInst.GcStore(IrMapInlineVReg(vMap, a), off, IrMapInlineVReg(vMap, s), k, sz)
+		.RawStore(a, off, s, k, sz) => IrInst.RawStore(IrMapInlineVReg(vMap, a), off, IrMapInlineVReg(vMap, s), k, sz)
+		.FieldAddr(d, b, off) => IrInst.FieldAddr(IrMapInlineVReg(vMap, d), IrMapInlineVReg(vMap, b), off)
+		.IndexAddr(d, b, ix, st) => IrInst.IndexAddr(IrMapInlineVReg(vMap, d), IrMapInlineVReg(vMap, b), IrMapInlineVReg(vMap, ix), st)
+		.BinOp(d, op, l, r, k) => IrInst.BinOp(IrMapInlineVReg(vMap, d), op, IrMapInlineVReg(vMap, l), IrMapInlineVReg(vMap, r), k)
+		.Cmp(d, op, l, r, k) => IrInst.Cmp(IrMapInlineVReg(vMap, d), op, IrMapInlineVReg(vMap, l), IrMapInlineVReg(vMap, r), k)
+		.UnaryOp(d, op, s, k) => IrInst.UnaryOp(IrMapInlineVReg(vMap, d), op, IrMapInlineVReg(vMap, s), k)
+		.Cast(d, s, fk, tk) => IrInst.Cast(IrMapInlineVReg(vMap, d), IrMapInlineVReg(vMap, s), fk, tk)
+		.Move(d, s, k, sz) => IrInst.Move(IrMapInlineVReg(vMap, d), IrMapInlineVReg(vMap, s), k, sz)
+		_ => inst
+	}
+}
+
+/// Checks if `fn` is a tiny single-block scalar leaf function eligible for direct inlining.
+fun IrIsInlineableLeaf(fn: *IrFunc) -> Bool {
+	if !fn.isBodyLowered || fn.blocks.Len() != 1 { return false }
+	if fn.isExport || fn.isEntryMain || fn.hasDefer || fn.isVarArg || fn.isNoReturn { return false }
+	if fn.name == "main" || fn.name.StartsWith("lin_test_") || fn.name.StartsWith("lin_bench_") {
+		return false
+	}
+	if fn.retSize > 8 || match fn.retKind { .Aggregate(_) => true; _ => false } { return false }
+	let blk = fn.blocks[0]
+	if blk.insts.Len() > 16 { return false }
+	match blk.term {
+		.Ret(_, _) => {}
+		_ => return false
+	}
+	let slotToParam: List[I64] = []
+	var si = 0
+	for si < fn.slots.Len() { slotToParam.Push(-1); si += 1 }
+	var pi = 0
+	for pi < fn.params.Len() {
+		let prm = fn.params[pi]
+		if prm.isVar || prm.size == 0 || prm.size > 8 || match prm.kind { .Aggregate(_) => true; _ => false } {
+			return false
+		}
+		if prm.slotId >= 0 && prm.slotId < slotToParam.Len() {
+			slotToParam[prm.slotId] = pi
+		}
+		pi += 1
+	}
+	let nV = fn.vregs.Len()
+	let addrOfParam: List[I64] = []
+	let addrUses: List[I64] = []
+	var vi = 0
+	for vi < nV { addrOfParam.Push(-1); addrUses.Push(0); vi += 1 }
+	for inst in blk.insts {
+		match inst {
+			.ConstInt(_, _, _) => {}
+			.ConstFloat(_, _, _) => {}
+			.ConstBool(_, _) => {}
+			.ConstNull(_, _) => {}
+			.GlobalAddr(_, _) => {}
+			.FuncAddr(_, _) => {}
+			.SlotAddr(sd, sid) => {
+				if sid < 0 || sid >= slotToParam.Len() || slotToParam[sid] < 0 || sd < 0 || sd >= nV {
+					return false
+				}
+				addrOfParam[sd] = slotToParam[sid]
+			}
+			.Load(_, a, off, _, _) => {
+				if a >= 0 && a < nV && addrOfParam[a] >= 0 {
+					if off != 0 { return false }
+					addrUses[a] = addrUses[a] + 1
+				}
+			}
+			.GcLoad(_, a, _, _, _) => { if a >= 0 && a < nV && addrOfParam[a] >= 0 { return false } }
+			.RawLoad(_, a, _, _, _) => { if a >= 0 && a < nV && addrOfParam[a] >= 0 { return false } }
+			.Store(a, _, s, _, _) => {
+				if (a >= 0 && a < nV && addrOfParam[a] >= 0) || (s >= 0 && s < nV && addrOfParam[s] >= 0) { return false }
+			}
+			.GcStore(a, _, s, _, _) => {
+				if (a >= 0 && a < nV && addrOfParam[a] >= 0) || (s >= 0 && s < nV && addrOfParam[s] >= 0) { return false }
+			}
+			.RawStore(a, _, s, _, _) => {
+				if (a >= 0 && a < nV && addrOfParam[a] >= 0) || (s >= 0 && s < nV && addrOfParam[s] >= 0) { return false }
+			}
+			.FieldAddr(_, b, _) => { if b >= 0 && b < nV && addrOfParam[b] >= 0 { return false } }
+			.IndexAddr(_, b, ix, _) => {
+				if (b >= 0 && b < nV && addrOfParam[b] >= 0) || (ix >= 0 && ix < nV && addrOfParam[ix] >= 0) { return false }
+			}
+			.BinOp(_, _, l, r, _) => {
+				if (l >= 0 && l < nV && addrOfParam[l] >= 0) || (r >= 0 && r < nV && addrOfParam[r] >= 0) { return false }
+			}
+			.Cmp(_, _, l, r, _) => {
+				if (l >= 0 && l < nV && addrOfParam[l] >= 0) || (r >= 0 && r < nV && addrOfParam[r] >= 0) { return false }
+			}
+			.UnaryOp(_, _, s, _) => { if s >= 0 && s < nV && addrOfParam[s] >= 0 { return false } }
+			.Cast(_, s, _, _) => { if s >= 0 && s < nV && addrOfParam[s] >= 0 { return false } }
+			.Move(_, s, _, _) => { if s >= 0 && s < nV && addrOfParam[s] >= 0 { return false } }
+			.Safepoint(_) => {}
+			_ => return false
+		}
+	}
+	true
+}
+
+fun InlineSmallLeafFuncs(prog: *IrProgram) {
+	let leafMap: Map[String, I64] = [:]
+	var fi = 0
+	for fi < prog.funcs.Len() {
+		let f = prog.funcs[fi]
+		if IrIsInlineableLeaf(f) {
+			leafMap.Set(f.name, fi)
+		}
+		fi += 1
+	}
+	if leafMap.Len() == 0 { return }
+
+	for caller in prog.funcs {
+		if !caller.isBodyLowered || caller.vregs.Len() > 4000 { continue }
+		var callerInlined = false
+		for blk in caller.blocks {
+			var hasCand = false
+			for inst in blk.insts {
+				match inst {
+					.CallDirect(_, sym, _, _, _) => {
+						if sym != caller.name && leafMap.Has(sym) {
+							hasCand = true
+							break
+						}
+					}
+					_ => {}
+				}
+			}
+			if !hasCand { continue }
+			let outInsts: List[IrInst] = []
+			for inst in blk.insts {
+				var didInline = false
+				match inst {
+					.CallDirect(dst, sym, args, rk, rsz) => {
+						if sym != caller.name && leafMap.Has(sym) {
+							let cIdx = leafMap.GetOr(sym, -1)
+							if cIdx >= 0 && cIdx < prog.funcs.Len() {
+								let callee = prog.funcs[cIdx]
+								if args.Len() == callee.params.Len() && caller.vregs.Len() + callee.vregs.Len() < 6000 {
+									let cBlk = callee.blocks[0]
+									let slotToParam: List[I64] = []
+									var si = 0
+									for si < callee.slots.Len() { slotToParam.Push(-1); si += 1 }
+									var pi = 0
+									for pi < callee.params.Len() {
+										let ps = callee.params[pi].slotId
+										if ps >= 0 && ps < slotToParam.Len() { slotToParam[ps] = pi }
+										pi += 1
+									}
+									let nCV = callee.vregs.Len()
+									let vMap: List[I64] = []
+									let addrParam: List[I64] = []
+									var vi = 0
+									for vi < nCV { vMap.Push(-1); addrParam.Push(-1); vi += 1 }
+									// Identify SlotAddr/Load pairs for params
+									for cInst in cBlk.insts {
+										match cInst {
+											.SlotAddr(sd, sid) => {
+												if sd >= 0 && sd < nCV && sid >= 0 && sid < slotToParam.Len() {
+													addrParam[sd] = slotToParam[sid]
+												}
+											}
+											_ => {}
+										}
+									}
+									// Map non-param-addr vregs to fresh caller vregs
+									for cInst in cBlk.insts {
+										match cInst {
+											.SlotAddr(_, _) => continue
+											.Load(ld, la, _, _, _) => {
+												if la >= 0 && la < nCV && addrParam[la] >= 0 && ld >= 0 && ld < nCV {
+													let pidx = addrParam[la]
+													if pidx >= 0 && pidx < args.Len() {
+														vMap[ld] = args[pidx]
+														continue
+													}
+												}
+											}
+											_ => {}
+										}
+										let cd = IrInstDefVReg(cInst)
+										if cd >= 0 && cd < nCV && vMap[cd] < 0 {
+											let cvr = callee.vregs[cd]
+											let nv = caller.vregs.Len()
+											caller.vregs.Push(IrVReg{ id: nv; kind: cvr.kind; linType: cvr.linType; size: cvr.size })
+											vMap[cd] = nv
+										}
+									}
+									// Emit remapped instructions
+									for cInst in cBlk.insts {
+										match cInst {
+											.SlotAddr(_, _) => continue
+											.Safepoint(_) => continue
+											.Load(_, la, _, _, _) => {
+												if la >= 0 && la < nCV && addrParam[la] >= 0 { continue }
+											}
+											_ => {}
+										}
+										outInsts.Push(IrRemapLeafInst(cInst, vMap))
+									}
+									match cBlk.term {
+										.Ret(hasRet, retVr) => {
+											if hasRet && dst >= 0 && retVr >= 0 && retVr < nCV {
+												let mappedRet = IrMapInlineVReg(vMap, retVr)
+												outInsts.Push(IrInst.Move(dst, mappedRet, rk, rsz))
+											}
+										}
+										_ => {}
+									}
+									didInline = true
+									callerInlined = true
+								}
+							}
+						}
+					}
+					_ => {}
+				}
+				if !didInline {
+					outInsts.Push(inst)
+				}
+			}
+			blk.insts = outInsts
+		}
+		if callerInlined {
+			OptimizeIrFunc(caller)
+		}
+	}
+}
+
 pub fun OptimizeIrProgram(prog: *IrProgram) {
 	if prog.errors.Len() > 0 { return }
 	for fn in prog.funcs {
 		OptimizeIrFunc(fn)
 	}
+	InlineSmallLeafFuncs(prog)
 }
 
 fun IrIsZeroInit(e: *ExprNode) -> Bool {

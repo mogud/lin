@@ -484,6 +484,9 @@ pub struct Arm64Linker {
 	pub stackFuncAggs: List[List[NatStackAggItem]]
 	pub stackSites: List[NatStackSiteRec]
 	pub fullRuntime: Bool
+	pub curVRegRegs: List[I64]
+	pub curSaveRegs: List[I64]
+	pub curSaveOffs: List[I64]
 	pub errors: List[String]
 }
 
@@ -547,6 +550,9 @@ def Arm64Linker {
 			stackFuncAggs: []
 			stackSites: []
 			fullRuntime: false
+			curVRegRegs: []
+			curSaveRegs: []
+			curSaveOffs: []
 			errors: []
 		}
 	}
@@ -2052,10 +2058,15 @@ def Arm64Linker {
 			bbi += 1
 		}
 
-		// Allocate vreg stack offsets with GC-safe liveness reuse (3 disjoint pools: non-GC, GC Ptr, GC Agg per layoutId)
+		// Allocate vreg callee-saved GPRs (X19..X28) and stack offsets with GC-safe liveness reuse
 		let vregOffs: List[I64] = []
+		let vregRegs: List[I64] = []
 		vi0 = 0
-		for vi0 < nv { vregOffs.Push(0); vi0 += 1 }
+		for vi0 < nv {
+			vregOffs.Push(0)
+			vregRegs.Push(-1)
+			vi0 += 1
+		}
 		let vOrder: List[I64] = []
 		vi0 = 0
 		for vi0 < nv {
@@ -2066,6 +2077,8 @@ def Arm64Linker {
 		}
 		NatSortIndicesByKey(vOrder, vStarts)
 
+		let regEnd: List[I64] = [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
+		let regUsed: List[Bool] = [false, false, false, false, false, false, false, false, false, false]
 		let nonGcActive: List[NatSpillSlot] = []
 		let nonGcFree: List[NatSpillSlot] = []
 		let gcPtrActive: List[NatSpillSlot] = []
@@ -2102,6 +2115,31 @@ def Arm64Linker {
 				}
 			}
 			if vPool == 0 {
+				// Try linear-scan allocation to callee-saved GPRs X19..X28 for 64-bit non-GC scalars
+				let regEligible = match vr.kind {
+					.I64 => true
+					.U64 => true
+					.RawPtr => true
+					.Ptr => !self.fullRuntime || fn.isNoGC
+					_ => false
+				}
+				if regEligible {
+					var chosen = -1
+					var ri = 0
+					for ri < 10 {
+						if regEnd[ri] < stP {
+							chosen = ri
+							break
+						}
+						ri += 1
+					}
+					if chosen >= 0 {
+						vregRegs[vIdx] = ARM64_X19 + chosen
+						regEnd[chosen] = enP
+						regUsed[chosen] = true
+						continue
+					}
+				}
 				var ai = nonGcActive.Len() - 1
 				for ai >= 0 {
 					if nonGcActive[ai].endPos < stP {
@@ -2170,6 +2208,22 @@ def Arm64Linker {
 			}
 		}
 
+		// Reserve save slots for used callee-saved GPRs X19..X28
+		let saveRegs: List[I64] = []
+		let saveOffs: List[I64] = []
+		var riSave = 0
+		for riSave < 10 {
+			if regUsed[riSave] {
+				curOff = NatAlignUp(curOff + 8, 8)
+				saveRegs.Push(ARM64_X19 + riSave)
+				saveOffs.Push(-curOff)
+			}
+			riSave += 1
+		}
+		self.curVRegRegs = vregRegs
+		self.curSaveRegs = saveRegs
+		self.curSaveOffs = saveOffs
+
 		// Reserve 128 bytes for discarded sret + RecoverCall wrapper/result
 		curOff = NatAlignUp(curOff + 128, 16)
 		let discardOff = -curOff
@@ -2227,6 +2281,12 @@ def Arm64Linker {
 		if isSret {
 			self.asm.LeaFp(ARM64_X16, -8)
 			self.asm.Str64(ARM64_X8, ARM64_X16)
+		}
+		var siSave = 0
+		for siSave < saveRegs.Len() {
+			self.asm.LeaFp(ARM64_X16, saveOffs[siSave])
+			self.asm.Str64(saveRegs[siSave], ARM64_X16)
+			siSave += 1
 		}
 
 		// Zero-initialize GC pointer & aggregate slots so GC stack walk never sees uninitialized garbage
@@ -2352,6 +2412,13 @@ def Arm64Linker {
 			self.asm.MovImm64(dstReg, 0)
 			return
 		}
+		if v < self.curVRegRegs.Len() && self.curVRegRegs[v] >= 0 {
+			let pr = self.curVRegRegs[v]
+			if dstReg != pr {
+				self.asm.MovReg(dstReg, pr)
+			}
+			return
+		}
 		if Arm64IsAgg(fn.vregs[v].kind) {
 			self.asm.LeaFp(dstReg, vregOffs[v])
 			return
@@ -2362,6 +2429,13 @@ def Arm64Linker {
 
 	fun StoreVReg(var self, fn: *IrFunc, v: I64, srcReg: I64, vregOffs: List[I64]) {
 		if v < 0 || v >= vregOffs.Len() { return }
+		if v < self.curVRegRegs.Len() && self.curVRegRegs[v] >= 0 {
+			let pr = self.curVRegRegs[v]
+			if pr != srcReg {
+				self.asm.MovReg(pr, srcReg)
+			}
+			return
+		}
 		self.asm.LeaFp(ARM64_X16, vregOffs[v])
 		self.asm.StoreScalarAt(srcReg, ARM64_X16, fn.vregs[v].kind)
 	}
@@ -3140,6 +3214,12 @@ def Arm64Linker {
 							self.LoadVReg(fn, v, ARM64_X0, vregOffs)
 						}
 					}
+				}
+				var riRest = self.curSaveRegs.Len() - 1
+				for riRest >= 0 {
+					self.asm.LeaFp(ARM64_X16, self.curSaveOffs[riRest])
+					self.asm.Ldr64(self.curSaveRegs[riRest], ARM64_X16)
+					riRest -= 1
 				}
 				self.asm.MovToSp(ARM64_FP)
 				self.asm.PopPair(ARM64_FP, ARM64_LR)

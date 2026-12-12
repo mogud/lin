@@ -3647,6 +3647,67 @@ fun TestManifestGitDepsAndLockfile(t: *testing.Test) {
 	t.Equal(env2.errors.Len(), 0, "warm-cache git dependency should typecheck cleanly")
 }
 
+@Test
+fun TestIrOptConstFoldInlineAndUnreachable(t: *testing.Test) {
+	let src = """
+		fun AddOne(x: I64) -> I64 {
+			x + 1
+		}
+
+		fun Compute(n: I64) -> I64 {
+			let c = (2 + 3) * 4
+			let a = AddOne(n)
+			let b = a * 8 + 0
+			if 10 > 3 {
+				b + c
+			} else {
+				999
+			}
+		}
+
+		pub fun Main() -> I64 {
+			Compute(5)
+		}
+		"""
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0)
+	let files: List[FileNode] = [pr.file]
+	let irProg = LowerProgramToIR(files, false, false, "", false)
+	t.Equal(irProg.errors.Len(), 0)
+	let vErrs = ValidateIR(irProg)
+	t.Equal(vErrs.Len(), 0)
+
+	var foundCompute = false
+	var hasCallDirect = false
+	var hasShift = false
+	var hasConst20 = false
+	var hasCondBr = false
+	for fn in irProg.funcs {
+		if fn.linName == "Compute" {
+			foundCompute = true
+			for blk in fn.blocks {
+				for inst in blk.insts {
+					match inst {
+						.CallDirect(_, _, _, _, _) => { hasCallDirect = true }
+						.BinOp(_, op, _, _, _) => { if op == "<<" { hasShift = true } }
+						.ConstInt(_, v, _) => { if v == 20 { hasConst20 = true } }
+						_ => {}
+					}
+				}
+				match blk.term {
+					.CondBr(_, _, _) => { hasCondBr = true }
+					_ => {}
+				}
+			}
+		}
+	}
+	t.Assert(foundCompute, "expected Compute function in IR")
+	t.Assert(!hasCallDirect, "expected AddOne leaf call to be inlined into Compute")
+	t.Assert(hasShift, "expected * 8 to be strength-reduced to << 3")
+	t.Assert(hasConst20, "expected (2 + 3) * 4 to be constant-folded to 20")
+	t.Assert(!hasCondBr, "expected constant 10 > 3 CondBr to be folded to Br")
+}
+
 @Bench
 fun BenchLexAndParse(b: *testing.Bench) {
 	let src = "struct Point { x: I64; y: I64 }\nfun Add(a: I64, b: I64) -> I64 { a + b }\n"

@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M6 收官冲刺（Windows PE64、Linux ELF64 与 ARM64 全平台满血 Native 运行时、并发三色 GC、M:N 调度器、IOCP/epoll/kqueue 异步 Netpoller、WASM32 后端、ARM64 真自举不动点、LSP 跨文件引用/重命名/补全与 Git 依赖 `lin.lock` 均已落地；下一步推进 Native 代码生成性能优化）**
+当前阶段：**M6 收官 / 0.4.0 P2 推进中（IR 常量折叠/叶子内联与 ARM64 线性扫描寄存器分配已落地；下一步继续推进 P2 剩余项：共享库 `.dll`/`.so`/`.dylib` 输出与源码行号/堆栈调试符号）**
 
 ## M1：最小可运行闭环
 
@@ -74,4 +74,5 @@
 - [x] Native WASM32 后端（`--target wasm32-wasi` 与 `--target wasm32-freestanding`，零外部工具链直出 `.wasm`、纯 Lin 运行时接入与 `call_indirect`、`BuildTarget.OS` 的 `Wasi`/`Freestanding` 支持）及无服务器浏览器 Playground（自举编译器直出 `site/lin-compiler.wasm` 与在线 `Run` 执行）
 - [x] Native ARM64 全平台满血运行时与真自举（`--target aarch64-linux` ELF64、`--target aarch64-macos` 16KB 页对齐 Mach-O 64 + `LC_DYLD_INFO_ONLY` + Ad-hoc SHA-256 签名、`--target aarch64-windows` PE64；完整接入并发三色 GC 栈图、ARM64 `ctx_switch`/原子操作/TLS、vreg 栈槽复用、macOS `kqueue` 异步 Netpoller，以及 ARM64 真自举不动点）
 - [x] LSP 增强（跨文件跳转/引用/重命名/补全、`@When` 灰显）与包管理远端 Git 依赖及 `lin.lock` 锁定
-- [ ] 各平台 Native 性能优化（寄存器分配、内联与代码体积精简）
+- [x] 各平台 Native 性能优化（IR 常量折叠/代数化简/强度削减/叶子函数内联/不可达块裁剪，x86_64 与 ARM64 线性扫描寄存器分配）
+- [ ] 系统集成与可观测性（PIC/PIE 与共享库 `.dll`/`.so`/`.dylib` 输出、源码行号与堆栈/调试符号）
