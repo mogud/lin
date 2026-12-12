@@ -8,6 +8,7 @@ members = [
 	"dwarf",
 	"target",
 	"manifest",
+	"syntax",
 ]
 
 [dependencies]
@@ -15,3 +16,4 @@ std = { path = "../std" }
 dwarf = { path = "dwarf" }
 target = { path = "target" }
 manifest = { path = "manifest" }
+syntax = { path = "syntax" }

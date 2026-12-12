@@ -89,11 +89,11 @@ fun AppendUTF8Char(sb: StringBuilder, cp: I64) {
 	}
 }
 
-fun IsIdentStart(b: U8) -> Bool {
+pub fun IsIdentStart(b: U8) -> Bool {
 	b == b'_' || (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z') || b >= 0x80
 }
 
-fun IsIdentCont(b: U8) -> Bool {
+pub fun IsIdentCont(b: U8) -> Bool {
 	IsIdentStart(b) || IsDigit(b)
 }
 

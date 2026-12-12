@@ -1,5 +1,6 @@
 import std.os
 import std.fs
+import syntax { AttrNode; DeclNode; FileNode; ParseResult; ParseSource; LexSource }
 import target { BinTargetArch; BinTargetOS; BinFormat; TargetSpec; ParseBinTargetArch; ParseBinTargetOS; HostTargetSpec; ParseTargetSpec; TargetSpecFromStrings }
 import manifest { DepSpec; LockEntry; TargetDepGroup; Manifest; EnclosingManifest; TargetContext; ParseManifest; EmptyManifest; LoadManifest; FindEnclosingPackage; InitProject; ParseLockfile; FormatLockfile; LoadLockfile; SaveLockfile; ResolveGitDep; ResolveManifestDeps; TrimSpaces }
 

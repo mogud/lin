@@ -9,15 +9,15 @@ struct Parser {
 	dummyPat: *PatternNode
 }
 
-fun DummyType() -> *TypeNode {
+pub fun DummyType() -> *TypeNode {
 	box TypeNode.Named("Unit", [])
 }
 
-fun DummyExpr() -> *ExprNode {
+pub fun DummyExpr() -> *ExprNode {
 	box ExprNode.IntLit("0", "0", "")
 }
 
-fun DummyPat() -> *PatternNode {
+pub fun DummyPat() -> *PatternNode {
 	box PatternNode.Wildcard
 }
 

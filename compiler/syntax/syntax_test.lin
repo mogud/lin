@@ -1,0 +1,26 @@
+@file:When(BuildTarget.IS_TEST)
+import std.testing
+
+@Test
+fun TestSyntaxLexAndParseSmoke(t: *testing.Test) {
+	let lexRes = LexSource("let x: I64 = 42\n")
+	t.Equal(lexRes.errors.Len(), 0, "lexer should succeed")
+	t.Assert(lexRes.tokens.Len() >= 6, "expected at least 6 tokens")
+
+	let src = "pub struct Point { pub x: I64; pub y: I64 }\npub fun Add(a: I64, b: I64) -> I64 { a + b }\n"
+	let pr = ParseSource(src)
+	t.Equal(pr.errors.Len(), 0, "parser should succeed")
+	t.Equal(pr.file.decls.Len(), 2, "expected 2 top-level declarations")
+}
+
+@Test
+fun TestSyntaxFileAttrOrderValidation(t: *testing.Test) {
+	let okSrc = "@file:When(BuildTarget.IS_TEST)\nimport std.testing\nfun F() {}\n"
+	let okPr = ParseSource(okSrc)
+	t.Equal(okPr.errors.Len(), 0, "valid @file: before import should parse cleanly")
+	t.Equal(okPr.file.fileAttrs.Len(), 1, "expected 1 file attr")
+
+	let badSrc = "import std.testing\n@file:NoGC\nfun F() {}\n"
+	let badPr = ParseSource(badSrc)
+	t.Assert(badPr.errors.Len() >= 1, "expected parser error for @file: after import")
+}

@@ -1,4 +1,5 @@
 import target { TargetSpecFromStrings }
+import syntax { FileNode; ParseSource }
 
 // Browser Playground WASM32 compiler entry (compiled with `--target wasm32-freestanding`).
 // Virtual filesystem files (runtime/*.lin & pure std/*/*.lin) are injected at runtime by the host via `LinWasmVfsAdd`.

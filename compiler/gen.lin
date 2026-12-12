@@ -1,4 +1,5 @@
 import std.os
+import syntax { AttrNode; FieldDeclNode; DeclNode; FileNode; ParseSource }
 
 struct SerializeTarget {
 	name: String

@@ -1,5 +1,6 @@
 import std.fs
 import std.os
+import syntax { FileNode }
 import target { BinTargetArch; BinTargetOS; BinFormat; TargetSpec; HostTargetSpec }
 
 // Pure Lin Native WebAssembly 32-bit (WASM32) Backend.

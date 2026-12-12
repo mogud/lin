@@ -1,5 +1,6 @@
 import std.os
 import std.fs
+import syntax { TOK_EOF; TOK_SEP; TOK_IDENT; TOK_KW; TOK_INT; TOK_FLOAT; TOK_STR; TOK_CHAR; TOK_BOOL; TOK_OP; TOK_PUNCT; TOK_STR_START; TOK_STR_MID; TOK_STR_END; TOK_BYTE; TOK_BYTES; Token; LexResult; LexSource; LexSubSource; IsIdentStart; IsIdentCont; TypeNode; ParamNode; AttrArgNode; AttrNode; FieldDeclNode; VariantDeclNode; FieldInitNode; PatternNode; MatchArmNode; SelectArmNode; ExprNode; StmtNode; WhereBoundNode; FuncDeclNode; ConstDeclNode; TraitRefNode; DeclNode; DocEntry; FileNode; ParseResult; ParseSource }
 import target { TargetSpec; HostTargetSpec }
 import manifest { Manifest; TargetContext; EnclosingManifest; FindEnclosingPackage; ResolveManifestDeps; TrimSpaces }
 
