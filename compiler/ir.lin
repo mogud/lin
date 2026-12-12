@@ -2343,6 +2343,44 @@ def IrLowerer {
 			}
 			.Assign(op, lhs, rhs) => {
 				let .(addr, isManaged, lt) = self.LowerLValueAddr(lhs)
+				if IsRawPtrType(lt) && (op == "+=" || op == "-=") {
+					let rv = self.LowerExpr(rhs, "I64")
+					if self.IsCurTerminated() { return }
+					let curVal = self.NewVReg(lt)
+					if isManaged {
+						self.Emit(IrInst.GcLoad(curVal, addr, 0, .RawPtr, 8))
+					} else {
+						self.Emit(IrInst.RawLoad(curVal, addr, 0, .RawPtr, 8))
+					}
+					let elemT = RawPtrElemType(lt)
+					let stride = self.SizeOfT(elemT)
+					var signedIdx = rv
+					if op == "-=" {
+						let negV = self.NewVReg("I64")
+						self.Emit(IrInst.UnaryOp(negV, "-", rv, .I64))
+						signedIdx = negV
+					}
+					var byteOff = signedIdx
+					if stride > 1 {
+						let sR = self.NewVReg("I64")
+						self.Emit(IrInst.ConstInt(sR, stride, .I64))
+						let mR = self.NewVReg("I64")
+						self.Emit(IrInst.BinOp(mR, "*", signedIdx, sR, .I64))
+						byteOff = mR
+					}
+					let curI = self.NewVReg("I64")
+					self.Emit(IrInst.Cast(curI, curVal, .RawPtr, .I64))
+					let sumI = self.NewVReg("I64")
+					self.Emit(IrInst.BinOp(sumI, "+", curI, byteOff, .I64))
+					let nextPtr = self.NewVReg(lt)
+					self.Emit(IrInst.Cast(nextPtr, sumI, .I64, .RawPtr))
+					if isManaged {
+						self.Emit(IrInst.GcStore(addr, 0, nextPtr, .RawPtr, 8))
+					} else {
+						self.Emit(IrInst.RawStore(addr, 0, nextPtr, .RawPtr, 8))
+					}
+					return
+				}
 				let rv = self.LowerExpr(rhs, lt)
 				if self.IsCurTerminated() { return }
 				let lay = self.prog.layouts[self.EnsureLayout(lt)]
@@ -5468,6 +5506,31 @@ def IrLowerer {
 					let dst = self.NewVReg("I64")
 					self.Emit(IrInst.ConstInt(dst, v, .I64))
 					return self.EmitCoerce(dst, "I64", expected)
+				}
+				if name == "VolatileRead" && args.Len() == 1 {
+					let pt = self.InferT(args[0])
+					let pv = self.LowerExpr(args[0], pt)
+					let elemT = RawPtrElemType(pt)
+					let lay = self.prog.layouts[self.EnsureLayout(elemT)]
+					let dst = self.NewVReg(elemT)
+					if lay.size > 0 {
+						self.Emit(IrInst.RawLoad(dst, pv, 0, lay.kind, lay.size))
+					}
+					self.Emit(IrInst.InlineAsm("", "memory"))
+					return self.EmitCoerce(dst, elemT, expected)
+				}
+				if name == "VolatileWrite" && args.Len() == 2 {
+					let pt = self.InferT(args[0])
+					let pv = self.LowerExpr(args[0], pt)
+					let elemT = RawPtrElemType(pt)
+					let vv = self.LowerExpr(args[1], elemT)
+					let lay = self.prog.layouts[self.EnsureLayout(elemT)]
+					self.Emit(IrInst.InlineAsm("", "memory"))
+					if lay.size > 0 {
+						self.Emit(IrInst.RawStore(pv, 0, vv, lay.kind, lay.size))
+					}
+					self.Emit(IrInst.InlineAsm("", "memory"))
+					return -1
 				}
 				if name == "AtomicFence" {
 					self.Emit(IrInst.AtomicOp(-1, "fence", -1, -1, -1, .I64))

@@ -2165,6 +2165,29 @@ pub fun BuildTypeEnvForTarget(files: List[FileNode], targetOS: String, targetArc
 		allFiles.Push(rf)
 	}
 
+	// Propagate @file:NoGC to all functions and methods declared in that file
+	for f in allFiles {
+		if HasAttrName(f.fileAttrs, "NoGC") {
+			for d in f.decls {
+				match *d {
+					.Func(fn) => {
+						if !HasAttrName(fn.attrs, "NoGC") {
+							fn.attrs.Push(AttrNode{ modAlias: ""; name: "NoGC"; args: []; line: fn.line })
+						}
+					}
+					.Def(_, _, _, _, _, _, methods, _) => {
+						for m in methods {
+							if !HasAttrName(m.attrs, "NoGC") {
+								m.attrs.Push(AttrNode{ modAlias: ""; name: "NoGC"; args: []; line: m.line })
+							}
+						}
+					}
+					_ => {}
+				}
+			}
+		}
+	}
+
 	// Pass 1: collect structs, enums, traits, consts, global vars, type aliases, and module imports
 	for f in allFiles {
 		let fMod = if f.modAlias != "" { f.modAlias } else { "_root_" }
@@ -5305,6 +5328,12 @@ def TypeEnv {
 		match *callee {
 			.Ident(name) => {
 				if name == "SizeOf" || name == "AlignOf" { return "I64" }
+				if name == "VolatileRead" && args.Len() == 1 {
+					let pt = self.ResolveTypeStr(self.InferExpr(args[0], locals))
+					if IsRawPtrType(pt) { return RawPtrElemType(pt) }
+					return "Unit"
+				}
+				if name == "VolatileWrite" { return "Unit" }
 				if name == "CStr" && self.HasBareCStrAccess() { return "RawPtr[CChar]" }
 				if name == "I64ToString" || name == "TypeName" { return "String" }
 				if name == "TypeId" { return "U64" }
@@ -8335,9 +8364,10 @@ def TypeEnv {
 			.Assign(op, l, r) => {
 				self.CheckExpr(l, locals, mutLocals, curRet)
 				let lt = self.ResolveTypeStr(self.InferExpr(l, locals))
-				self.CheckExprExpected(r, locals, mutLocals, curRet, lt)
+				let rExp = if IsRawPtrType(lt) && (op == "+=" || op == "-=") { "I64" } else { lt }
+				self.CheckExprExpected(r, locals, mutLocals, curRet, rExp)
 				self.CheckMutableLvalue(l, locals, mutLocals, false)
-				let rt = self.ResolveTypeStr(self.InferExprExpected(r, locals, lt))
+				let rt = self.ResolveTypeStr(self.InferExprExpected(r, locals, rExp))
 				if op == "=" {
 					let lEscapes = match *l {
 						.Field(_, _) => true
@@ -8523,6 +8553,10 @@ def TypeEnv {
 		let sNum = IsIntType(s) || s == "F32" || s == "F64"
 		let dNum = IsIntType(d) || d == "F32" || d == "F64"
 		if sNum && dNum { return true }
+		if self.inUnsafe {
+			if IsRawPtrType(s) && (IsRawPtrType(d) || IsIntType(d)) { return true }
+			if IsIntType(s) && IsRawPtrType(d) { return true }
+		}
 		if s == "Bool" && IsIntType(d) { return true }
 		if s == "Char" && IsIntType(d) { return true }
 		if s == "U8" && d == "Char" { return true }
@@ -11901,12 +11935,12 @@ fun IsBuiltinFuncName(name: String) -> Bool {
 	if name == "Println" || name == "Print" || name == "Assert" { return true }
 	if name == "TypeName" || name == "TypeId" || name == "I64ToString" { return true }
 	if name == "SizeOf" || name == "AlignOf" || name == "AtomicFence" { return true }
-	if name == "asm" { return true }
+	if name == "asm" || name == "VolatileRead" || name == "VolatileWrite" { return true }
 	false
 }
 
 fun IsUnsafeBuiltin(name: String) -> Bool {
-	name == "asm"
+	name == "asm" || name == "VolatileRead" || name == "VolatileWrite"
 }
 
 fun IsAllocatingBuiltin(name: String) -> Bool {

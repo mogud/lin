@@ -3125,4 +3125,29 @@ fun StressDeepCoroStack(n: I64, acc: I64) -> I64 {
 	StressDeepCoroStack(n - 1, acc + buf[0])
 }
 
+@NoGC
+fun UnsafePtrErgonomicsHelper() -> I64 {
+	var arr: Array[I64, 4] = [10, 20, 30, 40]
+	unsafe {
+		var p = arr.AsRawPtr()
+		let addr = p as I64
+		let p2 = addr as RawPtr[I64]
+		let bPtr = p2 as RawPtr[U8]
+		let lowByte = *bPtr as I64
+		p += 2
+		let v2 = VolatileRead(p)
+		VolatileWrite(p, v2 + 5)
+		p -= 1
+		let v1 = *p
+		lowByte + v1 + arr[2]
+	}
+}
+
+@Test
+fun TestUnsafeAsPtrCompoundAndVolatile(t: *testing.Test) {
+	// lowByte(10) + v1(20) + arr[2](35) = 65
+	t.Equal(UnsafePtrErgonomicsHelper(), 65)
+}
+
+
 
