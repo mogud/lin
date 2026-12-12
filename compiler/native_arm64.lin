@@ -2787,7 +2787,7 @@ def Arm64Linker {
 					self.asm.PatchBCond(skipChWb, ARM64_COND_EQ, self.asm.Pos())
 				}
 				let mapped = if self.fullRuntime { fnSym } else { Arm64MapRuntimeSym(fnSym) }
-				self.EmitCall(fn, d, mapped, -1, false, args, rk, vregOffs, discardOff, funcIdx, gcAggs)
+				self.EmitCall(fn, d, mapped, -1, false, args, -1, rk, vregOffs, discardOff, funcIdx, gcAggs)
 				if fnSym == "lin_plat_write_panic" && self.allFuncs.Has("lin_nat_dump_backtrace") {
 					self.asm.MovReg(ARM64_X0, ARM64_FP)
 					self.asm.AdrpAddSym(ARM64_X1, "__lin_debug_funcs", 0)
@@ -2796,12 +2796,19 @@ def Arm64Linker {
 					self.asm.BlSym("lin_nat_dump_backtrace")
 				}
 			}
-			.CallExtern(d, sym, lib, args, _, rk, _, _) => {
+			.CallExtern(d, sym, lib, args, _, rk, _, isVarArg) => {
 				let isLocal = self.definedSyms.Has(sym) || self.allFuncs.Has(sym)
 				if !isLocal {
 					self.RegisterExtern(sym, self.CanonicalArm64Lib(lib, sym))
 				}
-				self.EmitCall(fn, d, sym, -1, !isLocal, args, rk, vregOffs, discardOff, funcIdx, gcAggs)
+				var fixedArgs = -1
+				if isVarArg && self.target.IsMacOS() {
+					let eid = prog.externBySym.GetOr(sym, -1)
+					if eid >= 0 && eid < prog.externs.Len() {
+						fixedArgs = prog.externs[eid].paramKinds.Len()
+					}
+				}
+				self.EmitCall(fn, d, sym, -1, !isLocal, args, fixedArgs, rk, vregOffs, discardOff, funcIdx, gcAggs)
 			}
 			.CallIndirect(d, fnPtrV, args, rk, _, isCFunc) => {
 				self.EmitCallIndirect(fn, d, fnPtrV, args, rk, !isCFunc, vregOffs, discardOff, funcIdx, gcAggs)
@@ -3120,18 +3127,25 @@ def Arm64Linker {
 		self.asm.StoreScalarAt(ARM64_X10, ARM64_X9, k)
 	}
 
-	fun EmitCall(var self, fn: *IrFunc, d: I64, sym: String, indirectReg: I64, isGotImport: Bool, args: List[I64], rk: IrValKind, vregOffs: List[I64], discardOff: I64, funcIdx: I64, gcAggs: List[NatStackAggItem]) {
-		// Count stack args (>8 GP or >8 FP)
+	fun EmitCall(var self, fn: *IrFunc, d: I64, sym: String, indirectReg: I64, isGotImport: Bool, args: List[I64], fixedArgs: I64, rk: IrValKind, vregOffs: List[I64], discardOff: I64, funcIdx: I64, gcAggs: List[NatStackAggItem]) {
+		// Count stack args (>8 GP, >8 FP, or Darwin AAPCS64 variadic args beyond fixedArgs)
 		var gpCount = 0
 		var fpCount = 0
 		var stkCount = 0
-		for a in args {
-			let isFp = a >= 0 && a < fn.vregs.Len() && Arm64IsFloat(fn.vregs[a].kind)
-			if isFp {
-				if fpCount < 8 { fpCount += 1 } else { stkCount += 1 }
+		var ai = 0
+		for ai < args.Len() {
+			let a = args[ai]
+			if fixedArgs >= 0 && ai >= fixedArgs {
+				stkCount += 1
 			} else {
-				if gpCount < 8 { gpCount += 1 } else { stkCount += 1 }
+				let isFp = a >= 0 && a < fn.vregs.Len() && Arm64IsFloat(fn.vregs[a].kind)
+				if isFp {
+					if fpCount < 8 { fpCount += 1 } else { stkCount += 1 }
+				} else {
+					if gpCount < 8 { gpCount += 1 } else { stkCount += 1 }
+				}
 			}
+			ai += 1
 		}
 		let stkBytes = NatAlignUp(stkCount * 8, 16)
 		if stkBytes > 0 {
@@ -3142,30 +3156,49 @@ def Arm64Linker {
 		var gp = 0
 		var fp = 0
 		var sOff = 0
-		for a in args {
-			let isFp = a >= 0 && a < fn.vregs.Len() && Arm64IsFloat(fn.vregs[a].kind)
-			if isFp {
+		ai = 0
+		for ai < args.Len() {
+			let a = args[ai]
+			if fixedArgs >= 0 && ai >= fixedArgs {
 				self.LoadVReg(fn, a, ARM64_X9, vregOffs)
-				if fp < 8 {
+				if a >= 0 && a < fn.vregs.Len() {
 					match fn.vregs[a].kind {
-						.F32 => self.asm.FmovGprToS(fp, ARM64_X9)
-						_ => self.asm.FmovGprToD(fp, ARM64_X9)
+						.F32 => {
+							self.asm.FmovGprToS(16, ARM64_X9)
+							self.asm.FcvtS2D(16, 16)
+							self.asm.FmovDToGpr(ARM64_X9, 16)
+						}
+						_ => {}
 					}
-					fp += 1
-				} else {
-					self.asm.Str64Off(ARM64_X9, ARM64_SP, sOff)
-					sOff += 8
 				}
+				self.asm.Str64Off(ARM64_X9, ARM64_SP, sOff)
+				sOff += 8
 			} else {
-				if gp < 8 {
-					self.LoadVReg(fn, a, gp, vregOffs)
-					gp += 1
-				} else {
+				let isFp = a >= 0 && a < fn.vregs.Len() && Arm64IsFloat(fn.vregs[a].kind)
+				if isFp {
 					self.LoadVReg(fn, a, ARM64_X9, vregOffs)
-					self.asm.Str64Off(ARM64_X9, ARM64_SP, sOff)
-					sOff += 8
+					if fp < 8 {
+						match fn.vregs[a].kind {
+							.F32 => self.asm.FmovGprToS(fp, ARM64_X9)
+							_ => self.asm.FmovGprToD(fp, ARM64_X9)
+						}
+						fp += 1
+					} else {
+						self.asm.Str64Off(ARM64_X9, ARM64_SP, sOff)
+						sOff += 8
+					}
+				} else {
+					if gp < 8 {
+						self.LoadVReg(fn, a, gp, vregOffs)
+						gp += 1
+					} else {
+						self.LoadVReg(fn, a, ARM64_X9, vregOffs)
+						self.asm.Str64Off(ARM64_X9, ARM64_SP, sOff)
+						sOff += 8
+					}
 				}
 			}
+			ai += 1
 		}
 
 		// Set X8 = sret dst if aggregate return
@@ -3245,7 +3278,7 @@ def Arm64Linker {
 			return
 		}
 		self.LoadVReg(fn, fnPtrV, ARM64_X15, vregOffs)
-		self.EmitCall(fn, d, "", ARM64_X15, false, args, rk, vregOffs, discardOff, funcIdx, gcAggs)
+		self.EmitCall(fn, d, "", ARM64_X15, false, args, -1, rk, vregOffs, discardOff, funcIdx, gcAggs)
 	}
 
 	fun EmitTerm(var self, fn: *IrFunc, term: IrTerm, vregOffs: List[I64], isSret: Bool, var patches: List[Arm64JumpPatch]) {
