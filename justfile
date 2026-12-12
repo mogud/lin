@@ -89,14 +89,15 @@ test *args="":
     [ -x ./.lin/bin/lin ] || just build
     ./.lin/bin/lin test {{args}}
 
-# 运行基准测试（@Bench，由根目录 lin.toml [workspace] 驱动）
+# 运行基准测试（默认复用 .lin/bin/lin 并透传参数，如 `just bench compiler --format md`）
 [windows]
-bench: build
-    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe bench; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+bench *args="":
+    if (-not (Test-Path .lin\bin\lin.exe)) { just build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe bench {{args}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
-bench: build
-    ./.lin/bin/lin bench
+bench *args="":
+    [ -x ./.lin/bin/lin ] || just build
+    ./.lin/bin/lin bench {{args}}
 
 # 运行指定 .lin 文件或目录（若已存在 .lin/bin/lin 则直接复用；改动 compiler 后请先执行 just build）
 [windows]

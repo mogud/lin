@@ -3984,3 +3984,29 @@ fun BenchLexAndParse(b: *testing.Bench) {
 		b.Keep(res.file.decls.Len())
 	})
 }
+
+@Bench
+fun BenchParseSizes(b: *testing.Bench) {
+	let unit = "fun F(x: I64) -> I64 { x + 1 }\n"
+	b.Run("small") { sb =>
+		sb.SetBytes(unit.Len())
+		sb.Iter { =>
+			let res = ParseSource(unit)
+			sb.Keep(res.file.decls.Len())
+		}
+	}
+	let sbSrc = StringBuilder.New()
+	var k: I64 = 0
+	for k < 10 {
+		sbSrc.Append(unit)
+		k += 1
+	}
+	let medium = sbSrc.Build()
+	b.Run("medium") { sb =>
+		sb.SetBytes(medium.Len())
+		sb.Iter { =>
+			let res = ParseSource(medium)
+			sb.Keep(res.file.decls.Len())
+		}
+	}
+}

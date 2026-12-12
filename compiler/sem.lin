@@ -10646,6 +10646,18 @@ def TypeEnv {
 									if mfm.name != "" {
 										let effMfm = if mfm.decl.typeParams.Len() > 0 { self.ResolveGenericMethodCall(mOwnerPre, mfm, 1, targs, args, locals) } else { mfm }
 										self.FillCallExpectedParams(effMfm, 1, args, expParams)
+									} else if mOwnerPre == "mod_testing_Bench" {
+										if mname == "SetBytes" {
+											expParams.Push("I64")
+										} else if mname == "Iter" {
+											expParams.Push("Func()->Unit")
+										} else if mname == "Run" {
+											expParams.Push("String")
+											expParams.Push("Func(*mod_testing_Bench)->Unit")
+										}
+									} else if mOwnerPre == "mod_testing_Test" && mname == "Run" {
+										expParams.Push("String")
+										expParams.Push("Func(*mod_testing_Test)->Unit")
 									} else if IsListType(rtPre) {
 										let et = ListElemType(rtPre)
 										if mname == "Push" {

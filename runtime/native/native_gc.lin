@@ -556,6 +556,8 @@ unsafe var gGcInhibit: CInt = 0
 
 unsafe var gGcLiveBytes: CSize = 0
 unsafe var gGcLiveCount: CSize = 0
+unsafe var gGcTotalAllocBytes: I64 = 0
+unsafe var gGcTotalAllocCount: I64 = 0
 unsafe var gGcThreshold: CSize = 512 * 1024
 unsafe var gActiveThreads: CInt = 0
 
@@ -1938,6 +1940,8 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 			PageMapSetRange(sp->base, pages, sp)
 			gGcLiveBytes = (gGcLiveBytes as I64 + psz) as CSize
 			gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
+			gGcTotalAllocBytes += psz
+			gGcTotalAllocCount += 1
 			SpinUnlockRaw(&gGcAllocLock)
 			return mem
 		}
@@ -1965,6 +1969,8 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 		}
 		gGcLiveBytes = (gGcLiveBytes as I64 + sp->elemSize) as CSize
 		gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
+		gGcTotalAllocBytes += sp->elemSize
+		gGcTotalAllocCount += 1
 		SpinUnlockRaw(&gGcAllocLock)
 		outPtr
 	}

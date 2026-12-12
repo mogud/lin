@@ -10,6 +10,8 @@ unsafe var gGcInhibit: CInt = 0
 unsafe var gGcHead: RawPtr[RtGcHeader] = RawPtr.Null()
 unsafe var gGcLiveBytes: CSize = 0
 unsafe var gGcLiveCount: CSize = 0
+unsafe var gGcTotalAllocBytes: I64 = 0
+unsafe var gGcTotalAllocCount: I64 = 0
 unsafe var gGcThreshold: CSize = 512 * 1024
 unsafe var gActiveThreads: CInt = 0
 
@@ -332,6 +334,8 @@ fun GcAllocRaw(desc: RawPtr[RtTypeDesc], payloadSize: CSize) -> RawPtr[CVoid] {
 		gGcHead = hdrPtr
 		gGcLiveBytes = (gGcLiveBytes as I64 + psz) as CSize
 		gGcLiveCount = (gGcLiveCount as I64 + 1) as CSize
+		gGcTotalAllocBytes += psz
+		gGcTotalAllocCount += 1
 		if needLock { lin_plat_gc_unlock() }
 		(hdrPtr + 1).Cast[CVoid]()
 	}
@@ -370,6 +374,18 @@ pub fun LinGcShutdown() {
 @Export("lin_gc_live_objects")
 pub fun LinGcLiveObjects() -> CSize {
 	unsafe gGcLiveCount
+}
+
+@NoGC
+@Export("lin_gc_total_alloc_bytes")
+pub fun LinGcTotalAllocBytes() -> I64 {
+	unsafe gGcTotalAllocBytes
+}
+
+@NoGC
+@Export("lin_gc_total_alloc_count")
+pub fun LinGcTotalAllocCount() -> I64 {
+	unsafe gGcTotalAllocCount
 }
 
 @NoGC

@@ -7115,6 +7115,29 @@ def IrLowerer {
 				self.Emit(IrInst.CallDirect(-1, "lin_bench_keep", [kA], .Void, 0))
 				return -1
 			}
+			if mname == "Run" && args.Len() == 2 {
+				let bName = self.NewVReg("String")
+				self.Emit(IrInst.GcLoad(bName, rv, 0, self.KindOf("String"), 24))
+				let subName = self.LowerExpr(args[0], "String")
+				let slashSym = self.InternStr("/")
+				let slashV = self.NewVReg("String")
+				self.Emit(IrInst.ConstStr(slashV, slashSym, 1))
+				let tmpName = self.NewVReg("String")
+				self.Emit(IrInst.CallDirect(tmpName, "lin_str_concat", [bName, slashV], self.KindOf("String"), 24))
+				let fullName = self.NewVReg("String")
+				self.Emit(IrInst.CallDirect(fullName, "lin_str_concat", [tmpName, subName], self.KindOf("String"), 24))
+				let bLay = self.prog.layouts[self.EnsureLayout("mod_testing_Bench")]
+				let subObj = self.NewVReg("*mod_testing_Bench")
+				self.Emit(IrInst.GcAlloc(subObj, if bLay.size > 0 { bLay.size } else { 32 }, bLay.descSym))
+				self.Emit(IrInst.GcStore(subObj, 0, fullName, self.KindOf("String"), 24))
+				let zr = self.NewVReg("I64")
+				self.Emit(IrInst.ConstInt(zr, 0, .I64))
+				self.Emit(IrInst.GcStore(subObj, 24, zr, .I64, 8))
+				let cbT = "Func(*mod_testing_Bench)->Unit"
+				let cbV = self.LowerExpr(args[1], cbT)
+				self.Emit(IrInst.CallIndirect(-1, cbV, [subObj], .Void, 0, false))
+				return -1
+			}
 		}
 		let fmRaw = self.env.LookupMethodOrExt(target, mname, false)
 		if fmRaw.name == "" && self.env.structs.Has(target) {

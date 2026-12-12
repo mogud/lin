@@ -16,6 +16,15 @@
 //       b.SetBytes(64)
 //       b.Iter { => ... }
 //   }
+//
+//   @Bench
+//   fun ExampleParameterized(b: *testing.Bench) {
+//       for n in [100, 1000] {
+//           b.Run("n=" + n.ToString()) { sb =>
+//               sb.Iter { => ... }
+//           }
+//       }
+//   }
 
 pub struct Test {
 	pub name: String
