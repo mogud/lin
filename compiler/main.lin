@@ -788,6 +788,17 @@ fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDi
 		_ = fs.Remove(outExe)
 		return runRc
 	}
+	if verbose && !skipIfEmpty {
+		let runRc = os.RunCmd(QuoteShellArg(ToExecPath(outExe)))
+		let dt = (unsafe { main_now_nanos() }) - tStart
+		_ = fs.Remove(outExe)
+		if runRc == 0 {
+			Println("ok    " + PadRight(ctx.entry, 16) + " (" + FormatDurationSecs(dt) + ")")
+		} else {
+			Println("FAIL  " + PadRight(ctx.entry, 16) + " (exit " + I64ToString(runRc) + ", " + FormatDurationSecs(dt) + ")")
+		}
+		return runRc
+	}
 	let runLog = tmpDir + "/lin_test_run.log"
 	let runCmd = QuoteShellArg(ToExecPath(outExe)) + (if verbose { "" } else { " --quiet" }) + " > " + QuoteShellArg(ToExecPath(runLog)) + " 2>&1"
 	let runRc = os.RunCmd(runCmd)
