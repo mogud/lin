@@ -9,7 +9,7 @@ bootstrap_sha_macos_arm64 := "9ef4fed9cd009cd3f5110dcb0c86a13917d69777cd559a5a78
 default:
     @just --list
 
-# 日常唯一必跑门禁：零外部工具链真自举不动点校验（stage1 == stage2）+ stage2 全量测试
+# 提交前终检与 CI 门禁：零外部工具链真自举不动点校验（stage1 == stage2）+ stage2 全量测试
 check: bootstrap
 
 # 获取并校验用于冷启动的官方 stage0 原生编译器（缓存于 .lin/bootstrap/，支持 LIN_STAGE0 离线覆盖）
@@ -79,14 +79,15 @@ build: stage0
     mkdir -p .lin/tmp .lin/bin
     ./.lin/bootstrap/{{bootstrap_ver}}/lin build compiler -o .lin/bin/lin
 
-# 运行全工作区原生测试（compiler、std/* 与 tests）
+# 运行测试（默认复用已构建的 .lin/bin/lin 并透传参数，如 `just test std`；改动 compiler 后执行 `just build test`）
 [windows]
-test: build
-    New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+test *args="":
+    if (-not (Test-Path .lin\bin\lin.exe)) { just build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; New-Item -ItemType Directory -Force -Path .lin\tmp | Out-Null; $env:TMP = (Resolve-Path .lin\tmp).Path; $env:TEMP = $env:TMP; & .\.lin\bin\lin.exe test {{args}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [unix]
-test: build
-    ./.lin/bin/lin test
+test *args="":
+    [ -x ./.lin/bin/lin ] || just build
+    ./.lin/bin/lin test {{args}}
 
 # 运行基准测试（@Bench，由根目录 lin.toml [workspace] 驱动）
 [windows]

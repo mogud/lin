@@ -421,6 +421,40 @@ fun CollectDirTestTargets(dir: String, out: List[TargetContext]) {
 	}
 }
 
+fun DirHasDirectLinFiles(dir: String) -> Bool {
+	if !fs.IsDirectory(dir) { return false }
+	for ent in fs.ListEntries(dir) {
+		if ent.EndsWith(".lin") && !ent.StartsWith(".") {
+			let full = if dir == "." { ent } else { dir + "/" + ent }
+			if !fs.IsDirectory(full) { return true }
+		}
+	}
+	false
+}
+
+fun AppendPrefixTestTargets(prefix: String, effFilter: String, out: List[TestJobSpec]) {
+	let rootCtx = ResolveTargetContext("")
+	var matchedWs = false
+	if rootCtx.manifest.found && rootCtx.manifest.members.Len() > 0 {
+		let wsTargets: List[TargetContext] = []
+		CollectWorkspaceTargets(rootCtx.projectDir, rootCtx.manifest, wsTargets)
+		for mctx in wsTargets {
+			if prefix == "" || mctx.entry == prefix || mctx.entry.StartsWith(prefix + "/") || mctx.entry.StartsWith(prefix + "\\") {
+				out.Push(TestJobSpec{ ctx: mctx; filter: effFilter })
+				matchedWs = true
+			}
+		}
+	}
+	if !matchedWs {
+		let scanDir = if prefix == "" { "." } else { prefix }
+		let subTargets: List[TargetContext] = []
+		CollectDirTestTargets(scanDir, subTargets)
+		for sc in subTargets {
+			out.Push(TestJobSpec{ ctx: sc; filter: effFilter })
+		}
+	}
+}
+
 fun ExpandTestJobSpecs(rawTargets: List[String], globalFilter: String) -> List[TestJobSpec] {
 	let out: List[TestJobSpec] = []
 	if rawTargets.Len() == 0 {
@@ -446,26 +480,7 @@ fun ExpandTestJobSpecs(rawTargets: List[String], globalFilter: String) -> List[T
 			} else {
 				pathPart.Slice(0, pathPart.Len() - 4)
 			}
-			let rootCtx = ResolveTargetContext("")
-			var matchedWs = false
-			if rootCtx.manifest.found && rootCtx.manifest.members.Len() > 0 {
-				let wsTargets: List[TargetContext] = []
-				CollectWorkspaceTargets(rootCtx.projectDir, rootCtx.manifest, wsTargets)
-				for mctx in wsTargets {
-					if prefix == "" || mctx.entry == prefix || mctx.entry.StartsWith(prefix + "/") || mctx.entry.StartsWith(prefix + "\\") {
-						out.Push(TestJobSpec{ ctx: mctx; filter: effFilter })
-						matchedWs = true
-					}
-				}
-			}
-			if !matchedWs {
-				let scanDir = if prefix == "" { "." } else { prefix }
-				let subTargets: List[TargetContext] = []
-				CollectDirTestTargets(scanDir, subTargets)
-				for sc in subTargets {
-					out.Push(TestJobSpec{ ctx: sc; filter: effFilter })
-				}
-			}
+			AppendPrefixTestTargets(prefix, effFilter, out)
 		} else {
 			let ctx = ResolveTargetContext(pathPart)
 			if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
@@ -475,7 +490,11 @@ fun ExpandTestJobSpecs(rawTargets: List[String], globalFilter: String) -> List[T
 					out.Push(TestJobSpec{ ctx: mctx; filter: effFilter })
 				}
 			} else if ctx.entry != "" {
-				out.Push(TestJobSpec{ ctx: ctx; filter: effFilter })
+				if fs.IsDirectory(ctx.entry) && !DirHasDirectLinFiles(ctx.entry) {
+					AppendPrefixTestTargets(ctx.entry, effFilter, out)
+				} else {
+					out.Push(TestJobSpec{ ctx: ctx; filter: effFilter })
+				}
 			}
 		}
 	}
