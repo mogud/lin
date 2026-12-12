@@ -301,6 +301,9 @@ fun EmitPESectionHdr(var pe: NatBuf, name: String, vSize: I64, vAddr: I64, rawSi
 
 /// Builds Windows ARM64 (`IMAGE_FILE_MACHINE_ARM64 = 0xAA64`) PE32+ executable bytes in memory.
 pub fun LinkPE64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+	if lk.fullRuntime {
+		lk.EmitStackMapTables()
+	}
 	let dllOrder: List[String] = []
 	let dllSyms: Map[String, List[String]] = [:]
 	for sym in lk.usedExterns {

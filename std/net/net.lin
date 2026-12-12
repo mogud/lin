@@ -287,19 +287,23 @@ fun RawListen(h: I64, backlog: I64) -> I64 {
 @Extern("__errno_location", lib: "c")
 fun linux_errno_loc() -> RawPtr[ffi.CInt]
 
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.OS == .MacOS)
+@Extern("__error", lib: "c")
+fun darwin_errno_loc() -> RawPtr[ffi.CInt]
+
+@When(BuildTarget.IS_UNIX)
 @Extern("lin_netpoll_unix_open")
 fun unix_netpoll_open(fd: I64) -> RawPtr[ffi.CVoid]
 
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 @Extern("lin_netpoll_unix_arm")
 fun unix_netpoll_arm(pd: RawPtr[ffi.CVoid], isWrite: I64)
 
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 @Extern("lin_netpoll_unix_wait")
 fun unix_netpoll_wait(pd: RawPtr[ffi.CVoid], isWrite: I64, timeoutNs: I64) -> I64
 
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 @Extern("lin_netpoll_unix_close")
 fun unix_netpoll_close(pd: RawPtr[ffi.CVoid])
 
@@ -308,36 +312,37 @@ fun UnixLastErrno() -> I64 {
 	unsafe { (*(linux_errno_loc())) as I64 }
 }
 
+@When(BuildTarget.OS == .MacOS)
+fun UnixLastErrno() -> I64 {
+	unsafe { (*(darwin_errno_loc())) as I64 }
+}
+
 @When(BuildTarget.OS == .Linux)
+fun UnixIsWouldBlock(err: I64) -> Bool {
+	err == 11 || err == 4 // EAGAIN(11) | EINTR(4)
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun UnixIsWouldBlock(err: I64) -> Bool {
+	err == 35 || err == 4 // EAGAIN(35) | EINTR(4)
+}
+
+@When(BuildTarget.IS_UNIX)
 fun RawOpenStreamPoll(h: I64) -> RawPtr[ffi.CVoid] {
 	unsafe unix_netpoll_open(h)
 }
 
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 fun RawOpenListenerPoll(h: I64) -> RawPtr[ffi.CVoid] {
 	unsafe unix_netpoll_open(h)
 }
 
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 fun RawClosePoll(pd: RawPtr[ffi.CVoid]) {
 	unsafe unix_netpoll_close(pd)
 }
 
-@When(BuildTarget.OS == .MacOS)
-fun RawOpenStreamPoll(h: I64) -> RawPtr[ffi.CVoid] {
-	RawPtr[ffi.CVoid].Null()
-}
-
-@When(BuildTarget.OS == .MacOS)
-fun RawOpenListenerPoll(h: I64) -> RawPtr[ffi.CVoid] {
-	RawPtr[ffi.CVoid].Null()
-}
-
-@When(BuildTarget.OS == .MacOS)
-fun RawClosePoll(pd: RawPtr[ffi.CVoid]) {
-}
-
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 fun RawAccept(h: I64, pd: RawPtr[ffi.CVoid]) -> I64 {
 	if pd.IsNull() {
 		unsafe rt_enter_blocking()
@@ -348,18 +353,10 @@ fun RawAccept(h: I64, pd: RawPtr[ffi.CVoid]) -> I64 {
 		unsafe unix_netpoll_arm(pd, 0)
 		let c = (unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
 		if c >= 0 { return c }
-		let err = UnixLastErrno()
-		if err != 11 && err != 4 { return -1 }
+		if !UnixIsWouldBlock(UnixLastErrno()) { return -1 }
 		if (unsafe unix_netpoll_wait(pd, 0, 0)) != 0 { return -1 }
 	}
 	-1
-}
-
-@When(BuildTarget.OS == .MacOS)
-fun RawAccept(h: I64, pd: RawPtr[ffi.CVoid]) -> I64 {
-	unsafe rt_enter_blocking()
-	defer { unsafe rt_exit_blocking() }
-	(unsafe unix_accept(h as ffi.CInt, RawPtr[ffi.CVoid].Null(), RawPtr[U32].Null())) as I64
 }
 
 @When(BuildTarget.IS_UNIX)
@@ -369,7 +366,7 @@ fun RawConnect(h: I64, addr: RawPtr[ffi.CVoid], len: I64) -> I64 {
 	(unsafe unix_connect(h as ffi.CInt, addr, len as U32)) as I64
 }
 
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 fun RawSend(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
 	if pd.IsNull() {
 		return (unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
@@ -378,19 +375,13 @@ fun RawSend(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs:
 		unsafe unix_netpoll_arm(pd, 1)
 		let r = (unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 		if r >= 0 { return r }
-		let err = UnixLastErrno()
-		if err != 11 && err != 4 { return -1 }
+		if !UnixIsWouldBlock(UnixLastErrno()) { return -1 }
 		if (unsafe unix_netpoll_wait(pd, 1, timeoutNs)) != 0 { return -1 }
 	}
 	-1
 }
 
-@When(BuildTarget.OS == .MacOS)
-fun RawSend(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
-	(unsafe unix_send(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
-}
-
-@When(BuildTarget.OS == .Linux)
+@When(BuildTarget.IS_UNIX)
 fun RawRecv(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
 	if pd.IsNull() {
 		return (unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
@@ -399,16 +390,10 @@ fun RawRecv(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs:
 		unsafe unix_netpoll_arm(pd, 0)
 		let r = (unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 		if r >= 0 { return r }
-		let err = UnixLastErrno()
-		if err != 11 && err != 4 { return -1 }
+		if !UnixIsWouldBlock(UnixLastErrno()) { return -1 }
 		if (unsafe unix_netpoll_wait(pd, 0, timeoutNs)) != 0 { return -1 }
 	}
 	-1
-}
-
-@When(BuildTarget.OS == .MacOS)
-fun RawRecv(h: I64, pd: RawPtr[ffi.CVoid], buf: RawPtr[U8], len: I64, timeoutNs: I64) -> I64 {
-	(unsafe unix_recv(h as ffi.CInt, buf, len as ffi.CSize, 0 as ffi.CInt)) as I64
 }
 
 @When(BuildTarget.IS_UNIX)

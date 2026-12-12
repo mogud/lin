@@ -312,6 +312,30 @@ unsafe var gEpollDescAll: RawPtr[NatEpollDesc] = RawPtr.Null()
 @When(BuildTarget.OS == .Linux)
 unsafe var gEpollDescFree: RawPtr[NatEpollDesc] = RawPtr.Null()
 
+@When(BuildTarget.OS == .Linux && BuildTarget.ARCH == .X86_64)
+@NoGC
+fun LinuxEpollEventStride() -> I64 {
+	12
+}
+
+@When(BuildTarget.OS == .Linux && BuildTarget.ARCH == .AArch64)
+@NoGC
+fun LinuxEpollEventStride() -> I64 {
+	16
+}
+
+@When(BuildTarget.OS == .Linux && BuildTarget.ARCH == .X86_64)
+@NoGC
+fun LinuxEpollDataOff() -> I64 {
+	4
+}
+
+@When(BuildTarget.OS == .Linux && BuildTarget.ARCH == .AArch64)
+@NoGC
+fun LinuxEpollDataOff() -> I64 {
+	8
+}
+
 @When(BuildTarget.OS == .Linux)
 @NoGC
 fun NatNetpollEnsureInit() -> Bool {
@@ -325,11 +349,10 @@ fun NatNetpollEnsureInit() -> Bool {
 				// EFD_NONBLOCK (0x800) | EFD_CLOEXEC (0x80000)
 				let efd = LinuxEventFd(0 as U32, 0x80800 as CInt)
 				if (efd as I64) >= 0 {
-					// Linux x86_64 struct epoll_event is 12 bytes packed: u32 events @ 0, u64 data @ 4
-					var ev: Array[U8, 12] = Array.Zero()
+					var ev: Array[U8, 16] = Array.Zero()
 					let evPtr = (&ev).Cast[U8]()
 					*(evPtr.Cast[U32]()) = 1 as U32 // EPOLLIN
-					*(evPtr + 4).Cast[U64]() = 0 as U64
+					*(evPtr + LinuxEpollDataOff()).Cast[U64]() = 0 as U64
 					_ = LinuxEpollCtl(ep, 1 as CInt, efd, evPtr)
 					gEpollFd = ep
 					gWakeEventFd = efd
@@ -359,17 +382,19 @@ fun NatNetpollWake() {
 fun NatNetpollPoll(timeoutMs: I64) -> Bool {
 	unsafe {
 		if LinNatAtomicLoadI64(&gNetpollActive) == 0 || (gEpollFd as I64) < 0 { return false }
-		// 64 * 12 = 768 bytes (Linux x86_64 packed epoll_event)
-		var evBuf: Array[U8, 768] = Array.Zero()
+		// 64 * 16 = 1024 bytes (fits both x86_64 12B packed and aarch64 16B aligned epoll_event)
+		var evBuf: Array[U8, 1024] = Array.Zero()
 		let base = (&evBuf).Cast[U8]()
 		let n = (LinuxEpollWait(gEpollFd, base, 64 as CInt, timeoutMs as CInt)) as I64
 		if n <= 0 { return false }
+		let stride = LinuxEpollEventStride()
+		let dataOff = LinuxEpollDataOff()
 		var wokeAny = false
 		var i: I64 = 0
 		for i < n {
-			let ep = base + (i * 12)
+			let ep = base + (i * stride)
 			let mask = (*(ep.Cast[U32]())) as I64
-			let data = *(ep + 4).Cast[U64]()
+			let data = *(ep + dataOff).Cast[U64]()
 			if data == (0 as U64) {
 				var drain: U64 = 0 as U64
 				_ = LinuxReadFd(gWakeEventFd, (&drain).Cast[CVoid](), 8 as CSize)
@@ -442,11 +467,11 @@ pub fun LinNetpollUnixOpen(fd: I64) -> RawPtr[CVoid] {
 		NatWaitSlotInit(&pd->rdSlot)
 		NatWaitSlotInit(&pd->wrSlot)
 		LinNatAtomicStoreI64(&pd->closed, 0)
-		var ev: Array[U8, 12] = Array.Zero()
+		var ev: Array[U8, 16] = Array.Zero()
 		let evPtr = (&ev).Cast[U8]()
 		// EPOLLIN (1) | EPOLLOUT (4) | EPOLLRDHUP (0x2000) | EPOLLET (0x80000000)
 		*(evPtr.Cast[U32]()) = 0x80002005 as U32
-		*(evPtr + 4).Cast[U64]() = pd.Addr()
+		*(evPtr + LinuxEpollDataOff()).Cast[U64]() = pd.Addr()
 		let rc = (LinuxEpollCtl(gEpollFd, 1 as CInt, fd as CInt, evPtr)) as I64
 		if rc != 0 {
 			LinNatAtomicStoreI64(&pd->closed, 1)
@@ -540,16 +565,291 @@ fun NatNetpollShutdown() {
 	}
 }
 
-// --- Non-Linux Unix fallback stubs (macOS placeholder until kqueue) ---
+// --- macOS kqueue Implementation (edge-triggered EV_CLEAR + EVFILT_USER wake) ---
+
+@When(BuildTarget.OS == .MacOS)
+@Extern("kqueue", lib: "c")
+unsafe fun DarwinKqueue() -> CInt
+
+@When(BuildTarget.OS == .MacOS)
+@Extern("kevent", lib: "c")
+unsafe fun DarwinKevent(kq: CInt, changelist: RawPtr[U8], nchanges: CInt, eventlist: RawPtr[U8], nevents: CInt, timeout: RawPtr[I64]) -> CInt
+
+@When(BuildTarget.OS == .MacOS)
+@Extern("fcntl", lib: "c")
+unsafe fun DarwinFcntl(fd: CInt, cmd: CInt, arg: CInt) -> CInt
+
+@When(BuildTarget.OS == .MacOS)
+@Extern("close", lib: "c")
+unsafe fun DarwinCloseFd(fd: CInt) -> CInt
+
+@When(BuildTarget.OS == .MacOS)
+@ReprC
+struct NatKqueueDesc {
+	pub fd: I64
+	pub rdSlot: NatWaitSlot
+	pub wrSlot: NatWaitSlot
+	pub closed: I64
+	pub nextAll: RawPtr[NatKqueueDesc]
+	pub nextFree: RawPtr[NatKqueueDesc]
+}
+
+@When(BuildTarget.OS == .MacOS)
+unsafe var gKqueueFd: CInt = -1 as CInt
+@When(BuildTarget.OS == .MacOS)
+unsafe var gKqueueDescLock: I64 = 0
+@When(BuildTarget.OS == .MacOS)
+unsafe var gKqueueDescAll: RawPtr[NatKqueueDesc] = RawPtr.Null()
+@When(BuildTarget.OS == .MacOS)
+unsafe var gKqueueDescFree: RawPtr[NatKqueueDesc] = RawPtr.Null()
 
 @When(BuildTarget.OS == .MacOS)
 @NoGC
-fun NatNetpollWake() {}
+fun DarwinSetKevent(ev: RawPtr[U8], ident: U64, filter: I16, flags: U16, fflags: U32, data: I64, udata: U64) {
+	unsafe {
+		// macOS 64-bit struct kevent (32 bytes):
+		// ident: U64 @ 0, filter: I16 @ 8, flags: U16 @ 10, fflags: U32 @ 12, data: I64 @ 16, udata: U64 @ 24
+		*(ev.Cast[U64]()) = ident
+		*(ev + 8).Cast[I16]() = filter
+		*(ev + 10).Cast[U16]() = flags
+		*(ev + 12).Cast[U32]() = fflags
+		*(ev + 16).Cast[I64]() = data
+		*(ev + 24).Cast[U64]() = udata
+	}
+}
 
 @When(BuildTarget.OS == .MacOS)
 @NoGC
-fun NatNetpollPoll(timeoutMs: I64) -> Bool { false }
+fun NatNetpollEnsureInit() -> Bool {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) != 0 { return true }
+		SchedSpinLock(&gNetpollInitLock)
+		if LinNatAtomicLoadI64(&gNetpollActive) == 0 {
+			let kq = DarwinKqueue()
+			if (kq as I64) >= 0 {
+				// F_SETFD = 2, FD_CLOEXEC = 1
+				_ = DarwinFcntl(kq, 2 as CInt, 1 as CInt)
+				// Register EVFILT_USER (-10) with EV_ADD (0x0001) | EV_CLEAR (0x0020)
+				var ev: Array[U8, 32] = Array.Zero()
+				DarwinSetKevent((&ev).Cast[U8](), 1 as U64, -10 as I16, 0x0021 as U16, 0 as U32, 0, 0 as U64)
+				_ = DarwinKevent(kq, (&ev).Cast[U8](), 1 as CInt, RawPtr.Null(), 0 as CInt, RawPtr.Null())
+				gKqueueFd = kq
+				LinNatAtomicStoreI64(&gNetpollActive, 1)
+			}
+		}
+		let ok = LinNatAtomicLoadI64(&gNetpollActive) != 0
+		SchedSpinUnlock(&gNetpollInitLock)
+		ok
+	}
+}
 
 @When(BuildTarget.OS == .MacOS)
 @NoGC
-fun NatNetpollShutdown() {}
+fun NatNetpollWake() {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) != 0 && (gKqueueFd as I64) >= 0 {
+			// EVFILT_USER (-10), NOTE_TRIGGER = 0x01000000
+			var ev: Array[U8, 32] = Array.Zero()
+			DarwinSetKevent((&ev).Cast[U8](), 1 as U64, -10 as I16, 0 as U16, 0x01000000 as U32, 0, 0 as U64)
+			var ts: Array[I64, 2] = Array.Zero()
+			_ = DarwinKevent(gKqueueFd, (&ev).Cast[U8](), 1 as CInt, RawPtr.Null(), 0 as CInt, ts.AsRawPtr())
+		}
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun NatNetpollPoll(timeoutMs: I64) -> Bool {
+	unsafe {
+		if LinNatAtomicLoadI64(&gNetpollActive) == 0 || (gKqueueFd as I64) < 0 { return false }
+		// 64 * 32 = 2048 bytes
+		var evBuf: Array[U8, 2048] = Array.Zero()
+		let base = (&evBuf).Cast[U8]()
+		var ts: Array[I64, 2] = Array.Zero()
+		let tsPtr = if timeoutMs < 0 {
+			RawPtr[I64].Null()
+		} else {
+			ts[0] = timeoutMs / 1000
+			ts[1] = (timeoutMs % 1000) * 1000000
+			ts.AsRawPtr()
+		}
+		let n = (DarwinKevent(gKqueueFd, RawPtr.Null(), 0 as CInt, base, 64 as CInt, tsPtr)) as I64
+		if n <= 0 { return false }
+		var wokeAny = false
+		var i: I64 = 0
+		for i < n {
+			let ep = base + (i * 32)
+			let filter = (*(ep + 8).Cast[I16]()) as I64
+			let udata = *(ep + 24).Cast[U64]()
+			if udata != (0 as U64) {
+				let pd = RawPtr[NatKqueueDesc].FromAddr(udata)
+				// EVFILT_READ = -1, EVFILT_WRITE = -2
+				if filter == -1 {
+					if NatWaitSlotWake(&pd->rdSlot) { wokeAny = true }
+				} else if filter == -2 {
+					if NatWaitSlotWake(&pd->wrSlot) { wokeAny = true }
+				}
+			}
+			i += 1
+		}
+		wokeAny
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun AllocKqueueDesc() -> RawPtr[NatKqueueDesc] {
+	unsafe {
+		SchedSpinLock(&gKqueueDescLock)
+		let reused = gKqueueDescFree
+		if !reused.IsNull() {
+			gKqueueDescFree = reused->nextFree
+			reused->nextFree = RawPtr.Null()
+			SchedSpinUnlock(&gKqueueDescLock)
+			return reused
+		}
+		SchedSpinUnlock(&gKqueueDescLock)
+		let pd = c_calloc(1 as CSize, SizeOf[NatKqueueDesc]() as CSize).Cast[NatKqueueDesc]()
+		if pd.IsNull() { c_abort() }
+		SchedSpinLock(&gKqueueDescLock)
+		pd->nextAll = gKqueueDescAll
+		gKqueueDescAll = pd
+		SchedSpinUnlock(&gKqueueDescLock)
+		pd
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun RecycleKqueueDesc(pd: RawPtr[NatKqueueDesc]) {
+	unsafe {
+		SchedSpinLock(&gKqueueDescLock)
+		pd->nextFree = gKqueueDescFree
+		gKqueueDescFree = pd
+		SchedSpinUnlock(&gKqueueDescLock)
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+@Export("lin_netpoll_unix_open")
+pub fun LinNetpollUnixOpen(fd: I64) -> RawPtr[CVoid] {
+	if fd < 0 { return unsafe RawPtr.Null() }
+	unsafe {
+		if !NatNetpollEnsureInit() { return RawPtr.Null() }
+		EnsureSchedStarted()
+		// F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 0x0004 on macOS
+		let flags = DarwinFcntl(fd as CInt, 3 as CInt, 0 as CInt)
+		if (flags as I64) >= 0 {
+			_ = DarwinFcntl(fd as CInt, 4 as CInt, ((flags as I64) | 0x0004) as CInt)
+		}
+		let pd = AllocKqueueDesc()
+		pd->fd = fd
+		NatWaitSlotInit(&pd->rdSlot)
+		NatWaitSlotInit(&pd->wrSlot)
+		LinNatAtomicStoreI64(&pd->closed, 0)
+		// Register EVFILT_READ (-1) and EVFILT_WRITE (-2) with EV_ADD | EV_CLEAR (0x0021)
+		var changes: Array[U8, 64] = Array.Zero()
+		let base = (&changes).Cast[U8]()
+		DarwinSetKevent(base, fd as U64, -1 as I16, 0x0021 as U16, 0 as U32, 0, pd.Addr())
+		DarwinSetKevent(base + 32, fd as U64, -2 as I16, 0x0021 as U16, 0 as U32, 0, pd.Addr())
+		var ts: Array[I64, 2] = Array.Zero()
+		let rc = (DarwinKevent(gKqueueFd, base, 2 as CInt, RawPtr.Null(), 0 as CInt, ts.AsRawPtr())) as I64
+		if rc < 0 {
+			LinNatAtomicStoreI64(&pd->closed, 1)
+			RecycleKqueueDesc(pd)
+			return RawPtr.Null()
+		}
+		pd.Cast[CVoid]()
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+@Export("lin_netpoll_unix_arm")
+pub fun LinNetpollUnixArm(pdPtr: RawPtr[CVoid], isWrite: I64) {
+	if pdPtr.IsNull() { return }
+	unsafe {
+		let pd = pdPtr.Cast[NatKqueueDesc]()
+		if isWrite != 0 {
+			NatWaitSlotReset(&pd->wrSlot)
+		} else {
+			NatWaitSlotReset(&pd->rdSlot)
+		}
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+@Export("lin_netpoll_unix_wait")
+pub fun LinNetpollUnixWait(pdPtr: RawPtr[CVoid], isWrite: I64, timeoutNs: I64) -> I64 {
+	if pdPtr.IsNull() { return -1 }
+	unsafe {
+		let pd = pdPtr.Cast[NatKqueueDesc]()
+		if LinNatAtomicLoadI64(&pd->closed) != 0 { return -1 }
+		let slot = if isWrite != 0 { &pd->wrSlot } else { &pd->rdSlot }
+		if timeoutNs > 0 {
+			let dl = LinOsNowNanos() + timeoutNs
+			var timer = NatTimerNode{
+				deadlineNs: dl
+				slot: slot
+				heapIdx: -1
+				cancelled: 0
+			}
+			TimerPush(&timer)
+			NatWaitSlotWait(slot)
+			let firedByTimer = LinNatAtomicLoadI64(&timer.heapIdx) < 0 && LinOsNowNanos() >= dl
+			TimerCancel(&timer)
+			if LinNatAtomicLoadI64(&pd->closed) != 0 { return -1 }
+			if firedByTimer { return 1 }
+			return 0
+		}
+		NatWaitSlotWait(slot)
+		if LinNatAtomicLoadI64(&pd->closed) != 0 { return -1 }
+		0
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+@Export("lin_netpoll_unix_close")
+pub fun LinNetpollUnixClose(pdPtr: RawPtr[CVoid]) {
+	if pdPtr.IsNull() { return }
+	unsafe {
+		let pd = pdPtr.Cast[NatKqueueDesc]()
+		LinNatAtomicStoreI64(&pd->closed, 1)
+		if (gKqueueFd as I64) >= 0 && pd->fd >= 0 {
+			// EV_DELETE = 0x0002
+			var changes: Array[U8, 64] = Array.Zero()
+			let base = (&changes).Cast[U8]()
+			DarwinSetKevent(base, pd->fd as U64, -1 as I16, 0x0002 as U16, 0 as U32, 0, 0 as U64)
+			DarwinSetKevent(base + 32, pd->fd as U64, -2 as I16, 0x0002 as U16, 0 as U32, 0, 0 as U64)
+			var ts: Array[I64, 2] = Array.Zero()
+			_ = DarwinKevent(gKqueueFd, base, 2 as CInt, RawPtr.Null(), 0 as CInt, ts.AsRawPtr())
+		}
+		pd->fd = -1
+		_ = NatWaitSlotWake(&pd->rdSlot)
+		_ = NatWaitSlotWake(&pd->wrSlot)
+		RecycleKqueueDesc(pd)
+	}
+}
+
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun NatNetpollShutdown() {
+	unsafe {
+		if (gKqueueFd as I64) >= 0 {
+			_ = DarwinCloseFd(gKqueueFd)
+			gKqueueFd = -1 as CInt
+		}
+		var cur = gKqueueDescAll
+		for !cur.IsNull() {
+			let nxt = cur->nextAll
+			c_free(cur.Cast[CVoid]())
+			cur = nxt
+		}
+		gKqueueDescAll = RawPtr.Null()
+		gKqueueDescFree = RawPtr.Null()
+		LinNatAtomicStoreI64(&gNetpollActive, 0)
+	}
+}

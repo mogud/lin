@@ -286,6 +286,9 @@ fun ReadU32LE(buf: NatBuf, off: I64) -> I64 {
 /// Emits a zero-dependency static ELF64 when no external shared libraries are referenced,
 /// or a dynamic ELF64 (`/lib/ld-linux-aarch64.so.1`, `R_AARCH64_GLOB_DAT = 1025`) when `@Extern` symbols are used.
 pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+	if lk.fullRuntime {
+		lk.EmitStackMapTables()
+	}
 	let isDyn = lk.usedExterns.Len() > 0
 	let pageSize = 0x1000
 	let interpStr = "/lib/ld-linux-aarch64.so.1"

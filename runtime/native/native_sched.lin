@@ -370,11 +370,23 @@ fun NatOsCpuCount() -> I64 {
 	}
 }
 
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun UnixScNprocessorsOnln() -> CInt {
+	58 as CInt // _SC_NPROCESSORS_ONLN on Darwin
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun UnixScNprocessorsOnln() -> CInt {
+	84 as CInt // _SC_NPROCESSORS_ONLN on Linux
+}
+
 @When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsCpuCount() -> I64 {
 	unsafe {
-		let n = UnixSysconf(84 as CInt)
+		let n = UnixSysconf(UnixScNprocessorsOnln())
 		if n <= 0 { return 2 }
 		n
 	}

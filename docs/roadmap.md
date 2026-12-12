@@ -2,7 +2,7 @@
 
 本文件是 Lin 的唯一进度清单。**只维护阶段勾选与当前焦点，不写按提交堆积的过程日记。**
 
-当前阶段：**M6 进行中（Windows PE64 与 Linux ELF64 Native 后端、并发三色 GC、M:N 调度器、Timer 最小堆、IOCP/epoll Netpoller 与 `std.runtime` 均已落地；下一步推进 macOS Mach-O / ARM64 / WASM32）**
+当前阶段：**M6 收官冲刺（Windows PE64、Linux ELF64 与 ARM64 全平台满血 Native 运行时、并发三色 GC、M:N 调度器、IOCP/epoll/kqueue 异步 Netpoller、WASM32 后端与 ARM64 真自举不动点均已落地；下一步推进 LSP 补全重构与 Native 代码生成优化）**
 
 ## M1：最小可运行闭环
 
@@ -72,5 +72,5 @@
 - [x] Linux x86_64 Native ELF64 后端与跨平台交叉编译（`--target windows-x64|linux-x64`、System V AMD64 ABI、零 gcc/ld 内存直出动态 ELF64、`mmap`/`pthread` 并发 GC 与 M:N 调度适配、Linux 默认 `--native` 切换与真自举不动点）
 - [x] 调度器进阶：Timer 最小堆（`std.time.SleepMillis`/`SleepNanos`）、零 `sysmon` 异步 Netpoller（Windows `IOCP` + Linux `epoll` 接入 `std.net` 与读写超时）、阻塞调用 `RunQ` 移交与空闲 `Worker` 池，以及 `std.runtime`（`Yield`、`WaitSlot`、`Blocking`）
 - [x] Native WASM32 后端（`--target wasm32-wasi` 与 `--target wasm32-freestanding`，零外部工具链直出 `.wasm`、纯 Lin 运行时接入与 `call_indirect`、`BuildTarget.OS` 的 `Wasi`/`Freestanding` 支持）及无服务器浏览器 Playground（自举编译器直出 `site/lin-compiler.wasm` 与在线 `Run` 执行）
-- [x] Native ARM64 全平台后端（`--target aarch64-linux` ELF64、`--target aarch64-macos` 16KB 页对齐 Mach-O 64 + 纯 Lin SHA-256 Ad-hoc 代码签名、`--target aarch64-windows` `0xAA64` PE64 + `kernel32.dll` IAT，零外部工具链直出）
+- [x] Native ARM64 全平台满血运行时与真自举（`--target aarch64-linux` ELF64、`--target aarch64-macos` 16KB 页对齐 Mach-O 64 + `LC_DYLD_INFO_ONLY` + Ad-hoc SHA-256 签名、`--target aarch64-windows` PE64；完整接入并发三色 GC 栈图、ARM64 `ctx_switch`/原子操作/TLS、vreg 栈槽复用、macOS `kqueue` 异步 Netpoller，以及 ARM64 真自举不动点）
 - [ ] LSP 持续增强（跨文件跳转/补全/重命名）与各平台 Native 性能优化

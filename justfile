@@ -3,13 +3,13 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 default:
     @just --list
 
-# 日常必跑门禁：Windows 与 Linux x86_64 默认走纯 Native 真自举闭环；macOS 等其他 Unix 暂用冻结 C17 门禁
+# 日常必跑门禁：Windows、Linux 与 Apple Silicon macOS 默认走纯 Native 真自举闭环
 [windows]
 check: check-native
 
 [unix]
 check:
-    @if [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_64" ]; then just check-native; else just check-c; fi
+    @if [ "$(uname -s)" = "Linux" ] || ( [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ] ); then just check-native; else just check-c; fi
 
 # 原生 x86_64 门禁：全套原生后端测试 + 无外部 gcc/linker 真自举不动点
 [windows]
@@ -135,7 +135,7 @@ bootstrap-native: build
 
 [unix]
 bootstrap-native: build
-    set -e; ./.lin/bin/lin build --native compiler -o .lin/bin/lin-native-stage1; ./.lin/bin/lin-native-stage1 build --native compiler -o .lin/bin/lin-native-stage2; h1=$(sha256sum .lin/bin/lin-native-stage1 | awk '{print $1}'); h2=$(sha256sum .lin/bin/lin-native-stage2 | awk '{print $1}'); echo "stage1 SHA256: $h1"; echo "stage2 SHA256: $h2"; if [ -z "$h1" ] || [ "$h1" != "$h2" ]; then echo "native bootstrap fixed-point mismatch (stage1=$h1 != stage2=$h2)!" >&2; exit 1; fi; ./.lin/bin/lin-native-stage2 test --native; echo 'Native bootstrap fixed-point OK (lin-native-stage1 == lin-native-stage2)'
+    set -e; ./.lin/bin/lin build --native compiler -o .lin/bin/lin-native-stage1; ./.lin/bin/lin-native-stage1 build --native compiler -o .lin/bin/lin-native-stage2; if command -v sha256sum >/dev/null 2>&1; then h1=$(sha256sum .lin/bin/lin-native-stage1 | awk '{print $1}'); h2=$(sha256sum .lin/bin/lin-native-stage2 | awk '{print $1}'); else h1=$(shasum -a 256 .lin/bin/lin-native-stage1 | awk '{print $1}'); h2=$(shasum -a 256 .lin/bin/lin-native-stage2 | awk '{print $1}'); fi; echo "stage1 SHA256: $h1"; echo "stage2 SHA256: $h2"; if [ -z "$h1" ] || [ "$h1" != "$h2" ]; then echo "native bootstrap fixed-point mismatch (stage1=$h1 != stage2=$h2)!" >&2; exit 1; fi; ./.lin/bin/lin-native-stage2 test --native; echo 'Native bootstrap fixed-point OK (lin-native-stage1 == lin-native-stage2)'
 
 # 刷新受版本控制的 C17 引导种子 bootstrap/lin.c（仅在引入新语法/发版里程碑时执行）
 [windows]

@@ -163,7 +163,7 @@ jobs:
           path: dist/*.tar.gz
 
   build-macos:
-    name: Build macOS ARM64 (Apple Silicon)
+    name: Build macOS ARM64 (Native Mach-O 64)
     needs: [build-vscode]
     runs-on: macos-latest
     steps:
@@ -172,8 +172,8 @@ jobs:
       - name: Install just
         uses: extractions/setup-just@v4
 
-      - name: Build macOS compiler
-        run: just build
+      - name: Run just check (Native Mach-O 64 + Bootstrap)
+        run: just check
 
       - uses: actions/download-artifact@v8
         with:
@@ -188,7 +188,7 @@ jobs:
           STAGE_ROOT="${RUNNER_TEMP}/${PKG_NAME}"
           mkdir -p "${STAGE_ROOT}/bin" "${STAGE_ROOT}/docs" "${STAGE_ROOT}/editors"
 
-          cp .lin/bin/lin "${STAGE_ROOT}/bin/lin"
+          cp .lin/bin/lin-native-stage2 "${STAGE_ROOT}/bin/lin"
           chmod +x "${STAGE_ROOT}/bin/lin"
           cp -r std "${STAGE_ROOT}/std"
           cp -r runtime "${STAGE_ROOT}/runtime"
@@ -199,16 +199,23 @@ jobs:
           SMOKE_DIR="${RUNNER_TEMP}/lin_smoke"
           mkdir -p "${SMOKE_DIR}"
           cat <<'EOF' > "${SMOKE_DIR}/hello.lin"
+          import std.time
+
           pub fun Main() -> I64 {
-          	Println("release-macos-ok:" + I64ToString(42))
-          	0
+          	let ch: Channel[I64] = Channel.New(1)
+          	_ = ch <- 42
+          	let v = select {
+          		let x = <-ch { x ?? 0 }
+          		_ { -1 }
+          	}
+          	let _t = time.NowNanos()
+          	Println("release-macos-ok:" + I64ToString(v))
+          	if v == 42 { 0 } else { 1 }
           }
           EOF
-          "${STAGE_ROOT}/bin/lin" build --target aarch64-macos "${SMOKE_DIR}/hello.lin" -o "${SMOKE_DIR}/hello"
-          chmod +x "${SMOKE_DIR}/hello"
-          OUT="$("${SMOKE_DIR}/hello")"
-          echo "${OUT}"
-          test "${OUT}" = "release-macos-ok:42"
+          cd "${SMOKE_DIR}"
+          "${STAGE_ROOT}/bin/lin" run hello.lin
+          cd - >/dev/null
 
           mkdir -p dist
           tar -C "${RUNNER_TEMP}" -czf "dist/${PKG_NAME}.tar.gz" "${PKG_NAME}"

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@v7
@@ -22,64 +22,3 @@ jobs:
 
       - name: Run just check
         run: just check
-
-  macos-arm64-smoke:
-    name: Smoke Test (aarch64-macos Mach-O + Ad-hoc Sign)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install just
-        uses: extractions/setup-just@v4
-
-      - name: Build compiler and run native aarch64-macos binary
-        run: |
-          set -euo pipefail
-          just build
-          mkdir -p .lin/tmp
-          cat <<'EOF' > .lin/tmp/macos_smoke.lin
-          enum Shape {
-          	Circle(I64)
-          	Rect(I64, I64)
-          }
-
-          struct Node {
-          	pub val: I64
-          	pub next: ?*Node
-          }
-
-          fun Area(s: Shape) -> I64 {
-          	match s {
-          		.Circle(r) => r * r * 3
-          		.Rect(w, h) => w * h
-          	}
-          }
-
-          fun Fib(n: I64) -> I64 {
-          	if n <= 1 { n } else { Fib(n - 1) + Fib(n - 2) }
-          }
-
-          @When(BuildTarget.ARCH == .AArch64 && BuildTarget.OS == .MacOS)
-          fun Tag() -> String { "aarch64-macos" }
-
-          @When(!(BuildTarget.ARCH == .AArch64 && BuildTarget.OS == .MacOS))
-          fun Tag() -> String { "other" }
-
-          pub fun Main() -> I64 {
-          	let a1 = Area(.Circle(4))
-          	let a2 = Area(.Rect(5, 6))
-          	let f = Fib(12)
-          	let n2 = box Node{ val: 20; next: .None }
-          	let n1 = box Node{ val: 22; next: .Some(n2) }
-          	let b = n1.val + if let .Some(nxt) = n1.next { nxt.val } else { 0 }
-          	Println("${Tag()}:a1=${a1},a2=${a2},fib=${f},box=${b}")
-          	0
-          }
-          EOF
-          ./.lin/bin/lin build --target aarch64-macos .lin/tmp/macos_smoke.lin -o .lin/tmp/macos_smoke
-          chmod +x .lin/tmp/macos_smoke
-          file .lin/tmp/macos_smoke
-          codesign -dv .lin/tmp/macos_smoke
-          OUT="$(./.lin/tmp/macos_smoke)"
-          echo "Output: ${OUT}"
-          test "${OUT}" = "aarch64-macos:a1=48,a2=30,fib=144,box=42"

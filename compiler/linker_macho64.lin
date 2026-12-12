@@ -208,7 +208,33 @@ fun BuildMachOAdhocSignature(machoBytes: List[U8], codeLimit: I64, ident: String
 }
 
 /// Links an `Arm64Linker` into a standalone 16KB-aligned Apple Silicon Mach-O 64 executable with ad-hoc SHA-256 code signature.
+fun EmitMachOUleb128(var buf: NatBuf, vIn: I64) {
+	var v = vIn
+	for true {
+		var b = v & 0x7F
+		v = v >> 7
+		if v != 0 { b = b | 0x80 }
+		buf.Emit8(b)
+		if v == 0 { break }
+	}
+}
+
 pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
+	if lk.fullRuntime {
+		lk.EmitStackMapTables()
+	}
+	// Allocate GOT slots in __DATA for all imported dynamic symbols (libSystem.B.dylib)
+	let gotOffs: List[I64] = []
+	if lk.usedExterns.Len() > 0 {
+		lk.data.AlignTo(8, 0)
+		for sym in lk.usedExterns {
+			let gOff = lk.data.Len()
+			lk.dataAddrs.Set("__imp_" + sym, gOff)
+			gotOffs.Push(gOff)
+			lk.data.Emit64LE(0)
+		}
+	}
+
 	let textSecOff = 0x1000 // headers + load commands live in [0 .. 0x1000)
 	let textSecSize = if lk.asm.code.Len() > 0 { lk.asm.code.Len() } else { 4 }
 	let rdataSecOff = NatAlignUp(textSecOff + textSecSize, 16)
@@ -219,12 +245,53 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	let dataSecSize = if lk.data.Len() > 0 { lk.data.Len() } else { 8 }
 	let dataSegSize = NatAlignUp(dataSecSize, MACHO_PAGE_SIZE)
 
+	// Build LC_DYLD_INFO_ONLY rebase & bind opcode streams (segment index 2 = __DATA)
+	var rebaseBuf = NatBuf.New()
+	let rebaseOffs: List[I64] = []
+	for rel in lk.asm.relocs {
+		if rel.kind == ARM64_REL_ABS64 && rel.sec == 2 {
+			rebaseOffs.Push(rel.off)
+		}
+	}
+	if rebaseOffs.Len() > 0 {
+		rebaseBuf.Emit8(0x11) // REBASE_OPCODE_SET_TYPE_IMM(REBASE_TYPE_POINTER = 1)
+		for roff in rebaseOffs {
+			rebaseBuf.Emit8(0x22) // REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB(segIdx = 2)
+			EmitMachOUleb128(var rebaseBuf, roff)
+			rebaseBuf.Emit8(0x51) // REBASE_OPCODE_DO_REBASE_IMM_TIMES(1)
+		}
+		rebaseBuf.Emit8(0x00) // REBASE_OPCODE_DONE
+		rebaseBuf.AlignTo(8, 0)
+	}
+
+	var bindBuf = NatBuf.New()
+	if lk.usedExterns.Len() > 0 {
+		bindBuf.Emit8(0x11) // BIND_OPCODE_SET_DYLIB_ORDINAL_IMM(1 = libSystem.B.dylib)
+		bindBuf.Emit8(0x51) // BIND_OPCODE_SET_TYPE_IMM(BIND_TYPE_POINTER = 1)
+		var bi = 0
+		for bi < lk.usedExterns.Len() {
+			bindBuf.Emit8(0x72) // BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB(segIdx = 2)
+			EmitMachOUleb128(var bindBuf, gotOffs[bi])
+			bindBuf.Emit8(0x40) // BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM(0)
+			bindBuf.EmitCStr("_" + lk.usedExterns[bi])
+			bindBuf.Emit8(0x90) // BIND_OPCODE_DO_BIND
+			bi += 1
+		}
+		bindBuf.Emit8(0x00) // BIND_OPCODE_DONE
+		bindBuf.AlignTo(8, 0)
+	}
+
+	let hasDyldInfo = rebaseBuf.Len() > 0 || bindBuf.Len() > 0
 	let linkeditOff = dataSegOff + dataSegSize
-	let codeLimit = linkeditOff
+	let rebaseFileOff = if rebaseBuf.Len() > 0 { linkeditOff } else { 0 }
+	let bindFileOff = if bindBuf.Len() > 0 { linkeditOff + rebaseBuf.Len() } else { 0 }
+	let sigFileOff = NatAlignUp(linkeditOff + rebaseBuf.Len() + bindBuf.Len(), 16)
+	let codeLimit = sigFileOff
 	let sigIdent = if ident != "" { ident } else { "lin_app" }
 	let nCodeSlots = (codeLimit + MACHO_CS_PAGE_SIZE - 1) / MACHO_CS_PAGE_SIZE
 	let sigSize = 20 + 88 + (sigIdent.Len() + 1) + nCodeSlots * 32
-	let linkeditVmSize = NatAlignUp(sigSize, MACHO_PAGE_SIZE)
+	let linkeditFileSize = (sigFileOff - linkeditOff) + sigSize
+	let linkeditVmSize = NatAlignUp(linkeditFileSize, MACHO_PAGE_SIZE)
 
 	let textBaseAddr = MACHO_TEXT_VMADDR + textSecOff
 	let rdataBaseAddr = MACHO_TEXT_VMADDR + rdataSecOff
@@ -289,8 +356,25 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	ncmds += 1
 
 	// 4. __LINKEDIT
-	EmitMachOSegment64(var lcs, "__LINKEDIT", 72, linkeditVmAddr, linkeditVmSize, linkeditOff, sigSize, 1, 1, 0)
+	EmitMachOSegment64(var lcs, "__LINKEDIT", 72, linkeditVmAddr, linkeditVmSize, linkeditOff, linkeditFileSize, 1, 1, 0)
 	ncmds += 1
+
+	if hasDyldInfo {
+		// LC_DYLD_INFO_ONLY (0x80000022, 48 bytes)
+		lcs.Emit32LE(0x80000022)
+		lcs.Emit32LE(48)
+		lcs.Emit32LE(rebaseFileOff)
+		lcs.Emit32LE(rebaseBuf.Len())
+		lcs.Emit32LE(bindFileOff)
+		lcs.Emit32LE(bindBuf.Len())
+		lcs.Emit32LE(0) // weak_bind_off
+		lcs.Emit32LE(0) // weak_bind_size
+		lcs.Emit32LE(0) // lazy_bind_off
+		lcs.Emit32LE(0) // lazy_bind_size
+		lcs.Emit32LE(0) // export_off
+		lcs.Emit32LE(0) // export_size
+		ncmds += 1
+	}
 
 	// 5. LC_LOAD_DYLINKER ("/usr/lib/dyld")
 	let dyldStr = "/usr/lib/dyld"
@@ -347,11 +431,11 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	// 11. LC_CODE_SIGNATURE
 	lcs.Emit32LE(0x1D)
 	lcs.Emit32LE(16)
-	lcs.Emit32LE(linkeditOff)
+	lcs.Emit32LE(sigFileOff)
 	lcs.Emit32LE(sigSize)
 	ncmds += 1
 
-	// Assemble Mach-O file up to `linkeditOff`
+	// Assemble Mach-O file up to `sigFileOff`
 	var macho = NatBuf.New()
 	// mach_header_64 (32 bytes)
 	macho.Emit32LE(0xFEEDFACF) // MH_MAGIC_64
@@ -371,6 +455,9 @@ pub fun LinkMachO64Arm64Exe(var lk: Arm64Linker, ident: String) -> List[U8] {
 	for macho.Len() < dataSegOff { macho.Emit8(0) }
 	for b in lk.data.bytes { macho.bytes.Push(b) }
 	for macho.Len() < linkeditOff { macho.Emit8(0) }
+	for b in rebaseBuf.bytes { macho.bytes.Push(b) }
+	for b in bindBuf.bytes { macho.bytes.Push(b) }
+	for macho.Len() < sigFileOff { macho.Emit8(0) }
 
 	// Compute & append ad-hoc SHA-256 code signature in __LINKEDIT
 	let sigBytes = BuildMachOAdhocSignature(macho.bytes, codeLimit, sigIdent)

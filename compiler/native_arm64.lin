@@ -21,11 +21,17 @@ const ARM64_X14: I64 = 14
 const ARM64_X15: I64 = 15
 const ARM64_X16: I64 = 16
 const ARM64_X17: I64 = 17
+const ARM64_X18: I64 = 18
 const ARM64_X19: I64 = 19
 const ARM64_X20: I64 = 20
 const ARM64_X21: I64 = 21
 const ARM64_X22: I64 = 22
 const ARM64_X23: I64 = 23
+const ARM64_X24: I64 = 24
+const ARM64_X25: I64 = 25
+const ARM64_X26: I64 = 26
+const ARM64_X27: I64 = 27
+const ARM64_X28: I64 = 28
 const ARM64_FP: I64 = 29
 const ARM64_LR: I64 = 30
 const ARM64_SP: I64 = 31
@@ -92,6 +98,50 @@ def Arm64Asm {
 
 	pub fun Svc(var self, imm16: I64) {
 		self.Emit32(0xD4000001 | ((imm16 & 0xFFFF) << 5))
+	}
+
+	// DMB ISH (full inner-shareable memory barrier)
+	pub fun DmbIsh(var self) {
+		self.Emit32(0xD5033BBF)
+	}
+
+	// BR Xn (indirect branch)
+	pub fun Br(var self, rn: I64) {
+		self.Emit32(0xD61F0000 | ((rn & 31) << 5))
+	}
+
+	// LDAR Xt, [Xn] (64-bit load-acquire)
+	pub fun Ldar64(var self, rt: I64, rn: I64) {
+		self.Emit32(0xC8DFFC00 | ((rn & 31) << 5) | (rt & 31))
+	}
+
+	// STLR Xt, [Xn] (64-bit store-release)
+	pub fun Stlr64(var self, rt: I64, rn: I64) {
+		self.Emit32(0xC89FFC00 | ((rn & 31) << 5) | (rt & 31))
+	}
+
+	// LDAXR Xt, [Xn] (64-bit load-acquire exclusive)
+	pub fun Ldaxr64(var self, rt: I64, rn: I64) {
+		self.Emit32(0xC85FFC00 | ((rn & 31) << 5) | (rt & 31))
+	}
+
+	// STLXR Ws, Xt, [Xn] (64-bit store-release exclusive; Ws = 0 on success)
+	pub fun Stlxr64(var self, rs: I64, rt: I64, rn: I64) {
+		self.Emit32(0xC800FC00 | ((rs & 31) << 16) | ((rn & 31) << 5) | (rt & 31))
+	}
+
+	// CBNZ Wt, #imm19 (word compare and branch if nonzero; imm19 in instructions)
+	pub fun Cbnz32(var self, rt: I64, imm19: I64) {
+		self.Emit32(0x35000000 | ((imm19 & 0x7FFFF) << 5) | (rt & 31))
+	}
+
+	// LDR/STR Dt, [Xn, #(imm*8)] (64-bit FP register load/store)
+	pub fun LdrD64Off(var self, dt: I64, rn: I64, off: I64) {
+		self.Emit32(0xFD400000 | (((off >> 3) & 0xFFF) << 10) | ((rn & 31) << 5) | (dt & 31))
+	}
+
+	pub fun StrD64Off(var self, dt: I64, rn: I64, off: I64) {
+		self.Emit32(0xFD000000 | (((off >> 3) & 0xFFF) << 10) | ((rn & 31) << 5) | (dt & 31))
 	}
 
 	// MOVZ Xd, #imm16, LSL #(hw*16)
@@ -414,6 +464,7 @@ struct Arm64JumpPatch {
 }
 
 pub struct Arm64Linker {
+	pub target: TargetSpec
 	pub asm: Arm64Asm
 	pub rdata: NatBuf
 	pub data: NatBuf
@@ -424,6 +475,15 @@ pub struct Arm64Linker {
 	pub externSet: Set[String]
 	pub externLibs: Map[String, String]
 	pub definedSyms: Set[String]
+	pub allFuncs: Map[String, *IrFunc]
+	pub tlsOffsets: Map[String, I64]
+	pub tlsTotalSize: I64
+	pub userTlsOff: I64
+	pub userTlsSize: I64
+	pub stackFuncs: List[NatStackFuncRec]
+	pub stackFuncAggs: List[List[NatStackAggItem]]
+	pub stackSites: List[NatStackSiteRec]
+	pub fullRuntime: Bool
 	pub errors: List[String]
 }
 
@@ -462,7 +522,12 @@ fun Arm64MapRuntimeSym(sym: String) -> String {
 
 def Arm64Linker {
 	pub fun New() -> Arm64Linker {
+		Arm64Linker.NewForSpec(TargetSpec{ arch: .AArch64; os: .Linux })
+	}
+
+	pub fun NewForSpec(spec: TargetSpec) -> Arm64Linker {
 		Arm64Linker{
+			target: spec
 			asm: Arm64Asm.New()
 			rdata: NatBuf.New()
 			data: NatBuf.New()
@@ -473,8 +538,27 @@ def Arm64Linker {
 			externSet: []
 			externLibs: [:]
 			definedSyms: []
+			allFuncs: [:]
+			tlsOffsets: [:]
+			tlsTotalSize: 0
+			userTlsOff: 0
+			userTlsSize: 0
+			stackFuncs: []
+			stackFuncAggs: []
+			stackSites: []
+			fullRuntime: false
 			errors: []
 		}
+	}
+
+	fun CanonicalArm64Lib(self, lib: String, sym: String) -> String {
+		if self.target.IsWindows() {
+			return CanonicalLibName(false, lib, sym)
+		}
+		if self.target.IsMacOS() {
+			return "/usr/lib/libSystem.B.dylib"
+		}
+		CanonicalLibName(true, lib, sym)
 	}
 
 	fun InternRdataStr(var self, sym: String, s: String) {
@@ -1031,9 +1115,834 @@ def Arm64Linker {
 		self.asm.Ret()
 	}
 
+	/// Emits `_start`, TLS, setjmp/longjmp, ctx_switch, GC/atomic intrinsics, and runtime helpers for full pure-Lin runtime.
+	pub fun EmitFullRuntimeStubs(var self, entrySym: String, entryRetNonVoid: Bool) {
+		let isWin = self.target.IsWindows()
+		let isMacOS = self.target.IsMacOS()
+		let isLinux = !isWin && !isMacOS
+		let cLib = if isWin { "ucrtbase.dll" } else if isMacOS { "/usr/lib/libSystem.B.dylib" } else { "libc.so.6" }
+
+		self.fnAddrs.Set("__lin_text_base", 0)
+		self.rdataAddrs.Set("__lin_rdata_base", 0)
+
+		self.AllocDataSym("__lin_tls_slot_var", 8, 8)
+		self.AllocDataSym("__lin_gc_safepoint_flag", 8, 8)
+		self.AllocDataSym("__lin_gc_wb_enabled", 8, 8)
+
+		if isWin {
+			self.RegisterExtern("TlsAlloc", "kernel32.dll")
+			self.RegisterExtern("TlsGetValue", "kernel32.dll")
+			self.RegisterExtern("TlsSetValue", "kernel32.dll")
+			self.RegisterExtern("ExitProcess", "kernel32.dll")
+			self.RegisterExtern("calloc", cLib)
+		} else {
+			if isLinux {
+				self.RegisterExtern("__libc_start_main", cLib)
+			}
+			self.RegisterExtern("pthread_key_create", cLib)
+			self.RegisterExtern("pthread_getspecific", cLib)
+			self.RegisterExtern("pthread_setspecific", cLib)
+			self.RegisterExtern("calloc", cLib)
+		}
+
+		// __arm64_memcpy(dst: X0, src: X1, len: X2) -> X0
+		self.fnAddrs.Set("__arm64_memcpy", self.asm.Pos())
+		self.definedSyms.Add("__arm64_memcpy")
+		self.asm.MovReg(ARM64_X9, ARM64_X0)
+		self.asm.MovImm64(ARM64_X10, 0)
+		let cpLoop = self.asm.Pos()
+		self.asm.CmpReg(ARM64_X10, ARM64_X2)
+		let cpDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
+		self.asm.AddReg(ARM64_X11, ARM64_X1, ARM64_X10)
+		self.asm.Ldrb(ARM64_X12, ARM64_X11)
+		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
+		self.asm.Strb(ARM64_X12, ARM64_X11)
+		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
+		let cpBack = self.asm.BRelPlaceholder()
+		self.asm.PatchBRel(cpBack, cpLoop)
+		self.asm.PatchBCond(cpDone, ARM64_COND_GE, self.asm.Pos())
+		self.asm.MovReg(ARM64_X0, ARM64_X9)
+		self.asm.Ret()
+
+		// __arm64_memset(dst: X0, val: X1, len: X2) -> X0
+		self.fnAddrs.Set("__arm64_memset", self.asm.Pos())
+		self.definedSyms.Add("__arm64_memset")
+		self.asm.MovReg(ARM64_X9, ARM64_X0)
+		self.asm.MovImm64(ARM64_X10, 0)
+		let msLoop = self.asm.Pos()
+		self.asm.CmpReg(ARM64_X10, ARM64_X2)
+		let msDone = self.asm.BCondPlaceholder(ARM64_COND_GE)
+		self.asm.AddReg(ARM64_X11, ARM64_X9, ARM64_X10)
+		self.asm.Strb(ARM64_X1, ARM64_X11)
+		self.asm.AddImm(ARM64_X10, ARM64_X10, 1)
+		let msBack = self.asm.BRelPlaceholder()
+		self.asm.PatchBRel(msBack, msLoop)
+		self.asm.PatchBCond(msDone, ARM64_COND_GE, self.asm.Pos())
+		self.asm.MovReg(ARM64_X0, ARM64_X9)
+		self.asm.Ret()
+
+		// Entrypoint _start (+ __lin_crt_main on Linux)
+		if isLinux {
+			self.fnAddrs.Set("_start", self.asm.Pos())
+			self.definedSyms.Add("_start")
+			self.asm.MovImm64(ARM64_FP, 0)
+			self.asm.MovImm64(ARM64_LR, 0)
+			self.asm.MovReg(ARM64_X5, ARM64_X0) // rtld_fini
+			self.asm.Ldr64(ARM64_X1, ARM64_SP)  // argc
+			self.asm.AddImm(ARM64_X2, ARM64_SP, 8) // argv
+			self.asm.MovFromSp(ARM64_X6)        // stack_end
+			self.asm.MovImm64(ARM64_X3, 0)      // init
+			self.asm.MovImm64(ARM64_X4, 0)      // fini
+			self.asm.AdrpAddSym(ARM64_X0, "__lin_crt_main", 0)
+			self.EmitCallIat("__libc_start_main")
+			self.asm.Brk(0)
+
+			self.fnAddrs.Set("__lin_crt_main", self.asm.Pos())
+			self.definedSyms.Add("__lin_crt_main")
+			self.asm.PushPair(ARM64_FP, ARM64_LR)
+			self.asm.MovImm64(ARM64_FP, 0) // sentinel FP=0 terminates GC stack walk
+			self.asm.PushPair(ARM64_X19, ARM64_X20)
+			self.asm.MovReg(ARM64_X19, ARM64_X0) // argc
+			self.asm.MovReg(ARM64_X20, ARM64_X1) // argv
+			self.asm.AdrpAddSym(ARM64_X0, "__lin_tls_slot_var", 0)
+			self.asm.MovImm64(ARM64_X1, 0)
+			self.EmitCallIat("pthread_key_create")
+			if self.allFuncs.Has("__lin_rt_init_globals") { self.asm.BlSym("__lin_rt_init_globals") }
+			if self.allFuncs.Has("__lin_user_init_globals") { self.asm.BlSym("__lin_user_init_globals") }
+			if self.allFuncs.Has("lin_set_args") {
+				self.asm.MovReg(ARM64_X0, ARM64_X19)
+				self.asm.MovReg(ARM64_X1, ARM64_X20)
+				self.asm.BlSym("lin_set_args")
+			}
+			self.asm.MovImm64(ARM64_X19, 0)
+			if entrySym != "" {
+				self.asm.BlSym(entrySym)
+				if entryRetNonVoid { self.asm.MovReg(ARM64_X19, ARM64_X0) }
+			}
+			if self.allFuncs.Has("lin_gc_shutdown") { self.asm.BlSym("lin_gc_shutdown") }
+			self.asm.MovReg(ARM64_X0, ARM64_X19)
+			self.asm.PopPair(ARM64_X19, ARM64_X20)
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
+		} else if isMacOS {
+			self.fnAddrs.Set("_start", self.asm.Pos())
+			self.definedSyms.Add("_start")
+			self.asm.PushPair(ARM64_FP, ARM64_LR)
+			self.asm.MovImm64(ARM64_FP, 0)
+			self.asm.PushPair(ARM64_X19, ARM64_X20)
+			self.asm.MovReg(ARM64_X19, ARM64_X0) // argc
+			self.asm.MovReg(ARM64_X20, ARM64_X1) // argv
+			self.asm.AdrpAddSym(ARM64_X0, "__lin_tls_slot_var", 0)
+			self.asm.MovImm64(ARM64_X1, 0)
+			self.EmitCallIat("pthread_key_create")
+			if self.allFuncs.Has("__lin_rt_init_globals") { self.asm.BlSym("__lin_rt_init_globals") }
+			if self.allFuncs.Has("__lin_user_init_globals") { self.asm.BlSym("__lin_user_init_globals") }
+			if self.allFuncs.Has("lin_set_args") {
+				self.asm.MovReg(ARM64_X0, ARM64_X19)
+				self.asm.MovReg(ARM64_X1, ARM64_X20)
+				self.asm.BlSym("lin_set_args")
+			}
+			self.asm.MovImm64(ARM64_X19, 0)
+			if entrySym != "" {
+				self.asm.BlSym(entrySym)
+				if entryRetNonVoid { self.asm.MovReg(ARM64_X19, ARM64_X0) }
+			}
+			if self.allFuncs.Has("lin_gc_shutdown") { self.asm.BlSym("lin_gc_shutdown") }
+			self.asm.MovReg(ARM64_X0, ARM64_X19)
+			self.asm.PopPair(ARM64_X19, ARM64_X20)
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
+		} else {
+			self.fnAddrs.Set("_start", self.asm.Pos())
+			self.definedSyms.Add("_start")
+			self.asm.PushPair(ARM64_FP, ARM64_LR)
+			self.asm.MovImm64(ARM64_FP, 0)
+			self.asm.PushPair(ARM64_X19, ARM64_X20)
+			self.EmitCallIat("TlsAlloc")
+			self.asm.AdrpAddSym(ARM64_X9, "__lin_tls_slot_var", 0)
+			self.asm.Str32(ARM64_X0, ARM64_X9)
+			if self.allFuncs.Has("__lin_rt_init_globals") { self.asm.BlSym("__lin_rt_init_globals") }
+			if self.allFuncs.Has("__lin_user_init_globals") { self.asm.BlSym("__lin_user_init_globals") }
+			if self.allFuncs.Has("lin_nat_init_args") {
+				self.asm.BlSym("lin_nat_init_args")
+			} else if self.allFuncs.Has("lin_set_args") {
+				self.asm.MovImm64(ARM64_X0, 0)
+				self.asm.MovImm64(ARM64_X1, 0)
+				self.asm.BlSym("lin_set_args")
+			}
+			self.asm.MovImm64(ARM64_X19, 0)
+			if entrySym != "" {
+				self.asm.BlSym(entrySym)
+				if entryRetNonVoid { self.asm.MovReg(ARM64_X19, ARM64_X0) }
+			}
+			if self.allFuncs.Has("lin_gc_shutdown") { self.asm.BlSym("lin_gc_shutdown") }
+			self.asm.MovReg(ARM64_X0, ARM64_X19)
+			self.EmitCallIat("ExitProcess")
+			self.asm.Brk(0)
+		}
+
+		// __lin_tls_get() -> X0
+		self.fnAddrs.Set("__lin_tls_get", self.asm.Pos())
+		self.definedSyms.Add("__lin_tls_get")
+		self.asm.PushPair(ARM64_FP, ARM64_LR)
+		self.asm.MovFromSp(ARM64_FP)
+		self.asm.PushPair(ARM64_X19, ARM64_X20)
+		self.asm.AdrpAddSym(ARM64_X9, "__lin_tls_slot_var", 0)
+		self.asm.Ldr32(ARM64_X0, ARM64_X9)
+		if isWin {
+			self.EmitCallIat("TlsGetValue")
+		} else {
+			self.EmitCallIat("pthread_getspecific")
+		}
+		self.asm.CmpImm(ARM64_X0, 0)
+		let tlsDone = self.asm.BCondPlaceholder(ARM64_COND_NE)
+		let tlsSz = if self.tlsTotalSize > 0 { self.tlsTotalSize } else { 64 }
+		self.asm.MovImm64(ARM64_X0, 1)
+		self.asm.MovImm64(ARM64_X1, tlsSz)
+		self.EmitCallIat("calloc")
+		self.asm.MovReg(ARM64_X19, ARM64_X0)
+		self.asm.AdrpAddSym(ARM64_X9, "__lin_tls_slot_var", 0)
+		self.asm.Ldr32(ARM64_X0, ARM64_X9)
+		self.asm.MovReg(ARM64_X1, ARM64_X19)
+		if isWin {
+			self.EmitCallIat("TlsSetValue")
+		} else {
+			self.EmitCallIat("pthread_setspecific")
+		}
+		if self.allFuncs.Has("__lin_user_tls_init") {
+			self.asm.BlSym("__lin_user_tls_init")
+		}
+		self.asm.MovReg(ARM64_X0, ARM64_X19)
+		self.asm.PatchBCond(tlsDone, ARM64_COND_NE, self.asm.Pos())
+		self.asm.PopPair(ARM64_X19, ARM64_X20)
+		self.asm.PopPair(ARM64_FP, ARM64_LR)
+		self.asm.Ret()
+
+		// lin_nat_setjmp(buf: X0) -> 0
+		self.fnAddrs.Set("lin_nat_setjmp", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_setjmp")
+		self.asm.Str64Off(ARM64_X19, ARM64_X0, 0)
+		self.asm.Str64Off(ARM64_FP, ARM64_X0, 8)
+		self.asm.Str64Off(ARM64_X20, ARM64_X0, 16)
+		self.asm.Str64Off(ARM64_X21, ARM64_X0, 24)
+		self.asm.Str64Off(ARM64_X22, ARM64_X0, 32)
+		self.asm.Str64Off(ARM64_X23, ARM64_X0, 40)
+		self.asm.Str64Off(ARM64_X24, ARM64_X0, 48)
+		self.asm.Str64Off(ARM64_X25, ARM64_X0, 56)
+		self.asm.MovFromSp(ARM64_X9)
+		self.asm.Str64Off(ARM64_X9, ARM64_X0, 64)
+		self.asm.Str64Off(ARM64_LR, ARM64_X0, 72)
+		self.asm.Str64Off(ARM64_X26, ARM64_X0, 80)
+		self.asm.Str64Off(ARM64_X27, ARM64_X0, 88)
+		self.asm.Str64Off(ARM64_X28, ARM64_X0, 96)
+		var di = 8
+		for di <= 15 {
+			self.asm.StrD64Off(di, ARM64_X0, 104 + (di - 8) * 8)
+			di += 1
+		}
+		self.asm.MovImm64(ARM64_X0, 0)
+		self.asm.Ret()
+
+		// lin_nat_longjmp(buf: X0, val: X1)
+		self.fnAddrs.Set("lin_nat_longjmp", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_longjmp")
+		self.asm.MovReg(ARM64_X9, ARM64_X0)
+		self.asm.MovReg(ARM64_X0, ARM64_X1)
+		self.asm.CmpImm(ARM64_X0, 0)
+		let ljNz = self.asm.BCondPlaceholder(ARM64_COND_NE)
+		self.asm.MovImm64(ARM64_X0, 1)
+		self.asm.PatchBCond(ljNz, ARM64_COND_NE, self.asm.Pos())
+		self.asm.Ldr64Off(ARM64_X19, ARM64_X9, 0)
+		self.asm.Ldr64Off(ARM64_FP, ARM64_X9, 8)
+		self.asm.Ldr64Off(ARM64_X20, ARM64_X9, 16)
+		self.asm.Ldr64Off(ARM64_X21, ARM64_X9, 24)
+		self.asm.Ldr64Off(ARM64_X22, ARM64_X9, 32)
+		self.asm.Ldr64Off(ARM64_X23, ARM64_X9, 40)
+		self.asm.Ldr64Off(ARM64_X24, ARM64_X9, 48)
+		self.asm.Ldr64Off(ARM64_X25, ARM64_X9, 56)
+		self.asm.Ldr64Off(ARM64_X10, ARM64_X9, 64)
+		self.asm.MovToSp(ARM64_X10)
+		self.asm.Ldr64Off(ARM64_LR, ARM64_X9, 72)
+		self.asm.Ldr64Off(ARM64_X26, ARM64_X9, 80)
+		self.asm.Ldr64Off(ARM64_X27, ARM64_X9, 88)
+		self.asm.Ldr64Off(ARM64_X28, ARM64_X9, 96)
+		di = 8
+		for di <= 15 {
+			self.asm.LdrD64Off(di, ARM64_X9, 104 + (di - 8) * 8)
+			di += 1
+		}
+		self.asm.Br(ARM64_LR)
+
+		// lin_nat_ctx_switch(fromCtx: X0, toCtx: X1)
+		self.fnAddrs.Set("lin_nat_ctx_switch", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_ctx_switch")
+		self.asm.Str64Off(ARM64_X19, ARM64_X0, 0)
+		self.asm.Str64Off(ARM64_FP, ARM64_X0, 8)
+		self.asm.Str64Off(ARM64_X20, ARM64_X0, 16)
+		self.asm.Str64Off(ARM64_X21, ARM64_X0, 24)
+		self.asm.Str64Off(ARM64_X22, ARM64_X0, 32)
+		self.asm.Str64Off(ARM64_X23, ARM64_X0, 40)
+		self.asm.Str64Off(ARM64_X24, ARM64_X0, 48)
+		self.asm.Str64Off(ARM64_X25, ARM64_X0, 56)
+		self.asm.MovFromSp(ARM64_X9)
+		self.asm.Str64Off(ARM64_X9, ARM64_X0, 64)
+		self.asm.Str64Off(ARM64_LR, ARM64_X0, 72)
+		self.asm.Str64Off(ARM64_X26, ARM64_X0, 80)
+		self.asm.Str64Off(ARM64_X27, ARM64_X0, 88)
+		self.asm.Str64Off(ARM64_X28, ARM64_X0, 96)
+		di = 8
+		for di <= 15 {
+			self.asm.StrD64Off(di, ARM64_X0, 104 + (di - 8) * 8)
+			di += 1
+		}
+		if isWin {
+			// Save Windows ARM64 TEB StackBase ([X18+8]) & StackLimit ([X18+16])
+			self.asm.Ldr64Off(ARM64_X9, ARM64_X18, 8)
+			self.asm.Str64Off(ARM64_X9, ARM64_X0, 240)
+			self.asm.Ldr64Off(ARM64_X9, ARM64_X18, 16)
+			self.asm.Str64Off(ARM64_X9, ARM64_X0, 248)
+		}
+		self.asm.Ldr64Off(ARM64_X19, ARM64_X1, 0)
+		self.asm.Ldr64Off(ARM64_FP, ARM64_X1, 8)
+		self.asm.Ldr64Off(ARM64_X20, ARM64_X1, 16)
+		self.asm.Ldr64Off(ARM64_X21, ARM64_X1, 24)
+		self.asm.Ldr64Off(ARM64_X22, ARM64_X1, 32)
+		self.asm.Ldr64Off(ARM64_X23, ARM64_X1, 40)
+		self.asm.Ldr64Off(ARM64_X24, ARM64_X1, 48)
+		self.asm.Ldr64Off(ARM64_X25, ARM64_X1, 56)
+		self.asm.Ldr64Off(ARM64_X10, ARM64_X1, 64)
+		self.asm.MovToSp(ARM64_X10)
+		self.asm.Ldr64Off(ARM64_X16, ARM64_X1, 72)
+		self.asm.Ldr64Off(ARM64_X26, ARM64_X1, 80)
+		self.asm.Ldr64Off(ARM64_X27, ARM64_X1, 88)
+		self.asm.Ldr64Off(ARM64_X28, ARM64_X1, 96)
+		di = 8
+		for di <= 15 {
+			self.asm.LdrD64Off(di, ARM64_X1, 104 + (di - 8) * 8)
+			di += 1
+		}
+		if isWin {
+			self.asm.Ldr64Off(ARM64_X9, ARM64_X1, 240)
+			self.asm.Str64Off(ARM64_X9, ARM64_X18, 8)
+			self.asm.Ldr64Off(ARM64_X9, ARM64_X1, 248)
+			self.asm.Str64Off(ARM64_X9, ARM64_X18, 16)
+		}
+		self.asm.MovReg(ARM64_LR, ARM64_X16)
+		self.asm.Br(ARM64_X16)
+
+		// lin_nat_coro_tramp & lin_nat_coro_tramp_addr
+		self.fnAddrs.Set("lin_nat_coro_tramp", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_coro_tramp")
+		self.asm.MovImm64(ARM64_FP, 0)
+		self.asm.MovImm64(ARM64_LR, 0)
+		self.asm.PushPair(ARM64_FP, ARM64_LR)
+		self.asm.MovFromSp(ARM64_FP)
+		self.asm.BlSym("lin_nat_coro_entry")
+		self.asm.Brk(1)
+
+		self.fnAddrs.Set("lin_nat_coro_tramp_addr", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_coro_tramp_addr")
+		self.asm.AdrpAddSym(ARM64_X0, "lin_nat_coro_tramp", 0)
+		self.asm.Ret()
+
+		// lin_nat_recover_tramp(wrapPtr: X0)
+		self.fnAddrs.Set("lin_nat_recover_tramp", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_recover_tramp")
+		self.asm.PushPair(ARM64_FP, ARM64_LR)
+		self.asm.MovFromSp(ARM64_FP)
+		self.asm.PushPair(ARM64_X19, ARM64_X20)
+		self.asm.MovReg(ARM64_X19, ARM64_X0)
+		self.asm.Ldr64Off(ARM64_X9, ARM64_X19, 16) // mode
+		self.asm.CmpImm(ARM64_X9, 1)
+		let recNotSret = self.asm.BCondPlaceholder(ARM64_COND_NE)
+		self.asm.Ldr64Off(ARM64_X8, ARM64_X19, 24) // outPtr -> X8 (sret)
+		self.asm.Ldr64Off(ARM64_X0, ARM64_X19, 8)  // env
+		self.asm.Ldr64Off(ARM64_X16, ARM64_X19, 0) // thunk
+		self.asm.Blr(ARM64_X16)
+		let recDone1 = self.asm.BRelPlaceholder()
+		self.asm.PatchBCond(recNotSret, ARM64_COND_NE, self.asm.Pos())
+		self.asm.Ldr64Off(ARM64_X0, ARM64_X19, 8)  // env
+		self.asm.Ldr64Off(ARM64_X16, ARM64_X19, 0) // thunk
+		self.asm.Blr(ARM64_X16)
+		self.asm.Ldr64Off(ARM64_X9, ARM64_X19, 16) // mode
+		self.asm.CmpImm(ARM64_X9, 3)               // void?
+		let recDone2 = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+		self.asm.CmpImm(ARM64_X9, 2)               // float?
+		let recIsScalar = self.asm.BCondPlaceholder(ARM64_COND_NE)
+		self.asm.FmovDToGpr(ARM64_X0, 0)
+		self.asm.PatchBCond(recIsScalar, ARM64_COND_NE, self.asm.Pos())
+		self.asm.Ldr64Off(ARM64_X10, ARM64_X19, 24)
+		self.asm.Str64(ARM64_X0, ARM64_X10)
+		self.asm.PatchBRel(recDone1, self.asm.Pos())
+		self.asm.PatchBCond(recDone2, ARM64_COND_EQ, self.asm.Pos())
+		self.asm.PopPair(ARM64_X19, ARM64_X20)
+		self.asm.PopPair(ARM64_FP, ARM64_LR)
+		self.asm.Ret()
+
+		// GC metadata accessors
+		self.fnAddrs.Set("lin_nat_text_base", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_text_base")
+		self.asm.AdrpAddSym(ARM64_X0, "__lin_text_base", 0)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_text_end", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_text_end")
+		self.asm.AdrpAddSym(ARM64_X0, "__lin_text_end", 0)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_rdata_base", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_rdata_base")
+		self.asm.AdrpAddSym(ARM64_X0, "__lin_rdata_base", 0)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_stack_funcs", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_stack_funcs")
+		self.asm.AdrpAddSym(ARM64_X0, "__lin_stack_funcs", 0)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_stack_func_count", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_stack_func_count")
+		self.asm.AdrpAddSym(ARM64_X9, "__lin_stack_func_count", 0)
+		self.asm.Ldr64(ARM64_X0, ARM64_X9)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_stack_sites", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_stack_sites")
+		self.asm.AdrpAddSym(ARM64_X0, "__lin_stack_sites", 0)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_stack_site_count", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_stack_site_count")
+		self.asm.AdrpAddSym(ARM64_X9, "__lin_stack_site_count", 0)
+		self.asm.Ldr64(ARM64_X0, ARM64_X9)
+		self.asm.Ret()
+
+		// lin_nat_gc_capture_and_collect(cb: X0): passes (&regs[0], callerFp, callerLr)
+		self.fnAddrs.Set("lin_nat_gc_capture_and_collect", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_gc_capture_and_collect")
+		self.asm.PushPair(ARM64_FP, ARM64_LR)
+		self.asm.SubImm(ARM64_SP, ARM64_SP, 64)
+		self.asm.Str64Off(ARM64_X19, ARM64_SP, 0)
+		self.asm.Str64Off(ARM64_X20, ARM64_SP, 8)
+		self.asm.Str64Off(ARM64_X21, ARM64_SP, 16)
+		self.asm.Str64Off(ARM64_X22, ARM64_SP, 24)
+		self.asm.Str64Off(ARM64_X23, ARM64_SP, 32)
+		self.asm.Str64Off(ARM64_X24, ARM64_SP, 40)
+		self.asm.Str64Off(ARM64_X25, ARM64_SP, 48)
+		self.asm.MovReg(ARM64_X16, ARM64_X0) // cb
+		self.asm.MovFromSp(ARM64_X0)         // &regs[0]
+		self.asm.MovReg(ARM64_X1, ARM64_FP)  // caller FP
+		self.asm.MovReg(ARM64_X2, ARM64_LR)  // caller LR
+		self.asm.Blr(ARM64_X16)
+		self.asm.AddImm(ARM64_SP, ARM64_SP, 64)
+		self.asm.PopPair(ARM64_FP, ARM64_LR)
+		self.asm.Ret()
+
+		// lin_nat_set_gc_flags(sf: X0, wb: X1)
+		self.fnAddrs.Set("lin_nat_set_gc_flags", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_set_gc_flags")
+		self.asm.AdrpAddSym(ARM64_X9, "__lin_gc_safepoint_flag", 0)
+		self.asm.Str32(ARM64_X0, ARM64_X9)
+		self.asm.AdrpAddSym(ARM64_X9, "__lin_gc_wb_enabled", 0)
+		self.asm.Str32(ARM64_X1, ARM64_X9)
+		self.asm.DmbIsh()
+		self.asm.Ret()
+
+		// lin_nat_atomic_load_i64(ptr: X0) -> X0
+		self.fnAddrs.Set("lin_nat_atomic_load_i64", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_atomic_load_i64")
+		self.asm.Ldar64(ARM64_X0, ARM64_X0)
+		self.asm.Ret()
+
+		// lin_nat_atomic_store_i64(ptr: X0, val: X1)
+		self.fnAddrs.Set("lin_nat_atomic_store_i64", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_atomic_store_i64")
+		self.asm.Stlr64(ARM64_X1, ARM64_X0)
+		self.asm.Ret()
+
+		// lin_nat_atomic_cas_i64(ptr: X0, exp: X1, des: X2) -> Bool (X0)
+		self.fnAddrs.Set("lin_nat_atomic_cas_i64", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_atomic_cas_i64")
+		let casLoop = self.asm.Pos()
+		self.asm.Ldaxr64(ARM64_X9, ARM64_X0)
+		self.asm.CmpReg(ARM64_X9, ARM64_X1)
+		let casFail = self.asm.BCondPlaceholder(ARM64_COND_NE)
+		self.asm.Stlxr64(ARM64_X10, ARM64_X2, ARM64_X0)
+		self.asm.Cbnz32(ARM64_X10, (casLoop - self.asm.Pos()) >> 2)
+		self.asm.MovImm64(ARM64_X0, 1)
+		self.asm.Ret()
+		self.asm.PatchBCond(casFail, ARM64_COND_NE, self.asm.Pos())
+		self.asm.MovImm64(ARM64_X0, 0)
+		self.asm.Ret()
+
+		// TLS helpers
+		self.fnAddrs.Set("lin_nat_tls_base", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_tls_base")
+		self.asm.PushPair(ARM64_FP, ARM64_LR)
+		self.asm.BlSym("__lin_tls_get")
+		self.asm.PopPair(ARM64_FP, ARM64_LR)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_user_tls_off", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_user_tls_off")
+		self.asm.MovImm64(ARM64_X0, self.userTlsOff)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_user_tls_size", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_user_tls_size")
+		self.asm.MovImm64(ARM64_X0, self.userTlsSize)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("lin_nat_user_tls_init", self.asm.Pos())
+		self.definedSyms.Add("lin_nat_user_tls_init")
+		if self.allFuncs.Has("__lin_user_tls_init") {
+			self.asm.PushPair(ARM64_FP, ARM64_LR)
+			self.asm.BlSym("__lin_user_tls_init")
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
+		} else {
+			self.asm.MovImm64(ARM64_X0, 0)
+			self.asm.Ret()
+		}
+
+		// Inline runtime helpers
+		if !self.allFuncs.Has("lin_str_len") {
+			self.fnAddrs.Set("lin_str_len", self.asm.Pos())
+			self.definedSyms.Add("lin_str_len")
+			self.asm.Ldr64Off(ARM64_X0, ARM64_X0, 8)
+			self.asm.Ret()
+		}
+		if !self.allFuncs.Has("lin_str_eq") {
+			self.RegisterExtern("memcmp", cLib)
+			self.fnAddrs.Set("lin_str_eq", self.asm.Pos())
+			self.definedSyms.Add("lin_str_eq")
+			self.asm.PushPair(ARM64_FP, ARM64_LR)
+			self.asm.Ldr64Off(ARM64_X9, ARM64_X0, 8)
+			self.asm.Ldr64Off(ARM64_X10, ARM64_X1, 8)
+			self.asm.CmpReg(ARM64_X9, ARM64_X10)
+			let eqLen = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+			self.asm.MovImm64(ARM64_X0, 0)
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
+			self.asm.PatchBCond(eqLen, ARM64_COND_EQ, self.asm.Pos())
+			self.asm.CmpImm(ARM64_X9, 0)
+			let nzLen = self.asm.BCondPlaceholder(ARM64_COND_NE)
+			self.asm.MovImm64(ARM64_X0, 1)
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
+			self.asm.PatchBCond(nzLen, ARM64_COND_NE, self.asm.Pos())
+			self.asm.Ldr64Off(ARM64_X0, ARM64_X0, 0)
+			self.asm.Ldr64Off(ARM64_X1, ARM64_X1, 0)
+			self.asm.MovReg(ARM64_X2, ARM64_X9)
+			self.EmitCallIat("memcmp")
+			self.asm.CmpImm(ARM64_X0, 0)
+			self.asm.Cset(ARM64_X0, ARM64_COND_EQ)
+			self.asm.PopPair(ARM64_FP, ARM64_LR)
+			self.asm.Ret()
+		}
+		if !self.allFuncs.Has("lin_list_len") {
+			self.fnAddrs.Set("lin_list_len", self.asm.Pos())
+			self.definedSyms.Add("lin_list_len")
+			self.asm.Ldr64Off(ARM64_X0, ARM64_X0, 8)
+			self.asm.Ret()
+		}
+		if !self.allFuncs.Has("lin_list_clear") {
+			self.fnAddrs.Set("lin_list_clear", self.asm.Pos())
+			self.definedSyms.Add("lin_list_clear")
+			self.asm.MovImm64(ARM64_X9, 0)
+			self.asm.Str64Off(ARM64_X9, ARM64_X0, 8)
+			self.asm.Ret()
+		}
+		let noopSyms = ["lin_plat_test_active", "lin_plat_try_recover_unwind", "lin_plat_recover_longjmp", "lin_nat_safepoint_poll", "lin_gc_wb", "lin_gc_wb_struct", "lin_gc_wb_str", "lin_gc_wb_map", "lin_gc_wb_chan", "lin_nat_gc_enter_blocking", "lin_nat_gc_exit_blocking", "lin_nat_coro_entry", "lin_nat_gc_walk_coros", "lin_nat_sched_shutdown"]
+		for ns in noopSyms {
+			if !self.allFuncs.Has(ns) {
+				self.fnAddrs.Set(ns, self.asm.Pos())
+				self.definedSyms.Add(ns)
+				self.asm.MovImm64(ARM64_X0, 0)
+				self.asm.Ret()
+			}
+		}
+	}
+
+	pub fun EmitProgramDataAndFuncs(var self, prog: *IrProgram) {
+		for ext in prog.externs {
+			if !self.allFuncs.Has(ext.sym) && !self.definedSyms.Has(ext.sym) && !self.externLibs.Has(ext.sym) {
+				self.externLibs.Set(ext.sym, self.CanonicalArm64Lib(ext.lib, ext.sym))
+			}
+		}
+		// Materialize globals deterministically (identical layout to native_x64.lin)
+		for g in prog.globals {
+			if g.isExtern { continue }
+			if g.isThreadLocal {
+				if !self.tlsOffsets.Has(g.sym) {
+					let off = NatAlignUp(self.tlsTotalSize, if g.align > 1 { g.align } else { 1 })
+					self.tlsOffsets.Set(g.sym, off)
+					self.tlsTotalSize = off + (if g.size > 0 { g.size } else { 8 })
+				}
+				continue
+			}
+			if g.kind == 1 {
+				if !self.rdataAddrs.Has(g.sym) {
+					self.rdataAddrs.Set(g.sym, self.rdata.Len())
+					self.rdata.EmitCStr(g.strVal)
+				}
+			} else if g.kind == 6 {
+				if !self.rdataAddrs.Has(g.sym) {
+					self.rdataAddrs.Set(g.sym, self.rdata.Len())
+					var hi = 0
+					for hi + 1 < g.hexVal.Len() {
+						let b = IrHexByteVal(g.hexVal.ByteAt(hi)) * 16 + IrHexByteVal(g.hexVal.ByteAt(hi + 1))
+						self.rdata.Emit8(b)
+						hi += 2
+					}
+					self.rdata.Emit8(0)
+				}
+			} else if g.kind == 5 {
+				// RtTypeDesc { name: Ptr(8), size: I64(8), ptrCount: I64(8), ptrOffsets: Ptr(8), trace: Ptr(8) }
+				// On macOS PIE, place RtTypeDesc in __DATA (sec 2) so dyld can rebase all 64-bit pointers.
+				let tdInData = self.target.IsMacOS()
+				if !self.rdataAddrs.Has(g.sym) && !self.dataAddrs.Has(g.sym) {
+					self.rdata.AlignTo(8, 0)
+					let nameSym = "__tdn_" + g.sym
+					self.rdataAddrs.Set(nameSym, self.rdata.Len())
+					self.rdata.EmitCStr(g.strVal)
+					var ptrCount = 0
+					var offsSym = ""
+					var traceFnSym = ""
+					if g.layoutId >= 0 && g.layoutId < prog.layouts.Len() {
+						let lay = prog.layouts[g.layoutId]
+						ptrCount = lay.gcPtrOffsets.Len()
+						if ptrCount > 0 {
+							self.rdata.AlignTo(8, 0)
+							offsSym = "__tdo_" + g.sym
+							self.rdataAddrs.Set(offsSym, self.rdata.Len())
+							for goff in lay.gcPtrOffsets {
+								self.rdata.Emit64LE(goff)
+							}
+						}
+						traceFnSym = lay.traceSym
+					}
+					if tdInData {
+						self.data.AlignTo(8, 0)
+						self.dataAddrs.Set(g.sym, self.data.Len())
+						let nOff = self.data.Len()
+						self.data.Emit64LE(0)
+						self.asm.relocs.Push(Arm64Reloc{ off: nOff; sym: nameSym; addend: 0; kind: ARM64_REL_ABS64; sec: 2 })
+						self.data.Emit64LE(g.size)
+						self.data.Emit64LE(ptrCount)
+						let pOffPos = self.data.Len()
+						self.data.Emit64LE(0)
+						if offsSym != "" {
+							self.asm.relocs.Push(Arm64Reloc{ off: pOffPos; sym: offsSym; addend: 0; kind: ARM64_REL_ABS64; sec: 2 })
+						}
+						let trPos = self.data.Len()
+						self.data.Emit64LE(0)
+						if traceFnSym != "" && self.allFuncs.Has(traceFnSym) {
+							self.asm.relocs.Push(Arm64Reloc{ off: trPos; sym: traceFnSym; addend: 0; kind: ARM64_REL_ABS64; sec: 2 })
+						}
+					} else {
+						self.rdata.AlignTo(8, 0)
+						self.rdataAddrs.Set(g.sym, self.rdata.Len())
+						let nOff = self.rdata.Len()
+						self.rdata.Emit64LE(0)
+						self.asm.relocs.Push(Arm64Reloc{ off: nOff; sym: nameSym; addend: 0; kind: ARM64_REL_ABS64; sec: 1 })
+						self.rdata.Emit64LE(g.size)
+						self.rdata.Emit64LE(ptrCount)
+						let pOffPos = self.rdata.Len()
+						self.rdata.Emit64LE(0)
+						if offsSym != "" {
+							self.asm.relocs.Push(Arm64Reloc{ off: pOffPos; sym: offsSym; addend: 0; kind: ARM64_REL_ABS64; sec: 1 })
+						}
+						let trPos = self.rdata.Len()
+						self.rdata.Emit64LE(0)
+						if traceFnSym != "" && self.allFuncs.Has(traceFnSym) {
+							self.asm.relocs.Push(Arm64Reloc{ off: trPos; sym: traceFnSym; addend: 0; kind: ARM64_REL_ABS64; sec: 1 })
+						}
+					}
+				}
+			} else {
+				if !self.dataAddrs.Has(g.sym) {
+					self.data.AlignTo(if g.align > 1 { g.align } else { 8 }, 0)
+					self.dataAddrs.Set(g.sym, self.data.Len())
+					let sz = if g.size > 0 { g.size } else { 8 }
+					if g.intVal != 0 && sz == 8 {
+						self.data.Emit64LE(g.intVal)
+					} else {
+						self.data.EmitZeros(sz)
+					}
+				}
+			}
+		}
+
+		// Vtables: [typeId(8), descPtr(8), method0(8)...]
+		let vtInData = self.target.IsMacOS()
+		for vt in prog.vtables {
+			if !self.rdataAddrs.Has(vt.sym) && !self.dataAddrs.Has(vt.sym) {
+				if vtInData {
+					self.data.AlignTo(8, 0)
+					self.dataAddrs.Set(vt.sym, self.data.Len())
+					self.data.Emit64LE(IrParseIntDigits(vt.typeIdHex))
+					let dOff = self.data.Len()
+					self.data.Emit64LE(0)
+					if vt.targetDescSym != "" {
+						self.asm.relocs.Push(Arm64Reloc{ off: dOff; sym: vt.targetDescSym; addend: 0; kind: ARM64_REL_ABS64; sec: 2 })
+					}
+					for mSym in vt.methodSyms {
+						let mOff = self.data.Len()
+						self.data.Emit64LE(0)
+						if mSym != "" {
+							self.asm.relocs.Push(Arm64Reloc{ off: mOff; sym: mSym; addend: 0; kind: ARM64_REL_ABS64; sec: 2 })
+						}
+					}
+				} else {
+					self.rdata.AlignTo(8, 0)
+					self.rdataAddrs.Set(vt.sym, self.rdata.Len())
+					self.rdata.Emit64LE(IrParseIntDigits(vt.typeIdHex))
+					let dOff = self.rdata.Len()
+					self.rdata.Emit64LE(0)
+					if vt.targetDescSym != "" {
+						self.asm.relocs.Push(Arm64Reloc{ off: dOff; sym: vt.targetDescSym; addend: 0; kind: ARM64_REL_ABS64; sec: 1 })
+					}
+					for mSym in vt.methodSyms {
+						let mOff = self.rdata.Len()
+						self.rdata.Emit64LE(0)
+						if mSym != "" {
+							self.asm.relocs.Push(Arm64Reloc{ off: mOff; sym: mSym; addend: 0; kind: ARM64_REL_ABS64; sec: 1 })
+						}
+					}
+				}
+			}
+		}
+
+		for fn in prog.funcs {
+			if fn.isBodyLowered {
+				self.EmitIrFunc(fn, prog)
+			}
+		}
+	}
+
+	pub fun EmitStackMapTables(var self) {
+		self.fnAddrs.Set("__lin_text_end", self.asm.code.Len())
+		let nFuncs = self.stackFuncs.Len()
+		let fOrder: List[I64] = []
+		let fKeys: List[I64] = []
+		var fi = 0
+		for fi < nFuncs {
+			fOrder.Push(fi)
+			fKeys.Push(self.stackFuncs[fi].startOff)
+			fi += 1
+		}
+		NatSortIndicesByKey(fOrder, fKeys)
+		let fNewIdx: List[I64] = []
+		fi = 0
+		for fi < nFuncs { fNewIdx.Push(0); fi += 1 }
+		fi = 0
+		for fi < nFuncs { fNewIdx[fOrder[fi]] = fi; fi += 1 }
+
+		let fPtrOffRels: List[I64] = []
+		fi = 0
+		for fi < nFuncs {
+			let sf = self.stackFuncs[fOrder[fi]]
+			if sf.ptrOffs.Len() > 0 {
+				self.rdata.AlignTo(4, 0)
+				fPtrOffRels.Push(self.rdata.Len())
+				for off in sf.ptrOffs { self.rdata.Emit32LE(off) }
+			} else {
+				fPtrOffRels.Push(0)
+			}
+			fi += 1
+		}
+
+		self.rdata.AlignTo(8, 0)
+		self.rdataAddrs.Set("__lin_stack_funcs", self.rdata.Len())
+		fi = 0
+		for fi < nFuncs {
+			let sf = self.stackFuncs[fOrder[fi]]
+			let trRel = if sf.traceSym != "" { self.fnAddrs.GetOr(sf.traceSym, 0) } else { 0 }
+			self.rdata.Emit32LE(sf.startOff)
+			self.rdata.Emit32LE(sf.endOff)
+			self.rdata.Emit64LE(sf.saveRegsPacked)
+			self.rdata.Emit32LE(sf.ptrOffs.Len())
+			self.rdata.Emit32LE(fPtrOffRels[fi])
+			self.rdata.Emit32LE(trRel)
+			self.rdata.Emit32LE(0)
+			fi += 1
+		}
+
+		let nSites = self.stackSites.Len()
+		let sOrder: List[I64] = []
+		let sKeys: List[I64] = []
+		var si = 0
+		for si < nSites {
+			sOrder.Push(si)
+			sKeys.Push(self.stackSites[si].retOff)
+			si += 1
+		}
+		NatSortIndicesByKey(sOrder, sKeys)
+
+		// Emit each function's aggregate-root table ONCE (O(N) instead of O(N^2))
+		let fEaRels: List[I64] = []
+		let fEaCnts: List[I64] = []
+		let emptyAggs: List[NatStackAggItem] = []
+		fi = 0
+		for fi < nFuncs {
+			let origIdx = fOrder[fi]
+			let aggs = if origIdx < self.stackFuncAggs.Len() { self.stackFuncAggs[origIdx] } else { emptyAggs }
+			fEaCnts.Push(aggs.Len())
+			if aggs.Len() > 0 {
+				self.rdata.AlignTo(4, 0)
+				fEaRels.Push(self.rdata.Len())
+				for ag in aggs {
+					self.rdata.Emit32LE(ag.off)
+					self.rdata.Emit32LE(self.fnAddrs.GetOr(ag.traceSym, 0))
+				}
+			} else {
+				fEaRels.Push(0)
+			}
+			fi += 1
+		}
+
+		self.rdata.AlignTo(8, 0)
+		self.rdataAddrs.Set("__lin_stack_sites", self.rdata.Len())
+		si = 0
+		for si < nSites {
+			let ss = self.stackSites[sOrder[si]]
+			let mappedFi = if ss.funcIdx >= 0 && ss.funcIdx < nFuncs { fNewIdx[ss.funcIdx] } else { 0 }
+			let eaCnt = if mappedFi >= 0 && mappedFi < fEaCnts.Len() { fEaCnts[mappedFi] } else { 0 }
+			let eaRel = if mappedFi >= 0 && mappedFi < fEaRels.Len() { fEaRels[mappedFi] } else { 0 }
+			self.rdata.Emit32LE(ss.retOff)
+			self.rdata.Emit32LE(mappedFi)
+			self.rdata.Emit32LE(ss.liveRegMask)
+			self.rdata.Emit16LE(0)
+			self.rdata.Emit16LE(eaCnt)
+			self.rdata.Emit32LE(0)
+			self.rdata.Emit32LE(eaRel)
+			si += 1
+		}
+
+		self.rdata.AlignTo(8, 0)
+		self.rdataAddrs.Set("__lin_stack_func_count", self.rdata.Len())
+		self.rdata.Emit64LE(nFuncs)
+		self.rdataAddrs.Set("__lin_stack_site_count", self.rdata.Len())
+		self.rdata.Emit64LE(nSites)
+	}
+
+	fun RecordArm64CallSite(var self, fn: *IrFunc, funcIdx: I64, fnAggs: List[NatStackAggItem]) {
+		if !self.fullRuntime || fn.isNoGC || funcIdx < 0 { return }
+		let _unused = fnAggs
+		self.stackSites.Push(NatStackSiteRec{
+			retOff: self.asm.Pos()
+			funcIdx: funcIdx
+			liveRegMask: 0
+			extraPtrs: []
+			extraAggs: []
+		})
+	}
+
 	/// Emits one lowered `IrFunc` using AAPCS64 calling convention.
-	pub fun EmitIrFunc(var self, fn: *IrFunc) {
-		self.fnAddrs.Set(fn.name, self.asm.Pos())
+	pub fun EmitIrFunc(var self, fn: *IrFunc, prog: *IrProgram) {
+		let startOff = self.asm.Pos()
+		self.fnAddrs.Set(fn.name, startOff)
 		self.definedSyms.Add(fn.name)
 
 		let isSret = Arm64IsAgg(fn.retKind)
@@ -1047,13 +1956,262 @@ def Arm64Linker {
 			curOff = NatAlignUp(curOff + NatAlignUp(sz, 8), al)
 			slotOffs.Push(-curOff)
 		}
-		let vregOffs: List[I64] = []
-		for vr in fn.vregs {
-			let sz = if Arm64IsAgg(vr.kind) { (if vr.size > 0 { vr.size } else { 8 }) } else { 8 }
-			curOff += NatAlignUp(sz, 8)
-			vregOffs.Push(-curOff)
+
+		// Compute vreg liveness intervals so dead vreg stack slots can be reused safely
+		let nv = fn.vregs.Len()
+		let vStarts: List[I64] = []
+		let vEnds: List[I64] = []
+		var vi0 = 0
+		for vi0 < nv {
+			vStarts.Push(-1)
+			vEnds.Push(-1)
+			vi0 += 1
 		}
+		let blkStartPos: List[I64] = []
+		let blkEndPos: List[I64] = []
+		var pos = 0
+		for blk in fn.blocks {
+			blkStartPos.Push(pos)
+			for inst in blk.insts {
+				match inst {
+					.ConstInt(d, _, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.ConstFloat(d, _, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.ConstBool(d, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.ConstStr(d, _, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.ConstSliceBytes(d, _, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.ConstNull(d, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.SlotAddr(d, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.GlobalAddr(d, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.FuncAddr(d, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.FieldAddr(d, b, _) => { RecordIntervalUse(vStarts, vEnds, b, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.IndexAddr(d, b, ix, _) => { RecordIntervalUse(vStarts, vEnds, b, pos); RecordIntervalUse(vStarts, vEnds, ix, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.Load(d, a, _, _, _) => { RecordIntervalUse(vStarts, vEnds, a, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.GcLoad(d, a, _, _, _) => { RecordIntervalUse(vStarts, vEnds, a, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.RawLoad(d, a, _, _, _) => { RecordIntervalUse(vStarts, vEnds, a, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.Store(a, _, s, _, _) => { RecordIntervalUse(vStarts, vEnds, a, pos); RecordIntervalUse(vStarts, vEnds, s, pos) }
+					.GcStore(a, _, s, _, _) => { RecordIntervalUse(vStarts, vEnds, a, pos); RecordIntervalUse(vStarts, vEnds, s, pos) }
+					.RawStore(a, _, s, _, _) => { RecordIntervalUse(vStarts, vEnds, a, pos); RecordIntervalUse(vStarts, vEnds, s, pos) }
+					.CopyMem(d, s, _) => { RecordIntervalUse(vStarts, vEnds, d, pos); RecordIntervalUse(vStarts, vEnds, s, pos) }
+					.ZeroMem(d, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.Move(d, s, _, _) => { RecordIntervalUse(vStarts, vEnds, s, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.BinOp(d, _, l, r, _) => { RecordIntervalUse(vStarts, vEnds, l, pos); RecordIntervalUse(vStarts, vEnds, r, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.Cmp(d, _, l, r, _) => { RecordIntervalUse(vStarts, vEnds, l, pos); RecordIntervalUse(vStarts, vEnds, r, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.UnaryOp(d, _, s, _) => { RecordIntervalUse(vStarts, vEnds, s, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.Cast(d, s, _, _) => { RecordIntervalUse(vStarts, vEnds, s, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.GcAlloc(d, _, _) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.CallDirect(d, _, args, _, _) => { for a in args { RecordIntervalUse(vStarts, vEnds, a, pos) }; RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.CallExtern(d, _, _, args, _, _, _, _) => { for a in args { RecordIntervalUse(vStarts, vEnds, a, pos) }; RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.CallIndirect(d, fpV, args, _, _, _) => { RecordIntervalUse(vStarts, vEnds, fpV, pos); for a in args { RecordIntervalUse(vStarts, vEnds, a, pos) }; RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.CallDyn(d, dv, _, args, _, _) => { RecordIntervalUse(vStarts, vEnds, dv, pos); for a in args { RecordIntervalUse(vStarts, vEnds, a, pos) }; RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.MakeClosure(d, _, envV) => { RecordIntervalUse(vStarts, vEnds, envV, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.MakeDynBox(d, dp, _) => { RecordIntervalUse(vStarts, vEnds, dp, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.DynIsType(d, dv, _) => { RecordIntervalUse(vStarts, vEnds, dv, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.DynDowncast(d, dv, _, _, _) => { RecordIntervalUse(vStarts, vEnds, dv, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.DeferMark(d) => RecordIntervalUse(vStarts, vEnds, d, pos)
+					.DeferPush(_, envR, _) => RecordIntervalUse(vStarts, vEnds, envR, pos)
+					.DeferRunUntil(mr) => RecordIntervalUse(vStarts, vEnds, mr, pos)
+					.RecoverCall(d, _, envR, _, _) => { RecordIntervalUse(vStarts, vEnds, envR, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					.Panic(mr) => RecordIntervalUse(vStarts, vEnds, mr, pos)
+					.AtomicOp(d, _, p, v, ex, _) => { RecordIntervalUse(vStarts, vEnds, p, pos); RecordIntervalUse(vStarts, vEnds, v, pos); RecordIntervalUse(vStarts, vEnds, ex, pos); RecordIntervalUse(vStarts, vEnds, d, pos) }
+					_ => {}
+				}
+				pos += 1
+			}
+			match blk.term {
+				.CondBr(c, _, _) => RecordIntervalUse(vStarts, vEnds, c, pos)
+				.Switch(v, _, _, _) => RecordIntervalUse(vStarts, vEnds, v, pos)
+				.Ret(hasV, v) => { if hasV { RecordIntervalUse(vStarts, vEnds, v, pos) } }
+				_ => {}
+			}
+			blkEndPos.Push(pos)
+			pos += 1
+		}
+		// Extend intervals across backward loop edges
+		var bbi = 0
+		for bbi < fn.blocks.Len() {
+			let bEnd = blkEndPos[bbi]
+			let targets: List[I64] = []
+			match fn.blocks[bbi].term {
+				.Br(t) => targets.Push(t)
+				.CondBr(_, t1, t2) => { targets.Push(t1); targets.Push(t2) }
+				.Switch(_, _, ts, dB) => { for t in ts { targets.Push(t) }; targets.Push(dB) }
+				_ => {}
+			}
+			for t in targets {
+				if t >= 0 && t < blkStartPos.Len() && blkStartPos[t] <= bEnd {
+					let loopStart = blkStartPos[t]
+					var k = 0
+					for k < nv {
+						if vStarts[k] >= 0 && vStarts[k] <= loopStart && vEnds[k] >= loopStart && vEnds[k] < bEnd {
+							vEnds[k] = bEnd
+						}
+						k += 1
+					}
+				}
+			}
+			bbi += 1
+		}
+
+		// Allocate vreg stack offsets with GC-safe liveness reuse (3 disjoint pools: non-GC, GC Ptr, GC Agg per layoutId)
+		let vregOffs: List[I64] = []
+		vi0 = 0
+		for vi0 < nv { vregOffs.Push(0); vi0 += 1 }
+		let vOrder: List[I64] = []
+		vi0 = 0
+		for vi0 < nv {
+			if vStarts[vi0] >= 0 {
+				vOrder.Push(vi0)
+			}
+			vi0 += 1
+		}
+		NatSortIndicesByKey(vOrder, vStarts)
+
+		let nonGcActive: List[NatSpillSlot] = []
+		let nonGcFree: List[NatSpillSlot] = []
+		let gcPtrActive: List[NatSpillSlot] = []
+		let gcPtrFree: List[NatSpillSlot] = []
+		let gcAggActive: Map[I64, List[NatSpillSlot]] = [:]
+		let gcAggFree: Map[I64, List[NatSpillSlot]] = [:]
+		let uniqueGcPtrOffs: Set[I64] = []
+		let uniqueGcAggOffs: Set[I64] = []
+
+		let gcPtrOffs: List[I64] = []
+		let gcAggs: List[NatStackAggItem] = []
+		let gcAggSizes: List[I64] = []
+
+		for vIdx in vOrder {
+			let vr = fn.vregs[vIdx]
+			let stP = vStarts[vIdx]
+			let enP = vEnds[vIdx]
+			let sz = if Arm64IsAgg(vr.kind) { NatAlignUp(if vr.size > 0 { vr.size } else { 8 }, 8) } else { 8 }
+			var vPool = 0 // 0=nonGC, 1=gcPtr, 2=gcAgg
+			var vLid = -1
+			if self.fullRuntime && !fn.isNoGC {
+				match vr.kind {
+					.Ptr => { vPool = 1 }
+					.Aggregate(lid) => {
+						if lid >= 0 && lid < prog.layouts.Len() {
+							let lay = prog.layouts[lid]
+							if lay.gcPtrOffsets.Len() > 0 || lay.strOffsets.Len() > 0 || (lay.traceSym != "" && self.allFuncs.Has(lay.traceSym)) {
+								vPool = 2
+								vLid = lid
+							}
+						}
+					}
+					_ => {}
+				}
+			}
+			if vPool == 0 {
+				var ai = nonGcActive.Len() - 1
+				for ai >= 0 {
+					if nonGcActive[ai].endPos < stP {
+						nonGcFree.Push(nonGcActive[ai])
+						let last = nonGcActive.Len() - 1
+						if ai != last { nonGcActive[ai] = nonGcActive[last] }
+						_ = nonGcActive.Pop()
+					}
+					ai -= 1
+				}
+				vregOffs[vIdx] = NatAllocSpillSlot(var curOff, nonGcActive, nonGcFree, sz, stP, enP)
+			} else if vPool == 1 {
+				var ai = gcPtrActive.Len() - 1
+				for ai >= 0 {
+					if gcPtrActive[ai].endPos < stP {
+						gcPtrFree.Push(gcPtrActive[ai])
+						let last = gcPtrActive.Len() - 1
+						if ai != last { gcPtrActive[ai] = gcPtrActive[last] }
+						_ = gcPtrActive.Pop()
+					}
+					ai -= 1
+				}
+				let off = NatAllocSpillSlot(var curOff, gcPtrActive, gcPtrFree, 8, stP, enP)
+				vregOffs[vIdx] = off
+				if !uniqueGcPtrOffs.Has(off) {
+					uniqueGcPtrOffs.Add(off)
+					gcPtrOffs.Push(off)
+				}
+			} else {
+				if !gcAggActive.Has(vLid) {
+					let emptyA: List[NatSpillSlot] = []
+					let emptyF: List[NatSpillSlot] = []
+					gcAggActive.Set(vLid, emptyA)
+					gcAggFree.Set(vLid, emptyF)
+				}
+				let actList = gcAggActive.GetOr(vLid, [])
+				let freeList = gcAggFree.GetOr(vLid, [])
+				var ai = actList.Len() - 1
+				for ai >= 0 {
+					if actList[ai].endPos < stP {
+						freeList.Push(actList[ai])
+						let last = actList.Len() - 1
+						if ai != last { actList[ai] = actList[last] }
+						_ = actList.Pop()
+					}
+					ai -= 1
+				}
+				let off = NatAllocSpillSlot(var curOff, actList, freeList, sz, stP, enP)
+				vregOffs[vIdx] = off
+				if !uniqueGcAggOffs.Has(off) {
+					uniqueGcAggOffs.Add(off)
+					let lay = prog.layouts[vLid]
+					for goff in lay.gcPtrOffsets {
+						gcPtrOffs.Push(off + goff)
+					}
+					if lay.traceSym != "" && self.allFuncs.Has(lay.traceSym) {
+						gcAggs.Push(NatStackAggItem{ off: off; traceSym: lay.traceSym })
+						gcAggSizes.Push(sz)
+					} else if lay.strOffsets.Len() > 0 {
+						for soff in lay.strOffsets {
+							gcAggs.Push(NatStackAggItem{ off: off + soff; traceSym: "lin_gc_trace_str" })
+							gcAggSizes.Push(24)
+						}
+					}
+				}
+			}
+		}
+
+		// Reserve 128 bytes for discarded sret + RecoverCall wrapper/result
+		curOff = NatAlignUp(curOff + 128, 16)
+		let discardOff = -curOff
 		let frameSize = NatAlignUp(curOff, 16)
+
+		// Collect local slot GC roots for stack map when fullRuntime is enabled
+		var funcIdx = -1
+		if self.fullRuntime && !fn.isNoGC {
+			var si = 0
+			for si < fn.slots.Len() {
+				let sl = fn.slots[si]
+				if !sl.isVarParam && sl.layoutId >= 0 && sl.layoutId < prog.layouts.Len() {
+					let lay = prog.layouts[sl.layoutId]
+					if lay.isManagedPtr {
+						gcPtrOffs.Push(slotOffs[si])
+					} else if lay.isAggregate {
+						for goff in lay.gcPtrOffsets {
+							gcPtrOffs.Push(slotOffs[si] + goff)
+						}
+						if lay.traceSym != "" && self.allFuncs.Has(lay.traceSym) {
+							gcAggs.Push(NatStackAggItem{ off: slotOffs[si]; traceSym: lay.traceSym })
+							gcAggSizes.Push(if sl.size > 0 { sl.size } else { 8 })
+						} else if lay.strOffsets.Len() > 0 {
+							for soff in lay.strOffsets {
+								gcAggs.Push(NatStackAggItem{ off: slotOffs[si] + soff; traceSym: "lin_gc_trace_str" })
+								gcAggSizes.Push(24)
+							}
+						}
+					}
+				}
+				si += 1
+			}
+			funcIdx = self.stackFuncs.Len()
+			self.stackFuncs.Push(NatStackFuncRec{
+				startOff: startOff
+				endOff: startOff
+				saveRegsPacked: 0
+				ptrOffs: gcPtrOffs
+				traceSym: ""
+			})
+			self.stackFuncAggs.Push(gcAggs)
+		}
 
 		// Prologue
 		self.asm.PushPair(ARM64_FP, ARM64_LR)
@@ -1069,6 +2227,27 @@ def Arm64Linker {
 		if isSret {
 			self.asm.LeaFp(ARM64_X16, -8)
 			self.asm.Str64(ARM64_X8, ARM64_X16)
+		}
+
+		// Zero-initialize GC pointer & aggregate slots so GC stack walk never sees uninitialized garbage
+		if self.fullRuntime && !fn.isNoGC && (gcPtrOffs.Len() > 0 || gcAggs.Len() > 0) {
+			self.asm.MovImm64(ARM64_X15, 0)
+			for poff in gcPtrOffs {
+				self.asm.LeaFp(ARM64_X16, poff)
+				self.asm.Str64(ARM64_X15, ARM64_X16)
+			}
+			var ai = 0
+			for ai < gcAggs.Len() {
+				let aOff = gcAggs[ai].off
+				let aSz = NatAlignUp(gcAggSizes[ai], 8)
+				var zOff = 0
+				for zOff < aSz {
+					self.asm.LeaFp(ARM64_X16, aOff + zOff)
+					self.asm.Str64(ARM64_X15, ARM64_X16)
+					zOff += 8
+				}
+				ai += 1
+			}
 		}
 
 		// Save incoming AAPCS64 params into their slots
@@ -1105,13 +2284,8 @@ def Arm64Linker {
 			}
 			if prm.slotId >= 0 && prm.slotId < slotOffs.Len() {
 				if isAgg {
-					// Aggregate passed by pointer in srcReg -> copy into local slot
+					// Aggregate passed by pointer in srcReg -> inline byte-copy using X10..X15 so X0..X7 remain intact
 					self.asm.MovReg(ARM64_X10, srcReg)
-					self.asm.LeaFp(ARM64_X0, slotOffs[prm.slotId])
-					self.asm.MovReg(ARM64_X1, ARM64_X10)
-					self.asm.MovImm64(ARM64_X2, if prm.size > 0 { prm.size } else { 8 })
-					// Save remaining incoming GP regs before calling memcpy if needed?
-					// Instead emit inline byte-copy loop using X11..X13 so X0..X7 remain intact!
 					self.asm.MovImm64(ARM64_X11, 0)
 					let cpSz = if prm.size > 0 { prm.size } else { 8 }
 					self.asm.MovImm64(ARM64_X12, cpSz)
@@ -1149,7 +2323,7 @@ def Arm64Linker {
 			blkAddrs[bi] = self.asm.Pos()
 			let blk = fn.blocks[bi]
 			for inst in blk.insts {
-				self.EmitInst(fn, inst, slotOffs, vregOffs)
+				self.EmitInst(fn, prog, inst, slotOffs, vregOffs, discardOff, funcIdx, gcAggs)
 			}
 			self.EmitTerm(fn, blk.term, vregOffs, isSret, var patches)
 			bi += 1
@@ -1164,6 +2338,12 @@ def Arm64Linker {
 					self.asm.PatchBCond(pt.off, pt.cond, blkAddrs[pt.targetBlk])
 				}
 			}
+		}
+
+		if funcIdx >= 0 && funcIdx < self.stackFuncs.Len() {
+			var sf = self.stackFuncs[funcIdx]
+			sf.endOff = self.asm.Pos()
+			self.stackFuncs[funcIdx] = sf
 		}
 	}
 
@@ -1186,7 +2366,7 @@ def Arm64Linker {
 		self.asm.StoreScalarAt(srcReg, ARM64_X16, fn.vregs[v].kind)
 	}
 
-	fun EmitInst(var self, fn: *IrFunc, inst: IrInst, slotOffs: List[I64], vregOffs: List[I64]) {
+	fun EmitInst(var self, fn: *IrFunc, prog: *IrProgram, inst: IrInst, slotOffs: List[I64], vregOffs: List[I64], discardOff: I64, funcIdx: I64, gcAggs: List[NatStackAggItem]) {
 		match inst {
 			.ConstInt(d, v, _) => {
 				self.asm.MovImm64(ARM64_X9, v)
@@ -1233,8 +2413,18 @@ def Arm64Linker {
 				}
 			}
 			.GlobalAddr(d, sym) => {
-				self.asm.AdrpAddSym(ARM64_X9, sym, 0)
-				self.StoreVReg(fn, d, ARM64_X9, vregOffs)
+				if self.tlsOffsets.Has(sym) {
+					self.asm.BlSym("__lin_tls_get")
+					let tOff = self.tlsOffsets.GetOr(sym, 0)
+					if tOff != 0 {
+						self.asm.MovImm64(ARM64_X10, tOff)
+						self.asm.AddReg(ARM64_X0, ARM64_X0, ARM64_X10)
+					}
+					self.StoreVReg(fn, d, ARM64_X0, vregOffs)
+				} else {
+					self.asm.AdrpAddSym(ARM64_X9, sym, 0)
+					self.StoreVReg(fn, d, ARM64_X9, vregOffs)
+				}
 			}
 			.FuncAddr(d, sym) => {
 				self.asm.AdrpAddSym(ARM64_X9, sym, 0)
@@ -1261,9 +2451,9 @@ def Arm64Linker {
 			.Load(d, a, off, k, sz) => { self.EmitLoad(fn, d, a, off, k, sz, vregOffs) }
 			.GcLoad(d, a, off, k, sz) => { self.EmitLoad(fn, d, a, off, k, sz, vregOffs) }
 			.RawLoad(d, a, off, k, sz) => { self.EmitLoad(fn, d, a, off, k, sz, vregOffs) }
-			.Store(a, off, s, k, sz) => { self.EmitStore(fn, a, off, s, k, sz, vregOffs) }
-			.GcStore(a, off, s, k, sz) => { self.EmitStore(fn, a, off, s, k, sz, vregOffs) }
-			.RawStore(a, off, s, k, sz) => { self.EmitStore(fn, a, off, s, k, sz, vregOffs) }
+			.Store(a, off, s, k, sz) => { self.EmitStore(fn, prog, a, off, s, k, sz, vregOffs, false) }
+			.GcStore(a, off, s, k, sz) => { self.EmitStore(fn, prog, a, off, s, k, sz, vregOffs, true) }
+			.RawStore(a, off, s, k, sz) => { self.EmitStore(fn, prog, a, off, s, k, sz, vregOffs, false) }
 			.CopyMem(d, s, sz) => {
 				if sz > 0 {
 					self.LoadVReg(fn, d, ARM64_X0, vregOffs)
@@ -1408,23 +2598,92 @@ def Arm64Linker {
 				}
 				self.StoreVReg(fn, d, ARM64_X9, vregOffs)
 			}
-			.GcAlloc(d, sz, _) => {
-				self.asm.MovImm64(ARM64_X0, if sz > 0 { sz } else { 8 })
-				self.asm.BlSym("__arm64_alloc")
-				self.StoreVReg(fn, d, ARM64_X0, vregOffs)
+			.GcAlloc(d, sz, descSym) => {
+				if self.fullRuntime {
+					if descSym != "" {
+						self.asm.AdrpAddSym(ARM64_X0, descSym, 0)
+						self.asm.BlSym("lin_gc_alloc")
+					} else {
+						self.asm.MovImm64(ARM64_X0, if sz > 0 { sz } else { 1 })
+						self.asm.BlSym("lin_rt_gc_alloc_bytes")
+					}
+					self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+					self.StoreVReg(fn, d, ARM64_X0, vregOffs)
+				} else {
+					self.asm.MovImm64(ARM64_X0, if sz > 0 { sz } else { 8 })
+					self.asm.BlSym("__arm64_alloc")
+					self.StoreVReg(fn, d, ARM64_X0, vregOffs)
+				}
 			}
 			.CallDirect(d, fnSym, args, rk, _) => {
-				let mapped = Arm64MapRuntimeSym(fnSym)
-				self.EmitCall(fn, d, mapped, -1, false, args, rk, vregOffs)
+				if self.fullRuntime && !fn.isNoGC && fnSym == "lin_map_set" && args.Len() == 3 {
+					self.asm.AdrpAddSym(ARM64_X9, "__lin_gc_wb_enabled", 0)
+					self.asm.Ldr32(ARM64_X9, ARM64_X9)
+					self.asm.CmpImm(ARM64_X9, 0)
+					let skipMapWb = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+					self.LoadVReg(fn, args[0], ARM64_X0, vregOffs)
+					self.LoadVReg(fn, args[1], ARM64_X1, vregOffs)
+					self.LoadVReg(fn, args[2], ARM64_X2, vregOffs)
+					self.asm.BlSym("lin_gc_wb_map")
+					self.asm.PatchBCond(skipMapWb, ARM64_COND_EQ, self.asm.Pos())
+				} else if self.fullRuntime && !fn.isNoGC && (fnSym == "lin_chan_send_res" || fnSym == "lin_chan_try_send") && args.Len() >= 2 {
+					self.asm.AdrpAddSym(ARM64_X9, "__lin_gc_wb_enabled", 0)
+					self.asm.Ldr32(ARM64_X9, ARM64_X9)
+					self.asm.CmpImm(ARM64_X9, 0)
+					let skipChWb = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+					self.LoadVReg(fn, args[0], ARM64_X0, vregOffs)
+					self.LoadVReg(fn, args[1], ARM64_X1, vregOffs)
+					self.asm.BlSym("lin_gc_wb_chan")
+					self.asm.PatchBCond(skipChWb, ARM64_COND_EQ, self.asm.Pos())
+				}
+				let mapped = if self.fullRuntime { fnSym } else { Arm64MapRuntimeSym(fnSym) }
+				self.EmitCall(fn, d, mapped, -1, false, args, rk, vregOffs, discardOff, funcIdx, gcAggs)
 			}
 			.CallExtern(d, sym, lib, args, _, rk, _, _) => {
-				if !self.definedSyms.Has(sym) {
-					self.RegisterExtern(sym, lib)
+				let isLocal = self.definedSyms.Has(sym) || self.allFuncs.Has(sym)
+				if !isLocal {
+					self.RegisterExtern(sym, self.CanonicalArm64Lib(lib, sym))
 				}
-				self.EmitCall(fn, d, sym, -1, !self.definedSyms.Has(sym), args, rk, vregOffs)
+				self.EmitCall(fn, d, sym, -1, !isLocal, args, rk, vregOffs, discardOff, funcIdx, gcAggs)
 			}
 			.CallIndirect(d, fnPtrV, args, rk, _, isCFunc) => {
-				self.EmitCallIndirect(fn, d, fnPtrV, args, rk, !isCFunc, vregOffs)
+				self.EmitCallIndirect(fn, d, fnPtrV, args, rk, !isCFunc, vregOffs, discardOff, funcIdx, gcAggs)
+			}
+			.CallDyn(d, dynV, slotIdx, args, rk, _) => {
+				let callArgs: List[I64] = []
+				self.LoadVReg(fn, dynV, ARM64_X14, vregOffs)
+				self.asm.Ldr64Off(ARM64_X0, ARM64_X14, 0) // self data ptr
+				self.asm.Ldr64Off(ARM64_X15, ARM64_X14, 8) // vtable ptr
+				self.asm.Ldr64Off(ARM64_X15, ARM64_X15, 16 + slotIdx * 8) // method ptr
+				var gp = 1
+				var fp = 0
+				for a in args {
+					let isFp = a >= 0 && a < fn.vregs.Len() && Arm64IsFloat(fn.vregs[a].kind)
+					if isFp && fp < 8 {
+						self.LoadVReg(fn, a, ARM64_X9, vregOffs)
+						match fn.vregs[a].kind {
+							.F32 => self.asm.FmovGprToS(fp, ARM64_X9)
+							_ => self.asm.FmovGprToD(fp, ARM64_X9)
+						}
+						fp += 1
+					} else if gp < 8 {
+						self.LoadVReg(fn, a, gp, vregOffs)
+						gp += 1
+					}
+				}
+				if Arm64IsAgg(rk) {
+					self.asm.LeaFp(ARM64_X8, if d >= 0 && d < vregOffs.Len() { vregOffs[d] } else { discardOff })
+				}
+				self.asm.Blr(ARM64_X15)
+				self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+				if !Arm64IsAgg(rk) && d >= 0 {
+					match rk {
+						.Void => {}
+						.F32 => { self.asm.FmovSToGpr(ARM64_X9, 0); self.StoreVReg(fn, d, ARM64_X9, vregOffs) }
+						.F64 => { self.asm.FmovDToGpr(ARM64_X9, 0); self.StoreVReg(fn, d, ARM64_X9, vregOffs) }
+						_ => self.StoreVReg(fn, d, ARM64_X0, vregOffs)
+					}
+				}
 			}
 			.MakeClosure(d, fnSym, envV) => {
 				if d >= 0 && d < vregOffs.Len() {
@@ -1435,13 +2694,178 @@ def Arm64Linker {
 					self.asm.Str64Off(ARM64_X10, ARM64_X9, 8)
 				}
 			}
-			.DeferMark(d) => {
+			.MakeDynBox(d, dp, vtSym) => {
+				if d >= 0 && d < vregOffs.Len() {
+					self.asm.LeaFp(ARM64_X9, vregOffs[d])
+					self.LoadVReg(fn, dp, ARM64_X10, vregOffs)
+					self.asm.Str64Off(ARM64_X10, ARM64_X9, 0)
+					self.asm.AdrpAddSym(ARM64_X10, vtSym, 0)
+					self.asm.Str64Off(ARM64_X10, ARM64_X9, 8)
+				}
+			}
+			.DynIsType(d, dv, typeIdHex) => {
+				let expId = IrParseIntDigits(typeIdHex)
+				self.LoadVReg(fn, dv, ARM64_X9, vregOffs)
+				self.asm.Ldr64Off(ARM64_X9, ARM64_X9, 8) // vtable
+				self.asm.CmpImm(ARM64_X9, 0)
+				let pNull = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+				self.asm.Ldr64Off(ARM64_X10, ARM64_X9, 0) // typeId
+				self.asm.MovImm64(ARM64_X11, expId)
+				self.asm.CmpReg(ARM64_X10, ARM64_X11)
+				self.asm.Cset(ARM64_X9, ARM64_COND_EQ)
+				let pDone = self.asm.BRelPlaceholder()
+				self.asm.PatchBCond(pNull, ARM64_COND_EQ, self.asm.Pos())
 				self.asm.MovImm64(ARM64_X9, 0)
+				self.asm.PatchBRel(pDone, self.asm.Pos())
 				self.StoreVReg(fn, d, ARM64_X9, vregOffs)
+			}
+			.DynDowncast(d, dv, typeIdHex, _, _) => {
+				if d >= 0 && d < vregOffs.Len() {
+					let expId = IrParseIntDigits(typeIdHex)
+					self.asm.LeaFp(ARM64_X12, vregOffs[d])
+					self.LoadVReg(fn, dv, ARM64_X9, vregOffs)
+					self.asm.Ldr64Off(ARM64_X13, ARM64_X9, 0) // data ptr
+					self.asm.Ldr64Off(ARM64_X9, ARM64_X9, 8)  // vtable
+					self.asm.CmpImm(ARM64_X9, 0)
+					let pMiss1 = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+					self.asm.Ldr64Off(ARM64_X10, ARM64_X9, 0)
+					self.asm.MovImm64(ARM64_X11, expId)
+					self.asm.CmpReg(ARM64_X10, ARM64_X11)
+					let pMiss2 = self.asm.BCondPlaceholder(ARM64_COND_NE)
+					self.asm.MovImm64(ARM64_X10, 1) // Option.Some = 1
+					self.asm.Str32(ARM64_X10, ARM64_X12)
+					self.asm.Str64Off(ARM64_X13, ARM64_X12, 8)
+					let pDone = self.asm.BRelPlaceholder()
+					let missPos = self.asm.Pos()
+					self.asm.PatchBCond(pMiss1, ARM64_COND_EQ, missPos)
+					self.asm.PatchBCond(pMiss2, ARM64_COND_NE, missPos)
+					self.asm.MovImm64(ARM64_X10, 0) // Option.None = 0
+					self.asm.Str32(ARM64_X10, ARM64_X12)
+					self.asm.Str64Off(ARM64_X10, ARM64_X12, 8)
+					self.asm.PatchBRel(pDone, self.asm.Pos())
+				}
+			}
+			.DeferMark(d) => {
+				if self.fullRuntime {
+					self.asm.BlSym("lin_defer_mark")
+					self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+					self.StoreVReg(fn, d, ARM64_X0, vregOffs)
+				} else {
+					self.asm.MovImm64(ARM64_X9, 0)
+					self.StoreVReg(fn, d, ARM64_X9, vregOffs)
+				}
+			}
+			.DeferPush(fnSym, envR, envSz) => {
+				if self.fullRuntime {
+					self.asm.AdrpAddSym(ARM64_X0, fnSym, 0)
+					self.asm.MovImm64(ARM64_X1, 0)
+					self.LoadVReg(fn, envR, ARM64_X2, vregOffs)
+					self.asm.MovImm64(ARM64_X3, envSz)
+					self.asm.BlSym("lin_defer_push")
+					self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+				}
+			}
+			.DeferRunUntil(mr) => {
+				if self.fullRuntime {
+					self.LoadVReg(fn, mr, ARM64_X0, vregOffs)
+					self.asm.BlSym("lin_defer_run_until")
+					self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+				}
+			}
+			.RecoverCall(d, thunkName, envAddr, okKind, okSize) => {
+				if self.fullRuntime {
+					let resOff = if d >= 0 && d < vregOffs.Len() && Arm64IsAgg(fn.vregs[d].kind) { vregOffs[d] } else { discardOff + 64 }
+					let wrapOff = discardOff
+					self.asm.LeaFp(ARM64_X11, wrapOff)
+					self.asm.AdrpAddSym(ARM64_X9, thunkName, 0)
+					self.asm.Str64Off(ARM64_X9, ARM64_X11, 0)
+					self.LoadVReg(fn, envAddr, ARM64_X9, vregOffs)
+					self.asm.Str64Off(ARM64_X9, ARM64_X11, 8)
+					let mode = if okSize == 0 || match okKind { .Void => true; _ => false } {
+						3
+					} else if Arm64IsAgg(okKind) {
+						1
+					} else if Arm64IsFloat(okKind) {
+						2
+					} else {
+						0
+					}
+					self.asm.MovImm64(ARM64_X9, mode)
+					self.asm.Str64Off(ARM64_X9, ARM64_X11, 16)
+					self.asm.LeaFp(ARM64_X9, resOff + 8)
+					self.asm.Str64Off(ARM64_X9, ARM64_X11, 24)
+					self.asm.AdrpAddSym(ARM64_X0, "lin_nat_recover_tramp", 0)
+					self.asm.MovReg(ARM64_X1, ARM64_X11)
+					self.asm.MovReg(ARM64_X2, ARM64_X9)
+					self.asm.BlSym("lin_recover_run")
+					self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+					self.asm.CmpImm(ARM64_X0, 0)
+					let pErr = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+					self.asm.LeaFp(ARM64_X11, resOff)
+					self.asm.MovImm64(ARM64_X9, 0) // Result.Ok = 0
+					self.asm.Str32(ARM64_X9, ARM64_X11)
+					let pDone = self.asm.BRelPlaceholder()
+					self.asm.PatchBCond(pErr, ARM64_COND_EQ, self.asm.Pos())
+					self.asm.LeaFp(ARM64_X11, resOff)
+					self.asm.MovImm64(ARM64_X9, 1) // Result.Err = 1
+					self.asm.Str32(ARM64_X9, ARM64_X11)
+					self.asm.PatchBRel(pDone, self.asm.Pos())
+				}
+			}
+			.Safepoint(arg) => {
+				if self.fullRuntime && arg == 0 && !fn.isNoGC {
+					self.asm.AdrpAddSym(ARM64_X9, "__lin_gc_safepoint_flag", 0)
+					self.asm.Ldr32(ARM64_X9, ARM64_X9)
+					self.asm.CmpImm(ARM64_X9, 0)
+					let pSkip = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+					self.asm.BlSym("lin_nat_safepoint_poll")
+					self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+					self.asm.PatchBCond(pSkip, ARM64_COND_EQ, self.asm.Pos())
+				}
+			}
+			.AtomicOp(d, op, ptrR, valR, expR, _) => {
+				if op == "fence" {
+					self.asm.DmbIsh()
+				} else if op == "load" {
+					self.LoadVReg(fn, ptrR, ARM64_X9, vregOffs)
+					self.asm.Ldar64(ARM64_X9, ARM64_X9)
+					self.StoreVReg(fn, d, ARM64_X9, vregOffs)
+				} else if op == "store" {
+					self.LoadVReg(fn, ptrR, ARM64_X9, vregOffs)
+					self.LoadVReg(fn, valR, ARM64_X10, vregOffs)
+					self.asm.Stlr64(ARM64_X10, ARM64_X9)
+				} else if op == "swap" {
+					self.LoadVReg(fn, ptrR, ARM64_X9, vregOffs)
+					self.LoadVReg(fn, valR, ARM64_X10, vregOffs)
+					let swLoop = self.asm.Pos()
+					self.asm.Ldaxr64(ARM64_X11, ARM64_X9)
+					self.asm.Stlxr64(ARM64_X12, ARM64_X10, ARM64_X9)
+					self.asm.Cbnz32(ARM64_X12, (swLoop - self.asm.Pos()) >> 2)
+					self.StoreVReg(fn, d, ARM64_X11, vregOffs)
+				} else if op == "fetch_add" {
+					self.LoadVReg(fn, ptrR, ARM64_X9, vregOffs)
+					self.LoadVReg(fn, valR, ARM64_X10, vregOffs)
+					let faLoop = self.asm.Pos()
+					self.asm.Ldaxr64(ARM64_X11, ARM64_X9)
+					self.asm.AddReg(ARM64_X13, ARM64_X11, ARM64_X10)
+					self.asm.Stlxr64(ARM64_X12, ARM64_X13, ARM64_X9)
+					self.asm.Cbnz32(ARM64_X12, (faLoop - self.asm.Pos()) >> 2)
+					self.StoreVReg(fn, d, ARM64_X11, vregOffs)
+				} else if op == "cas" {
+					self.LoadVReg(fn, ptrR, ARM64_X0, vregOffs)
+					self.LoadVReg(fn, expR, ARM64_X1, vregOffs)
+					self.LoadVReg(fn, valR, ARM64_X2, vregOffs)
+					self.asm.BlSym("lin_nat_atomic_cas_i64")
+					self.StoreVReg(fn, d, ARM64_X0, vregOffs)
+				}
+			}
+			.InlineAsm(_, _) => {
+				self.asm.DmbIsh()
 			}
 			.Panic(msgV) => {
 				self.LoadVReg(fn, msgV, ARM64_X0, vregOffs)
 				self.asm.BlSym("lin_panic")
+				self.RecordArm64CallSite(fn, funcIdx, gcAggs)
 			}
 			_ => {}
 		}
@@ -1469,7 +2893,56 @@ def Arm64Linker {
 		self.StoreVReg(fn, d, ARM64_X9, vregOffs)
 	}
 
-	fun EmitStore(var self, fn: *IrFunc, a: I64, off: I64, s: I64, k: IrValKind, sz: I64, vregOffs: List[I64]) {
+	fun EmitStore(var self, fn: *IrFunc, prog: *IrProgram, a: I64, off: I64, s: I64, k: IrValKind, sz: I64, vregOffs: List[I64], isGcStore: Bool) {
+		if isGcStore && self.fullRuntime && !fn.isNoGC {
+			var wbKind = 0
+			var wbSym = ""
+			match k {
+				.Ptr => { wbKind = 1 }
+				.Aggregate(lid) => {
+					if lid >= 0 && lid < prog.layouts.Len() {
+						let lay = prog.layouts[lid]
+						if lay.descSym != "" && (lay.gcPtrOffsets.Len() > 0 || lay.strOffsets.Len() > 0 || lay.traceSym != "") {
+							wbKind = 2
+							wbSym = lay.descSym
+						} else if lay.traceSym == "lin_gc_trace_str" || lay.linType == "String" || lay.linType == "RtString" {
+							wbKind = 3
+						} else if lay.traceSym != "" && self.allFuncs.Has(lay.traceSym) {
+							wbKind = 4
+							wbSym = lay.traceSym
+						}
+					}
+				}
+				_ => {}
+			}
+			if wbKind > 0 {
+				self.asm.AdrpAddSym(ARM64_X9, "__lin_gc_wb_enabled", 0)
+				self.asm.Ldr32(ARM64_X9, ARM64_X9)
+				self.asm.CmpImm(ARM64_X9, 0)
+				let pSkipWb = self.asm.BCondPlaceholder(ARM64_COND_EQ)
+				self.LoadVReg(fn, a, ARM64_X0, vregOffs)
+				if off != 0 {
+					self.asm.MovImm64(ARM64_X10, off)
+					self.asm.AddReg(ARM64_X0, ARM64_X0, ARM64_X10)
+				}
+				if wbKind == 1 {
+					self.LoadVReg(fn, s, ARM64_X1, vregOffs)
+					self.asm.BlSym("lin_gc_wb")
+				} else if wbKind == 2 {
+					self.LoadVReg(fn, s, ARM64_X1, vregOffs)
+					self.asm.AdrpAddSym(ARM64_X2, wbSym, 0)
+					self.asm.BlSym("lin_gc_wb_struct")
+				} else if wbKind == 3 {
+					self.LoadVReg(fn, s, ARM64_X1, vregOffs)
+					self.asm.BlSym("lin_gc_wb_str")
+				} else {
+					self.asm.BlSym(wbSym)
+					self.LoadVReg(fn, s, ARM64_X0, vregOffs)
+					self.asm.BlSym(wbSym)
+				}
+				self.asm.PatchBCond(pSkipWb, ARM64_COND_EQ, self.asm.Pos())
+			}
+		}
 		if Arm64IsAgg(k) {
 			self.LoadVReg(fn, a, ARM64_X0, vregOffs)
 			if off != 0 {
@@ -1490,7 +2963,7 @@ def Arm64Linker {
 		self.asm.StoreScalarAt(ARM64_X10, ARM64_X9, k)
 	}
 
-	fun EmitCall(var self, fn: *IrFunc, d: I64, sym: String, indirectReg: I64, isGotImport: Bool, args: List[I64], rk: IrValKind, vregOffs: List[I64]) {
+	fun EmitCall(var self, fn: *IrFunc, d: I64, sym: String, indirectReg: I64, isGotImport: Bool, args: List[I64], rk: IrValKind, vregOffs: List[I64], discardOff: I64, funcIdx: I64, gcAggs: List[NatStackAggItem]) {
 		// Count stack args (>8 GP or >8 FP)
 		var gpCount = 0
 		var fpCount = 0
@@ -1540,8 +3013,8 @@ def Arm64Linker {
 
 		// Set X8 = sret dst if aggregate return
 		let callSret = Arm64IsAgg(rk)
-		if callSret && d >= 0 && d < vregOffs.Len() {
-			self.asm.LeaFp(ARM64_X8, vregOffs[d])
+		if callSret {
+			self.asm.LeaFp(ARM64_X8, if d >= 0 && d < vregOffs.Len() { vregOffs[d] } else { discardOff })
 		}
 
 		if indirectReg >= 0 {
@@ -1553,6 +3026,7 @@ def Arm64Linker {
 		} else {
 			self.asm.BlSym(sym)
 		}
+		self.RecordArm64CallSite(fn, funcIdx, gcAggs)
 
 		if stkBytes > 0 {
 			self.asm.AddImm(ARM64_SP, ARM64_SP, stkBytes)
@@ -1576,8 +3050,7 @@ def Arm64Linker {
 		}
 	}
 
-	fun EmitCallIndirect(var self, fn: *IrFunc, d: I64, fnPtrV: I64, args: List[I64], rk: IrValKind, isClosure: Bool, vregOffs: List[I64]) {
-		let callArgs: List[I64] = []
+	fun EmitCallIndirect(var self, fn: *IrFunc, d: I64, fnPtrV: I64, args: List[I64], rk: IrValKind, isClosure: Bool, vregOffs: List[I64], discardOff: I64, funcIdx: I64, gcAggs: List[NatStackAggItem]) {
 		if isClosure {
 			// Load fnPtr into X15, env into X0 (first arg)
 			self.LoadVReg(fn, fnPtrV, ARM64_X14, vregOffs)
@@ -1599,10 +3072,11 @@ def Arm64Linker {
 					gp += 1
 				}
 			}
-			if Arm64IsAgg(rk) && d >= 0 && d < vregOffs.Len() {
-				self.asm.LeaFp(ARM64_X8, vregOffs[d])
+			if Arm64IsAgg(rk) {
+				self.asm.LeaFp(ARM64_X8, if d >= 0 && d < vregOffs.Len() { vregOffs[d] } else { discardOff })
 			}
 			self.asm.Blr(ARM64_X15)
+			self.RecordArm64CallSite(fn, funcIdx, gcAggs)
 			if !Arm64IsAgg(rk) && d >= 0 {
 				match rk {
 					.Void => {}
@@ -1614,7 +3088,7 @@ def Arm64Linker {
 			return
 		}
 		self.LoadVReg(fn, fnPtrV, ARM64_X15, vregOffs)
-		self.EmitCall(fn, d, "", ARM64_X15, false, args, rk, vregOffs)
+		self.EmitCall(fn, d, "", ARM64_X15, false, args, rk, vregOffs, discardOff, funcIdx, gcAggs)
 	}
 
 	fun EmitTerm(var self, fn: *IrFunc, term: IrTerm, vregOffs: List[I64], isSret: Bool, var patches: List[Arm64JumpPatch]) {
@@ -1679,58 +3153,156 @@ def Arm64Linker {
 	}
 }
 
-/// Compiles Lin AST directly into a standalone Linux AArch64 ELF64 executable (zero external toolchain).
-pub fun CompileNativeArm64(files: List[FileNode], outExe: String, spec: TargetSpec) -> List[String] {
+/// Compiles Lin AST directly into a standalone AArch64 executable with optional full pure-Lin runtime.
+pub fun CompileNativeArm64Full(files: List[FileNode], rtFilesIn: List[FileNode], outExe: String, testMode: Bool, benchMode: Bool, filter: String, spec: TargetSpec) -> List[String] {
+	let tOS = spec.OsName()
+	let tArch = spec.ArchName()
 	let errs: List[String] = []
-	let ir = LowerProgramToIRForTarget(files, false, false, "", false, spec.OsName(), spec.ArchName())
-	if ir.errors.Len() > 0 {
-		for e in ir.errors { errs.Push(e) }
+	let userIr = LowerProgramToIRForTarget(files, testMode, benchMode, filter, false, tOS, tArch)
+	if userIr.errors.Len() > 0 {
+		for e in userIr.errors { errs.Push(e) }
 		return errs
 	}
 
-	var lk = Arm64Linker.New()
-
-	// 1. Layout static globals in .rdata / .data
-	for g in ir.globals {
-		if g.isExtern { continue }
-		if g.kind == 1 {
-			lk.InternRdataStr(g.sym, g.strVal)
-		} else if g.kind == 6 {
-			if !lk.rdataAddrs.Has(g.sym) {
-				lk.rdataAddrs.Set(g.sym, lk.rdata.Len())
-				var hi = 0
-				for hi + 1 < g.hexVal.Len() {
-					let b = IrHexByteVal(g.hexVal.ByteAt(hi)) * 16 + IrHexByteVal(g.hexVal.ByteAt(hi + 1))
-					lk.rdata.Emit8(b)
-					hi += 2
+	var lk = Arm64Linker.NewForSpec(spec)
+	if rtFilesIn.Len() == 0 {
+		// Minimal standalone mode (no runtime/*.lin): used by fast minimal-exe unit tests
+		for g in userIr.globals {
+			if g.isExtern { continue }
+			if g.kind == 1 {
+				lk.InternRdataStr(g.sym, g.strVal)
+			} else if g.kind == 6 {
+				if !lk.rdataAddrs.Has(g.sym) {
+					lk.rdataAddrs.Set(g.sym, lk.rdata.Len())
+					var hi = 0
+					for hi + 1 < g.hexVal.Len() {
+						let b = IrHexByteVal(g.hexVal.ByteAt(hi)) * 16 + IrHexByteVal(g.hexVal.ByteAt(hi + 1))
+						lk.rdata.Emit8(b)
+						hi += 2
+					}
 				}
+			} else {
+				lk.AllocDataSym(g.sym, g.size, g.align)
 			}
-		} else {
-			lk.AllocDataSym(g.sym, g.size, g.align)
 		}
-	}
-
-	// 2. Find entry Main symbol
-	var entrySym = ""
-	var entryRetNonVoid = false
-	for fn in ir.funcs {
-		if !fn.isBodyLowered { continue }
-		if fn.isEntryMain {
-			entrySym = fn.name
-			entryRetNonVoid = match fn.retKind { .Void => false; _ => true }
+		var entrySym = ""
+		var entryRetNonVoid = false
+		for fn in userIr.funcs {
+			if !fn.isBodyLowered { continue }
+			if fn.isEntryMain {
+				entrySym = fn.name
+				entryRetNonVoid = match fn.retKind { .Void => false; _ => true }
+			}
 		}
+		lk.EmitCoreRuntime(entrySym, entryRetNonVoid, spec)
+		for fn in userIr.funcs {
+			if !fn.isBodyLowered { continue }
+			lk.EmitIrFunc(fn, userIr)
+		}
+	} else {
+		// Full pure-Lin Native Runtime mode (concurrent GC + M:N scheduler + epoll/kqueue/IOCP)
+		lk.fullRuntime = true
+		let natGcSrc = fs.ReadText("runtime/native/native_gc.lin")
+		var hasNatGc = false
+		var natGcFile = FileNode{ modAlias: ""; decls: []; fileDoc: ""; docs: []; pkgName: "" }
+		if natGcSrc.Len() > 0 {
+			let gsr = ParseSource(natGcSrc)
+			if gsr.errors.Len() > 0 {
+				for e in gsr.errors { errs.Push("runtime/native/native_gc.lin: " + e) }
+				return errs
+			}
+			natGcFile = gsr.file
+			hasNatGc = true
+		}
+		let natSchedSrc = fs.ReadText("runtime/native/native_sched.lin")
+		var hasNatSched = false
+		var natSchedFile = FileNode{ modAlias: ""; decls: []; fileDoc: ""; docs: []; pkgName: "" }
+		if natSchedSrc.Len() > 0 {
+			let scsr = ParseSource(natSchedSrc)
+			if scsr.errors.Len() > 0 {
+				for e in scsr.errors { errs.Push("runtime/native/native_sched.lin: " + e) }
+				return errs
+			}
+			natSchedFile = scsr.file
+			hasNatSched = true
+		}
+		let rtFiles: List[FileNode] = []
+		for rf in rtFilesIn {
+			if hasNatGc && NatFileIsLegacyGc(rf) {
+				natGcFile.pkgName = rf.pkgName
+				natGcFile.modAlias = rf.modAlias
+				rtFiles.Push(natGcFile)
+			} else if hasNatSched && NatFileIsLegacySync(rf) {
+				natSchedFile.pkgName = rf.pkgName
+				natSchedFile.modAlias = rf.modAlias
+				rtFiles.Push(natSchedFile)
+			} else if hasNatSched && NatFileIsLegacyDefer(rf) {
+				// Skip legacy TLS defer.lin; per-Coro defer is in native_sched.lin
+			} else {
+				rtFiles.Push(rf)
+			}
+		}
+		let netpollSrc = fs.ReadText("runtime/native/native_netpoll.lin")
+		if netpollSrc.Len() > 0 {
+			let npr = ParseSource(netpollSrc)
+			if npr.errors.Len() > 0 {
+				for e in npr.errors { errs.Push("runtime/native/native_netpoll.lin: " + e) }
+				return errs
+			}
+			rtFiles.Push(npr.file)
+		}
+		let shimSrc = fs.ReadText("runtime/native/native_shim.lin")
+		if shimSrc.Len() > 0 {
+			let sr = ParseSource(shimSrc)
+			if sr.errors.Len() > 0 {
+				for e in sr.errors { errs.Push("runtime/native/native_shim.lin: " + e) }
+				return errs
+			}
+			rtFiles.Push(sr.file)
+		}
+
+		let rtIr = LowerProgramToIRForTarget(rtFiles, false, false, "", true, tOS, tArch)
+		if rtIr.errors.Len() > 0 {
+			for e in rtIr.errors { errs.Push(e) }
+			return errs
+		}
+		NamespaceAnonymousSymbols(rtIr, "rt_")
+		for fn in rtIr.funcs { lk.allFuncs.Set(fn.name, fn) }
+		for fn in userIr.funcs { lk.allFuncs.Set(fn.name, fn) }
+
+		var entrySym = ""
+		var entryRetNonVoid = false
+		for fn in userIr.funcs {
+			if fn.isEntryMain {
+				entrySym = fn.name
+				entryRetNonVoid = match fn.retKind { .Void => false; _ => true }
+				break
+			}
+		}
+
+		for g in rtIr.globals {
+			if g.isThreadLocal && !lk.tlsOffsets.Has(g.sym) {
+				let off = NatAlignUp(lk.tlsTotalSize, if g.align > 1 { g.align } else { 1 })
+				lk.tlsOffsets.Set(g.sym, off)
+				lk.tlsTotalSize = off + (if g.size > 0 { g.size } else { 8 })
+			}
+		}
+		lk.userTlsOff = lk.tlsTotalSize
+		for g in userIr.globals {
+			if g.isThreadLocal && !lk.tlsOffsets.Has(g.sym) {
+				let off = NatAlignUp(lk.tlsTotalSize, if g.align > 1 { g.align } else { 1 })
+				lk.tlsOffsets.Set(g.sym, off)
+				lk.tlsTotalSize = off + (if g.size > 0 { g.size } else { 8 })
+			}
+		}
+		lk.userTlsSize = lk.tlsTotalSize - lk.userTlsOff
+
+		lk.EmitFullRuntimeStubs(entrySym, entryRetNonVoid)
+		lk.EmitProgramDataAndFuncs(rtIr)
+		lk.EmitProgramDataAndFuncs(userIr)
 	}
 
-	// 3. Emit _start & Linux/macOS/Windows AArch64 core runtime helpers
-	lk.EmitCoreRuntime(entrySym, entryRetNonVoid, spec)
-
-	// 4. Emit all user IR functions
-	for fn in ir.funcs {
-		if !fn.isBodyLowered { continue }
-		lk.EmitIrFunc(fn)
-	}
-
-	// 5. Link into PE64 (aarch64-windows), Mach-O 64 (aarch64-macos), or ELF64 (aarch64-linux)
+	// Link into PE64 (aarch64-windows), Mach-O 64 (aarch64-macos), or ELF64 (aarch64-linux)
 	let outBytes = if spec.IsWindows() {
 		LinkPE64Arm64Exe(var lk)
 	} else if spec.IsMacOS() {
@@ -1747,6 +3319,13 @@ pub fun CompileNativeArm64(files: List[FileNode], outExe: String, spec: TargetSp
 	if outDir != "." { _ = fs.EnsureDir(outDir) }
 	if !fs.WriteText(outExe, outSb.Build()) {
 		errs.Push("native_arm64: failed to write " + outExe)
+	} else if !spec.IsWindows() {
+		NatMarkExecutableIfUnixHost(outExe)
 	}
 	errs
+}
+
+/// Compiles Lin AST directly into a standalone AArch64 minimal executable (zero runtime files).
+pub fun CompileNativeArm64(files: List[FileNode], outExe: String, spec: TargetSpec) -> List[String] {
+	CompileNativeArm64Full(files, [], outExe, false, false, "", spec)
 }

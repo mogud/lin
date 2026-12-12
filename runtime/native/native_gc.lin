@@ -151,13 +151,25 @@ fun NatOsAllocVm(bytes: CSize) -> RawPtr[CVoid] {
 	unsafe NatVirtualAlloc(RawPtr.Null(), bytes, 0x3000 as U32, 0x04 as U32)
 }
 
+@When(BuildTarget.OS == .MacOS)
+@NoGC
+fun UnixMmapAnonFlags() -> CInt {
+	0x1002 as CInt // MAP_PRIVATE (0x02) | MAP_ANON (0x1000)
+}
+
+@When(BuildTarget.OS == .Linux)
+@NoGC
+fun UnixMmapAnonFlags() -> CInt {
+	0x22 as CInt // MAP_PRIVATE (0x02) | MAP_ANONYMOUS (0x20)
+}
+
 @When(BuildTarget.IS_UNIX)
 @NoGC
 fun NatOsAllocVm(bytes: CSize) -> RawPtr[CVoid] {
 	unsafe {
 		let align = 8192 as U64
 		let req = (bytes as U64) + align
-		let raw = UnixMmap(RawPtr.Null(), req as CSize, 3 as CInt, 0x22 as CInt, -1 as CInt, 0)
+		let raw = UnixMmap(RawPtr.Null(), req as CSize, 3 as CInt, UnixMmapAnonFlags(), -1 as CInt, 0)
 		if (raw.Addr() as I64) == -1 { return RawPtr.Null() }
 		let rawAddr = raw.Addr()
 		let aligned = (rawAddr + align - (1 as U64)) & (~(align - (1 as U64)))
