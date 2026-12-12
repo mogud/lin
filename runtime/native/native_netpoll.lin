@@ -577,7 +577,7 @@ unsafe fun DarwinKevent(kq: CInt, changelist: RawPtr[U8], nchanges: CInt, eventl
 
 @When(BuildTarget.OS == .MacOS)
 @Extern("fcntl", lib: "c")
-unsafe fun DarwinFcntl(fd: CInt, cmd: CInt, arg: CInt) -> CInt
+unsafe fun DarwinFcntl(fd: CInt, cmd: CInt, ...) -> CInt
 
 @When(BuildTarget.OS == .MacOS)
 @Extern("close", lib: "c")
