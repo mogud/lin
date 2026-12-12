@@ -329,17 +329,48 @@ pub fun NatTestSkip(reason: RtString) {
 }
 
 @NoGC
-fun NatTestFinishFrame(name: RawPtr[CChar], status: CInt, f: RawPtr[NatTestFrame], countTop: Bool) {
+fun NatTestIsQuiet() -> Bool {
 	unsafe {
+		var i: I64 = 1
+		for i < (gArgc as I64) {
+			let a = gArgv[i].Cast[U8]()
+			if !a.IsNull() {
+				if a[0] == b'-' && a[1] == b'-' && a[2] == b'q' && a[3] == b'u' && a[4] == b'i' && a[5] == b'e' && a[6] == b't' && a[7] == (0 as U8) {
+					return true
+				}
+			}
+			i += 1
+		}
+		false
+	}
+}
+
+@NoGC
+fun NatTestFinishFrame(name: RawPtr[CChar], status: CInt, f: RawPtr[NatTestFrame], countTop: Bool, elapsedNs: I64) {
+	unsafe {
+		let quiet = NatTestIsQuiet()
+		let ms = if elapsedNs > 0 { elapsedNs / 1000000 } else { 0 }
 		if status == 0 as CInt && !f->softFailed {
 			if countTop { gNatTestPassed += 1 }
-			_ = c_printf(CStr("PASS %s\n"), name)
+			if !quiet {
+				if ms < 1 {
+					_ = c_printf(CStr("  PASS  [  <1 ms] %s\n"), name)
+				} else {
+					_ = c_printf(CStr("  PASS  [%4lld ms] %s\n"), ms as CLongLong, name)
+				}
+			}
 		} else if status == 2 as CInt {
 			if countTop { gNatTestSkipped += 1 }
-			_ = c_printf(CStr("SKIP %s: %s\n"), name, (&f->failBuf).Cast[CChar]())
+			if !quiet {
+				_ = c_printf(CStr("  SKIP  [%4lld ms] %s: %s\n"), ms as CLongLong, name, (&f->failBuf).Cast[CChar]())
+			}
 		} else {
 			if countTop { gNatTestFailed += 1 }
-			_ = c_printf(CStr("FAIL %s: %s\n"), name, (&f->failBuf).Cast[CChar]())
+			if ms < 1 {
+				_ = c_printf(CStr("  FAIL  [  <1 ms] %s: %s\n"), name, (&f->failBuf).Cast[CChar]())
+			} else {
+				_ = c_printf(CStr("  FAIL  [%4lld ms] %s: %s\n"), ms as CLongLong, name, (&f->failBuf).Cast[CChar]())
+			}
 			if f->logLen as I64 > 0 {
 				_ = c_printf(CStr("%.*s"), f->logLen as CInt, (&f->logBuf).Cast[CChar]())
 			}
@@ -372,12 +403,14 @@ pub fun NatTestRun(name: RawPtr[CChar], fn: CFunc[() -> Unit]) {
 		let f = base + gNatTestDepth
 		gNatTestDepth += 1
 		NatInitTestFrame(f)
+		let t0 = LinOsNowNanos()
 		let status = lin_nat_setjmp((&f->jmp).Cast[CVoid]())
 		if status == 0 as CInt {
 			fn.Call()
 		}
+		let dt = LinOsNowNanos() - t0
 		gNatTestDepth -= 1
-		NatTestFinishFrame(name, status, f, true)
+		NatTestFinishFrame(name, status, f, true, dt)
 	}
 }
 
@@ -389,12 +422,14 @@ pub fun NatTestRunCtx(name: RawPtr[CChar], fn: CFunc[(RawPtr[CVoid]) -> Unit], c
 		let f = base + gNatTestDepth
 		gNatTestDepth += 1
 		NatInitTestFrame(f)
+		let t0 = LinOsNowNanos()
 		let status = lin_nat_setjmp((&f->jmp).Cast[CVoid]())
 		if status == 0 as CInt {
 			fn.Call(ctx)
 		}
+		let dt = LinOsNowNanos() - t0
 		gNatTestDepth -= 1
-		NatTestFinishFrame(name, status, f, true)
+		NatTestFinishFrame(name, status, f, true, dt)
 	}
 }
 
@@ -414,10 +449,12 @@ pub fun NatTestSubrun(parent: RtString, sub: RtString, fn: CFunc[(RawPtr[CVoid],
 		let f = base + gNatTestDepth
 		gNatTestDepth += 1
 		NatInitTestFrame(f)
+		let t0 = LinOsNowNanos()
 		let status = lin_nat_setjmp((&f->jmp).Cast[CVoid]())
 		if status == 0 as CInt {
 			fn.Call(env, subCtx)
 		}
+		let dt = LinOsNowNanos() - t0
 		gNatTestDepth -= 1
 		if status == 1 as CInt || f->softFailed {
 			if gNatTestDepth > 0 {
@@ -429,7 +466,7 @@ pub fun NatTestSubrun(parent: RtString, sub: RtString, fn: CFunc[(RawPtr[CVoid],
 				}
 			}
 		}
-		NatTestFinishFrame(fullPtr, status, f, false)
+		NatTestFinishFrame(fullPtr, status, f, false, dt)
 	}
 }
 

@@ -283,13 +283,454 @@ fun LoadPureRuntimeFiles(rtDirArg: String) -> List[FileNode] {
 	LoadAndParseEntry(FindPureRuntimeDir(rtDirArg), false)
 }
 
-fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDirArg: String, stdDirArg: String, skipIfEmpty: Bool, spec: TargetSpec) -> I64 {
+@When(BuildTarget.ARCH != .Wasm32)
+@Extern("lin_sched_enter_blocking")
+fun main_sched_enter_blocking()
+
+@When(BuildTarget.ARCH != .Wasm32)
+@Extern("lin_sched_exit_blocking")
+fun main_sched_exit_blocking()
+
+@When(BuildTarget.ARCH != .Wasm32)
+@Extern("lin_os_now_nanos")
+fun main_now_nanos() -> I64
+
+@When(BuildTarget.ARCH == .Wasm32)
+fun main_now_nanos() -> I64 { 0 }
+
+struct TestJobSpec {
+	pub ctx: TargetContext
+	pub filter: String
+}
+
+fun PadRight(s: String, width: I64) -> String {
+	if s.Len() >= width { return s }
+	let sb = StringBuilder.New()
+	sb.Append(s)
+	var i = s.Len()
+	for i < width {
+		sb.Append(" ")
+		i += 1
+	}
+	sb.Build()
+}
+
+fun FormatDurationSecs(ns: I64) -> String {
+	let ms = if ns > 0 { ns / 1000000 } else { 0 }
+	let secs = ms / 1000
+	let centis = (ms % 1000) / 10
+	let cStr = if centis < 10 { "0" + I64ToString(centis) } else { I64ToString(centis) }
+	I64ToString(secs) + "." + cStr + "s"
+}
+
+fun TrimTrailingNewlines(s: String) -> String {
+	var end = s.Len()
+	for end > 0 {
+		let b = s.ByteAt(end - 1)
+		if b == b'\n' || b == b'\r' {
+			end -= 1
+		} else {
+			break
+		}
+	}
+	s.Slice(0, end)
+}
+
+fun SplitLastOutputLine(raw: String) -> struct(String, String) {
+	let trimmed = TrimTrailingNewlines(raw)
+	if trimmed.Len() == 0 { return .("", "") }
+	var lastNl = -1
+	var i = trimmed.Len() - 1
+	for i >= 0 {
+		if trimmed.ByteAt(i) == b'\n' {
+			lastNl = i
+			break
+		}
+		i -= 1
+	}
+	if lastNl < 0 {
+		return .("", trimmed)
+	}
+	let body = TrimTrailingNewlines(trimmed.Slice(0, lastNl))
+	let last = TrimTrailingNewlines(trimmed.Slice(lastNl + 1, trimmed.Len()))
+	.(body, last)
+}
+
+fun PathToModDisplay(entry: String) -> String {
+	if entry.EndsWith(".lin") { return entry }
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < entry.Len() {
+		let b = entry.ByteAt(i)
+		if b == b'/' || b == b'\\' {
+			sb.Append(".")
+		} else {
+			sb.Append(entry.Slice(i, i + 1))
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+fun SplitTargetAndTestFilter(raw: String) -> struct(String, String) {
+	if raw == "..." || raw.EndsWith("/...") || raw.EndsWith("\\...") {
+		return .(raw, "")
+	}
+	if raw.EndsWith(".lin") || raw.Contains("/") || raw.Contains("\\") || fs.IsDirectory(raw) {
+		return .(raw, "")
+	}
+	let fullDir = ImportRelDir(raw)
+	if fs.IsDirectory(fullDir) {
+		return .(fullDir, "")
+	}
+	var lastDot = -1
+	var i = 0
+	for i < raw.Len() {
+		if raw.ByteAt(i) == b'.' {
+			lastDot = i
+		}
+		i += 1
+	}
+	if lastDot > 0 && lastDot + 1 < raw.Len() {
+		let modDir = ImportRelDir(raw.Slice(0, lastDot))
+		if fs.IsDirectory(modDir) {
+			return .(modDir, raw.Slice(lastDot + 1, raw.Len()))
+		}
+	}
+	.(raw, "")
+}
+
+fun CollectDirTestTargets(dir: String, out: List[TargetContext]) {
+	if !fs.IsDirectory(dir) { return }
+	var hasLin = false
+	let entries = fs.ListEntries(dir)
+	for ent in entries {
+		if ent.EndsWith(".lin") && !ent.StartsWith(".") {
+			hasLin = true
+		}
+	}
+	if hasLin {
+		out.Push(ResolveTargetContext(dir))
+	}
+	for ent in entries {
+		if ent.StartsWith(".") { continue }
+		let sub = if dir == "." { ent } else { dir + "/" + ent }
+		if fs.IsDirectory(sub) {
+			CollectDirTestTargets(sub, out)
+		}
+	}
+}
+
+fun ExpandTestJobSpecs(rawTargets: List[String], globalFilter: String) -> List[TestJobSpec] {
+	let out: List[TestJobSpec] = []
+	if rawTargets.Len() == 0 {
+		let rootCtx = ResolveTargetContext("")
+		if rootCtx.manifest.found && rootCtx.manifest.members.Len() > 0 {
+			let wsTargets: List[TargetContext] = []
+			CollectWorkspaceTargets(rootCtx.projectDir, rootCtx.manifest, wsTargets)
+			for mctx in wsTargets {
+				out.Push(TestJobSpec{ ctx: mctx; filter: globalFilter })
+			}
+		} else if rootCtx.entry != "" {
+			out.Push(TestJobSpec{ ctx: rootCtx; filter: globalFilter })
+		}
+		return out
+	}
+	for raw in rawTargets {
+		let pair = SplitTargetAndTestFilter(raw)
+		let pathPart = pair.0
+		let effFilter = if pair.1 != "" { pair.1 } else { globalFilter }
+		if pathPart == "..." || pathPart.EndsWith("/...") || pathPart.EndsWith("\\...") {
+			let prefix = if pathPart == "..." {
+				""
+			} else {
+				pathPart.Slice(0, pathPart.Len() - 4)
+			}
+			let rootCtx = ResolveTargetContext("")
+			var matchedWs = false
+			if rootCtx.manifest.found && rootCtx.manifest.members.Len() > 0 {
+				let wsTargets: List[TargetContext] = []
+				CollectWorkspaceTargets(rootCtx.projectDir, rootCtx.manifest, wsTargets)
+				for mctx in wsTargets {
+					if prefix == "" || mctx.entry == prefix || mctx.entry.StartsWith(prefix + "/") || mctx.entry.StartsWith(prefix + "\\") {
+						out.Push(TestJobSpec{ ctx: mctx; filter: effFilter })
+						matchedWs = true
+					}
+				}
+			}
+			if !matchedWs {
+				let scanDir = if prefix == "" { "." } else { prefix }
+				let subTargets: List[TargetContext] = []
+				CollectDirTestTargets(scanDir, subTargets)
+				for sc in subTargets {
+					out.Push(TestJobSpec{ ctx: sc; filter: effFilter })
+				}
+			}
+		} else {
+			let ctx = ResolveTargetContext(pathPart)
+			if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
+				let wsTargets: List[TargetContext] = []
+				CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
+				for mctx in wsTargets {
+					out.Push(TestJobSpec{ ctx: mctx; filter: effFilter })
+				}
+			} else if ctx.entry != "" {
+				out.Push(TestJobSpec{ ctx: ctx; filter: effFilter })
+			}
+		}
+	}
+	out
+}
+
+fun ListMatchingAttrFuncs(files: List[FileNode], attrName: String, filter: String) -> List[String] {
+	let out: List[String] = []
+	for f in files {
+		for d in f.decls {
+			match *d {
+				.Func(fn) => {
+					if HasAttrName(fn.attrs, attrName) {
+						if filter == "" || fn.name.Contains(filter) {
+							out.Push(fn.name)
+						}
+					}
+				}
+				_ => {}
+			}
+		}
+	}
+	out
+}
+
+struct TestHasher {
+	pub h1: U64
+	pub h2: U64
+}
+
+def TestHasher {
+	pub fun New() -> TestHasher {
+		TestHasher{ h1: 14695981039346656037; h2: 14695981039346656037 ^ 0x9E3779B97F4A7C15 }
+	}
+
+	pub fun FeedStr(var self, s: String) {
+		var i = 0
+		let n = s.Len()
+		for i < n {
+			let b = s.ByteAt(i) as U64
+			self.h1 = (self.h1 ^ b) * 1099511628211
+			self.h2 = (self.h2 ^ (b + 31)) * 6364136223846793005 + 1442695040888963407
+			i += 1
+		}
+		let ln = n as U64
+		self.h1 = (self.h1 ^ ln ^ 0xFF) * 1099511628211
+		self.h2 = (self.h2 ^ ln ^ 0xA5) * 6364136223846793005 + 1442695040888963407
+	}
+
+	pub fun Hex(self) -> String {
+		let hex = "0123456789abcdef"
+		let sb = StringBuilder.New()
+		var sh = 60
+		for sh >= 0 {
+			let nib = ((self.h1 >> (sh as U64)) & 15) as I64
+			sb.Append(hex.Slice(nib, nib + 1))
+			sh -= 4
+		}
+		sh = 60
+		for sh >= 0 {
+			let nib = ((self.h2 >> (sh as U64)) & 15) as I64
+			sb.Append(hex.Slice(nib, nib + 1))
+			sh -= 4
+		}
+		sb.Build()
+	}
+}
+
+fun ReadSelfExeBytes() -> String {
+	let args = os.Args()
+	if args.Len() == 0 { return "" }
+	let p = args[0]
+	let b = fs.ReadText(p)
+	if b.Len() > 0 { return b }
+	if os.Env("OS") == "Windows_NT" && !p.EndsWith(".exe") {
+		return fs.ReadText(p + ".exe")
+	}
+	""
+}
+
+fun ComputeTestCacheKey(ctx: TargetContext, filter: String, spec: TargetSpec, files: List[FileNode], rtFiles: List[FileNode]) -> String {
+	let exeBytes = ReadSelfExeBytes()
+	if exeBytes.Len() == 0 { return "" }
+	var h = TestHasher.New()
+	h.FeedStr("lin-test-cache-v1")
+	h.FeedStr(spec.ShortName())
+	h.FeedStr(filter)
+	h.FeedStr(ctx.entry)
+	h.FeedStr(exeBytes)
+	for f in files {
+		if f.sourcePath != "" {
+			h.FeedStr(f.sourcePath)
+			h.FeedStr(fs.ReadText(f.sourcePath))
+		}
+	}
+	for rf in rtFiles {
+		if rf.sourcePath != "" {
+			h.FeedStr(rf.sourcePath)
+			h.FeedStr(fs.ReadText(rf.sourcePath))
+		}
+	}
+	if ctx.entry == "compiler" || ctx.entry.EndsWith("/compiler") || ctx.entry.EndsWith("\\compiler") {
+		h.FeedStr(fs.ReadText("tests/core_test.lin"))
+		h.FeedStr(fs.ReadText("std/ffi/ffi.lin"))
+		h.FeedStr(fs.ReadText("std/testing/testing.lin"))
+	}
+	h.Hex()
+}
+
+fun QuoteShellArg(s: String) -> String {
+	if s.Contains(" ") || s.Contains("\t") {
+		return "\"" + s + "\""
+	}
+	s
+}
+
+fun ParsePositiveInt(s: String, fallback: I64) -> I64 {
+	if s.Len() == 0 { return fallback }
+	var v: I64 = 0
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b < b'0' || b > b'9' { return fallback }
+		v = v * 10 + ((b - b'0') as I64)
+		i += 1
+	}
+	if v <= 0 { return fallback }
+	v
+}
+
+struct WsTestDone {
+	pub idx: I64
+	pub rc: I64
+}
+
+@When(BuildTarget.ARCH != .Wasm32)
+fun RunWorkspaceTestsParallel(wsJobs: List[TestJobSpec], rtDirArg: String, stdDirArg: String, spec: TargetSpec, noCache: Bool, verbose: Bool, failFast: Bool, jobs: I64) -> I64 {
+	let args = os.Args()
+	if args.Len() == 0 { return 1 }
+	let selfExe = ToExecPath(args[0])
+	_ = fs.EnsureDir(".lin/tmp")
+	let tAll0 = unsafe { main_now_nanos() }
+	let totalJobs = wsJobs.Len()
+	let sem: Channel[I64] = Channel.New(jobs)
+	let doneCh: Channel[WsTestDone] = Channel.New(totalJobs)
+	let stopFlag = box AtomicI64.New(0)
+	let tasks: List[Task[I64]] = []
+	let logPaths: List[String] = []
+	var idx = 0
+	for job in wsJobs {
+		let curIdx = idx
+		let entry = job.ctx.entry
+		let filter = job.filter
+		let logPath = ".lin/tmp/ws_test_" + I64ToString(curIdx) + ".log"
+		logPaths.Push(logPath)
+		let sb = StringBuilder.New()
+		sb.Append(QuoteShellArg(selfExe))
+		sb.Append(" test ")
+		sb.Append(QuoteShellArg(entry))
+		sb.Append(" --target ")
+		sb.Append(spec.ShortName())
+		sb.Append(" -j 1 --skip-empty")
+		if noCache { sb.Append(" --no-cache") }
+		if verbose { sb.Append(" -v") }
+		if filter != "" {
+			sb.Append(" -f ")
+			sb.Append(QuoteShellArg(filter))
+		}
+		if rtDirArg != "" {
+			sb.Append(" --runtime ")
+			sb.Append(QuoteShellArg(rtDirArg))
+		}
+		if stdDirArg != "" {
+			sb.Append(" --std ")
+			sb.Append(QuoteShellArg(stdDirArg))
+		}
+		sb.Append(" > ")
+		sb.Append(QuoteShellArg(ToExecPath(logPath)))
+		sb.Append(" 2>&1")
+		let cmdStr = sb.Build()
+		let tk = spawn {
+			_ = sem <- 1
+			if failFast && (*stopFlag).Load() != 0 {
+				_ = <-sem
+				_ = doneCh <- WsTestDone{ idx: curIdx; rc: -999 }
+				return -999
+			}
+			unsafe { main_sched_enter_blocking() }
+			let rc = os.RunCmd(cmdStr)
+			unsafe { main_sched_exit_blocking() }
+			if rc != 0 && failFast {
+				(*stopFlag).Store(1)
+			}
+			_ = <-sem
+			_ = doneCh <- WsTestDone{ idx: curIdx; rc: rc }
+			rc
+		}
+		tasks.Push(tk)
+		idx += 1
+	}
+	var failRc: I64 = 0
+	var okPkgs: I64 = 0
+	var failPkgs: I64 = 0
+	var received = 0
+	for received < totalJobs {
+		if let .Some(done) = <-doneCh {
+			let curIdx = done.idx
+			let rc = done.rc
+			let out = fs.ReadText(logPaths[curIdx])
+			_ = fs.Remove(logPaths[curIdx])
+			if rc != -999 {
+				if out.Len() > 0 {
+					if out.EndsWith("\n") {
+						Print(out)
+					} else {
+						Println(out)
+					}
+					if rc == 0 { okPkgs += 1 } else { failPkgs += 1 }
+				} else if rc != 0 {
+					failPkgs += 1
+				}
+				if rc != 0 && failRc == 0 {
+					failRc = rc
+				}
+			}
+		}
+		received += 1
+	}
+	for tk in tasks {
+		_ = tk.Join()
+	}
+	let totalPkgs = okPkgs + failPkgs
+	if totalPkgs > 1 {
+		let totalDt = (unsafe { main_now_nanos() }) - tAll0
+		Println("---")
+		Println("Total: " + I64ToString(totalPkgs) + " packages (" + I64ToString(okPkgs) + " ok, " + I64ToString(failPkgs) + " failed) in " + FormatDurationSecs(totalDt))
+	}
+	failRc
+}
+
+fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDirArg: String, stdDirArg: String, skipIfEmpty: Bool, spec: TargetSpec, noCache: Bool, verbose: Bool, listOnly: Bool) -> I64 {
 	let prevMode = EffectiveBuildMode()
 	SetEffectiveBuildMode(if isBench { "bench" } else { "test" })
 	defer { SetEffectiveBuildMode(prevMode) }
 	let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
 	let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, true, stdDirArg)
 	let attrName = if isBench { "Bench" } else { "Test" }
+	if listOnly {
+		let names = ListMatchingAttrFuncs(files, attrName, filter)
+		let prefix = PathToModDisplay(ctx.entry)
+		for nm in names {
+			Println(prefix + "." + nm)
+		}
+		return 0
+	}
 	if skipIfEmpty && !HasMatchingAttrFunc(files, attrName, filter) {
 		return 0
 	}
@@ -298,9 +739,23 @@ fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDi
 		Println("error: cannot run cross-compiled native tests (" + spec.ShortName() + ") on host (" + host.ShortName() + ")")
 		return 1
 	}
+	let rtFiles = LoadPureRuntimeFiles(rtDirArg)
+	var cachePath = ""
+	if !isBench && !noCache && !verbose {
+		let cacheKey = ComputeTestCacheKey(ctx, filter, spec, files, rtFiles)
+		if cacheKey != "" {
+			cachePath = ".lin/cache/test/" + cacheKey + ".ok"
+			let cachedSummary = TrimTrailingNewlines(fs.ReadText(cachePath))
+			if cachedSummary.Len() > 0 {
+				let label = if cachedSummary == "ok" { "cached" } else { cachedSummary + ", cached" }
+				Println("ok    " + PadRight(ctx.entry, 16) + " (" + label + ")")
+				return 0
+			}
+		}
+	}
+	let tStart = unsafe { main_now_nanos() }
 	let tmpDir = TempWorkDir(ctx.entry)
 	let outExe = tmpDir + "/" + (if isBench { "lin_bench_tmp" } else { "lin_test_tmp" }) + spec.ExeSuffix()
-	let rtFiles = LoadPureRuntimeFiles(rtDirArg)
 	let natErrs = match spec.arch {
 		.AArch64 => CompileNativeArm64Full(files, rtFiles, outExe, !isBench, isBench, filter, spec)
 		_ => CompileNativeForSpec(files, rtFiles, outExe, !isBench, isBench, filter, spec)
@@ -309,8 +764,40 @@ fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDi
 		for ne in natErrs { Println(ne) }
 		return 1
 	}
-	let runRc = os.RunCmd(ToExecPath(outExe))
+	if isBench {
+		let runRc = os.RunCmd(ToExecPath(outExe))
+		_ = fs.Remove(outExe)
+		return runRc
+	}
+	let runLog = tmpDir + "/lin_test_run.log"
+	let runCmd = QuoteShellArg(ToExecPath(outExe)) + (if verbose { "" } else { " --quiet" }) + " > " + QuoteShellArg(ToExecPath(runLog)) + " 2>&1"
+	let runRc = os.RunCmd(runCmd)
+	let dt = (unsafe { main_now_nanos() }) - tStart
+	let rawOut = fs.ReadText(runLog)
+	_ = fs.Remove(runLog)
 	_ = fs.Remove(outExe)
+	let parts = SplitLastOutputLine(rawOut)
+	let body = parts.0
+	let lastLine = parts.1
+	let hasSummary = lastLine.Contains("passed") || lastLine.Contains("tests found")
+	let summaryText = if hasSummary { lastLine } else if runRc == 0 { "passed" } else { "exit " + I64ToString(runRc) }
+	if runRc == 0 {
+		if verbose && body.Len() > 0 {
+			Println(body)
+		}
+		Println("ok    " + PadRight(ctx.entry, 16) + " (" + summaryText + ", " + FormatDurationSecs(dt) + ")")
+		if !noCache && cachePath != "" {
+			_ = fs.EnsureDir(".lin/cache/test")
+			_ = fs.WriteText(cachePath, summaryText + "\n")
+		}
+	} else {
+		Println("FAIL  " + PadRight(ctx.entry, 16) + " (" + summaryText + ", " + FormatDurationSecs(dt) + ")")
+		if body.Len() > 0 {
+			Println(body)
+		} else if !hasSummary && lastLine.Len() > 0 {
+			Println(lastLine)
+		}
+	}
 	runRc
 }
 
@@ -517,7 +1004,7 @@ fun PrintUsage() {
 	Println("  check    类型检查 Lin 源码 ([file.lin | dir])")
 	Println("  build    编译 Lin 程序 ([file.lin | dir] [--shared] [--target <t>] [-o <out>])")
 	Println("  run      编译并运行 Lin 程序 ([file.lin | dir] [-o <out>])")
-	Println("  test     运行 Lin 测试 ([file.lin | dir] [--target <t>] [-f <filter>])")
+	Println("  test     运行 Lin 测试 ([path | mod.Test | dir/...] [-f <filter>] [-v] [-j <n>] [--list] [--fail-fast] [--no-cache])")
 	Println("  bench    运行 Lin 基准测试 ([file.lin | dir] [-f <filter>])")
 	Println("  fmt      格式化 Lin 源码 ([-w] <file.lin>)")
 	Println("  gen      运行 Source Generator (<file.lin | dir> [-o <out.gen.lin>])")
@@ -848,16 +1335,40 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "test" || cmd == "bench" {
 		let isBench = cmd == "bench"
-		var target = ""
+		let rawTargets: List[String] = []
 		var filter = ""
 		var rtDirArg = ""
 		var stdDirArg = ""
 		var spec = HostTargetSpec()
+		var jobs: I64 = 4
+		var noCache = false
+		var skipEmpty = false
+		var verbose = false
+		var listOnly = false
+		var failFast = false
 		var i = 2
 		for i < args.Len() {
 			if (args[i] == "-f" || args[i] == "--filter") && i + 1 < args.Len() {
 				filter = args[i + 1]
 				i += 2
+			} else if (args[i] == "-j" || args[i] == "--jobs") && i + 1 < args.Len() {
+				jobs = ParsePositiveInt(args[i + 1], 4)
+				i += 2
+			} else if args[i] == "--no-cache" || args[i] == "-count=1" {
+				noCache = true
+				i += 1
+			} else if args[i] == "-v" || args[i] == "--verbose" {
+				verbose = true
+				i += 1
+			} else if args[i] == "--list" {
+				listOnly = true
+				i += 1
+			} else if args[i] == "--fail-fast" {
+				failFast = true
+				i += 1
+			} else if args[i] == "--skip-empty" {
+				skipEmpty = true
+				i += 1
 			} else if args[i] == "--runtime" && i + 1 < args.Len() {
 				rtDirArg = args[i + 1]
 				i += 2
@@ -875,25 +1386,46 @@ pub fun Main() -> I64 {
 			} else if args[i] == "--native" {
 				i += 1
 			} else {
-				target = args[i]
+				rawTargets.Push(args[i])
 				i += 1
 			}
 		}
-		let ctx = ResolveTargetContext(target)
-		if ctx.manifest.found && ctx.manifest.members.Len() > 0 {
-			let wsTargets: List[TargetContext] = []
-			CollectWorkspaceTargets(ctx.projectDir, ctx.manifest, wsTargets)
-			for mctx in wsTargets {
-				let rc = RunTestOrBenchTarget(mctx, isBench, filter, rtDirArg, stdDirArg, true, spec)
+		let jobSpecs = ExpandTestJobSpecs(rawTargets, filter)
+		if jobSpecs.Len() == 0 {
+			Println("用法: lin " + cmd + " [path | mod.Test | dir/...] [--target <arch>-<os>] [--runtime <dir>] [--std <dir>] [-f <filter>] [-v] [-j <n>] [--list] [--fail-fast] [--no-cache]")
+			return 2
+		}
+		if listOnly {
+			for jb in jobSpecs {
+				let rc = RunTestOrBenchTarget(jb.ctx, isBench, jb.filter, rtDirArg, stdDirArg, true, spec, noCache, verbose, true)
 				if rc != 0 { return rc }
 			}
 			return 0
 		}
-		if ctx.entry == "" {
-			Println("用法: lin " + cmd + " [file.lin | dir] [--target <arch>-<os>] [--runtime <dir>] [--std <dir>] [-f <filter>]")
-			return 2
+		if !isBench && jobs > 1 && jobSpecs.Len() > 1 {
+			return RunWorkspaceTestsParallel(jobSpecs, rtDirArg, stdDirArg, spec, noCache, verbose, failFast, jobs)
 		}
-		return RunTestOrBenchTarget(ctx, isBench, filter, rtDirArg, stdDirArg, false, spec)
+		if jobSpecs.Len() > 1 {
+			let tAll0 = unsafe { main_now_nanos() }
+			var failRc: I64 = 0
+			var okPkgs: I64 = 0
+			var failPkgs: I64 = 0
+			for jb in jobSpecs {
+				let rc = RunTestOrBenchTarget(jb.ctx, isBench, jb.filter, rtDirArg, stdDirArg, true, spec, noCache, verbose, false)
+				if rc == 0 {
+					okPkgs += 1
+				} else {
+					failPkgs += 1
+					if failRc == 0 { failRc = rc }
+					if failFast { break }
+				}
+			}
+			let totalDt = (unsafe { main_now_nanos() }) - tAll0
+			Println("---")
+			Println("Total: " + I64ToString(okPkgs + failPkgs) + " packages (" + I64ToString(okPkgs) + " ok, " + I64ToString(failPkgs) + " failed) in " + FormatDurationSecs(totalDt))
+			return failRc
+		}
+		return RunTestOrBenchTarget(jobSpecs[0].ctx, isBench, jobSpecs[0].filter, rtDirArg, stdDirArg, skipEmpty, spec, noCache, verbose, false)
 	}
 	Println("lin: 未知子命令 " + cmd)
 	PrintUsage()
