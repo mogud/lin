@@ -1,3 +1,5 @@
+@file:When(BuildTarget.IS_TEST)
+
 import std.testing
 import std.fs
 
@@ -3943,6 +3945,61 @@ fun TestNativePanicStackTraceWithSourceLine(t: *testing.Test) {
 	t.Assert(errOut.Contains("at Inner (") && errOut.Contains("boom.lin:1"), "expected Inner frame with boom.lin:1: " + errOut)
 	t.Assert(errOut.Contains("at Outer (") && errOut.Contains("boom.lin:8"), "expected Outer frame with boom.lin:8: " + errOut)
 	t.Assert(errOut.Contains("at Main (") && errOut.Contains("boom.lin:12"), "expected Main frame with boom.lin:12: " + errOut)
+}
+
+@Test
+fun TestBuildModeAndStrictFileHeaderOrder(t: *testing.Test) {
+	// 1. Valid 4-section order: //! -> @file: -> import -> decls
+	let goodSrc = """
+		//! Module header doc
+		@file:When(BuildTarget.IS_TEST)
+
+		import std.fs
+
+		@When(BuildTarget.MODE == .Test) {
+			fun OnlyTest() -> I64 { 1 }
+		}
+
+		@When(BuildTarget.MODE == .Bench) {
+			fun OnlyBench() -> I64 { 2 }
+		}
+
+		@When(BuildTarget.MODE == .Normal) {
+			fun OnlyNormal() -> I64 { 3 }
+		}
+		"""
+	let pr = ParseSource(goodSrc)
+	t.Equal(pr.errors.Len(), 0, "valid 4-section header should parse cleanly")
+	t.Equal(pr.file.fileDoc, "Module header doc")
+	t.Equal(pr.file.fileAttrs.Len(), 1)
+
+	// Verify BuildTarget.MODE / IS_TEST evaluation across Normal, Test, Bench
+	let prevM = EffectiveBuildMode()
+	SetEffectiveBuildMode("normal")
+	let envNorm = BuildTypeEnv([pr.file])
+	t.Assert(!envNorm.funcs.Has("OnlyTest") && !envNorm.funcs.Has("OnlyBench") && !envNorm.funcs.Has("OnlyNormal"), "IS_TEST file should be inactive in normal mode")
+	SetEffectiveBuildMode("test")
+	let envTest = BuildTypeEnv([pr.file])
+	t.Assert(envTest.funcs.Has("OnlyTest") && !envTest.funcs.Has("OnlyBench") && !envTest.funcs.Has("OnlyNormal"), "OnlyTest active in test mode")
+	SetEffectiveBuildMode("bench")
+	let envBench = BuildTypeEnv([pr.file])
+	t.Assert(!envBench.funcs.Has("OnlyTest") && envBench.funcs.Has("OnlyBench") && !envBench.funcs.Has("OnlyNormal"), "OnlyBench active in bench mode")
+	SetEffectiveBuildMode(prevM)
+
+	// 2. //! after code token must error
+	let badDocPos = "import std.fs\n//! late file doc\nfun F() {}\n"
+	let lexBad = LexSource(badDocPos)
+	t.Assert(lexBad.errors.Len() >= 1, "expected lexer error when //! appears after code")
+
+	// 3. @file: after import must error
+	let badFileAttrAfterImp = "import std.fs\n@file:NoGC\nfun F() {}\n"
+	let pBad1 = ParseSource(badFileAttrAfterImp)
+	t.Assert(pBad1.errors.Len() >= 1, "expected parser error when @file: appears after import")
+
+	// 4. @file: after decl must error
+	let badFileAttrAfterDecl = "fun A() {}\n@file:NoGC\nfun B() {}\n"
+	let pBad2 = ParseSource(badFileAttrAfterDecl)
+	t.Assert(pBad2.errors.Len() >= 1, "expected parser error when @file: appears after decl")
 }
 
 @Bench

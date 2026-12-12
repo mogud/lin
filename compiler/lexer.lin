@@ -219,6 +219,9 @@ def Lexer {
 				_ = self.Advance()
 				if self.pos < slen && ((self.Peek() == .Some(b'/') && self.PeekAt(1) != .Some(b'/')) || self.Peek() == .Some(b'!')) {
 					let kind = if self.Peek() == .Some(b'!') { 1 } else { 0 }
+					if kind == 1 && self.tokens.Len() > 0 {
+						self.errors.Push("line " + I64ToString(docLn) + ": 文件级文档注释 '//!' 必须位于文件顶部（所有代码之前）")
+					}
 					_ = self.Advance()
 					if self.pos < slen && self.Peek() == .Some(b' ') {
 						_ = self.Advance()

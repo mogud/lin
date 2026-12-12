@@ -25,6 +25,7 @@ typedef struct lin_T_RtTask lin_T_RtTask;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
+typedef struct lin_E_BuildMode lin_E_BuildMode;
 typedef struct lin_E_Ordering lin_E_Ordering;
 typedef struct lin_E_ChanSendError lin_E_ChanSendError;
 typedef struct lin_E_TrySend lin_E_TrySend;
@@ -166,6 +167,9 @@ struct lin_E_TargetOS {
     int32_t tag;
 };
 struct lin_E_TargetArch {
+    int32_t tag;
+};
+struct lin_E_BuildMode {
     int32_t tag;
 };
 struct lin_E_Ordering {
@@ -3698,6 +3702,7 @@ typedef struct lin_T_RtTask lin_T_RtTask;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
+typedef struct lin_E_BuildMode lin_E_BuildMode;
 typedef struct lin_E_Ordering lin_E_Ordering;
 typedef struct lin_E_ChanSendError lin_E_ChanSendError;
 typedef struct lin_E_TrySend lin_E_TrySend;
@@ -3840,6 +3845,9 @@ struct lin_E_TargetOS {
     int32_t tag;
 };
 struct lin_E_TargetArch {
+    int32_t tag;
+};
+struct lin_E_BuildMode {
     int32_t tag;
 };
 struct lin_E_Ordering {
@@ -7202,6 +7210,7 @@ typedef struct lin_T_RtTask lin_T_RtTask;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
+typedef struct lin_E_BuildMode lin_E_BuildMode;
 typedef struct lin_E_Ordering lin_E_Ordering;
 typedef struct lin_E_ChanSendError lin_E_ChanSendError;
 typedef struct lin_E_TrySend lin_E_TrySend;
@@ -7344,6 +7353,9 @@ struct lin_E_TargetOS {
     int32_t tag;
 };
 struct lin_E_TargetArch {
+    int32_t tag;
+};
+struct lin_E_BuildMode {
     int32_t tag;
 };
 struct lin_E_Ordering {
@@ -10708,6 +10720,7 @@ typedef struct lin_T_RtTask lin_T_RtTask;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
+typedef struct lin_E_BuildMode lin_E_BuildMode;
 typedef struct lin_E_Ordering lin_E_Ordering;
 typedef struct lin_E_ChanSendError lin_E_ChanSendError;
 typedef struct lin_E_TrySend lin_E_TrySend;
@@ -10850,6 +10863,9 @@ struct lin_E_TargetOS {
     int32_t tag;
 };
 struct lin_E_TargetArch {
+    int32_t tag;
+};
+struct lin_E_BuildMode {
     int32_t tag;
 };
 struct lin_E_Ordering {
@@ -14212,6 +14228,7 @@ typedef struct lin_T_RtTask lin_T_RtTask;
 typedef struct lin_E_AttrTarget lin_E_AttrTarget;
 typedef struct lin_E_TargetOS lin_E_TargetOS;
 typedef struct lin_E_TargetArch lin_E_TargetArch;
+typedef struct lin_E_BuildMode lin_E_BuildMode;
 typedef struct lin_E_Ordering lin_E_Ordering;
 typedef struct lin_E_ChanSendError lin_E_ChanSendError;
 typedef struct lin_E_TrySend lin_E_TrySend;
@@ -14354,6 +14371,9 @@ struct lin_E_TargetOS {
     int32_t tag;
 };
 struct lin_E_TargetArch {
+    int32_t tag;
+};
+struct lin_E_BuildMode {
     int32_t tag;
 };
 struct lin_E_Ordering {

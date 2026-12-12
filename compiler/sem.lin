@@ -656,6 +656,28 @@ pub fun EffectiveTargetArch() -> String {
 	os.HostArch()
 }
 
+unsafe var gEffectiveBuildMode: String = "normal"
+
+pub fun SetEffectiveBuildMode(mode: String) {
+	unsafe {
+		if mode == "test" || mode == "bench" || mode == "normal" {
+			gEffectiveBuildMode = mode
+		} else {
+			gEffectiveBuildMode = "normal"
+		}
+	}
+}
+
+pub fun EffectiveBuildMode() -> String {
+	unsafe { gEffectiveBuildMode }
+}
+
+fun BuildModeVariantName(mode: String) -> String {
+	if mode == "test" { return "Test" }
+	if mode == "bench" { return "Bench" }
+	"Normal"
+}
+
 fun TargetOSVariantName(targetOS: String) -> String {
 	if targetOS == "windows" { return "Windows" }
 	if targetOS == "macos" { return "MacOS" }
@@ -677,6 +699,9 @@ fun IsValidWhenEnumVariant(enumType: String, vn: String) -> Bool {
 	if enumType == "TargetArch" {
 		return vn == "X86_64" || vn == "AArch64" || vn == "Wasm32"
 	}
+	if enumType == "BuildMode" {
+		return vn == "Normal" || vn == "Test" || vn == "Bench"
+	}
 	false
 }
 
@@ -695,7 +720,8 @@ fun EvalWhenEnumVal(e: *ExprNode, targetOS: String, targetArch: String) -> struc
 			if bname == "BuildTarget" {
 				if fld == "OS" { return .("TargetOS", TargetOSVariantName(targetOS)) }
 				if fld == "ARCH" { return .("TargetArch", TargetArchVariantName(targetArch)) }
-			} else if bname == "TargetOS" || bname == "TargetArch" {
+				if fld == "MODE" { return .("BuildMode", BuildModeVariantName(EffectiveBuildMode())) }
+			} else if bname == "TargetOS" || bname == "TargetArch" || bname == "BuildMode" {
 				return .(bname, fld)
 			}
 		}
@@ -750,6 +776,10 @@ pub fun EvalWhenCondExpr(e: *ExprNode, targetOS: String, targetArch: String) -> 
 			}
 			if bname == "BuildTarget" && fld == "IS_UNIX" {
 				return .Some(targetOS == "linux" || targetOS == "macos")
+			}
+			if bname == "BuildTarget" && fld == "IS_TEST" {
+				let bm = EffectiveBuildMode()
+				return .Some(bm == "test" || bm == "bench")
 			}
 			.None
 		}
@@ -842,6 +872,32 @@ pub fun MatchesWhenAttrs(attrs: List[AttrNode], targetOS: String, targetArch: St
 		}
 	}
 	true
+}
+
+fun ExprMentionsBuildMode(e: *ExprNode) -> Bool {
+	match *e {
+		.Field(base, fld) => {
+			let bname = match *base { .Ident(nm) => nm; _ => "" }
+			if bname == "BuildTarget" && (fld == "IS_TEST" || fld == "MODE") {
+				return true
+			}
+			ExprMentionsBuildMode(base)
+		}
+		.Unary(_, sub) => ExprMentionsBuildMode(sub)
+		.Binary(_, l, r) => ExprMentionsBuildMode(l) || ExprMentionsBuildMode(r)
+		_ => false
+	}
+}
+
+pub fun FileAttrsMentionBuildMode(attrs: List[AttrNode]) -> Bool {
+	for a in attrs {
+		if a.modAlias == "" && a.name == "When" {
+			for arg in a.args {
+				if ExprMentionsBuildMode(arg.value) { return true }
+			}
+		}
+	}
+	false
 }
 
 pub fun IsNoGCFunc(attrs: List[AttrNode]) -> Bool {
@@ -951,6 +1007,12 @@ fun RegisterBuiltinAttrs(env: *TypeEnv, targetOS: String, targetArch: String) {
 	archNames.Push("Wasm32")
 	RegisterBuiltinEnum(env, "TargetArch", archNames)
 
+	let modeNames: List[String] = []
+	modeNames.Push("Normal")
+	modeNames.Push("Test")
+	modeNames.Push("Bench")
+	RegisterBuiltinEnum(env, "BuildMode", modeNames)
+
 	// Builtin `BuildTarget` compile-time namespace struct + associated constants (`BuildTarget.OS`, `BuildTarget.ARCH`, `BuildTarget.IS_UNIX`, `BuildTarget.POINTER_WIDTH`)
 	env.structs.Set("BuildTarget", box StructMeta{
 		name: "BuildTarget"
@@ -1004,6 +1066,27 @@ fun RegisterBuiltinAttrs(env: *TypeEnv, targetOS: String, targetArch: String) {
 		name: "POINTER_WIDTH"
 		typ: "I64"
 		value: box ExprNode.IntLit(ptrWidthStr, ptrWidthStr, "I64")
+		line: 0
+	})
+	let effMode = EffectiveBuildMode()
+	env.defConsts.Set("BuildTarget.MODE", DefConstMeta{
+		actualTarget: "BuildTarget"
+		ownerMod: ""
+		vis: VIS_PUB
+		attrs: []
+		name: "MODE"
+		typ: "BuildMode"
+		value: box ExprNode.ImplicitVariant(BuildModeVariantName(effMode), [], [], false)
+		line: 0
+	})
+	env.defConsts.Set("BuildTarget.IS_TEST", DefConstMeta{
+		actualTarget: "BuildTarget"
+		ownerMod: ""
+		vis: VIS_PUB
+		attrs: []
+		name: "IS_TEST"
+		typ: "Bool"
+		value: box ExprNode.BoolLit(effMode == "test" || effMode == "bench")
 		line: 0
 	})
 

@@ -7588,6 +7588,9 @@ pub fun LowerProgramToIR(files: List[FileNode], testMode: Bool, benchMode: Bool,
 }
 
 pub fun LowerProgramToIRForTarget(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool, targetOS: String, targetArch: String) -> *IrProgram {
+	let prevMode = EffectiveBuildMode()
+	SetEffectiveBuildMode(if benchMode { "bench" } else if testMode { "test" } else { "normal" })
+	defer { SetEffectiveBuildMode(prevMode) }
 	let env = BuildTypeEnvForTarget(files, targetOS, targetArch)
 	env.CheckAll()
 	let prog = box IrProgram{

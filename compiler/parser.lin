@@ -185,14 +185,13 @@ def Parser {
 		}
 		for !self.AtEOF() && self.errors.Len() < 5 {
 			let before = self.pos
-			// Also allow `@file:Attr(...)` right after imports before first non-import decl
-			if !seenNonImport && self.IsFileAttrStart() {
+			if self.IsFileAttrStart() {
+				self.Error("@file: 文件级属性必须位于 import 与所有声明之前")
 				let attrLine = self.Peek().line
 				_ = self.Next() // @
 				_ = self.Next() // file
 				_ = self.Next() // :
-				fileAttrs.Push(self.ParseSingleAttr(attrLine))
-				hasGroupOrFileAttr = true
+				_ = self.ParseSingleAttr(attrLine)
 				self.SkipSeps()
 				continue
 			}
@@ -236,6 +235,15 @@ def Parser {
 	}
 
 	fun ParseTopItem(var self, inheritedAttrs: List[AttrNode], flatDecls: List[*DeclNode], var hasGroup: Bool) -> *DeclNode {
+		if self.IsFileAttrStart() {
+			self.Error("@file: 文件级属性必须位于文件顶部（import 与所有声明之前）")
+			let attrLine = self.Peek().line
+			_ = self.Next() // @
+			_ = self.Next() // file
+			_ = self.Next() // :
+			_ = self.ParseSingleAttr(attrLine)
+			self.SkipSeps()
+		}
 		let localAttrs = self.ParseAttrs()
 		let effAttrs = self.ConcatAttrs(inheritedAttrs, localAttrs)
 		if localAttrs.Len() > 0 && self.MatchPunct("{") {

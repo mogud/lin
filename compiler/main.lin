@@ -279,6 +279,7 @@ fun RuntimeSourcesArg(rtDir: String, optFlags: String) -> String {
 }
 
 fun ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
+	_ = includeTests
 	let out: List[String] = []
 	if fs.IsDirectory(entry) {
 		let entries = fs.ListEntries(entry)
@@ -286,9 +287,6 @@ fun ResolveInputFiles(entry: String, includeTests: Bool) -> List[String] {
 			if name.EndsWith(".lin") && !name.StartsWith(".") {
 				let full = entry + "/" + name
 				if fs.IsDirectory(full) { continue }
-				if !includeTests && name.EndsWith("_test.lin") {
-					continue
-				}
 				out.Push(full)
 			}
 		}
@@ -420,6 +418,9 @@ fun LoadPureRuntimeFiles(rtDirArg: String) -> List[FileNode] {
 }
 
 fun RunTestOrBenchTarget(ctx: TargetContext, isBench: Bool, filter: String, rtDir: String, rtDirArg: String, stdDirArg: String, useNative: Bool, skipIfEmpty: Bool, spec: TargetSpec) -> I64 {
+	let prevMode = EffectiveBuildMode()
+	SetEffectiveBuildMode(if isBench { "bench" } else { "test" })
+	defer { SetEffectiveBuildMode(prevMode) }
 	let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
 	let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, true, stdDirArg)
 	let attrName = if isBench { "Bench" } else { "Test" }
@@ -520,8 +521,15 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 	let effectivePkgDir = if encRoot.manifest.found { encRoot.pkgDir } else { projectDir }
 	let effectiveDeps = if deps.Len() > 0 { deps } else { ResolveManifestDeps(effectivePkgDir, rootManifest, HostTargetSpec()) }
 	let rootPkg = if rootManifest.found && rootManifest.name != "" { rootManifest.name } else { "_root_" }
+	let prevMode = EffectiveBuildMode()
+	if includeTests && prevMode == "normal" {
+		SetEffectiveBuildMode("test")
+	}
+	defer { SetEffectiveBuildMode(prevMode) }
 	let out: List[FileNode] = []
 	let seenAliases: Set[String] = []
+	let curHostOS = os.HostOS()
+	let curHostArch = os.HostArch()
 	for path in paths {
 		let src = fs.ReadText(path)
 		if src.Len() == 0 {
@@ -536,6 +544,9 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 			os.Exit(1)
 		}
 		var rf = res.file
+		if FileAttrsMentionBuildMode(rf.fileAttrs) && !MatchesWhenAttrs(rf.fileAttrs, curHostOS, curHostArch) {
+			continue
+		}
 		rf.pkgName = rootPkg
 		rf.sourcePath = path
 		out.Push(rf)
@@ -636,6 +647,9 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 									Println(depPath + ": " + err)
 								}
 								os.Exit(1)
+							}
+							if FileAttrsMentionBuildMode(depRes.file.fileAttrs) {
+								continue
 							}
 							out.Push(FileNode{ modAlias: alias; decls: depRes.file.decls; fileDoc: depRes.file.fileDoc; docs: depRes.file.docs; pkgName: depPkg; sourcePath: depPath })
 						}

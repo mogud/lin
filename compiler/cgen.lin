@@ -7611,6 +7611,9 @@ pub fun EmitCBenchProgram(files: List[FileNode], filter: String) -> String {
 }
 
 fun EmitCProgramWithMode(files: List[FileNode], testMode: Bool, benchMode: Bool, filter: String, noRuntime: Bool, targetOS: String, targetArch: String) -> String {
+	let prevMode = EffectiveBuildMode()
+	SetEffectiveBuildMode(if benchMode { "bench" } else if testMode { "test" } else { "normal" })
+	defer { SetEffectiveBuildMode(prevMode) }
 	let env = BuildTypeEnvForTarget(files, targetOS, targetArch)
 	env.CheckAll()
 	if env.errors.Len() > 0 {

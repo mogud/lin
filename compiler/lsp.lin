@@ -994,12 +994,17 @@ fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], r
 		file: selfRes.file
 	})
 	let dir = if filePath != "" { DirOfPath(filePath) } else { "" }
-	let selfIsTest = filePath.EndsWith("_test.lin")
+	let selfIsTestMode = FileAttrsMentionBuildMode(selfRes.file.fileAttrs)
+	let prevMode = EffectiveBuildMode()
+	if selfIsTestMode {
+		SetEffectiveBuildMode("test")
+	}
+	defer { SetEffectiveBuildMode(prevMode) }
+	let hostSpec = HostTargetSpec()
 	if dir != "" && fs.IsDirectory(dir) {
 		let dirEntries = fs.ListEntries(dir)
 		for name in dirEntries {
 			if !name.EndsWith(".lin") || name.StartsWith(".") { continue }
-			if !selfIsTest && name.EndsWith("_test.lin") { continue }
 			let sibPath = LspCleanPath(dir + "/" + name)
 			if fs.IsDirectory(sibPath) { continue }
 			let sibKey = LspPathKey(sibPath)
@@ -1007,8 +1012,11 @@ fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], r
 			let sibUri = LspPathToUri(sibPath)
 			let sibText = LspReadDocOrFile(docs, sibUri, sibPath)
 			if sibText.Len() == 0 { continue }
-			seenPaths.Add(sibKey)
 			let sibRes = ParseSource(sibText)
+			if !selfIsTestMode && FileAttrsMentionBuildMode(sibRes.file.fileAttrs) && !MatchesWhenAttrs(sibRes.file.fileAttrs, hostSpec.OsName(), hostSpec.ArchName()) {
+				continue
+			}
+			seenPaths.Add(sibKey)
 			entries.Push(LspDocEntry{
 				uri: sibUri
 				path: sibPath
@@ -1043,6 +1051,7 @@ fun LspLoadFilesWithRoot(uri: String, text: String, docs: Map[String, String], r
 							let msrc = LspReadDocOrFile(docs, mUri, mf)
 							if msrc.Len() == 0 { continue }
 							let mres = ParseSource(msrc)
+							if FileAttrsMentionBuildMode(mres.file.fileAttrs) { continue }
 							entries.Push(LspDocEntry{
 								uri: mUri
 								path: mf
@@ -1659,6 +1668,11 @@ fun LspFindSymbolAtWithRoot(uri: String, text: String, line: I64, col: I64, docs
 		}
 	}
 	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
+	let prevDiagMode = EffectiveBuildMode()
+	if entries.Len() > 0 && FileAttrsMentionBuildMode(entries[0].file.fileAttrs) {
+		SetEffectiveBuildMode("test")
+	}
+	defer { SetEffectiveBuildMode(prevDiagMode) }
 	let allFiles: List[FileNode] = []
 	let importAliasPaths: Map[String, String] = [:]
 	let selectiveMap: Map[String, String] = [:]
@@ -2115,6 +2129,11 @@ fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64
 	let seen: Set[String] = []
 	let ctx = LspWordContextAt(text, line, col)
 	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
+	let prevDiagMode = EffectiveBuildMode()
+	if entries.Len() > 0 && FileAttrsMentionBuildMode(entries[0].file.fileAttrs) {
+		SetEffectiveBuildMode("test")
+	}
+	defer { SetEffectiveBuildMode(prevDiagMode) }
 	let allFiles: List[FileNode] = []
 	let importAliases: Set[String] = []
 	for ent in entries {
@@ -2139,6 +2158,10 @@ fun LspCollectCompletionsWithRoot(uri: String, text: String, line: I64, col: I64
 		if ctx.qualifier == "BuildTarget" {
 			LspAddCompletion(items, seen, "OS", 21, "TargetOS")
 			LspAddCompletion(items, seen, "ARCH", 21, "TargetArch")
+			LspAddCompletion(items, seen, "MODE", 21, "BuildMode")
+			LspAddCompletion(items, seen, "IS_UNIX", 21, "Bool")
+			LspAddCompletion(items, seen, "IS_TEST", 21, "Bool")
+			LspAddCompletion(items, seen, "POINTER_WIDTH", 21, "I64")
 			return items
 		}
 		if importAliases.Has(ctx.qualifier) {
@@ -2225,6 +2248,11 @@ fun LspCollectDiagnosticsWithRoot(uri: String, text: String, docs: Map[String, S
 		return diags
 	}
 	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
+	let prevDiagMode = EffectiveBuildMode()
+	if entries.Len() > 0 && FileAttrsMentionBuildMode(entries[0].file.fileAttrs) {
+		SetEffectiveBuildMode("test")
+	}
+	defer { SetEffectiveBuildMode(prevDiagMode) }
 	let files: List[FileNode] = []
 	for ent in entries {
 		if ent.parseOk {
@@ -2395,6 +2423,11 @@ fun LspCollectInactiveWhenRanges(text: String) -> List[LspInactiveWhenRange] {
 	let out: List[LspInactiveWhenRange] = []
 	let parsed = ParseSource(text)
 	if parsed.errors.Len() > 0 { return out }
+	let prevWhenMode = EffectiveBuildMode()
+	if FileAttrsMentionBuildMode(parsed.file.fileAttrs) {
+		SetEffectiveBuildMode("test")
+	}
+	defer { SetEffectiveBuildMode(prevWhenMode) }
 	let spec = HostTargetSpec()
 	let lines = LspSplitLines(text)
 	if LspHasWhenAttr(parsed.file.fileAttrs) && !MatchesWhenAttrs(parsed.file.fileAttrs, spec.OsName(), spec.ArchName()) {
@@ -2881,6 +2914,11 @@ fun LspCollectReferencesWithRoot(uri: String, text: String, line: I64, col: I64,
 	let word = ctx.word
 	if !LspIsValidRenameIdent(word) { return out }
 	let entries = LspLoadFilesWithRoot(uri, text, docs, rootDir)
+	let prevDiagMode = EffectiveBuildMode()
+	if entries.Len() > 0 && FileAttrsMentionBuildMode(entries[0].file.fileAttrs) {
+		SetEffectiveBuildMode("test")
+	}
+	defer { SetEffectiveBuildMode(prevDiagMode) }
 	let allFiles: List[FileNode] = []
 	for ent in entries {
 		allFiles.Push(ent.file)
