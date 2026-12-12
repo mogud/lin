@@ -607,6 +607,33 @@ fun ComputeTestCacheKey(ctx: TargetContext, filter: String, spec: TargetSpec, fi
 	h.Hex()
 }
 
+fun ComputeBuildCacheKey(ctx: TargetContext, isShared: Bool, curOut: String, spec: TargetSpec, files: List[FileNode], rtFiles: List[FileNode]) -> String {
+	let exeBytes = ReadSelfExeBytes()
+	if exeBytes.Len() == 0 { return "" }
+	var h = TestHasher.New()
+	h.FeedStr("lin-build-cache-v1")
+	h.FeedStr(spec.ShortName())
+	h.FeedStr(if isShared { "shared" } else { "exe" })
+	if isShared || spec.IsMacOS() {
+		h.FeedStr(BaseNameOf(curOut))
+	}
+	h.FeedStr(ctx.entry)
+	h.FeedStr(exeBytes)
+	for f in files {
+		if f.sourcePath != "" {
+			h.FeedStr(f.sourcePath)
+			h.FeedStr(fs.ReadText(f.sourcePath))
+		}
+	}
+	for rf in rtFiles {
+		if rf.sourcePath != "" {
+			h.FeedStr(rf.sourcePath)
+			h.FeedStr(fs.ReadText(rf.sourcePath))
+		}
+	}
+	h.Hex()
+}
+
 fun QuoteShellArg(s: String) -> String {
 	if s.Contains(" ") || s.Contains("\t") {
 		return "\"" + s + "\""
@@ -1592,6 +1619,77 @@ fun TryAppendModuleFiles(candBase: String, curPkg: String, fallbackExternalPkg: 
 	false
 }
 
+struct ParsedFileSlot {
+	pub idx: I64
+	pub srcEmpty: Bool
+	pub res: ParseResult
+}
+
+@When(BuildTarget.ARCH != .Wasm32)
+fun ParseFilesBatch(paths: List[String]) -> List[*ParsedFileSlot] {
+	let n = paths.Len()
+	let slots: List[*ParsedFileSlot] = []
+	var si = 0
+	for si < n {
+		slots.Push(box ParsedFileSlot{ idx: si; srcEmpty: true; res: ParseResult{ file: FileNode{ modAlias: ""; decls: []; fileDoc: ""; docs: []; pkgName: ""; fileAttrs: []; fmtDecls: []; sourcePath: "" }; errors: [] } })
+		si += 1
+	}
+	if n < 4 {
+		var i = 0
+		for i < n {
+			let src = fs.ReadText(paths[i])
+			if src.Len() > 0 {
+				slots[i].srcEmpty = false
+				slots[i].res = ParseSource(src)
+			}
+			i += 1
+		}
+		return slots
+	}
+	let sem: Channel[I64] = Channel.New(4)
+	let doneCh: Channel[I64] = Channel.New(n)
+	var i = 0
+	for i < n {
+		let curI = i
+		let curPath = paths[curI]
+		let curSlot = slots[curI]
+		_ = spawn {
+			_ = sem <- 1
+			let src = fs.ReadText(curPath)
+			if src.Len() > 0 {
+				curSlot.srcEmpty = false
+				curSlot.res = ParseSource(src)
+			}
+			_ = <-sem
+			_ = doneCh <- curI
+			0
+		}
+		i += 1
+	}
+	var doneCnt = 0
+	for doneCnt < n {
+		_ = <-doneCh
+		doneCnt += 1
+	}
+	slots
+}
+
+@When(BuildTarget.ARCH == .Wasm32)
+fun ParseFilesBatch(paths: List[String]) -> List[*ParsedFileSlot] {
+	let slots: List[*ParsedFileSlot] = []
+	var i = 0
+	for i < paths.Len() {
+		let src = fs.ReadText(paths[i])
+		if src.Len() > 0 {
+			slots.Push(box ParsedFileSlot{ idx: i; srcEmpty: false; res: ParseSource(src) })
+		} else {
+			slots.Push(box ParsedFileSlot{ idx: i; srcEmpty: true; res: ParseResult{ file: FileNode{ modAlias: ""; decls: []; fileDoc: ""; docs: []; pkgName: ""; fileAttrs: []; fmtDecls: []; sourcePath: "" }; errors: [] } })
+		}
+		i += 1
+	}
+	slots
+}
+
 pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[String, String], includeTests: Bool, explicitStdDir: String) -> List[FileNode] {
 	let paths = ResolveInputFiles(entry, includeTests)
 	if paths.Len() == 0 {
@@ -1614,13 +1712,16 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 	let seenAliases: Set[String] = []
 	let curHostOS = os.HostOS()
 	let curHostArch = os.HostArch()
-	for path in paths {
-		let src = fs.ReadText(path)
-		if src.Len() == 0 {
+	let parsedSlots = ParseFilesBatch(paths)
+	var pi = 0
+	for pi < paths.Len() {
+		let path = paths[pi]
+		let slot = parsedSlots[pi]
+		if slot.srcEmpty {
 			Println("error: empty or unreadable file " + path)
 			os.Exit(1)
 		}
-		let res = ParseSource(src)
+		let res = slot.res
 		if res.errors.Len() > 0 {
 			for err in res.errors {
 				Println(path + ": " + err)
@@ -1629,11 +1730,13 @@ pub fun LoadAndParseEntryWithStd(entry: String, projectDir: String, deps: Map[St
 		}
 		var rf = res.file
 		if FileAttrsMentionBuildMode(rf.fileAttrs) && !MatchesWhenAttrs(rf.fileAttrs, curHostOS, curHostArch) {
+			pi += 1
 			continue
 		}
 		rf.pkgName = rootPkg
 		rf.sourcePath = path
 		out.Push(rf)
+		pi += 1
 	}
 	var fi = 0
 	for fi < out.Len() {
@@ -1977,6 +2080,7 @@ pub fun Main() -> I64 {
 		var stdDirArg = ""
 		let cliTargets: List[TargetSpec] = []
 		var isShared = false
+		var noCache = false
 		var i = 2
 		for i < args.Len() {
 			if args[i] == "-o" && i + 1 < args.Len() {
@@ -1997,6 +2101,9 @@ pub fun Main() -> I64 {
 				i += 2
 			} else if args[i] == "--shared" {
 				isShared = true
+				i += 1
+			} else if args[i] == "--no-cache" {
+				noCache = true
 				i += 1
 			} else if args[i] == "--native" {
 				i += 1
@@ -2069,25 +2176,53 @@ pub fun Main() -> I64 {
 			if outDir != "." { fs.EnsureDir(outDir) }
 			let deps = ResolveManifestDeps(ctx.projectDir, ctx.manifest, spec)
 			let files = LoadAndParseEntryWithStd(ctx.entry, ctx.projectDir, deps, false, stdDirArg)
-			let natErrs = if isShared {
-				match spec.arch {
-					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
-					.AArch64 => CompileNativeArm64Shared(files, rtFiles, curOut, spec)
-					_ => CompileNativeSharedForSpec(files, rtFiles, curOut, spec)
-				}
-			} else {
-				match spec.arch {
-					.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
-					.AArch64 => CompileNativeArm64Full(files, rtFiles, curOut, false, false, "", spec)
-					_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+			var buildCachePath = ""
+			var cacheHit = false
+			if !noCache {
+				let bkey = ComputeBuildCacheKey(ctx, isShared, curOut, spec, files, rtFiles)
+				if bkey != "" {
+					buildCachePath = ".lin/cache/build/" + bkey + ".bin"
+					let cachedBin = fs.ReadText(buildCachePath)
+					if cachedBin.Len() > 0 && fs.WriteText(curOut, cachedBin) {
+						if !isShared && spec.arch != .Wasm32 && os.HostOS() != "windows" {
+							_ = os.RunCmd("chmod +x '" + curOut + "'")
+						}
+						cacheHit = true
+					}
 				}
 			}
-			if natErrs.Len() > 0 {
-				for ne in natErrs { PrintRichDiag(ne, files) }
-				return 1
+			if !cacheHit {
+				let natErrs = if isShared {
+					match spec.arch {
+						.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
+						.AArch64 => CompileNativeArm64Shared(files, rtFiles, curOut, spec)
+						_ => CompileNativeSharedForSpec(files, rtFiles, curOut, spec)
+					}
+				} else {
+					match spec.arch {
+						.Wasm32 => CompileNativeWasm32(files, rtFiles, curOut, spec)
+						.AArch64 => CompileNativeArm64Full(files, rtFiles, curOut, false, false, "", spec)
+						_ => CompileNativeForSpec(files, rtFiles, curOut, false, false, "", spec)
+					}
+				}
+				if natErrs.Len() > 0 {
+					for ne in natErrs { PrintRichDiag(ne, files) }
+					return 1
+				}
+				if !noCache && buildCachePath != "" {
+					let builtBytes = fs.ReadText(curOut)
+					if builtBytes.Len() > 0 {
+						_ = fs.EnsureDir(".lin/cache/build")
+						_ = fs.WriteText(buildCachePath, builtBytes)
+					}
+				}
 			}
 			if !isRun {
-				Println("built (native) " + curOut)
+				if cacheHit {
+					Println("built (native, cached) " + curOut)
+				} else {
+					Println("built (native) " + curOut)
+				}
 			} else {
 				let runRc = os.RunCmd(ToExecPath(curOut))
 				_ = fs.Remove(curOut)

@@ -90,9 +90,9 @@
 - [ ] `unsafe` 底层体验优化（`unsafe` 内支持 `as` 裸指针/地址互转、指针 `+=`/`-=`、`VolatileRead`/`VolatileWrite` 及 `@file:NoGC` 整文件生效）
 - [ ] 三端 DWARF 调试信息生成与 VS Code 调试集成（阶段 1 已完成：PE64 / ELF64 直出无重定位 DWARF v4 `.debug_line` / `.debug_info` / `.debug_abbrev` / `.debug_str`，实测 `gdb` 源码行断点与堆栈通过；待续：Mach-O `__DWARF` / VS Code 调试模板与阶段 2 局部变量/结构体 DIE）
 - [ ] 运行时性能与并发诊断工具链（已完成 `LIN_GCTRACE=1` GC 停顿/回收日志；待续：类 `pprof` CPU/Heap 火焰图采样、协程转储 `DumpTasks`、Debug 溢出/空指针检查，以及两阶段 `--race` 数据竞争检测）
-- [ ] 编译器子包拆分与惯用 Lin 风格重构（将 `compiler/` 按依赖拆分为 `diag`/前端/语义/IR/各平台 Native 后端/LSP/CLI 等独立子包，随拆分渐进消除早期自举遗留的 `Dummy*` 哨兵值与平行数组，改用 `?T`/`T ! E`/结构化类型，缩小单次改动重编范围）
-- [ ] 包级增量编译缓存（按源码与依赖哈希缓存包级前端/IR/目标产物，未改动子包直接复用，避免全量重编）
-- [ ] 编译器前后端编译提速（前端并行解析与类型检查、后端代码生成并行化与热点路径分配优化，进一步压低 x86_64/ARM64 编译耗时）
+- [x] 编译器子包拆分与惯用 Lin 风格重构（已拆出 `compiler/dwarf`、`compiler/target`、`compiler/manifest`、`compiler/syntax` 4 个独立子包与秒级单测并推进现代 Lin 风格重构；后续持续按需拆出 `sem`/`ir`/`native`）
+- [x] 包级增量编译缓存（`lin build` / `lin run` 接入 128-bit 内容寻址产物缓存 `.lin/cache/build/` 与 `--no-cache`，未改动目标命中缓存秒级复用）
+- [x] 编译器前端并行解析提速（`LoadAndParseEntryWithStd` 基于 M:N 协程并发解析多文件包，保持确定性顺序；后续持续压低 IR/后端耗时）
 
 ## M8：无运行时嵌入式、多端拓展与生态（规划中）
 

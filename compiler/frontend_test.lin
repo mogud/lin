@@ -47,7 +47,7 @@ fun TestSemAndCodegenSmoke(t: *testing.Test) {
 
 @Test
 fun TestSelfParseFrontend(t: *testing.Test) {
-	let files = ["compiler/token.lin", "compiler/lexer.lin", "compiler/ast.lin", "compiler/parser.lin"]
+	let files = ["compiler/syntax/token.lin", "compiler/syntax/lexer.lin", "compiler/syntax/ast.lin", "compiler/syntax/parser.lin"]
 	var totalDecls = 0
 	for path in files {
 		let src = fs.ReadText(path)
