@@ -1625,56 +1625,6 @@ struct ParsedFileSlot {
 	pub res: ParseResult
 }
 
-@When(BuildTarget.ARCH != .Wasm32)
-fun ParseFilesBatch(paths: List[String]) -> List[*ParsedFileSlot] {
-	let n = paths.Len()
-	let slots: List[*ParsedFileSlot] = []
-	var si = 0
-	for si < n {
-		slots.Push(box ParsedFileSlot{ idx: si; srcEmpty: true; res: ParseResult{ file: FileNode{ modAlias: ""; decls: []; fileDoc: ""; docs: []; pkgName: ""; fileAttrs: []; fmtDecls: []; sourcePath: "" }; errors: [] } })
-		si += 1
-	}
-	if n < 4 {
-		var i = 0
-		for i < n {
-			let src = fs.ReadText(paths[i])
-			if src.Len() > 0 {
-				slots[i].srcEmpty = false
-				slots[i].res = ParseSource(src)
-			}
-			i += 1
-		}
-		return slots
-	}
-	let sem: Channel[I64] = Channel.New(4)
-	let doneCh: Channel[I64] = Channel.New(n)
-	var i = 0
-	for i < n {
-		let curI = i
-		let curPath = paths[curI]
-		let curSlot = slots[curI]
-		_ = spawn {
-			_ = sem <- 1
-			let src = fs.ReadText(curPath)
-			if src.Len() > 0 {
-				curSlot.srcEmpty = false
-				curSlot.res = ParseSource(src)
-			}
-			_ = <-sem
-			_ = doneCh <- curI
-			0
-		}
-		i += 1
-	}
-	var doneCnt = 0
-	for doneCnt < n {
-		_ = <-doneCh
-		doneCnt += 1
-	}
-	slots
-}
-
-@When(BuildTarget.ARCH == .Wasm32)
 fun ParseFilesBatch(paths: List[String]) -> List[*ParsedFileSlot] {
 	let slots: List[*ParsedFileSlot] = []
 	var i = 0

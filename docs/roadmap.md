@@ -92,7 +92,7 @@
 - [ ] 运行时性能与并发诊断工具链（已完成 `LIN_GCTRACE=1` GC 停顿/回收日志；待续：类 `pprof` CPU/Heap 火焰图采样、协程转储 `DumpTasks`、Debug 溢出/空指针检查，以及两阶段 `--race` 数据竞争检测）
 - [x] 编译器子包拆分与惯用 Lin 风格重构（已拆出 `compiler/dwarf`、`compiler/target`、`compiler/manifest`、`compiler/syntax` 4 个独立子包与秒级单测并推进现代 Lin 风格重构；后续持续按需拆出 `sem`/`ir`/`native`）
 - [x] 包级增量编译缓存（`lin build` / `lin run` 接入 128-bit 内容寻址产物缓存 `.lin/cache/build/` 与 `--no-cache`，未改动目标命中缓存秒级复用）
-- [x] 编译器前端并行解析提速（`LoadAndParseEntryWithStd` 基于 M:N 协程并发解析多文件包，保持确定性顺序；后续持续压低 IR/后端耗时）
+- [ ] 编译器前后端编译提速（完善聚合字段并发 GC 写屏障后启用前端并行解析与类型检查，并推进后端热点路径优化）
 
 ## M8：无运行时嵌入式、多端拓展与生态（规划中）
 
