@@ -6782,8 +6782,15 @@ def IrLowerer {
 				if vv >= 0 && self.SizeOfT(et) > 0 {
 					self.Emit(IrInst.Store(sA, 0, vv, self.KindOf(et), self.SizeOfT(et)))
 				}
+				let stR = self.NewVReg("I32")
+				self.Emit(IrInst.CallDirect(stR, "lin_chan_try_send", [rv, sA], .I32, 4))
+				let oSlot = self.NewSlot("__ctso_" + I64ToString(self.seqCounter), "TrySend", false)
+				self.seqCounter += 1
+				let oA = self.NewVReg("RawPtr[CVoid]")
+				self.Emit(IrInst.SlotAddr(oA, oSlot))
+				self.Emit(IrInst.Store(oA, 0, stR, .I32, 4))
 				let dst = self.NewVReg("TrySend")
-				self.Emit(IrInst.CallDirect(dst, "lin_chan_try_send", [rv, sA], self.KindOf("TrySend"), self.SizeOfT("TrySend")))
+				self.Emit(IrInst.Load(dst, oA, 0, self.KindOf("TrySend"), self.SizeOfT("TrySend")))
 				return dst
 			}
 			if mname == "TryRecv" {

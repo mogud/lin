@@ -1123,6 +1123,49 @@ def Arm64Linker {
 		self.asm.MovImm64(ARM64_X9, 0)
 		self.asm.Str64Off(ARM64_X9, ARM64_X8, 16)
 		self.asm.Ret()
+		self.EmitDivZeroPanicStubs()
+	}
+
+	fun EmitDivZeroPanicStubs(var self) {
+		if self.definedSyms.Has("__lin_nat_panic_div0") { return }
+		self.rdataAddrs.Set("__nat_msg_div0", self.rdata.Len())
+		self.rdata.EmitCStr("division by zero")
+		self.rdataAddrs.Set("__nat_msg_mod0", self.rdata.Len())
+		self.rdata.EmitCStr("modulo by zero")
+
+		self.fnAddrs.Set("__lin_nat_panic_div0", self.asm.Pos())
+		self.definedSyms.Add("__lin_nat_panic_div0")
+		self.asm.PushPair(ARM64_FP, ARM64_LR)
+		self.asm.MovFromSp(ARM64_FP)
+		self.asm.SubImm(ARM64_SP, ARM64_SP, 32)
+		self.asm.AdrpAddSym(ARM64_X9, "__nat_msg_div0", 0)
+		self.asm.Str64Off(ARM64_X9, ARM64_SP, 0)
+		self.asm.MovImm64(ARM64_X9, 16)
+		self.asm.Str64Off(ARM64_X9, ARM64_SP, 8)
+		self.asm.MovImm64(ARM64_X9, 0)
+		self.asm.Str64Off(ARM64_X9, ARM64_SP, 16)
+		self.asm.MovFromSp(ARM64_X0)
+		self.asm.BlSym("lin_panic")
+		self.asm.AddImm(ARM64_SP, ARM64_SP, 32)
+		self.asm.PopPair(ARM64_FP, ARM64_LR)
+		self.asm.Ret()
+
+		self.fnAddrs.Set("__lin_nat_panic_mod0", self.asm.Pos())
+		self.definedSyms.Add("__lin_nat_panic_mod0")
+		self.asm.PushPair(ARM64_FP, ARM64_LR)
+		self.asm.MovFromSp(ARM64_FP)
+		self.asm.SubImm(ARM64_SP, ARM64_SP, 32)
+		self.asm.AdrpAddSym(ARM64_X9, "__nat_msg_mod0", 0)
+		self.asm.Str64Off(ARM64_X9, ARM64_SP, 0)
+		self.asm.MovImm64(ARM64_X9, 14)
+		self.asm.Str64Off(ARM64_X9, ARM64_SP, 8)
+		self.asm.MovImm64(ARM64_X9, 0)
+		self.asm.Str64Off(ARM64_X9, ARM64_SP, 16)
+		self.asm.MovFromSp(ARM64_X0)
+		self.asm.BlSym("lin_panic")
+		self.asm.AddImm(ARM64_SP, ARM64_SP, 32)
+		self.asm.PopPair(ARM64_FP, ARM64_LR)
+		self.asm.Ret()
 	}
 
 	/// Emits `_start`, TLS, setjmp/longjmp, ctx_switch, GC/atomic intrinsics, and runtime helpers for full pure-Lin runtime.
@@ -1674,6 +1717,7 @@ def Arm64Linker {
 			self.asm.Str64Off(ARM64_X9, ARM64_X0, 8)
 			self.asm.Ret()
 		}
+		self.EmitDivZeroPanicStubs()
 		let noopSyms = ["lin_plat_test_active", "lin_plat_try_recover_unwind", "lin_plat_recover_longjmp", "lin_nat_safepoint_poll", "lin_gc_wb", "lin_gc_wb_struct", "lin_gc_wb_str", "lin_gc_wb_map", "lin_gc_wb_chan", "lin_nat_gc_enter_blocking", "lin_nat_gc_exit_blocking", "lin_nat_coro_entry", "lin_nat_gc_walk_coros", "lin_nat_sched_shutdown"]
 		for ns in noopSyms {
 			if !self.allFuncs.Has(ns) {
@@ -2652,8 +2696,18 @@ def Arm64Linker {
 				} else {
 					let uns = Arm64IsUnsigned(k)
 					if op == "+" { self.asm.AddReg(ARM64_X9, ARM64_X9, ARM64_X10) } else if op == "-" { self.asm.SubReg(ARM64_X9, ARM64_X9, ARM64_X10) } else if op == "*" { self.asm.MulReg(ARM64_X9, ARM64_X9, ARM64_X10) } else if op == "/" {
+						self.asm.CmpImm(ARM64_X10, 0)
+						let pDivOk = self.asm.BCondPlaceholder(ARM64_COND_NE)
+						self.asm.BlSym("__lin_nat_panic_div0")
+						self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+						self.asm.PatchBCond(pDivOk, ARM64_COND_NE, self.asm.Pos())
 						if uns { self.asm.UdivReg(ARM64_X9, ARM64_X9, ARM64_X10) } else { self.asm.SdivReg(ARM64_X9, ARM64_X9, ARM64_X10) }
 					} else if op == "%" {
+						self.asm.CmpImm(ARM64_X10, 0)
+						let pModOk = self.asm.BCondPlaceholder(ARM64_COND_NE)
+						self.asm.BlSym("__lin_nat_panic_mod0")
+						self.RecordArm64CallSite(fn, funcIdx, gcAggs)
+						self.asm.PatchBCond(pModOk, ARM64_COND_NE, self.asm.Pos())
 						if uns { self.asm.UdivReg(ARM64_X11, ARM64_X9, ARM64_X10) } else { self.asm.SdivReg(ARM64_X11, ARM64_X9, ARM64_X10) }
 						self.asm.MsubReg(ARM64_X9, ARM64_X11, ARM64_X10, ARM64_X9)
 					} else if op == "&" { self.asm.AndReg(ARM64_X9, ARM64_X9, ARM64_X10) } else if op == "|" { self.asm.OrrReg(ARM64_X9, ARM64_X9, ARM64_X10) } else if op == "^" { self.asm.EorReg(ARM64_X9, ARM64_X9, ARM64_X10) } else if op == "<<" { self.asm.LslReg(ARM64_X9, ARM64_X9, ARM64_X10) } else if op == ">>" {
