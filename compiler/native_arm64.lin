@@ -1718,7 +1718,7 @@ def Arm64Linker {
 			self.asm.Ret()
 		}
 		self.EmitDivZeroPanicStubs()
-		let noopSyms = ["lin_plat_test_active", "lin_plat_try_recover_unwind", "lin_plat_recover_longjmp", "lin_nat_safepoint_poll", "lin_gc_wb", "lin_gc_wb_struct", "lin_gc_wb_str", "lin_gc_wb_map", "lin_gc_wb_chan", "lin_nat_gc_enter_blocking", "lin_nat_gc_exit_blocking", "lin_nat_coro_entry", "lin_nat_gc_walk_coros", "lin_nat_sched_shutdown"]
+		let noopSyms = ["lin_plat_test_active", "lin_plat_try_recover_unwind", "lin_plat_recover_longjmp", "lin_test_fail", "lin_nat_safepoint_poll", "lin_gc_wb", "lin_gc_wb_struct", "lin_gc_wb_str", "lin_gc_wb_map", "lin_gc_wb_chan", "lin_nat_gc_enter_blocking", "lin_nat_gc_exit_blocking", "lin_nat_coro_entry", "lin_nat_gc_walk_coros", "lin_nat_sched_shutdown"]
 		for ns in noopSyms {
 			if !self.allFuncs.Has(ns) {
 				self.fnAddrs.Set(ns, self.asm.Pos())

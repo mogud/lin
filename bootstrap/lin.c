@@ -41403,7 +41403,7 @@ static void lin_m_Arm64Linker_EmitFullRuntimeStubs(lin_T_Arm64Linker * v_self, L
         lin_m_Arm64Asm_Ret(&((v_self)->f_asm));
     }
     lin_m_Arm64Linker_EmitDivZeroPanicStubs(v_self);
-    LinList * v_noopSyms = lin_list_from_String((LinString[]){ lin_str_lit("lin_plat_test_active", 20), lin_str_lit("lin_plat_try_recover_unwind", 27), lin_str_lit("lin_plat_recover_longjmp", 24), lin_str_lit("lin_nat_safepoint_poll", 22), lin_str_lit("lin_gc_wb", 9), lin_str_lit("lin_gc_wb_struct", 16), lin_str_lit("lin_gc_wb_str", 13), lin_str_lit("lin_gc_wb_map", 13), lin_str_lit("lin_gc_wb_chan", 14), lin_str_lit("lin_nat_gc_enter_blocking", 25), lin_str_lit("lin_nat_gc_exit_blocking", 24), lin_str_lit("lin_nat_coro_entry", 18), lin_str_lit("lin_nat_gc_walk_coros", 21), lin_str_lit("lin_nat_sched_shutdown", 22) }, 14);
+    LinList * v_noopSyms = lin_list_from_String((LinString[]){ lin_str_lit("lin_plat_test_active", 20), lin_str_lit("lin_plat_try_recover_unwind", 27), lin_str_lit("lin_plat_recover_longjmp", 24), lin_str_lit("lin_test_fail", 13), lin_str_lit("lin_nat_safepoint_poll", 22), lin_str_lit("lin_gc_wb", 9), lin_str_lit("lin_gc_wb_struct", 16), lin_str_lit("lin_gc_wb_str", 13), lin_str_lit("lin_gc_wb_map", 13), lin_str_lit("lin_gc_wb_chan", 14), lin_str_lit("lin_nat_gc_enter_blocking", 25), lin_str_lit("lin_nat_gc_exit_blocking", 24), lin_str_lit("lin_nat_coro_entry", 18), lin_str_lit("lin_nat_gc_walk_coros", 21), lin_str_lit("lin_nat_sched_shutdown", 22) }, 15);
     LIN_GC_ROOT(3, &v_noopSyms);
     {
         LinGcRootFrame *_lin_iter_frame = lin_gc_top_frame;
